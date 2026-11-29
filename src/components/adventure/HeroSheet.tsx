@@ -6,6 +6,7 @@ import { hero } from "@/lib/adventure/heroes";
 import { xpToNext } from "@/lib/adventure/progression";
 import { BRANCHES, SKILLS, rank, whyNot, type SkillId } from "@/lib/adventure/skills";
 import type { PlayerState } from "@/lib/adventure/state";
+import { ROADS } from "@/lib/adventure/story";
 
 /**
  * A hero's page: level and XP, the twelve attributes (with training
@@ -38,6 +39,11 @@ export function HeroSheet({
           <div className="mt-1 h-2 w-full max-w-xs border-2 border-black bg-panel-2" aria-hidden="true">
             <div className="h-full bg-join" style={{ width: `${Math.min(100, (player.xp / xpToNext(player.level)) * 100)}%` }} />
           </div>
+          {player.road && (
+            <div className="mt-1 text-[16px] text-ink-dim">
+              {ROADS[player.road].emoji} <span className="text-ink">{ROADS[player.road].name}</span>: {ROADS[player.road].blurb}
+            </div>
+          )}
         </div>
       </div>
 
@@ -108,7 +114,14 @@ export function HeroSheet({
                   </div>
                 );
               })}
-              <div className="pb-1 text-center font-display text-[8px] uppercase text-ink-dim">{branch.name}</div>
+              <div className="pb-1 text-center font-display text-[8px] uppercase text-ink-dim">
+                {branch.name}
+                {player.road && ROADS[player.road].branch === branch.id && (
+                  <span className="block normal-case text-locked" title={`${ROADS[player.road].name} leans this way`}>
+                    {ROADS[player.road].emoji} your road
+                  </span>
+                )}
+              </div>
             </div>
           ))}
         </div>

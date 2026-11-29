@@ -24,12 +24,18 @@ const save = (user: string, id: string, version: number, state: object) =>
   db.asError(user, `update public.adventures set state = $3::jsonb, version = $2 + 1 where id = $1 and version = $2`, [id, version, JSON.stringify(state)]);
 
 describe("adventures", () => {
-  it("are started with a connection, as an invitation the friend hears about", async () => {
+  it("are started with a connection, under way at once, and the friend hears about it", async () => {
     const id = await start(alex, mika);
     const [row] = await db.as<{ status: string; version: number }>(mika, `select status, version from public.adventures where id = $1`, [id]);
-    expect(row).toEqual({ status: "invited", version: 0 });
-    const notes = await db.as<{ type: string; actor_id: string }>(mika, `select type, actor_id from public.notifications where adventure_id = $1`, [id]);
-    expect(notes).toEqual([{ type: "adventure", actor_id: alex }]);
+    expect(row).toEqual({ status: "active", version: 0 });
+    const notes = await db.as<{ type: string; actor_id: string; preview: string }>(
+      mika,
+      `select type, actor_id, data->>'preview' as preview from public.notifications where adventure_id = $1`,
+      [id],
+    );
+    expect(notes).toEqual([{ type: "adventure", actor_id: alex, preview: "started an adventure with you" }]);
+    // Either player can play straight away: no saying yes first.
+    expect(await save(mika, id, 0, { turn: 1 })).toBeNull();
   });
 
   it("can't be started with a stranger, or on someone else's behalf", async () => {
@@ -47,14 +53,14 @@ describe("adventures", () => {
     await db.as(stranger, `update public.adventures set status = 'ended' where id = $1`, [id]);
     await db.as(stranger, `delete from public.adventures where id = $1`, [id]);
     const [row] = await db.admin<{ status: string }>(`select status from public.adventures where id = $1`, [id]);
-    expect(row.status).toBe("invited");
+    expect(row.status).toBe("active");
   });
 
-  it("are started only by the invited friend", async () => {
+  it("can't go back to being an invitation (an old invitation can still be started)", async () => {
     const id = await start(alex, mika);
-    expect(await db.asError(alex, `update public.adventures set status = 'active' where id = $1`, [id])).toMatch(/Only the invited friend/);
-    expect(await db.asError(mika, `update public.adventures set status = 'active' where id = $1`, [id])).toBeNull();
     expect(await db.asError(mika, `update public.adventures set status = 'invited' where id = $1`, [id])).toMatch(/cannot go back/);
+    const [old] = await db.as<{ id: string }>(alex, `insert into public.adventures (partner_id, status) values ($1, 'invited') returning id`, [mika]);
+    expect(await db.asError(alex, `update public.adventures set status = 'active' where id = $1`, [old.id])).toBeNull();
   });
 
   it("save one change at a time: a save from an old version is refused", async () => {

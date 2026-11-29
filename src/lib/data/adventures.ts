@@ -136,15 +136,18 @@ export function useAdventureActions(myName: string) {
     };
 
     return {
-      /** Invite a friend to a new adventure. */
+      /** Start a new adventure with a friend: under way at once (the friend is told). */
       start: async (partnerId: string): Promise<string> => {
-        const { data, error } = await getSupabase().from("adventures").insert({ partner_id: partnerId }).select("id").single();
-        if (error) throw explain(error);
+        const supabase = getSupabase();
+        let { data, error } = await supabase.from("adventures").insert({ partner_id: partnerId, status: "active" }).select("id").single();
+        // A database without the newest file only allows invitations: start it as one.
+        if (error?.code === "42501") ({ data, error } = await supabase.from("adventures").insert({ partner_id: partnerId, status: "invited" }).select("id").single());
+        if (error || !data) throw explain(error ?? {});
         void refresh();
         return data.id as string;
       },
 
-      /** Say yes to an invitation: the adventure begins. */
+      /** Say yes to an invitation (from before adventures started right away): the adventure begins. */
       accept: async (row: AdventureRow): Promise<void> => {
         const state = initialState([row.created_by, row.partner_id]);
         const { error } = await getSupabase()

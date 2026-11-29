@@ -6,11 +6,11 @@ import { ATTRIBUTE_IDS, changeAttributes, describeChange, flatAttributes, topAtt
 import { ARENA_RADIUS, MATCH_SECONDS, RUNNERS, createArena, randomFrom, results, step, triggerSkill } from "@/lib/adventure/arena";
 import { bondOf, together } from "@/lib/adventure/bond";
 import { HEROES, hero, heroAttributes } from "@/lib/adventure/heroes";
-import { advance, createMemory, createSnake, flip, memoryScore, turn, SNAKE_SIZE } from "@/lib/adventure/minigames";
+import { NBACK_MATCHES, advance, createNBack, createSnake, nbackResult, nextTurn, press, turn, SNAKE_SIZE } from "@/lib/adventure/minigames";
 import { gainXp, train, xpToNext, type Growing } from "@/lib/adventure/progression";
 import { SKILLS, activeSkills, skill, whyNot } from "@/lib/adventure/skills";
-import { RuleError, applyAction, initialState, normalizeState, ordinal, type AdventureState } from "@/lib/adventure/state";
-import { FIRST_SCENE, SCENES, choiceOpen, outcomeFor, scene } from "@/lib/adventure/story";
+import { RuleError, applyAction, initialState, normalizeState, ordinal, storyStatus, type AdventureState } from "@/lib/adventure/state";
+import { SCENES, START, choiceOpen, choicesFor, fillIn, outcomeFor, playsIn, scene, type Role, type StoryChoice, type StoryScene } from "@/lib/adventure/story";
 import { BUILDINGS, PLOTS, coinBoost, trainingBoost, xpBoost } from "@/lib/adventure/town";
 import { heroSprite } from "@/components/adventure/hero-art";
 
@@ -98,12 +98,41 @@ describe("the bond between two heroes", () => {
 });
 
 describe("the story", () => {
-  it("is all connected: every next scene exists, every answer is different", () => {
-    expect(scene(FIRST_SCENE)).toBeDefined();
+  const roles: Role[] = ["first", "second"];
+
+  it("is all connected: every next scene exists, and each player's answers are different", () => {
+    expect(scene(START.first)?.who).toBe("first");
+    expect(scene(START.second)?.who).toBe("second");
     for (const s of SCENES) {
-      expect(new Set(s.choices.map((c) => c.id)).size).toBe(s.choices.length);
-      for (const o of s.outcomes) if (o.next !== null) expect(scene(o.next), `${s.id} → ${o.next}`).toBeDefined();
+      for (const role of roles.filter((r) => playsIn(s, r))) {
+        const ids = choicesFor(s, role).map((c) => c.id);
+        expect(ids.length, `${s.id} for ${role}`).toBeGreaterThan(0);
+        expect(new Set(ids).size).toBe(ids.length);
+      }
+      const nexts = s.who === "both" ? (s.outcomes ?? []).map((o) => o.next) : s.choices.map((c) => (c.next !== undefined ? c.next : (s.next ?? null)));
+      if (s.who === "both") expect(s.outcomes?.length, s.id).toBeGreaterThan(0);
+      for (const next of nexts) if (next !== null) expect(scene(next), `${s.id} → ${next}`).toBeDefined();
+      // Only the words the screen knows how to fill in.
+      const words = [s.text, ...Object.values(s.textFor ?? {}), ...s.choices.map((c) => c.result ?? "")].join(" ");
+      expect(words.match(/\{\w+\}/g)?.filter((w) => !["{animal}", "{friend}", "{friendAnimal}"].includes(w)) ?? []).toEqual([]);
     }
+  });
+
+  it("takes each part, on its own, to Breakfast, then Running into Rook, then Chapter 2", () => {
+    for (const role of roles) {
+      let at: string | null | undefined = START[role];
+      const seen: string[] = [];
+      while (at && scene(at)?.who === role) {
+        seen.push(at);
+        const s: StoryScene = scene(at)!;
+        const c: StoryChoice = choicesFor(s, role)[0];
+        at = c.next !== undefined ? c.next : s.next;
+      }
+      expect(at, role).toBe("breakfast");
+      expect(seen.length).toBeGreaterThanOrEqual(3);
+    }
+    expect(scene("breakfast")!.outcomes!.every((o) => o.next === "rook")).toBe(true);
+    expect(scene("rook")!.outcomes!.every((o) => o.next === "fog")).toBe(true);
   });
 
   it("decides by both answers: an exact pair first, then agreeing or not", () => {
@@ -112,12 +141,20 @@ describe("the story", () => {
     expect(outcomeFor(bridge, "jump", "repair").when).toBe("repair+jump");
     expect(outcomeFor(bridge, "search", "jump").when).toBe("disagree");
     expect(outcomeFor(scene("lantern")!, "self", "together").when).toBe("any");
+    expect(outcomeFor(scene("breakfast")!, "ask", "story").when).toBe("story+ask");
+    expect(outcomeFor(scene("rook")!, "forgive", "mad").when).toBe("disagree");
   });
 
   it("keeps some answers for pairs strong enough together", () => {
     const pulley = scene("bridge")!.choices.find((c) => c.id === "build")!;
     expect(choiceOpen(pulley, flatAttributes(6))).toBe(false);
     expect(choiceOpen(pulley, { ...flatAttributes(6), inventive: 12 })).toBe(true);
+  });
+
+  it("fills in the reader's words", () => {
+    expect(fillIn("A young {friendAnimal}: \"I'm {friend}.\" You, a {animal}.", { animal: "mara", friend: "Mika", friendAnimal: "fox" })).toBe(
+      "A young fox: \"I'm Mika.\" You, a mara.",
+    );
   });
 });
 
@@ -167,28 +204,88 @@ describe("playing: the rules for every move", () => {
     expect(() => play(s, A, { type: "learn-skill", skill: "quickFeet" })).toThrow(/No skill points/);
   });
 
-  it("waits for both answers, then changes both heroes by the two answers together", () => {
-    let s = ready();
-    s = play(s, A, { type: "story-answer", scene: "fog", choice: "promise" });
-    expect(s.story.scene).toBe("fog");
-    expect(s.story.answers[A]).toBe("promise");
+  /** Play one part of the story to the scene for both, taking each scene's first answer. */
+  const playPart = (state: AdventureState, who: string) => {
+    let s = state;
+    for (let i = 0; i < 20; i++) {
+      const at = scene(s.story.at[who]);
+      if (!at || at.who === "both") break;
+      s = play(s, who, { type: "story-answer", scene: at.id, choice: choicesFor(at, who === A ? "first" : "second")[0].id });
+    }
+    return s;
+  };
+
+  it("plays each part alone, whenever each likes, without waiting for the other", () => {
+    let s = initialState([A, B]);
+    s = play(s, A, { type: "choose-hero", hero: "mara-ranger" });
+    expect(s.story.at).toEqual({ [A]: "camp", [B]: "dawn" });
+    expect(storyStatus(s, A).yourTurn).toBe(true);
+    expect(storyStatus(s, B).yourTurn).toBe(false); // no hero yet
+    // A plays on before B has even chosen a hero.
+    const r = applyAction(s, A, B, { type: "story-answer", scene: "camp", choice: "give" });
+    s = r.state;
+    expect(r.summary).toBe('{me} chose "Give Rook the biggest fish" in "Camping on the island".');
+    expect(s.story.at[A]).toBe("alone");
+    expect(s.story.at[B]).toBe("dawn");
+    expect(s.players[A].attributes.selflessness).toBe(4);
+    expect(s.players[A].xp).toBe(10);
+    expect(s.story.history[0]).toMatchObject({ scene: "camp", players: [A] });
+    expect(() => play(s, A, { type: "story-answer", scene: "camp", choice: "give" })).toThrow(/moved on/);
+    s = play(s, B, { type: "choose-hero", hero: "fox-tinkerer" });
+    expect(() => play(s, B, { type: "story-answer", scene: "alone", choice: "think" })).toThrow(/moved on/);
+    s = play(s, B, { type: "story-answer", scene: "dawn", choice: "watch" });
+    expect(s.story.at[B]).toBe("smoke");
+  });
+
+  it("waits at a scene for both until both have answered, then changes both heroes", () => {
+    let s = playPart(ready(), A);
+    expect(s.story.at[A]).toBe("breakfast");
+    expect(() => play(s, A, { type: "story-answer", scene: "breakfast", choice: "ask" })).toThrow(/No such answer/); // the second player's answer
+    const early = applyAction(s, A, B, { type: "story-answer", scene: "breakfast", choice: "story" });
+    expect(early.summary).toBe('{me} reached "Breakfast" and is waiting for you there.');
+    s = early.state;
+    expect(storyStatus(s, A)).toMatchObject({ answered: true, yourTurn: false });
+    expect(s.story.at[A]).toBe("breakfast");
+    s = playPart(s, B);
+    expect(s.story.at[B]).toBe("breakfast");
     const before = structuredClone(s.players);
-    s = play(s, B, { type: "story-answer", scene: "fog", choice: "promise" });
-    expect(s.story.scene).toBe("bridge");
-    expect(s.story.answers).toEqual({});
-    expect(s.story.history).toHaveLength(1);
-    // Each: +1 Noble and +1 Ambition for their own answer, and +1 Noble for agreeing.
-    expect(s.players[A].attributes.noble - before[A].attributes.noble).toBe(2);
-    expect(s.players[B].attributes.ambition - before[B].attributes.ambition).toBe(1);
-    expect(s.players[A].xp).toBe(30);
-    expect(() => play(s, A, { type: "story-answer", scene: "fog", choice: "promise" })).toThrow(/moved on/);
+    s = play(s, B, { type: "story-answer", scene: "breakfast", choice: "ask" });
+    expect(s.story.at).toEqual({ [A]: "rook", [B]: "rook" });
+    expect(s.story.waiting).toEqual({});
+    expect(s.story.history.at(-1)?.outcome).toMatch(/^You talk all through breakfast/);
+    // A: +1 Honesty for telling, +1 Compassion and +1 Honesty from the outcome; B: +1 Compassion for asking, and the outcome's.
+    expect(s.players[A].attributes.honesty - before[A].attributes.honesty).toBe(2);
+    expect(s.players[B].attributes.compassion - before[B].attributes.compassion).toBe(2);
+    // XP: 7 scenes × 10, then 40 for Breakfast: level 2, 10 over. B: 3 × 10 + 40.
+    expect(s.players[A]).toMatchObject({ level: 2, xp: 10 });
+    expect(s.players[B].xp).toBe(70);
+  });
+
+  it("sets each hero on a road by forgiving Rook or not, and remembers what happened to Rook", () => {
+    let s = ready();
+    s = { ...s, story: { ...s.story, at: { [A]: "rook", [B]: "rook" } } };
+    const before = structuredClone(s.players);
+    s = play(s, A, { type: "story-answer", scene: "rook", choice: "forgive" });
+    expect(s.players[A].road).toBeNull(); // not until both have answered
+    s = play(s, B, { type: "story-answer", scene: "rook", choice: "mad" });
+    expect(s.players[A].road).toBe("kind");
+    expect(s.players[B].road).toBe("proud");
+    expect(s.story.flags.rook).toBe("unsure");
+    expect(s.story.at[A]).toBe("fog");
+    // Forgiving: +2 Compassion (and Honesty +1 for both from not agreeing). Staying mad: +2 Fearless, −1 Compassion.
+    expect(s.players[A].attributes.compassion - before[A].attributes.compassion).toBe(2);
+    expect(s.players[B].attributes.fearless - before[B].attributes.fearless).toBe(2);
+    expect(s.players[B].attributes.compassion - before[B].attributes.compassion).toBe(-1);
+    expect(s.players[B].attributes.honesty - before[B].attributes.honesty).toBe(1);
   });
 
   it("closes the pair-only answers until the two are strong enough together", () => {
     let s = ready();
-    s = play(s, A, { type: "story-answer", scene: "fog", choice: "home" });
-    s = play(s, B, { type: "story-answer", scene: "fog", choice: "home" });
+    s = { ...s, story: { ...s.story, at: { [A]: "bridge", [B]: "bridge" } } };
     expect(() => play(s, A, { type: "story-answer", scene: "bridge", choice: "build" })).toThrow(/strong enough together/);
+    s = play(s, A, { type: "story-answer", scene: "bridge", choice: "repair" });
+    s = play(s, B, { type: "story-answer", scene: "bridge", choice: "repair" });
+    expect(s.story.at[B]).toBe("purse");
   });
 
   it("trains attributes, adds XP and coins, and keeps the best score", () => {
@@ -201,6 +298,11 @@ describe("playing: the rules for every move", () => {
     expect(s.coins).toBe(coins + 6);
     s = play(s, A, { type: "training", game: "snake", score: 4 });
     expect(s.players[A].best.snake).toBe(20);
+    s = play(s, A, { type: "training", game: "nback", score: 24, level: 3 });
+    expect(s.players[A].nback).toBe(3);
+    expect(s.players[A].best.nback).toBe(24);
+    expect(s.players[A].attributes.clever).toBe(8); // 7 + 144 training → one point
+    expect(play(s, A, { type: "training", game: "nback", score: 0, level: 40 }).players[A].nback).toBe(9);
   });
 
   it("rewards the arena, and stunning or helping your partner changes both heroes", () => {
@@ -234,7 +336,11 @@ describe("playing: the rules for every move", () => {
     expect(s.players[A]).toMatchObject({ hero: "owl-sage", level: 3, skillPoints: 1 });
     expect(s.players[B].hero).toBeNull();
     expect(s.town).toHaveLength(PLOTS);
-    expect(s.story.scene).toBe(FIRST_SCENE);
+    expect(s.story).toMatchObject({ first: A, at: { [A]: "camp", [B]: "dawn" } });
+    expect(s.players[A]).toMatchObject({ road: null, nback: 2 });
+    // A story from before the two parts starts afresh.
+    const old = normalizeState({ story: { scene: "bridge", answers: { [A]: "jump" }, history: [] } }, [A, B]);
+    expect(old.story.at).toEqual({ [A]: "camp", [B]: "dawn" });
     expect(ordinal(1)).toBe("1st");
     expect(ordinal(12)).toBe("12th");
     expect(ordinal(23)).toBe("23rd");
@@ -309,23 +415,35 @@ describe("training games", () => {
     expect(snake.over).toBe(true);
   });
 
-  it("Memory: turns pairs over, keeps matches, scores fewer tries higher", () => {
-    let game = createMemory(5);
-    expect(game.cards).toHaveLength(12);
-    const faces = game.cards.map((c) => c.face);
-    const first = 0;
-    const match = faces.findIndex((f, i) => i !== first && f === faces[first]);
-    game = flip(game, first);
-    game = flip(game, match);
-    expect(game.cards[first].matched && game.cards[match].matched).toBe(true);
-    expect(game.tries).toBe(1);
-    // Solve the rest perfectly.
-    for (let i = 0; i < faces.length; i++) {
-      if (game.cards[i].matched) continue;
-      const j = faces.findIndex((f, k) => k !== i && f === faces[i]);
-      game = flip(flip(game, i), j);
+  it("Dual N-Back: six matches of each kind, scored by what you catch, the level following how you do", () => {
+    const game = createNBack(7, 2);
+    expect(game.turns).toHaveLength(22);
+    for (const kind of ["position", "letter"] as const) {
+      expect(game.turns.filter((t) => t.match[kind])).toHaveLength(NBACK_MATCHES);
+      game.turns.forEach((t, i) => {
+        const back = game.turns[i - 2];
+        const same = back ? (kind === "position" ? t.position === back.position : t.letter === back.letter) : false;
+        expect(same, `turn ${i} ${kind}`).toBe(t.match[kind]);
+      });
     }
-    expect(game.over).toBe(true);
-    expect(memoryScore(game)).toBe(24);
+    // Press every match, and nothing else.
+    let perfect = game;
+    for (let i = 0; i < game.turns.length; i++) {
+      perfect = nextTurn(perfect);
+      if (perfect.turns[i].match.position) perfect = press(press(perfect, "position"), "position");
+      if (perfect.turns[i].match.letter) perfect = press(perfect, "letter");
+    }
+    perfect = nextTurn(perfect);
+    expect(perfect.over).toBe(true);
+    expect(nbackResult(perfect)).toMatchObject({ percent: 100, score: 24, next: 3, wrong: 0 });
+    // Press nothing: down a level (but never below 1).
+    let idle = game;
+    for (let i = 0; i <= game.turns.length; i++) idle = nextTurn(idle);
+    expect(nbackResult(idle)).toMatchObject({ percent: 0, score: 0, next: 1, misses: 12 });
+    expect(nbackResult({ ...idle, n: 1 }).next).toBe(1);
+    // Wrong presses count against you.
+    let wild = nextTurn(game);
+    wild = press(wild, "position");
+    expect(nbackResult(wild).wrong).toBe(1);
   });
 });

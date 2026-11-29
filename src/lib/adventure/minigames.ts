@@ -1,7 +1,8 @@
 /**
  * Training games, played alone to raise particular attributes:
  * - Snake (Fast, Hard-working): steer, eat, grow, don't bite yourself.
- * - Memory (Clever, Inventive): turn over cards two at a time to find pairs.
+ * - Dual N-Back (Clever, Inventive): spot when a square or a spoken letter is
+ *   the same as n turns ago; n goes up as you get better.
  * Each is game logic only; the screens are in components/adventure.
  *
  * Adding a game: write its logic here, a screen for it, and give it a
@@ -82,51 +83,106 @@ export function snakeDelay(score: number): number {
   return Math.max(70, 160 - score * 5);
 }
 
-// --- Memory -----------------------------------------------------------------
+// --- Dual N-Back --------------------------------------------------------------
 
-export interface MemoryCard {
-  face: string;
-  open: boolean;
-  matched: boolean;
+/**
+ * Dual N-Back: every three seconds a square lights up somewhere on a 3 × 3
+ * grid (never the middle) while a letter is said out loud. Press "Position"
+ * when the square is where it was n turns ago, and "Sound" when the letter is
+ * the one said n turns ago: sometimes both, often neither. A round is 20 + n
+ * turns, with six matches of each kind. Score 80% or more and the next round
+ * goes one further back; under 50%, one closer.
+ */
+export const NBACK_LETTERS = ["C", "H", "K", "L", "Q", "R", "S", "T"] as const;
+/** The squares a light can be in: the grid's eight around the middle. */
+export const NBACK_POSITIONS = 8;
+export const NBACK_MATCHES = 6;
+export const NBACK_TURN_MS = 3000;
+
+export type NBackKind = "position" | "letter";
+
+export interface NBackTurn {
+  position: number;
+  letter: string;
+  /** Is it the same as n turns ago? */
+  match: Record<NBackKind, boolean>;
 }
 
-export interface Memory {
-  cards: MemoryCard[];
-  /** Pairs turned over so far. */
-  tries: number;
+export interface NBack {
+  n: number;
+  turns: NBackTurn[];
+  /** The turn showing now (-1 before the first). */
+  index: number;
+  /** What was pressed on each turn. */
+  pressed: Record<NBackKind, boolean>[];
   over: boolean;
 }
 
-/** The faces: one of each pair. */
-const FACES = ["🧠", "💨", "💪", "👑", "💗", "🔥", "⚙️", "🛡️"];
-
-export function createMemory(seed: number, pairs = 6): Memory {
+export function createNBack(seed: number, n: number): NBack {
   const random = randomFrom(seed);
-  const faces = FACES.slice(0, pairs).flatMap((f) => [f, f]);
-  for (let i = faces.length - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1));
-    [faces[i], faces[j]] = [faces[j], faces[i]];
+  const count = 20 + n;
+  // Which turns match, of those that have a turn n before them.
+  const matching = () => {
+    const pool = Array.from({ length: count - n }, (_, i) => i + n);
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    return new Set(pool.slice(0, NBACK_MATCHES));
+  };
+  const positions = matching();
+  const letters = matching();
+  const turns: NBackTurn[] = [];
+  for (let i = 0; i < count; i++) {
+    const back = turns[i - n];
+    let position = back && positions.has(i) ? back.position : Math.floor(random() * NBACK_POSITIONS);
+    while (back && !positions.has(i) && position === back.position) position = Math.floor(random() * NBACK_POSITIONS);
+    let letter: string = back && letters.has(i) ? back.letter : NBACK_LETTERS[Math.floor(random() * NBACK_LETTERS.length)];
+    while (back && !letters.has(i) && letter === back.letter) letter = NBACK_LETTERS[Math.floor(random() * NBACK_LETTERS.length)];
+    turns.push({ position, letter, match: { position: positions.has(i), letter: letters.has(i) } });
   }
-  return { cards: faces.map((face) => ({ face, open: false, matched: false })), tries: 0, over: false };
+  return { n, turns, index: -1, pressed: turns.map(() => ({ position: false, letter: false })), over: false };
 }
 
-/** Turn a card over. Two unmatched open cards are turned back when the next card is turned. */
-export function flip(game: Memory, index: number): Memory {
-  const card = game.cards[index];
-  if (!card || card.open || card.matched || game.over) return game;
-  let cards = game.cards.map((c) => (c.open && !c.matched && game.cards.filter((o) => o.open && !o.matched).length >= 2 ? { ...c, open: false } : c));
-  cards = cards.map((c, i) => (i === index ? { ...c, open: true } : c));
-  const open = cards.map((c, i) => ({ c, i })).filter(({ c }) => c.open && !c.matched);
-  let tries = game.tries;
-  if (open.length === 2) {
-    tries += 1;
-    if (open[0].c.face === open[1].c.face) cards = cards.map((c, i) => (i === open[0].i || i === open[1].i ? { ...c, matched: true } : c));
-  }
-  return { cards, tries, over: cards.every((c) => c.matched) };
+/** On to the next turn (the round is over after the last). */
+export function nextTurn(game: NBack): NBack {
+  if (game.over) return game;
+  const index = game.index + 1;
+  return { ...game, index: Math.min(index, game.turns.length - 1), over: index >= game.turns.length };
 }
 
-/** The score: 24 for a perfect game (every pair found first time), 2 fewer for each extra try, at least 2. */
-export function memoryScore(game: Memory): number {
-  const pairs = game.cards.length / 2;
-  return Math.max(2, 24 - (game.tries - pairs) * 2);
+/** Press a button for the turn showing now (once per turn). */
+export function press(game: NBack, kind: NBackKind): NBack {
+  if (game.over || game.index < 0 || game.pressed[game.index][kind]) return game;
+  return { ...game, pressed: game.pressed.map((p, i) => (i === game.index ? { ...p, [kind]: true } : p)) };
+}
+
+export interface NBackResult {
+  hits: Record<NBackKind, number>;
+  misses: number;
+  wrong: number;
+  /** Matches caught, out of matches caught, missed and wrong presses. */
+  percent: number;
+  /** For training: matches caught, less wrong presses, times n. */
+  score: number;
+  /** The level for the next round. */
+  next: number;
+}
+
+export function nbackResult(game: NBack): NBackResult {
+  const hits = { position: 0, letter: 0 };
+  let misses = 0;
+  let wrong = 0;
+  game.turns.forEach((t, i) => {
+    for (const kind of ["position", "letter"] as const) {
+      const pressed = game.pressed[i][kind];
+      if (t.match[kind] && pressed) hits[kind] += 1;
+      else if (t.match[kind]) misses += 1;
+      else if (pressed) wrong += 1;
+    }
+  });
+  const caught = hits.position + hits.letter;
+  const percent = caught + misses + wrong === 0 ? 0 : Math.round((100 * caught) / (caught + misses + wrong));
+  const next = percent >= 80 ? Math.min(9, game.n + 1) : percent < 50 ? Math.max(1, game.n - 1) : game.n;
+  return { hits, misses, wrong, percent, score: Math.max(0, caught - wrong) * game.n, next };
 }

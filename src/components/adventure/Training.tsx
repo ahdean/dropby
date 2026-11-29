@@ -1,27 +1,53 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Button, IconButton } from "@/components/ui/Button";
-import { SNAKE_SIZE, advance, createMemory, createSnake, flip, memoryScore, snakeDelay, turn, type Dir, type Memory, type Snake } from "@/lib/adventure/minigames";
+import {
+  NBACK_MATCHES,
+  NBACK_TURN_MS,
+  SNAKE_SIZE,
+  advance,
+  createNBack,
+  createSnake,
+  nbackResult,
+  nextTurn,
+  press,
+  snakeDelay,
+  turn,
+  type Dir,
+  type NBack,
+  type NBackKind,
+  type NBackTurn,
+  type Snake,
+} from "@/lib/adventure/minigames";
 import type { PlayerState } from "@/lib/adventure/state";
 
-type Game = "snake" | "memory";
+type Game = "snake" | "nback";
 
 /**
  * Training: games played alone that raise particular attributes. Pick one,
  * play, and the result is added to your hero (and the village's coins).
  */
-export function Training({ player, onResult, busy }: { player: PlayerState; onResult: (game: Game, score: number) => Promise<string | null>; busy: boolean }) {
+export function Training({
+  player,
+  onResult,
+  busy,
+}: {
+  player: PlayerState;
+  onResult: (game: Game, score: number, level?: number) => Promise<string | null>;
+  busy: boolean;
+}) {
   const [game, setGame] = useState<Game | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
-  const finish = async (which: Game, score: number) => {
-    const line = await onResult(which, score);
+  const finish = async (which: Game, score: number, level?: number) => {
+    const line = await onResult(which, score, level);
     setNote(line);
   };
 
   if (game === "snake") return <SnakeGame onDone={(score) => void finish("snake", score)} onBack={() => setGame(null)} note={note} busy={busy} />;
-  if (game === "memory") return <MemoryGame onDone={(score) => void finish("memory", score)} onBack={() => setGame(null)} note={note} busy={busy} />;
+  if (game === "nback")
+    return <NBackGame level={player.nback} onDone={(score, next) => void finish("nback", score, next)} onBack={() => setGame(null)} note={note} busy={busy} />;
 
   return (
     <div className="space-y-3">
@@ -37,11 +63,13 @@ export function Training({ player, onResult, busy }: { player: PlayerState; onRe
           </button>
         </li>
         <li>
-          <button type="button" className="slot flex w-full items-center gap-3 px-3 py-3 text-left hover:bg-panel-3" onClick={() => { setNote(null); setGame("memory"); }}>
-            <span className="text-[30px]" aria-hidden="true">🃏</span>
+          <button type="button" className="slot flex w-full items-center gap-3 px-3 py-3 text-left hover:bg-panel-3" onClick={() => { setNote(null); setGame("nback"); }}>
+            <span className="text-[30px]" aria-hidden="true">🎧</span>
             <span className="min-w-0 flex-1">
-              <span className="block text-ink">Memory</span>
-              <span className="block text-[16px] text-ink-dim">Trains 🧠 Clever and ⚙️ Inventive{player.best.memory ? ` · best ${player.best.memory}` : ""}</span>
+              <span className="block text-ink">Dual N-Back</span>
+              <span className="block text-[16px] text-ink-dim">
+                Trains 🧠 Clever and ⚙️ Inventive · {player.nback}-back{player.best.nback ? ` · best ${player.best.nback}` : ""}
+              </span>
             </span>
           </button>
         </li>
@@ -169,25 +197,116 @@ function SnakeGame({ onDone, onBack, note, busy }: { onDone: (score: number) => 
   );
 }
 
-// --- Memory -----------------------------------------------------------------
+// --- Dual N-Back --------------------------------------------------------------
 
-function MemoryGame({ onDone, onBack, note, busy }: { onDone: (score: number) => void; onBack: () => void; note: string | null; busy: boolean }) {
-  const [game, setGame] = useState<Memory | null>(null);
+/** The grid's squares for positions 0–7 (square 4 is the middle, where a letter shows when it isn't said). */
+const CELLS = [0, 1, 2, 3, 5, 6, 7, 8];
 
-  // Two cards that don't match turn back over after a moment.
+function NBackGame({
+  level,
+  onDone,
+  onBack,
+  note,
+  busy,
+}: {
+  level: number;
+  onDone: (score: number, next: number) => void;
+  onBack: () => void;
+  note: string | null;
+  busy: boolean;
+}) {
+  const [game, setGame] = useState<NBack | null>(null);
+  /** The turn whose square is lit (it goes out after a moment). */
+  const [litIndex, setLitIndex] = useState(-1);
+  const [canSpeak] = useState(() => typeof window !== "undefined" && "speechSynthesis" in window);
+  const [sound, setSound] = useState(canSpeak);
+  const turns = useRef<NBackTurn[]>([]);
+  const reported = useRef<NBack | null>(null);
+  const running = Boolean(game && !game.over);
+  const index = game?.index ?? -1;
+  const result = game?.over ? nbackResult(game) : null;
+  const turn = game && running && index >= 0 ? game.turns[index] : null;
+  const lit = turn && litIndex === index ? turn : null;
+
+  const say = useCallback(
+    (words: string, volume = 1) => {
+      if (!sound || !canSpeak) return;
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(words);
+        u.volume = volume;
+        window.speechSynthesis.speak(u);
+      } catch {
+        // No voice: the letters can be shown instead.
+      }
+    },
+    [sound, canSpeak],
+  );
+
+  // A new turn every three seconds: the square lights up and the letter is said.
   useEffect(() => {
-    if (!game) return;
-    const open = game.cards.filter((c) => c.open && !c.matched);
-    if (open.length < 2) return;
-    const id = window.setTimeout(() => setGame((g) => (g ? { ...g, cards: g.cards.map((c) => (c.matched ? c : { ...c, open: false })) } : g)), 800);
+    if (!running) return;
+    const id = window.setTimeout(
+      () => {
+        const next = index + 1;
+        setGame((g) => (g ? nextTurn(g) : g));
+        if (next < turns.current.length) {
+          setLitIndex(next);
+          say(turns.current[next].letter);
+        }
+      },
+      index < 0 ? 1200 : NBACK_TURN_MS,
+    );
     return () => window.clearTimeout(id);
-  }, [game]);
+  }, [running, index, say]);
 
-  const pick = (index: number) => {
-    if (!game) return;
-    const next = flip(game, index);
-    setGame(next);
-    if (next.over && !game.over) onDone(memoryScore(next));
+  // The square goes out after a moment.
+  useEffect(() => {
+    if (litIndex < 0) return;
+    const id = window.setTimeout(() => setLitIndex(-1), 700);
+    return () => window.clearTimeout(id);
+  }, [litIndex]);
+
+  // At the end of a round, its score is saved (once).
+  useEffect(() => {
+    if (!game?.over || reported.current === game) return;
+    reported.current = game;
+    const r = nbackResult(game);
+    onDone(r.score, r.next);
+  }, [game, onDone]);
+
+  const hit = useCallback((kind: NBackKind) => setGame((g) => (g ? press(g, kind) : g)), []);
+
+  // A for Position, L for Sound.
+  useEffect(() => {
+    if (!running) return;
+    const onKey = (event: KeyboardEvent) => {
+      const kind = event.key === "a" || event.key === "A" ? "position" : event.key === "l" || event.key === "L" ? "letter" : null;
+      if (!kind) return;
+      event.preventDefault();
+      hit(kind);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [running, hit]);
+
+  // No talking after leaving.
+  useEffect(() => () => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+  }, []);
+
+  const start = (n: number) => {
+    const g = createNBack(Math.floor(Math.random() * 1e9), n);
+    turns.current = g.turns;
+    say("Ready"); // also lets a phone speak the letters that follow
+    setLitIndex(-1);
+    setGame(g);
+  };
+
+  const n = result ? result.next : (game?.n ?? level);
+  const buttonTone = (kind: NBackKind) => {
+    if (!game || !turn || !game.pressed[index][kind]) return "tile-dark";
+    return turn.match[kind] ? "tile-join" : "tile-danger";
   };
 
   return (
@@ -196,42 +315,69 @@ function MemoryGame({ onDone, onBack, note, busy }: { onDone: (score: number) =>
         <Button size="sm" variant="dark" icon="left" onClick={onBack}>
           Training
         </Button>
-        <span className="ml-auto text-ink">Tries {game?.tries ?? 0}</span>
+        <span className="ml-auto text-ink">
+          {game?.n ?? level}-back{running && index >= 0 ? ` · turn ${index + 1} of ${game!.turns.length}` : ""}
+        </span>
       </div>
-      {!game ? (
-        <div className="slot px-3 py-6 text-center">
-          <p className="mb-3 text-ink-dim">Turn over two cards at a time to find the pairs. Fewer tries, better score.</p>
-          <Button variant="join" onClick={() => setGame(createMemory(Math.floor(Math.random() * 1e9)))}>
-            Start
-          </Button>
-        </div>
-      ) : (
-        <>
-          <ul className="mx-auto grid max-w-[420px] grid-cols-4 gap-2" aria-label="Cards">
-            {game.cards.map((c, i) => (
-              <li key={i}>
-                <button
-                  type="button"
-                  onClick={() => pick(i)}
-                  disabled={c.open || c.matched}
-                  aria-label={c.open || c.matched ? c.face : "Hidden card"}
-                  className={`tile flex aspect-square w-full items-center justify-center text-[30px] ${c.matched ? "tile-join" : c.open ? "" : "tile-dark"}`}
-                >
-                  {c.open || c.matched ? c.face : ""}
-                </button>
-              </li>
-            ))}
-          </ul>
-          {game.over && (
-            <div className="text-center">
-              <p className="font-display text-[12px] text-ink">Score {memoryScore(game)}</p>
+
+      {!running && (
+        <div className="slot space-y-3 px-3 py-4 text-center">
+          {result ? (
+            <>
+              <p className="font-display text-[12px] text-ink">
+                {result.percent}% · score {result.score}
+              </p>
+              <p className="text-ink-dim">
+                Squares {result.hits.position} of {NBACK_MATCHES} · {sound ? "Sounds" : "Letters"} {result.hits.letter} of {NBACK_MATCHES}
+                {result.wrong > 0 ? ` · ${result.wrong} wrong press${result.wrong === 1 ? "" : "es"}` : ""}
+              </p>
+              <p className="text-ink">
+                {result.next > game!.n ? `Well done! Next round: ${result.next}-back.` : result.next < game!.n ? `Next round: ${result.next}-back, one step easier.` : `Next round: ${result.next}-back again.`}
+              </p>
               <p className="text-ink-dim">{busy ? "Saving…" : (note ?? "")}</p>
-              <Button variant="join" className="mt-2" onClick={() => setGame(createMemory(Math.floor(Math.random() * 1e9)))}>
-                Play again
-              </Button>
-            </div>
+            </>
+          ) : (
+            <p className="text-ink-dim">
+              Every three seconds a square lights up and a letter is {sound ? "said" : "shown in the middle"}. Press <span className="text-ink">Position</span> when the
+              square is where it was {n} turn{n === 1 ? "" : "s"} before, and <span className="text-ink">{sound ? "Sound" : "Letter"}</span> when the letter is the one
+              from {n} turn{n === 1 ? "" : "s"} before. Sometimes both, often neither. About a minute.
+            </p>
           )}
-        </>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Button variant="join" onClick={() => start(n)}>
+              {result ? "Play again" : "Start"}
+            </Button>
+            {canSpeak && (
+              <Button variant="dark" size="sm" onClick={() => setSound((s) => !s)} aria-pressed={!sound}>
+                {sound ? "🔊 Letters said out loud" : "🔤 Letters shown"}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="mx-auto grid w-full max-w-[300px] grid-cols-3 gap-2" aria-hidden={!running}>
+        {Array.from({ length: 9 }, (_, cell) => (
+          <div
+            key={cell}
+            className={`flex aspect-square items-center justify-center border-2 border-black font-display text-[22px] ${
+              lit && CELLS[lit.position] === cell ? "bg-free" : cell === 4 ? "bg-panel" : "bg-panel-2"
+            }`}
+          >
+            {cell === 4 && lit && !sound ? lit.letter : ""}
+          </div>
+        ))}
+      </div>
+
+      {running && (
+        <div className="mx-auto grid max-w-[300px] grid-cols-2 gap-2">
+          <button type="button" className={`btn tile ${buttonTone("position")} py-4`} onClick={() => hit("position")}>
+            Position <span className="hidden text-ink-faint sm:inline">(A)</span>
+          </button>
+          <button type="button" className={`btn tile ${buttonTone("letter")} py-4`} onClick={() => hit("letter")}>
+            {sound ? "Sound" : "Letter"} <span className="hidden text-ink-faint sm:inline">(L)</span>
+          </button>
+        </div>
       )}
     </div>
   );

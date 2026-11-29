@@ -15,7 +15,7 @@ import { PixelIcon } from "@/components/ui/PixelIcon";
 import { bondOf } from "@/lib/adventure/bond";
 import { hero } from "@/lib/adventure/heroes";
 import type { Action } from "@/lib/adventure/state";
-import { RuleError } from "@/lib/adventure/state";
+import { RuleError, storyStatus } from "@/lib/adventure/state";
 import { partnerOf, stateOf, useAdventureActions, useAdventureLog, type AdventureRow } from "@/lib/data/adventures";
 import { useMe, useProfiles } from "@/lib/data/profiles";
 import { useSession } from "@/lib/data/session";
@@ -133,7 +133,7 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
     );
   }
 
-  const storyWaitsOnMe = Boolean(state.story.scene && theirHero && !state.story.answers[userId]);
+  const storyWaitsOnMe = storyStatus(state, userId).yourTurn;
 
   return (
     <Frame>
@@ -209,7 +209,7 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
             }}
           />
         )}
-        {tab === "training" && <Training player={mine} busy={busy} onResult={(game, score) => act({ type: "training", game, score })} />}
+        {tab === "training" && <Training player={mine} busy={busy} onResult={(game, score, level) => act({ type: "training", game, score, level })} />}
         {tab === "village" && <Village state={state} busy={busy} onBuild={(id, plot) => void act({ type: "build", building: id, plot })} />}
         {tab === "heroes" && (
           <div className="space-y-6">

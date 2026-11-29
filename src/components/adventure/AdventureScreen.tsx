@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { useFeedback } from "@/components/ui/Feedback";
 import { PixelIcon } from "@/components/ui/PixelIcon";
 import { hero } from "@/lib/adventure/heroes";
+import { storyStatus } from "@/lib/adventure/state";
 import { ADVENTURES_NOT_SET_UP, partnerOf, stateOf, useAdventureActions, useAdventures } from "@/lib/data/adventures";
 import { useMe, useProfiles } from "@/lib/data/profiles";
 import { useSession } from "@/lib/data/session";
@@ -78,8 +79,8 @@ export function AdventureScreen() {
         <div className="min-w-0">
           <h1 className="font-display text-[14px] text-ink">Adventures</h1>
           <p className="text-ink-dim">
-            Start an adventure with a friend. Each of you picks a hero; what happens comes from the two of you together. Play whenever you&apos;re
-            free: story choices, the arena, training and building your village.
+            Start an adventure with a friend: it begins straight away, and they&apos;re told. Each of you picks a hero; what happens comes from the
+            two of you together. Play whenever you&apos;re free: the story, the arena, training and building your village.
           </p>
         </div>
       </section>
@@ -120,7 +121,7 @@ export function AdventureScreen() {
                   const partner = partnerOf(a, userId);
                   const yours = s.players[userId];
                   const theirs = s.players[partner];
-                  const yourTurn = Boolean(s.story.scene && yours.hero && theirs.hero && !s.story.answers[userId]);
+                  const yourTurn = storyStatus(s, userId).yourTurn;
                   return (
                     <li key={a.id}>
                       <Link href={`/adventure?id=${a.id}`} className="slot flex items-center gap-3 px-3 py-2 hover:bg-panel-3">

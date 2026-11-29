@@ -11,7 +11,7 @@ import { changeAttributes, describeChange, flatAttributes, type AttributeChange,
 import { hero, heroAttributes, isHeroId, type HeroId } from "./heroes";
 import { gainXp, train } from "./progression";
 import { isSkillId, skill, whyNot, type SkillId, type SkillRanks } from "./skills";
-import { FIRST_SCENE, choiceOpen, outcomeFor, outcomeText, scene } from "./story";
+import { START, choiceOpen, choicesFor, isRoadId, outcomeFor, outcomeText, playsIn, scene, type RoadId, type Role, type StoryScene } from "./story";
 import { together } from "./bond";
 import { PLOTS, building, coinBoost, isBuildingId, trainingBoost, xpBoost, type BuildingId } from "./town";
 
@@ -24,20 +24,36 @@ export interface PlayerState {
   attributes: Attributes;
   /** Training progress toward the next point of each attribute (0–99). */
   training: Partial<Record<AttributeId, number>>;
-  best: { snake?: number; memory?: number; arena?: number };
+  best: { snake?: number; nback?: number; arena?: number };
+  /** The road the story has set this hero on (a playstyle), once it has. */
+  road: RoadId | null;
+  /** The level of Dual N-Back to play next (how many steps back). */
+  nback: number;
+}
+
+export interface StoryEntry {
+  scene: string;
+  /** Who played it: one player alone, or both. */
+  players: string[];
+  answers: Record<string, string>;
+  /** What happened. (For a scene played alone, in that player's words: {animal} and so on.) */
+  outcome: string;
 }
 
 export interface StoryState {
-  /** The scene both players are on, or null once the story so far is finished. */
-  scene: string | null;
-  /** This scene's answers so far, by player id. */
-  answers: Record<string, string>;
-  /** Scenes played: what each answered and what happened. */
-  history: { scene: string; answers: Record<string, string>; outcome: string }[];
+  /** Who started the adventure: they play the "first" part of the story, the other player the "second". */
+  first: string;
+  /** Where each player is in the story: a scene, or null at the end of the story so far. */
+  at: Record<string, string | null>;
+  /** Answers given in scenes for both, waiting for the other's: scene → player → answer. */
+  waiting: Record<string, Record<string, string>>;
+  history: StoryEntry[];
+  /** What the story remembers for later chapters (rook: "forgiven"). */
+  flags: Record<string, string>;
 }
 
 export interface AdventureState {
-  v: 1;
+  v: 2;
   players: Record<string, PlayerState>;
   story: StoryState;
   /** The village: what stands on each plot. */
@@ -50,21 +66,42 @@ export type Action =
   | { type: "choose-hero"; hero: HeroId }
   | { type: "learn-skill"; skill: SkillId }
   | { type: "story-answer"; scene: string; choice: string }
-  | { type: "training"; game: "snake" | "memory"; score: number }
+  | { type: "training"; game: "snake" | "nback"; score: number; /** Dual N-Back: the level to play next time. */ level?: number }
   | { type: "arena"; captures: number; place: number; stunnedPartner: number; helpedPartner: number }
   | { type: "build"; building: BuildingId; plot: number };
 
 export class RuleError extends Error {}
 
 function newPlayer(): PlayerState {
-  return { hero: null, level: 1, xp: 0, skillPoints: 1, skills: {}, attributes: flatAttributes(3), training: {}, best: {} };
+  return { hero: null, level: 1, xp: 0, skillPoints: 1, skills: {}, attributes: flatAttributes(3), training: {}, best: {}, road: null, nback: 2 };
+}
+
+/** The story at its start: whoever started the adventure (playerIds[0]) plays the first part. */
+function newStory(playerIds: [string, string]): StoryState {
+  return { first: playerIds[0], at: { [playerIds[0]]: START.first, [playerIds[1]]: START.second }, waiting: {}, history: [], flags: {} };
+}
+
+/** Which part of the story this player plays. */
+export function roleOf(state: AdventureState, player: string): Role {
+  return state.story.first === player ? "first" : "second";
+}
+
+/**
+ * Where a player is in the story: their scene (null at the end of the story
+ * so far), whether they've answered it and are waiting for the other player,
+ * and so whether it's their turn.
+ */
+export function storyStatus(state: AdventureState, player: string): { scene: StoryScene | null; answered: boolean; yourTurn: boolean } {
+  const current = scene(state.story.at[player]) ?? null;
+  const answered = Boolean(current && state.story.waiting[current.id]?.[player]);
+  return { scene: current, answered, yourTurn: Boolean(current && !answered && state.players[player]?.hero) };
 }
 
 export function initialState(playerIds: [string, string]): AdventureState {
   return {
-    v: 1,
+    v: 2,
     players: { [playerIds[0]]: newPlayer(), [playerIds[1]]: newPlayer() },
-    story: { scene: FIRST_SCENE, answers: {}, history: [] },
+    story: newStory(playerIds),
     town: Array.from({ length: PLOTS }, () => null),
     // Enough for a first building.
     coins: 25,
@@ -85,20 +122,31 @@ export function normalizeState(raw: unknown, playerIds: [string, string]): Adven
       skills: { ...(p.skills ?? {}) },
       training: { ...(p.training ?? {}) },
       best: { ...(p.best ?? {}) },
+      road: isRoadId(p.road) ? p.road : null,
+      nback: typeof p.nback === "number" && p.nback >= 1 && p.nback <= 9 ? Math.floor(p.nback) : 2,
     };
   }
   const town = Array.from({ length: PLOTS }, (_, i) => {
     const plot = Array.isArray(s.town) ? s.town[i] : null;
     return isBuildingId(plot) ? plot : null;
   });
+  // A story from before the parts (no "at"), or none: start it afresh.
+  const story = s.story as Partial<StoryState> | undefined;
+  const first = story?.first && playerIds.includes(story.first) ? story.first : playerIds[0];
+  const roleIn = (id: string): Role => (id === first ? "first" : "second");
   return {
-    v: 1,
+    v: 2,
     players,
-    story: {
-      scene: s.story && "scene" in s.story ? (s.story.scene ?? null) : base.story.scene,
-      answers: { ...(s.story?.answers ?? {}) },
-      history: Array.isArray(s.story?.history) ? s.story.history : [],
-    },
+    story:
+      story && story.at && typeof story.at === "object"
+        ? {
+            first,
+            at: Object.fromEntries(playerIds.map((id) => [id, id in story.at! ? (story.at![id] ?? null) : START[roleIn(id)]])),
+            waiting: { ...(story.waiting ?? {}) },
+            history: Array.isArray(story.history) ? story.history : [],
+            flags: { ...(story.flags ?? {}) },
+          }
+        : base.story,
     town,
     coins: typeof s.coins === "number" && Number.isFinite(s.coins) ? Math.max(0, Math.floor(s.coins)) : base.coins,
   };
@@ -147,22 +195,43 @@ export function applyAction(state: AdventureState, me: string, partner: string, 
     }
 
     case "story-answer": {
-      if (!self.hero || !other.hero) throw new RuleError("Both heroes need choosing before the story starts.");
-      const current = scene(s.story.scene);
-      if (!current || current.id !== action.scene) throw new RuleError("The story has moved on.");
-      const choice = current.choices.find((c) => c.id === action.choice);
+      if (!self.hero) throw new RuleError("Choose your hero first.");
+      const role = roleOf(s, me);
+      const current = scene(s.story.at[me]);
+      if (!current || current.id !== action.scene || !playsIn(current, role)) throw new RuleError("The story has moved on.");
+      const choice = choicesFor(current, role).find((c) => c.id === action.choice);
       if (!choice) throw new RuleError("No such answer.");
       if (!choiceOpen(choice, together(self.attributes, other.attributes))) throw new RuleError("The two of you aren't strong enough together for that yet.");
-      s.story.answers = { ...s.story.answers, [me]: choice.id };
-      const partnerAnswer = s.story.answers[partner];
-      if (!partnerAnswer) return { state: s, summary: `{me} answered "${current.title}". Your turn!` };
+
+      // A scene played alone: it changes your hero, and you move straight on.
+      if (current.who !== "both") {
+        const changed: PlayerState = { ...self, attributes: changeAttributes(self.attributes, choice.effects), road: choice.road ?? self.road };
+        const gained = withXp(changed, current.xp ?? 10, s.town);
+        s.players[me] = gained.player;
+        s.story.at = { ...s.story.at, [me]: choice.next !== undefined ? choice.next : (current.next ?? null) };
+        s.story.history = [...s.story.history, { scene: current.id, players: [me], answers: { [me]: choice.id }, outcome: choice.result ?? "" }];
+        return { state: s, summary: `{me} chose "${choice.label}" in "${current.title}"${gained.note}.` };
+      }
+
+      // A scene for both: the story waits here until both have answered.
+      const answers = { ...(s.story.waiting[current.id] ?? {}), [me]: choice.id };
+      const partnerAnswer = answers[partner];
+      if (!partnerAnswer) {
+        s.story.waiting = { ...s.story.waiting, [current.id]: answers };
+        const there = s.story.at[partner] === current.id;
+        return { state: s, summary: there ? `{me} answered "${current.title}". Your turn!` : `{me} reached "${current.title}" and is waiting for you there.` };
+      }
 
       // Both have answered: what happens depends on the two answers together.
+      const partnerChoice = choicesFor(current, roleOf(s, partner)).find((c) => c.id === partnerAnswer);
       const outcome = outcomeFor(current, choice.id, partnerAnswer);
-      const words = outcomeText(current, outcome, choice.id, partnerAnswer);
-      const partnerChoice = current.choices.find((c) => c.id === partnerAnswer);
-      let mine = { ...self, attributes: changeAttributes(changeAttributes(self.attributes, choice.effects), outcome.both) };
-      let theirs = { ...other, attributes: changeAttributes(changeAttributes(other.attributes, partnerChoice?.effects), outcome.both) };
+      const words = outcomeText(outcome, choice.label, partnerChoice?.label ?? partnerAnswer);
+      let mine: PlayerState = { ...self, attributes: changeAttributes(changeAttributes(self.attributes, choice.effects), outcome.both), road: choice.road ?? self.road };
+      let theirs: PlayerState = {
+        ...other,
+        attributes: changeAttributes(changeAttributes(other.attributes, partnerChoice?.effects), outcome.both),
+        road: partnerChoice?.road ?? other.road,
+      };
       if (outcome.xp) {
         mine = withXp(mine, outcome.xp, s.town).player;
         theirs = withXp(theirs, outcome.xp, s.town).player;
@@ -170,7 +239,15 @@ export function applyAction(state: AdventureState, me: string, partner: string, 
       s.players[me] = mine;
       s.players[partner] = theirs;
       s.coins += Math.round((outcome.coins ?? 0) * coinBoost(s.town));
-      s.story = { scene: outcome.next, answers: {}, history: [...s.story.history, { scene: current.id, answers: { [me]: choice.id, [partner]: partnerAnswer }, outcome: words }] };
+      const waiting = { ...s.story.waiting };
+      delete waiting[current.id];
+      s.story = {
+        ...s.story,
+        at: { ...s.story.at, [me]: outcome.next, [partner]: outcome.next },
+        waiting,
+        history: [...s.story.history, { scene: current.id, players: [me, partner], answers: { [me]: choice.id, [partner]: partnerAnswer }, outcome: words }],
+        flags: { ...s.story.flags, ...(outcome.flags ?? {}) },
+      };
       return { state: s, summary: `"${current.title}": ${words}` };
     }
 
@@ -182,10 +259,11 @@ export function applyAction(state: AdventureState, me: string, partner: string, 
       const trained = trainWithTown(self, points, s.town);
       const xp = withXp(trained.hero, 10 + score * 2, s.town);
       const best = Math.max(self.best[action.game] ?? 0, score);
-      s.players[me] = { ...xp.player, best: { ...self.best, [action.game]: best } };
+      const nback = action.game === "nback" && typeof action.level === "number" ? Math.max(1, Math.min(9, Math.floor(action.level))) : self.nback;
+      s.players[me] = { ...xp.player, best: { ...self.best, [action.game]: best }, nback };
       s.coins += Math.round(Math.floor(score / 3) * coinBoost(s.town));
       const raised = trained.raised.length ? `: ${describeChange(Object.fromEntries(trained.raised.map((id) => [id, 1])) as AttributeChange)}` : "";
-      const game = action.game === "snake" ? "Snake" : "Memory";
+      const game = action.game === "snake" ? "Snake" : "Dual N-Back";
       return { state: s, summary: `{me} trained at ${game} (score ${score})${xp.note}${raised}.` };
     }
 
