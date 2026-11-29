@@ -45,9 +45,10 @@ export function inviteMessage(opts: {
 }
 
 /**
- * A link that opens the phone's messaging app with the text filled in and the
- * recipient left blank. The `?&body=` form is understood by both iOS and Android.
+ * A link that opens the phone's messaging app with the text filled in, to
+ * `to` (a phone number) or a recipient left blank. The `?&body=` form is
+ * understood by both iOS and Android.
  */
-export function smsHref(message: string): string {
-  return `sms:?&body=${encodeURIComponent(message)}`;
+export function smsHref(message: string, to?: string): string {
+  return `sms:${to ?? ""}?&body=${encodeURIComponent(message)}`;
 }

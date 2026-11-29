@@ -87,6 +87,8 @@ function render(n: NotificationRow, zone: string): Rendered {
       };
     case "connected":
       return { icon: "users", tone: "text-free", text: `${who} connected with you`, href: "/connections" };
+    case "connection_request":
+      return { icon: "users", tone: "text-locked", text: `${who} wants to connect`, detail: "Accept or decline in Connections.", href: "/connections#requests" };
     case "group_added":
       return { icon: "users", tone: "text-free", text: `${who} added you to ${n.data.group_name ?? "a group"}`, href: "/connections#groups" };
     case "invite_accepted":

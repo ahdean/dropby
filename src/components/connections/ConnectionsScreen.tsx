@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { AdventureButton } from "@/components/adventure/AdventureButton";
 import { InviteDialog } from "@/components/calendar/InviteDialog";
 import { useMessaging } from "@/components/messages/Messaging";
-import { Avatar, AvatarStack } from "@/components/ui/Avatar";
+import { AvatarStack } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { useFeedback } from "@/components/ui/Feedback";
 import { PixelIcon } from "@/components/ui/PixelIcon";
@@ -13,35 +13,9 @@ import { useProfiles } from "@/lib/data/profiles";
 import { useSession } from "@/lib/data/session";
 import { useBlocked, useConnections, useGroups, useMutuals, useSocialActions } from "@/lib/data/social";
 import type { Group, Profile } from "@/lib/types";
+import { ConnectionRequests, FindPeople } from "./FindPeople";
 import { GroupDialog } from "./GroupDialog";
-
-function Section({ id, title, count, action, children }: { id: string; title: string; count?: number; action?: ReactNode; children: ReactNode }) {
-  return (
-    <section id={id} aria-labelledby={`${id}-heading`} className="panel scroll-mt-20">
-      <div className="flex items-center justify-between gap-3 border-b-2 border-black bg-panel-2 px-4 py-2">
-        <h2 id={`${id}-heading`} className="text-[11px] text-ink">
-          {title}
-          {count !== undefined && <span className="text-ink-faint"> ({count})</span>}
-        </h2>
-        {action}
-      </div>
-      <div className="p-4">{children}</div>
-    </section>
-  );
-}
-
-function PersonRow({ person, detail, children }: { person: Profile; detail?: string; children: ReactNode }) {
-  return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2">
-      <Avatar person={person} size={36} />
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-ink">{person.name}</div>
-        {detail && <div className="truncate text-[17px] text-ink-faint">{detail}</div>}
-      </div>
-      <div className="flex shrink-0 gap-2">{children}</div>
-    </li>
-  );
-}
+import { PersonRow, Section } from "./parts";
 
 /**
  * Connections, mutuals, groups and blocked people.
@@ -62,6 +36,8 @@ export function ConnectionsScreen() {
   const { toast, toastError, confirm } = useFeedback();
 
   const [inviteOpen, setInviteOpen] = useState(false);
+  /** A number to send the invite to (from "Find people"). */
+  const [inviteTo, setInviteTo] = useState<string | undefined>(undefined);
   const [groupDialog, setGroupDialog] = useState<{ group: Group | null } | null>(null);
 
   const connections = useMemo(
@@ -136,6 +112,13 @@ export function ConnectionsScreen() {
         </Button>
       </div>
       <h1 className="text-[15px] text-ink">Connections</h1>
+      <ConnectionRequests />
+      <FindPeople
+        onInvite={(phone) => {
+          setInviteTo(phone);
+          setInviteOpen(true);
+        }}
+      />
       <AdventureButton />
 
       <Section id="connections" title="Connections" count={connections.length}>
@@ -253,7 +236,7 @@ export function ConnectionsScreen() {
         </Section>
       )}
 
-      <InviteDialog open={inviteOpen} onClose={() => setInviteOpen(false)} block={null} />
+      <InviteDialog open={inviteOpen} onClose={() => { setInviteOpen(false); setInviteTo(undefined); }} block={null} to={inviteTo} />
       <GroupDialog
         open={groupDialog !== null}
         group={groupDialog?.group ?? null}

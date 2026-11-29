@@ -10,7 +10,9 @@ import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { errorMessage, useFeedback } from "@/components/ui/Feedback";
 import { PixelIcon } from "@/components/ui/PixelIcon";
+import { Switch } from "@/components/ui/Switch";
 import { ZonePicker } from "@/components/ui/ZonePicker";
+import { useFindable } from "@/lib/data/find-people";
 import { useMe, useRemoveAvatar, useUpdateProfile, useUploadAvatar } from "@/lib/data/profiles";
 import { signOut, useSession } from "@/lib/data/session";
 import { formatUsPhone } from "@/lib/phone";
@@ -31,6 +33,7 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 export function ProfileScreen() {
   const { phone } = useSession();
   const { me } = useMe();
+  const { findable, setFindable } = useFindable();
   const { toast, toastError, confirm } = useFeedback();
   const updateProfile = useUpdateProfile();
   const uploadAvatar = useUploadAvatar();
@@ -140,6 +143,14 @@ export function ProfileScreen() {
             This is how you sign in. If your session ever ends, enter this number again and everything is restored.
           </p>
         </div>
+        {findable !== null && (
+          <Switch
+            checked={findable}
+            onChange={(on) => void setFindable(on).catch(toastError)}
+            label="Let people who have my number find me"
+            hint="On Connections, friends can look up your number (or their contacts) and ask to connect. Off: you can still invite people and be invited."
+          />
+        )}
         <div className="divider" />
         <form onSubmit={savePassword} className="space-y-3">
           <p className="text-ink-dim">

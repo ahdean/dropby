@@ -25,6 +25,10 @@ export const keys = {
   connections: ["connections"] as const,
   groups: ["groups"] as const,
   mutuals: ["mutuals"] as const,
+  /** Requests to connect, to and from the viewer. */
+  connectionRequests: ["connection-requests"] as const,
+  /** Whether the viewer can be found by phone number. */
+  findable: ["findable"] as const,
   blocked: ["blocked"] as const,
   notifications: ["notifications"] as const,
   /** Everything to do with private messages (prefix). */

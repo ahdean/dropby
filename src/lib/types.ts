@@ -116,7 +116,8 @@ export type NotificationType =
   | "dm"
   | "block_dm"
   | "idea_vote"
-  | "adventure";
+  | "adventure"
+  | "connection_request";
 
 export interface NotificationRow {
   id: string;

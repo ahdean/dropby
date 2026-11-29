@@ -21,7 +21,8 @@ import { useZone } from "@/lib/zone";
  *
  * Makes a fresh, unguessable link and a ready-to-send text. The message is
  * handed to the phone's own messaging app; wheet never sends texts itself.
- * `block = null` invites someone to simply connect.
+ * `block = null` invites someone to simply connect. `to` (a phone number)
+ * fills in who the text goes to.
  */
 export function InviteDialog({
   open,
@@ -31,6 +32,7 @@ export function InviteDialog({
   onClose: () => void;
   block: CalendarBlock | null;
   occurrence?: number;
+  to?: string;
 }) {
   // Mounted fresh each time, so every opening makes exactly one new link.
   return open ? <InviteDialogOpen {...rest} /> : null;
@@ -40,10 +42,12 @@ function InviteDialogOpen({
   onClose,
   block,
   occurrence = 0,
+  to,
 }: {
   onClose: () => void;
   block: CalendarBlock | null;
   occurrence?: number;
+  to?: string;
 }) {
   const { me } = useMe();
   const { toast, toastError } = useFeedback();
@@ -124,7 +128,7 @@ function InviteDialogOpen({
               <textarea id="invite-message" className="field !text-[19px]" rows={4} readOnly value={message} onFocus={(e) => e.target.select()} />
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              <a href={smsHref(message)} className="btn tile tile-join" data-testid="invite-sms">
+              <a href={smsHref(message, to)} className="btn tile tile-join" data-testid="invite-sms">
                 Open Messages
               </a>
               {canShare && (

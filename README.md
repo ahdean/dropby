@@ -182,6 +182,7 @@ Files are numbered by date; run any you haven't run yet, oldest first. Running a
 | `20261129000100_service_usage.sql` | A monthly cap on Google place searches (900 unless set), so there's no surprise bill |
 | `20261130000100_adventures.sql` | Adventures: a game for two friends, its "What's happened" log and notifications |
 | `20261201000100_adventures_start_right_away.sql` | Adventures start straight away, without the friend saying yes first (run after the one above) |
+| `20261202000100_find_people.sql` | Finding people already on wheet by phone number or from your contacts, and requests to connect |
 
 (Developers: `npm run db:push` applies whatever is pending.)
 
@@ -351,6 +352,15 @@ Phone number plus a texted one-time code (Supabase Auth). The session is kept in
 
 Inviting someone who isn't on wheet creates an unguessable link and a ready-written text, and hands it to the phone's own messaging app. wheet's servers never send texts on a user's behalf. The link shows a small public preview (no address, no guest list); signing up from it connects the newcomer to the sharer. Links last 30 days and can be switched off.
 
+### Finding people
+
+Connections → **Find people on wheet** (`src/components/connections/FindPeople.tsx`, `src/lib/contacts.ts`, `src/lib/data/find-people.ts`):
+
+- **By number.** Type a phone number: as soon as it's a whole number, it's looked up. Someone on wheet shows with **Connect**; nobody, with **Invite them by text** (the invite text, addressed to that number).
+- **From your contacts.** On Android (Chrome), **Choose from your contacts** opens the phone's contact picker. Everywhere else, **Check your contacts (file)** reads a contacts file (.vcf: iCloud.com → Contacts → Export vCard, the Mac's Contacts app, or Google Contacts → Export). The page lists who's on wheet (with their name in your contacts), with **Connect** for each or **Connect with all**, and how many aren't on wheet yet. Browsers on iPhone can't open the address book directly, hence the file.
+- **Requests.** Finding someone doesn't connect you: **Connect** sends a request, they're told ("Alex wants to connect"), and **Requests** at the top of Connections has **Accept** / **Decline** (and **Cancel** for ones you sent). If you both asked, you're connected at once. Declining is quiet: the sender still sees it waiting, and asking again doesn't notify again.
+- **Privacy.** Only exact, whole numbers are looked up (no searching by name or part of a number), the numbers aren't stored, and each person can look up at most 3,000 numbers a day (500 at a time). Profile → **Let people who have my number find me** switches being found off. Blocked people never find each other, and a request to someone who blocked you looks sent but goes nowhere.
+
 ### Small conveniences
 
 - **Saved places.** Keep a private list of nicknamed places ("Home" → the full address) on the profile page or from the event editor ("Manage saved places"). When hosting, click into the empty "Where" box: your saved places (by nickname) and places from your past events drop down; typing narrows them, and tapping one fills in "Where". Guests see the address, never your nickname. **Save this place** appears under the box when what's there isn't saved yet.
@@ -447,6 +457,7 @@ supabase/migrations/     The database: tables, security rules, triggers. START H
   2026111500…, 2026112600…   saved places; event pictures and hidden places
   2026112800…_activities.sql activities, place types, ideas on Free time, "I'm up for it"
   2026113000…_adventures.sql adventures for two: the game, its log, notifications (2026120100…: they start straight away)
+  2026120200…_find_people.sql finding people by phone number, requests to connect
 
 src/lib/                 Logic with no screens in it (all unit-tested)
   constants.ts             product settings: hours shown, snap, weeks ahead …
@@ -455,6 +466,7 @@ src/lib/                 Logic with no screens in it (all unit-tested)
   calendar/intervals.ts    overlap, snapping, drag maths, stacking
   calendar/model.ts        rows → what the calendar draws
   audience.ts              the "Shared with" list: everyone, groups, people
+  contacts.ts              phone numbers from a contacts file (.vcf) or the phone's contact picker
   activities.ts            place types, the idea library, ideas on Free time, suggestions
   adventure/               the adventure game's rules: attributes, heroes, skills, levels, bond, story,
                            village, the moves (state.ts), the arena engine, snake and memory
@@ -471,7 +483,7 @@ src/components/
   activities/              activities manager, idea picker, ideas on Free time, the Ideas browser
   adventure/               the Adventures page: list, hero picker and art, story, arena, training, village, skill tree
   event/Chat.tsx           a block's chat (comments and private messages), shown in the editor and in calendar/EventPeek.tsx
-  connections/, profile/   those pages
+  connections/, profile/   those pages (connections/FindPeople.tsx: find people and requests)
   shell/                   header, notifications, help, first-run welcome
   ui/                      buttons, dialogs, avatars, pixel icons
   mara/                    the Mara design's pixel art, the mara-and-alpaca scene, the mara icons and the curious peeking mara
