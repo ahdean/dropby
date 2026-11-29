@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ClipboardEvent } from "react";
+import { useEffect, useRef, useState, type ClipboardEvent, type FocusEvent, type KeyboardEvent } from "react";
 import { lookUpMapsPlace } from "@/app/(app)/maps-actions";
 import { PixelIcon } from "@/components/ui/PixelIcon";
 import {
@@ -36,6 +36,8 @@ export function LocationField({
   required = false,
   autoFocus = false,
   mapsSteps = false,
+  suggestions = [],
+  onManage,
 }: {
   id: string;
   value: string;
@@ -51,11 +53,21 @@ export function LocationField({
    * button that reads the copied link, instead of the Maps button beside it.
    */
   mapsSteps?: boolean;
+  /**
+   * Places to offer in a list under the box: all of them when you click into
+   * the empty box, the ones that match as you type. Picking one fills the box.
+   */
+  suggestions?: { key: string; label: string; detail?: string; value: string; saved?: boolean }[];
+  /** A "Manage saved places" link at the bottom of that list. */
+  onManage?: () => void;
 }) {
   const { label, link } = splitLocation(value);
   const [lookingUp, setLookingUp] = useState(false);
   /** A word about the last "Paste it here" that did not work. */
   const [note, setNote] = useState<string | null>(null);
+  /** The list of places under the box is open (the box, or something in the list, has focus). */
+  const [listOpen, setListOpen] = useState(false);
+  const wrapper = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   // The latest text, for a name that arrives after a lookup.
   const latest = useRef(value);
@@ -145,6 +157,32 @@ export function LocationField({
     pin(pasted.link, /\n/.test(text.trim()) ? shortPlaceName(pasted.words) : pasted.words);
   };
 
+  // The places to offer: every one while the box is empty, otherwise those whose words match what is typed.
+  const typed = label.trim().toLowerCase();
+  const matches = link
+    ? []
+    : suggestions.filter(
+        (s) => typed === "" || ((s.label.toLowerCase().includes(typed) || (s.detail ?? "").toLowerCase().includes(typed)) && s.label.toLowerCase() !== typed),
+      );
+  const showList = listOpen && (matches.length > 0 || (typed === "" && !link && Boolean(onManage)));
+
+  const pickSuggestion = (value: string) => {
+    onChange(value);
+    setListOpen(false);
+    flash();
+  };
+  // Keep the list while focus moves between the box and the list; close it when focus leaves both.
+  const onBlurWithin = (event: FocusEvent<HTMLDivElement>) => {
+    if (!wrapper.current?.contains(event.relatedTarget as Node | null)) setListOpen(false);
+  };
+  const onKeyDownWithin = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape" && listOpen) {
+      event.preventDefault();
+      event.stopPropagation(); // close the list, not the window around it
+      setListOpen(false);
+    }
+  };
+
   return (
     <div>
       {mapsSteps && !link && (
@@ -163,7 +201,7 @@ export function LocationField({
           </li>
         </ol>
       )}
-      <div className="flex items-stretch gap-2">
+      <div ref={wrapper} className="relative flex items-stretch gap-2" onBlur={onBlurWithin} onKeyDown={onKeyDownWithin}>
         <input
           ref={input}
           id={id}
@@ -175,7 +213,12 @@ export function LocationField({
           required={required}
           autoFocus={autoFocus}
           onPaste={onPaste}
-          onChange={(e) => onType(e.target.value)}
+          onChange={(e) => {
+            onType(e.target.value);
+            setListOpen(true);
+          }}
+          onFocus={() => setListOpen(true)}
+          onClick={() => setListOpen(true)}
         />
         {!link && !mapsSteps && (
           // Opens Google Maps (the app, on a phone that has it): searching for what is typed, or to find a place.
@@ -189,6 +232,47 @@ export function LocationField({
             <PixelIcon name="pin" size={13} />
             Maps
           </a>
+        )}
+        {showList && (
+          <ul
+            className="absolute inset-x-0 top-full z-20 mt-1 max-h-64 overflow-y-auto border-2 border-black bg-panel shadow-lg"
+            role="listbox"
+            aria-label="Places"
+          >
+            {matches.map((s) => (
+              <li key={s.key}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={false}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => pickSuggestion(s.value)}
+                  className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-panel-3 focus:bg-panel-3"
+                >
+                  <PixelIcon name={s.saved ? "pin" : "clock"} size={12} className={`shrink-0 ${s.saved ? "text-join" : "text-ink-faint"}`} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-ink">{s.label}</span>
+                    {s.detail && <span className="block truncate text-[15px] text-ink-faint">{s.detail}</span>}
+                  </span>
+                </button>
+              </li>
+            ))}
+            {onManage && typed === "" && (
+              <li className="border-t-2 border-black">
+                <button
+                  type="button"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    setListOpen(false);
+                    onManage();
+                  }}
+                  className="w-full px-3 py-2 text-left text-[16px] text-ink-dim hover:bg-panel-3"
+                >
+                  {matches.length === 0 ? "No saved places yet. Manage saved places" : "Manage saved places"}
+                </button>
+              </li>
+            )}
+          </ul>
         )}
       </div>
 

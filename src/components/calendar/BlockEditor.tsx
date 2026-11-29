@@ -8,11 +8,12 @@ import { Dialog } from "@/components/ui/Dialog";
 import { EventIcon } from "@/components/ui/EventIcon";
 import { useFeedback } from "@/components/ui/Feedback";
 import { PixelIcon } from "@/components/ui/PixelIcon";
-import { Segmented, Switch } from "@/components/ui/Switch";
-import { joinLocation, locationLabel, splitLocation } from "@/lib/maps";
+import { Segmented } from "@/components/ui/Switch";
+import { EmojiPicker } from "@/components/ui/EmojiPicker";
+import { locationLabel, splitLocation } from "@/lib/maps";
 import { describeConflict, expandBlocks, findConflict } from "@/lib/calendar/model";
 import { MIN_BLOCK_MINUTES, SNAP_MINUTES } from "@/lib/constants";
-import { DOOR_ICON, defaultTitleFor, isAutomaticTitle } from "@/lib/event-icon";
+import { DOOR_ICON, MAX_ICONS, defaultTitleFor, isAutomaticTitle, joinIcons, splitIcons, toggleIcon } from "@/lib/event-icon";
 import { PlacesDialog } from "@/components/places/PlacesManager";
 import { PlaceFinder } from "@/components/places/PlaceFinder";
 import { locationForPlace } from "@/lib/places-search";
@@ -43,7 +44,7 @@ import { addDays, formatDayKey, formatMinutes, minutesFromDay, utcToZoned, zoned
 import type { BlockDraft, BlockType, CalendarBlock, Group, Profile } from "@/lib/types";
 import { EVERYONE } from "@/lib/audience";
 import { AudiencePicker, type AudienceValue } from "./AudiencePicker";
-import { PictureField } from "./PictureField";
+import { PictureButton } from "./PictureField";
 import { ChatBox, ChatList, EVERYONE as CHAT_EVERYONE, useBlockChat, type ChatTarget } from "@/components/event/Chat";
 import { AvatarStack } from "@/components/ui/Avatar";
 import type { DayRange } from "./useBlockGestures";
@@ -201,6 +202,7 @@ function EditorDialog({
   const [activitiesOpen, setActivitiesOpen] = useState(false);
   const [planPickerOpen, setPlanPickerOpen] = useState(false);
   const [finderOpen, setFinderOpen] = useState(false);
+  const [iconsOpen, setIconsOpen] = useState(false);
   const { toast, toastError, choose } = useFeedback();
   const ids = useId();
 
@@ -210,14 +212,6 @@ function EditorDialog({
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
 
-  /**
-   * A saved place: its address (and map pin, if it has one) goes into "Where".
-   * A place saved as only a map pin has no words to show, so its name does.
-   */
-  const choosePlace = (place: { name: string; address: string }) => {
-    const { label, link } = splitLocation(place.address);
-    set("location", label ? place.address : joinLocation(place.name, link));
-  };
   /** Is this saved place the one in "Where" (same words, or the same pin)? */
   const isChosen = (place: { address: string }) => {
     const chosen = splitLocation(form.location);
@@ -280,6 +274,20 @@ function EditorDialog({
   // With an idea from the list as the plan, saved places of the sort it usually happens in come first (Brunch: restaurants, cafés).
   const planKinds = libraryIdeaNamed(form.title)?.kinds ?? [];
   const orderedPlaces = planKinds.length > 0 ? (({ suited, others }) => [...suited, ...others])(placesFor(planKinds, savedPlaces)) : savedPlaces;
+
+  // The event's icons (the first is the main one) and how many more fit.
+  const icons = splitIcons(form.emoji || DOOR_ICON);
+  const freeIconSlots = Math.max(0, MAX_ICONS - icons.length);
+  // For the Where box: your saved places (by nickname), then places from your past events.
+  const placeSuggestions = [
+    ...orderedPlaces.map((place) => {
+      const words = locationLabel(place.address);
+      return { key: `saved:${place.id}`, label: place.name, detail: words && words !== place.name ? words : undefined, value: placeForEvent(place), saved: true };
+    }),
+    ...places
+      .filter((used) => !savedPlaces.some((saved) => sameText(saved.address, used)))
+      .map((used) => ({ key: `used:${used}`, label: locationLabel(used), value: used })),
+  ];
 
   /** Free time → an event, with one of its ideas as the plan. */
   const makePlan = (idea: BlockIdea) =>
@@ -526,16 +534,66 @@ function EditorDialog({
           </p>
         </div>
 
-        {/* second: what it's called */}
+        {/* second: what it's called (an event: its icons, title and picture on one line) */}
         {isJoin ? (
           <div>
             <label htmlFor={`${ids}-title`} className="label">Title</label>
             <div className="flex items-stretch gap-2">
-              {/* the event's icon, as friends will see it (it comes from the activity, further down) */}
-              <span className="tile flex w-12 shrink-0 items-center justify-center" title="The icon comes from the activity you pick">
-                <EventIcon value={form.emoji || DOOR_ICON} size={22} max={2} />
+              {/* the main icon, as friends will see it: tap to change the icons */}
+              <button
+                type="button"
+                className="tile flex w-12 shrink-0 items-center justify-center"
+                onClick={() => setIconsOpen(true)}
+                aria-label="Change the icons"
+                title="Change the icons"
+              >
+                <EventIcon value={icons[0] ?? DOOR_ICON} size={22} max={1} />
+              </button>
+              <span className="relative flex min-w-0 flex-1">
+                <input
+                  id={`${ids}-title`}
+                  className="field min-w-0 flex-1"
+                  style={{ paddingRight: `${0.7 + (icons.length - 1 + freeIconSlots) * 1.7}rem` }}
+                  value={form.title}
+                  maxLength={80}
+                  placeholder="wheet"
+                  onChange={(e) => set("title", e.target.value)}
+                />
+                {/* at the end of the title: any more icons (tap one to take it off), then faint + to add more */}
+                <span className="absolute inset-y-0 right-2 flex items-center gap-1">
+                  {icons.slice(1).map((icon, index) => (
+                    <button
+                      key={`${icon}-${index}`}
+                      type="button"
+                      onClick={() => set("emoji", joinIcons(toggleIcon(icons, icon)))}
+                      aria-label="Take this icon off"
+                      title="Tap to take this icon off"
+                      className="flex h-6 w-6 items-center justify-center"
+                    >
+                      <EventIcon value={icon} size={17} max={1} />
+                    </button>
+                  ))}
+                  {Array.from({ length: freeIconSlots }, (_, index) => (
+                    <button
+                      key={index}
+                      type="button"
+                      onClick={() => setIconsOpen(true)}
+                      aria-label="Add an icon"
+                      title="Add an icon"
+                      className="flex h-6 w-6 items-center justify-center border-2 border-dashed border-current text-ink-faint opacity-50 hover:opacity-100"
+                    >
+                      <PixelIcon name="plus" size={9} />
+                    </button>
+                  ))}
+                </span>
               </span>
-              <input id={`${ids}-title`} className="field min-w-0 flex-1" value={form.title} maxLength={80} placeholder="wheet" onChange={(e) => set("title", e.target.value)} />
+              <PictureButton
+                id={`${ids}-picture`}
+                path={form.picturePath}
+                file={form.pictureFile}
+                onPick={(file) => setForm((f) => ({ ...f, pictureFile: file }))}
+                onRemove={() => setForm((f) => ({ ...f, pictureFile: null, picturePath: null }))}
+              />
             </div>
           </div>
         ) : (
@@ -545,22 +603,37 @@ function EditorDialog({
           </div>
         )}
 
-        {/* when: the day, from, to and "Weekly" on one line (on a phone: the day and Weekly, then the times) */}
+        {/* when: the day (with its weekday), from and to, on one line where there's room */}
         <fieldset>
           <legend className="label">When</legend>
           <div className="flex flex-wrap items-center gap-2">
-            <label htmlFor={`${ids}-day`} className="sr-only">Date</label>
-            <input
-              id={`${ids}-day`}
-              type="date"
-              className="field order-1 w-auto min-w-0 flex-1 !text-[20px] sm:w-[9.75rem] sm:flex-none"
-              value={form.dayKey}
-              min={minDay}
-              max={maxDay}
-              required
-              onChange={(e) => e.target.value && set("dayKey", e.target.value)}
-            />
-            <span className="order-3 flex min-w-0 basis-full items-center gap-1 sm:order-2 sm:basis-auto">
+            {/* The weekday and date show here; the real control is a date field laid over them. */}
+            <span className="relative min-w-0 flex-[1_1_9rem] sm:flex-none">
+              <span className="field pointer-events-none flex items-center justify-between gap-2 !text-[20px] sm:w-[10.5rem]" aria-hidden="true">
+                <span className="truncate">{formatDayKey(form.dayKey)}</span>
+                <PixelIcon name="day" size={14} className="shrink-0 text-ink-faint" />
+              </span>
+              <input
+                id={`${ids}-day`}
+                type="date"
+                aria-label={`Date: ${formatDayKey(form.dayKey, "long")}`}
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                value={form.dayKey}
+                min={minDay}
+                max={maxDay}
+                required
+                onClick={(event) => {
+                  // Desktop browsers only open the calendar from its tiny icon unless asked to.
+                  try {
+                    event.currentTarget.showPicker?.();
+                  } catch {
+                    // Not allowed or not supported: it still works as a date field.
+                  }
+                }}
+                onChange={(e) => e.target.value && set("dayKey", e.target.value)}
+              />
+            </span>
+            <span className="flex min-w-0 flex-[1_1_13rem] items-center gap-1 sm:flex-none">
               <label htmlFor={`${ids}-start`} className="sr-only">From</label>
               <select id={`${ids}-start`} className="field w-auto min-w-0 flex-1 !px-2 !text-[20px] sm:w-[6rem] sm:flex-none" value={form.startMin} onChange={(e) => changeStart(Number(e.target.value))}>
                 {startOptions.map((m) => (
@@ -575,132 +648,36 @@ function EditorDialog({
                 ))}
               </select>
             </span>
-            <button
-              type="button"
-              role="checkbox"
-              aria-checked={form.repeat}
-              onClick={() => set("repeat", !form.repeat)}
-              title={form.repeat ? `Every ${formatDayKey(form.dayKey, "long").split(",")[0]} at this time` : "Repeat every week at this time"}
-              className="order-2 flex shrink-0 items-center gap-2 py-1 pr-1 text-ink sm:order-3"
-            >
-              <span className={`tile flex h-8 w-8 shrink-0 items-center justify-center ${form.repeat ? "tile-join" : "tile-dark"}`} aria-hidden="true">
-                {form.repeat && <PixelIcon name="check" size={14} />}
-              </span>
-              Weekly
-            </button>
           </div>
+          {form.repeat && (
+            <p className="mt-1 text-[16px] text-ink-faint">Repeats every {formatDayKey(form.dayKey, "long").split(",")[0]}.</p>
+          )}
         </fieldset>
 
-        {isJoin ? (
+        {isJoin && (
           <>
             <div>
               <label htmlFor={`${ids}-location`} className="label">Where</label>
-              <LocationField id={`${ids}-location`} value={form.location} onChange={(location) => set("location", location)} list={`${ids}-places`} />
-              {/* Typing also suggests from the same list. */}
-              <datalist id={`${ids}-places`}>
-                {places.map((place) => (
-                  <option key={place} value={place} label={locationLabel(place)} />
-                ))}
-              </datalist>
-              {/* Real places for the activity (or anything), near Home, from Google Maps. */}
-              <button type="button" className="btn btn-sm tile tile-dark mt-2" onClick={() => setFinderOpen(true)}>
-                <PixelIcon name="globe" size={12} />
-                {planName && placeQueryFor(planName) ? `Find places for ${planName.toLowerCase()} near home` : "Find a place near home"}
-              </button>
-              {/* Your own saved places, by nickname. Tapping one fills in its address. */}
-              <div className="mt-2">
-                <div className="label !mb-1">Saved places</div>
-                <ul className="flex flex-wrap items-center gap-2">
-                  {orderedPlaces.map((place) => {
-                    const chosen = isChosen(place);
-                    return (
-                      <li key={place.id} className="max-w-full">
-                        <button
-                          type="button"
-                          onClick={() => choosePlace(place)}
-                          aria-pressed={chosen}
-                          title={locationLabel(place.address) || place.name}
-                          className={`btn btn-sm tile max-w-full ${chosen ? "tile-join" : "tile-dark"}`}
-                        >
-                          <PixelIcon name="pin" size={11} className="shrink-0" />
-                          <span className="truncate">{place.name}</span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                  {form.location.trim() !== "" && !savedPlaces.some(isChosen) && (
-                    <li>
-                      <button type="button" className="btn btn-sm tile tile-dark" onClick={() => setPlacesOpen("save")}>
-                        <PixelIcon name="plus" size={11} />
-                        Save this place
-                      </button>
-                    </li>
-                  )}
-                  <li>
-                    <button type="button" className="btn-ghost" onClick={() => setPlacesOpen("manage")}>
-                      Manage
-                    </button>
-                  </li>
-                </ul>
-              </div>
+              {/* Click into the empty box for your saved places and ones you've used before; typing narrows them. */}
+              <LocationField
+                id={`${ids}-location`}
+                value={form.location}
+                onChange={(location) => set("location", location)}
+                suggestions={placeSuggestions}
+                onManage={() => setPlacesOpen("manage")}
+              />
+              {form.location.trim() !== "" && !savedPlaces.some(isChosen) && (
+                <button type="button" className="btn btn-sm tile tile-dark mt-2" onClick={() => setPlacesOpen("save")}>
+                  <PixelIcon name="plus" size={11} />
+                  Save this place
+                </button>
+              )}
             </div>
-            <PictureField
-              id={`${ids}-picture`}
-              path={form.picturePath}
-              file={form.pictureFile}
-              onPick={(file) => setForm((f) => ({ ...f, pictureFile: file }))}
-              onRemove={() => setForm((f) => ({ ...f, pictureFile: null, picturePath: null }))}
-            />
             <div>
               <label htmlFor={`${ids}-description`} className="label">Details</label>
               <textarea id={`${ids}-description`} className="field" rows={3} value={form.description} maxLength={2000} placeholder="Bring a topping!" onChange={(e) => set("description", e.target.value)} />
             </div>
-            {/* After the details: one tap gives the event an activity's icon and name (and the place, for a pair). */}
-            <div>
-              <div className="label">Activity</div>
-              <ul className="flex flex-wrap items-center gap-2">
-                {planOptions.map((option) => (
-                  <li key={option.key} className="max-w-full">
-                    <OptionChip option={option} onPick={choosePlan} pressed={option.key === planKey} />
-                  </li>
-                ))}
-                <li>
-                  <button type="button" className="btn btn-sm tile tile-dark" onClick={() => setPlanPickerOpen(true)}>
-                    <PixelIcon name="bulb" size={11} />
-                    More ideas
-                  </button>
-                </li>
-                <li>
-                  <button type="button" className="btn-ghost" onClick={() => setActivitiesOpen(true)}>
-                    Manage
-                  </button>
-                </li>
-              </ul>
-            </div>
-            <Switch
-              checked={form.rsvp}
-              onChange={(rsvp) => set("rsvp", rsvp)}
-              label="Ask for RSVPs"
-              hint={`Guests answer "I'm in" or "Can't make it".`}
-            />
           </>
-        ) : (
-          <div>
-            <div className="label flex items-center gap-2">
-              <PixelIcon name="bulb" size={12} />
-              Ideas
-            </div>
-            <IdeasField
-              ideas={form.ideas}
-              onChange={(next) => set("ideas", next)}
-              block={editing?.block ?? null}
-              occurrence={editing?.occurrence.index ?? 0}
-              dayKey={form.dayKey}
-              startMin={form.startMin}
-              endMin={form.endMin}
-              onMakePlan={makePlan}
-            />
-          </div>
         )}
 
         <fieldset>
@@ -724,9 +701,69 @@ function EditorDialog({
       footer={footer}
     >
       {details}
-      {/* The block's chat, at the bottom (outside the form: it has its own message box). */}
+      {/* The block's chat (outside the form: it has its own message box). */}
       {editing && (
         <EditorChat block={editing.block} occurrence={editing.occurrence} chatTo={editing.chatTo ?? null} focus={Boolean(editing.focusChat)} zone={zone} />
+      )}
+      {/* Last: ideas. For an event, activities to give it an icon and name, and real places near home; for Free time, ideas friends can pick. */}
+      <section aria-label="Ideas" className="mt-5 space-y-2 border-t-2 border-black pt-4">
+        <div className="label !mb-0 flex items-center gap-2">
+          <PixelIcon name="bulb" size={12} />
+          Ideas
+        </div>
+        {isJoin ? (
+          <>
+            <ul className="flex flex-wrap items-center gap-2">
+              {planOptions.map((option) => (
+                <li key={option.key} className="max-w-full">
+                  <OptionChip option={option} onPick={choosePlan} pressed={option.key === planKey} />
+                </li>
+              ))}
+              <li>
+                <button type="button" className="btn btn-sm tile tile-dark" onClick={() => setPlanPickerOpen(true)}>
+                  <PixelIcon name="bulb" size={11} />
+                  More ideas
+                </button>
+              </li>
+              <li>
+                <button type="button" className="btn-ghost" onClick={() => setActivitiesOpen(true)}>
+                  Manage
+                </button>
+              </li>
+            </ul>
+            {/* Real places for the idea (or anything), near Home, from Google Maps. */}
+            <button type="button" className="btn btn-sm tile tile-dark" onClick={() => setFinderOpen(true)}>
+              <PixelIcon name="globe" size={12} />
+              {planName && placeQueryFor(planName) ? `Find places for ${planName.toLowerCase()} near home` : "Find a place near home"}
+            </button>
+            <p className="text-[16px] text-ink-faint">Tap an idea to give the event its icon and name.</p>
+          </>
+        ) : (
+          <IdeasField
+            ideas={form.ideas}
+            onChange={(next) => set("ideas", next)}
+            block={editing?.block ?? null}
+            occurrence={editing?.occurrence.index ?? 0}
+            dayKey={form.dayKey}
+            startMin={form.startMin}
+            endMin={form.endMin}
+            onMakePlan={makePlan}
+          />
+        )}
+      </section>
+      {iconsOpen && (
+        <Dialog
+          open
+          onClose={() => setIconsOpen(false)}
+          title="Icons"
+          footer={
+            <Button variant="free" icon="check" onClick={() => setIconsOpen(false)}>
+              Done
+            </Button>
+          }
+        >
+          <EmojiPicker value={form.emoji || DOOR_ICON} onChange={(emoji) => set("emoji", emoji)} />
+        </Dialog>
       )}
       <ActivitiesDialog open={activitiesOpen} onClose={() => setActivitiesOpen(false)} />
       {finderOpen && (
@@ -741,7 +778,7 @@ function EditorDialog({
       )}
       {planPickerOpen && (
         <IdeaPicker
-          title="Pick an activity"
+          title="Ideas"
           chosen={planKey ? [form.title] : []}
           isChosen={(option) => option.key === planKey || (Boolean(planKey) && isPlan(option))}
           onPick={(option) => choosePlan(isPlan(option) && planKey ? { ...option, key: planKey } : option)}
