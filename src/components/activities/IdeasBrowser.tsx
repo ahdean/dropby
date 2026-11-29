@@ -352,7 +352,7 @@ function Browser({
                 ? eventSearch.isLoading
                   ? "Looking for events near home…"
                   : eventResult && !eventResult.ok && eventResult.reason === "not-set-up"
-                    ? "Events aren't switched on yet. Site owner: add a Ticketmaster or SeatGeek key in Vercel (README, \"Events\")."
+                    ? "Events aren't switched on yet: away from San Francisco they need a Ticketmaster or SeatGeek key in Vercel (README, Step 6)."
                     : eventSearch.isError || (eventResult?.ok && eventResult.failed.length > 0 && eventResult.events.length === 0)
                       ? "Couldn't get events just now. Try again later."
                       : "No events found near home in the next two weeks."
@@ -379,7 +379,10 @@ function Browser({
                     <div className="min-w-0 flex-1">
                       <div className="font-display text-[8px] uppercase text-ink-faint">Event{ev.event.category ? ` · ${ev.event.category}` : ""}</div>
                       <h3 className="font-display text-[13px] leading-snug text-ink sm:text-[15px]">{ev.event.title}</h3>
-                      <p className="text-ink">{eventWhen(ev.event, zone)}</p>
+                      <p className="text-ink">
+                        {eventWhen(ev.event, zone)}
+                        {ev.event.price && <span className={ev.event.price === "Free" ? "text-free" : "text-ink-dim"}> · {ev.event.price}</span>}
+                      </p>
                       {ev.event.venue && (
                         <p className="text-ink-dim">
                           <PixelIcon name="pin" size={11} className="mr-1 inline text-join" />

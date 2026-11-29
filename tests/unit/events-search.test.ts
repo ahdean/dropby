@@ -3,7 +3,21 @@
  * The sample answers follow each service's documented format.
  */
 import { describe, expect, it } from "vitest";
-import { eventIcon, mergeEvents, parseSeatGeek, parseTicketmaster, seatgeekUrl, ticketmasterUrl } from "@/lib/events-search";
+import {
+  categoryFromTitle,
+  dayPath,
+  decodeEntities,
+  eventIcon,
+  mergeEvents,
+  nearSanFrancisco,
+  parseDoTheBayDay,
+  parseFuncheapDay,
+  parseSeatGeek,
+  parseTicketmaster,
+  seatgeekUrl,
+  ticketmasterUrl,
+  withinReach,
+} from "@/lib/events-search";
 
 const NEAR = { lat: 37.7599, lng: -122.4148 };
 
@@ -151,5 +165,125 @@ describe("reading the answers", () => {
     expect(eventIcon("Comedy")).toBe("🎭");
     expect(eventIcon("Concert")).toBe("🎸");
     expect(eventIcon(null)).toBe("🎟️");
+  });
+});
+
+describe("local San Francisco calendars", () => {
+  const FUNCHEAP_DAY = `<html><head>
+<script type="application/ld+json" class="yoast-schema-graph">{"@context":"https://schema.org","@graph":[{"@type":"CollectionPage","name":"Dec 5"}]}</script>
+<script type="application/ld+json">[
+ {"@context":"http://schema.org","@type":"Event","name":"&#8220;Free&#8221; Comedy Night &#038; Friends (SF)","startDate":"2026-12-05T19:00:00-08:00","url":"https://sf.funcheap.com/free-comedy/","location":{"@type":"Place","name":"The Lost Church","address":"988 Columbus Ave, San Francisco, CA"},"offers":{"price":0},"eventStatus":"https://schema.org/EventScheduled"},
+ {"@context":"http://schema.org","@type":"Event","name":"Baroque Concert","startDate":"2026-12-05T14:30:00-08:00","url":"https://sf.funcheap.com/baroque/","location":{"@type":"Place","name":"First Church","address":"2345 Channing Way, Berkeley, CA"},"offers":{"price":"40.00"}},
+ {"@context":"http://schema.org","@type":"Event","name":"Science Lights","startDate":"2026-12-05T09:30:00-08:00","url":"https://sf.funcheap.com/lights/","location":{"@type":"Place","name":"Museum","address":"1651 Coyote Point Dr. San Mateo, CA"},"offers":{"price":29}},
+ {"@context":"http://schema.org","@type":"Event","name":"Called off","startDate":"2026-12-05T20:00:00-08:00","url":"https://sf.funcheap.com/off/","eventStatus":"https://schema.org/EventCancelled"},
+ {"@context":"http://schema.org","@type":"Event","name":"Pop-up (SF)","startDate":"2026-12-05T09:00:00-08:00","url":"https://sf.funcheap.com/popup/","offers":{"price":0}}
+]</script>
+<script type="application/ld+json">{not json</script>
+</head></html>`;
+
+  const DOTHEBAY_DAY = {
+    events: [
+      {
+        id: 1,
+        title: "Marc Maron",
+        permalink: "/events/2026/12/5/marc-maron-tickets",
+        category: "Comedy",
+        begin_time: "2026-12-05T18:00:00-06:00",
+        tz_adjusted_begin_date: "2026-12-05T18:00:00-08:00",
+        begin_date: "2026-12-05",
+        is_ongoing: false,
+        is_free: false,
+        venue: { title: "The Castro", full_address: "429 Castro St, San Francisco, CA, 94114", latitude: 37.762, longitude: -122.4348 },
+      },
+      {
+        id: 2,
+        title: "Weekly Comedy in the Attic",
+        permalink: "/events/weekly/sat/comedy-in-the-attic",
+        category: "Comedy",
+        begin_time: "2026-12-05T19:45:00-06:00",
+        tz_adjusted_begin_date: "2026-07-11T19:45:00-07:00",
+        begin_date: "2026-12-05",
+        is_ongoing: false,
+        venue: { title: "Mr. Bing's", city: "San Francisco", latitude: 37.797, longitude: -122.4081 },
+      },
+      {
+        id: 3,
+        title: "Holiday Lights (all season)",
+        permalink: "/events/2026/11/14/lights",
+        category: "Arts & Family",
+        begin_time: "2026-11-14T16:00:00-06:00",
+        tz_adjusted_begin_date: "2026-11-14T16:00:00-08:00",
+        begin_date: "2026-11-14",
+        is_ongoing: true,
+        venue: { title: "Garden", city: "Woodside" },
+      },
+      {
+        id: 4,
+        title: "Big Show",
+        permalink: "/events/2026/12/5/big-show",
+        category: "Music",
+        begin_time: "2026-12-05T18:30:00-06:00",
+        begin_date: "2026-12-05",
+        is_ongoing: false,
+        is_free: true,
+        venue: { title: "Golden 1 Center", city: "Sacramento", latitude: 38.5802, longitude: -121.4997 },
+      },
+    ],
+  };
+
+  it("reads Funcheap's day page: each event's time, place and price, leaving out cancelled ones", () => {
+    const events = parseFuncheapDay(FUNCHEAP_DAY);
+    expect(events.map((e) => e.title)).toEqual(["“Free” Comedy Night & Friends (SF)", "Baroque Concert", "Science Lights", "Pop-up (SF)"]);
+    expect(events[0]).toEqual({
+      id: "fc:https://sf.funcheap.com/free-comedy/",
+      source: "funcheap",
+      title: "“Free” Comedy Night & Friends (SF)",
+      startIso: "2026-12-06T03:00:00.000Z",
+      venue: "The Lost Church",
+      address: "988 Columbus Ave, San Francisco, CA",
+      location: null,
+      url: "https://sf.funcheap.com/free-comedy/",
+      category: "Comedy",
+      price: "Free",
+    });
+    expect(events[1]).toMatchObject({ price: "$40", category: "Concert" });
+    expect(categoryFromTitle("Pumpkin carving")).toBeNull();
+    expect(categoryFromTitle("Sunset Holiday Mercantile: 100+ Makers")).toBe("Market");
+    expect(eventIcon("Market")).toBe("🛍️");
+    expect(parseFuncheapDay("<html></html>")).toEqual([]);
+  });
+
+  it("reads DoTheBay's day JSON in San Francisco time, including weekly events, but not season-long ones", () => {
+    const events = parseDoTheBayDay(DOTHEBAY_DAY, "2026-12-05");
+    expect(events.map((e) => e.title)).toEqual(["Marc Maron", "Weekly Comedy in the Attic", "Big Show"]);
+    expect(events[0]).toEqual({
+      id: "dtb:1",
+      source: "dothebay",
+      title: "Marc Maron",
+      startIso: "2026-12-06T02:00:00.000Z",
+      venue: "The Castro",
+      address: "429 Castro St, San Francisco, CA, 94114",
+      location: { lat: 37.762, lng: -122.4348 },
+      url: "https://dothebay.com/events/2026/12/5/marc-maron-tickets",
+      category: "Comedy",
+      price: null,
+    });
+    // The weekly one is on this Saturday at 7:45 PM, not on the day the series began.
+    expect(events[1].startIso).toBe("2026-12-06T03:45:00.000Z");
+    expect(events[2]).toMatchObject({ category: "Concert", price: "Free" });
+    expect(parseDoTheBayDay(DOTHEBAY_DAY, "2026-12-06")).toEqual([]);
+  });
+
+  it("keeps only events within reach of San Francisco, and only for a Home around there", () => {
+    const sf = { lat: 37.7599, lng: -122.4148 };
+    const reachable = [...parseFuncheapDay(FUNCHEAP_DAY), ...parseDoTheBayDay(DOTHEBAY_DAY, "2026-12-05")].filter((e) => withinReach(e, sf));
+    expect(reachable.map((e) => e.title)).toEqual(["“Free” Comedy Night & Friends (SF)", "Baroque Concert", "Pop-up (SF)", "Marc Maron", "Weekly Comedy in the Attic"]);
+    expect(nearSanFrancisco(sf)).toBe(true);
+    expect(nearSanFrancisco({ lat: 40.73, lng: -74.0 })).toBe(false);
+    expect(dayPath("2026-12-05")).toBe("2026/12/05");
+  });
+
+  it("turns HTML character codes back into characters", () => {
+    expect(decodeEntities("SF&#8217;s &#8220;Best&#8221; &amp; Co &#x2014; &nbsp;ok &bogus;")).toBe("SF’s “Best” & Co —  ok &bogus;");
   });
 });

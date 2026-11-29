@@ -5,9 +5,10 @@
  * holds the parts that need no network: the request addresses and reading
  * the answers into one shape.
  */
-import type { LatLng } from "./places-search";
+import { SAN_FRANCISCO, distanceKm, type LatLng } from "./places-search";
+import { zonedToUtc } from "./time";
 
-export type EventSource = "ticketmaster" | "seatgeek";
+export type EventSource = "ticketmaster" | "seatgeek" | "funcheap" | "dothebay";
 
 export interface FoundEvent {
   /** Unique across sources. */
@@ -24,6 +25,8 @@ export interface FoundEvent {
   url: string;
   /** Concert, Sports, Comedy, Theatre…, in words. */
   category: string | null;
+  /** "Free" or "$18", when the listing says. */
+  price?: string | null;
 }
 
 /** How far around home to look, in miles. */
@@ -185,6 +188,9 @@ export function eventIcon(category: string | null): string {
   if (/sport|basketball|baseball|football|hockey|soccer|nba|mlb|nfl|nhl|mls|wrestling|boxing|tennis|racing/.test(c)) return "🏟️";
   if (/film|movie/.test(c)) return "🍿";
   if (/family|kids|fair|festival/.test(c)) return "🎡";
+  if (/market/.test(c)) return "🛍️";
+  if (/arts|museum|gallery/.test(c)) return "🖼️";
+  if (/outdoors/.test(c)) return "🌳";
   if (/concert|music|rock|pop|jazz|hip|rap|country|electronic|r&b|alternative|metal|folk|indie|latin|reggae|blues/.test(c)) return "🎸";
   return "🎟️";
 }
@@ -192,4 +198,204 @@ export function eventIcon(category: string | null): string {
 /** How long to block out for an event (the services don't say): 3 hours. */
 export const EVENT_MINUTES = 180;
 
-export const SOURCE_NAMES: Record<EventSource, string> = { ticketmaster: "Ticketmaster", seatgeek: "SeatGeek" };
+export const SOURCE_NAMES: Record<EventSource, string> = {
+  ticketmaster: "Ticketmaster",
+  seatgeek: "SeatGeek",
+  funcheap: "Funcheap SF",
+  dothebay: "DoTheBay",
+};
+
+// ---------------------------------------------------------------------------
+// Local San Francisco calendars: Funcheap SF and DoTheBay
+// ---------------------------------------------------------------------------
+// Neither has an official API, so wheet reads the same public day pages people
+// see (both sites' robots.txt allow it): Funcheap's day pages carry each event
+// as standard schema.org "Event" data; DoTheBay serves a JSON version of each
+// day's listing. Both cover the Bay Area, so only places within reach of San
+// Francisco are kept, and only for someone whose Home is around San Francisco.
+
+/** Is home around San Francisco (where the local calendars are useful)? */
+export function nearSanFrancisco(near: LatLng): boolean {
+  return distanceKm(near, SAN_FRANCISCO) <= 30;
+}
+
+/** Cities close enough to San Francisco to suggest (for listings with an address but no map spot). */
+const NEARBY_CITIES = [
+  "San Francisco",
+  "Oakland",
+  "Berkeley",
+  "Emeryville",
+  "Alameda",
+  "Albany",
+  "Piedmont",
+  "Sausalito",
+  "Mill Valley",
+  "Tiburon",
+  "Daly City",
+  "Brisbane",
+  "South San Francisco",
+  "Pacifica",
+];
+
+/** Could someone in San Francisco get there? By its map spot if known, otherwise by the city in its address. */
+export function withinReach(event: Pick<FoundEvent, "location" | "address" | "title">, near: LatLng): boolean {
+  if (event.location) return distanceKm(near, event.location) <= EVENT_RADIUS_MILES * 1.609;
+  const address = (event.address ?? "").toLowerCase();
+  if (address) return NEARBY_CITIES.some((city) => address.includes(city.toLowerCase()));
+  // No address at all: only if the title says it's in SF.
+  return /\((SF|San Francisco)\)|\bSF\b/.test(event.title);
+}
+
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  ndash: "–",
+  mdash: "—",
+  rsquo: "’",
+  lsquo: "‘",
+  rdquo: "”",
+  ldquo: "“",
+  hellip: "…",
+};
+
+/** Text with HTML character codes turned back into characters ("&#8220;Hi&#8221; &amp; bye" → "“Hi” & bye"). */
+export function decodeEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (whole, code: string) => {
+    if (code.startsWith("#")) {
+      const n = code[1].toLowerCase() === "x" ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+      return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : whole;
+    }
+    return NAMED_ENTITIES[code.toLowerCase()] ?? whole;
+  });
+}
+
+function priceText(value: unknown): string | null {
+  const n = typeof value === "number" ? value : typeof value === "string" && value.trim() !== "" ? Number(value) : NaN;
+  if (!Number.isFinite(n)) return null;
+  return n === 0 ? "Free" : `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
+}
+
+/** The day in the form both sites' addresses use: 2026-12-05 → "2026/12/05". */
+export function dayPath(dayKey: string): string {
+  return dayKey.split("-").join("/");
+}
+
+const LD_JSON = /<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi;
+
+/** Every schema.org Event in a page's structured data (inside @graph lists, arrays and so on). */
+function structuredEvents(html: string): Json[] {
+  const found: Json[] = [];
+  const walk = (node: unknown) => {
+    if (Array.isArray(node)) node.forEach(walk);
+    else if (node && typeof node === "object") {
+      const n = node as Json;
+      const type = n["@type"];
+      if (type === "Event" || (Array.isArray(type) && type.includes("Event")) || (typeof type === "string" && type.endsWith("Event"))) found.push(n);
+      if (n["@graph"]) walk(n["@graph"]);
+    }
+  };
+  for (const match of html.matchAll(LD_JSON)) {
+    try {
+      walk(JSON.parse(match[1]));
+    } catch {
+      // A block that isn't valid JSON: skip it.
+    }
+  }
+  return found;
+}
+
+/** A kind of event guessed from its name, for listings that don't say ("Free Comedy Night" → "Comedy"). */
+export function categoryFromTitle(title: string): string | null {
+  if (/comedy|stand-?up|improv/i.test(title)) return "Comedy";
+  if (/concert|orchestra|symphony|jazz|\bdj\b|live music|band|choir|chorale/i.test(title)) return "Concert";
+  if (/theat|musical|\bplay\b|ballet|nutcracker|opera|drag/i.test(title)) return "Theatre";
+  if (/film|movie|cinema|screening/i.test(title)) return "Film";
+  if (/market|fair|bazaar|flea|sale|pop-?up|mercantile/i.test(title)) return "Market";
+  if (/museum|gallery|exhibit|art walk|open studios/i.test(title)) return "Arts";
+  if (/festival|fest\b|parade|lights|tree lighting/i.test(title)) return "Festival";
+  if (/hike|walk|run\b|yoga|bike/i.test(title)) return "Outdoors";
+  return null;
+}
+
+/** The events on one of Funcheap SF's day pages (sf.funcheap.com/2026/12/05/). */
+export function parseFuncheapDay(html: string): FoundEvent[] {
+  const events: FoundEvent[] = [];
+  for (const raw of structuredEvents(html)) {
+    const url = str(raw.url);
+    const name = str(raw.name);
+    const start = str(raw.startDate);
+    if (!url || !name || !start || Number.isNaN(Date.parse(start))) continue;
+    if (/Cancelled|Postponed/i.test(String(raw.eventStatus ?? ""))) continue;
+    const place = raw.location as Json | undefined;
+    const offers = (Array.isArray(raw.offers) ? raw.offers[0] : raw.offers) as Json | undefined;
+    const venue = str(place?.name);
+    const address = str(place?.address);
+    events.push({
+      id: `fc:${url}`,
+      source: "funcheap",
+      title: decodeEntities(name),
+      startIso: new Date(start).toISOString(),
+      venue: venue ? decodeEntities(venue) : null,
+      address: address ? decodeEntities(address) : null,
+      location: null,
+      url,
+      category: categoryFromTitle(decodeEntities(name)),
+      price: priceText(offers?.price),
+    });
+  }
+  return events;
+}
+
+/** DoTheBay's categories, in the words wheet uses ("Arts & Family" → "Family"). */
+function dothebayCategory(category: string | null): string | null {
+  if (!category) return null;
+  if (/music/i.test(category)) return "Concert";
+  if (/comedy/i.test(category)) return "Comedy";
+  if (/theat|performing/i.test(category)) return "Theatre";
+  if (/film/i.test(category)) return "Film";
+  if (/family/i.test(category)) return "Family";
+  if (/sport/i.test(category)) return "Sports";
+  return category;
+}
+
+/**
+ * The events in DoTheBay's JSON for one day (dothebay.com/events/2026/12/05.json),
+ * keeping only ones on that day (long-running exhibits listed under every
+ * day are left out). Times are San Francisco's.
+ */
+export function parseDoTheBayDay(json: unknown, dayKey: string): FoundEvent[] {
+  const list = (json as Json | null)?.events;
+  if (!Array.isArray(list)) return [];
+  const events: FoundEvent[] = [];
+  for (const raw of list as Json[]) {
+    const id = raw?.id;
+    const title = str(raw?.title);
+    const permalink = str(raw?.permalink);
+    // The day it's on, and its local clock time. (For a weekly event the "tz adjusted" time is the
+    // series' first date, so the date comes from begin_date and the clock time from begin_time,
+    // whose own offset is not San Francisco's.)
+    const clock = /T(\d{2}):(\d{2})/.exec(str(raw?.begin_time) ?? str(raw?.tz_adjusted_begin_date) ?? "");
+    if ((typeof id !== "number" && typeof id !== "string") || !title || !permalink || !clock || raw.is_ongoing === true) continue;
+    if (str(raw.begin_date) !== dayKey) continue;
+    const start = zonedToUtc(dayKey, Number(clock[1]) * 60 + Number(clock[2]), "America/Los_Angeles");
+    const venue = raw.venue as Json | undefined;
+    events.push({
+      id: `dtb:${id}`,
+      source: "dothebay",
+      title: decodeEntities(title),
+      startIso: new Date(start).toISOString(),
+      venue: str(venue?.title),
+      address: str(venue?.full_address) ?? ([str(venue?.address), str(venue?.city)].filter(Boolean).join(", ") || null),
+      location: venue ? latLng(venue.latitude, venue.longitude) : null,
+      url: `https://dothebay.com${permalink.startsWith("/") ? "" : "/"}${permalink}`,
+      category: dothebayCategory(str(raw.category)),
+      price: raw.is_free === true ? "Free" : null,
+    });
+  }
+  return events;
+}
+
