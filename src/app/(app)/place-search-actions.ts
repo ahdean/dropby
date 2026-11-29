@@ -138,6 +138,14 @@ export async function checkGooglePlaces(): Promise<{ state: "ok" | "off" | "erro
   if (!apiKey()) return { state: "off", detail: "No GOOGLE_MAPS_API_KEY in Vercel yet.", usage: null };
   const supabase = await signedInClient();
   if (!supabase) return { state: "error", detail: "Sign in again.", usage: null };
+  // The test search counts toward the monthly cap like any other.
+  const allowed = await allowSearch(supabase);
+  if (allowed !== "ok") {
+    const usage = await placeSearchUsage();
+    return allowed === "limit"
+      ? { state: "ok", detail: "The key was working; this month's searches are used up, so they're paused until next month.", usage }
+      : { state: "error", detail: "Searches are paused until the newest database file (the monthly cap) is run in Supabase.", usage };
+  }
   const result = await rawTextSearch("coffee in San Francisco", null, "places.id", 1);
   const usage = await placeSearchUsage();
   if (!result.ok) return { state: "error", detail: result.message ?? "Couldn't search.", usage };

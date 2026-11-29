@@ -67,6 +67,17 @@ export function seatgeekUrl(base: string, clientId: string, near: LatLng, fromIs
 
 type Json = Record<string, unknown>;
 const str = (value: unknown): string | null => (typeof value === "string" && value.trim() !== "" ? value.trim() : null);
+/** A web address (http or https) from a listing, or null: links to anything else are never shown. */
+export function webUrl(value: unknown): string | null {
+  const text = str(value);
+  if (!text) return null;
+  try {
+    const url = new URL(text);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
 const latLng = (lat: unknown, lng: unknown): LatLng | null => {
   const a = Number(lat);
   const b = Number(lng);
@@ -86,7 +97,7 @@ export function parseTicketmaster(json: unknown): FoundEvent[] {
     const status = str((dates?.status as Json | undefined)?.code);
     const id = str(raw?.id);
     const title = str(raw?.name);
-    const url = str(raw?.url);
+    const url = webUrl(raw?.url);
     if (!id || !title || !url || !startIso || start?.timeTBA === true || status === "cancelled") continue;
     const venue = (((raw._embedded as Json | undefined)?.venues as Json[] | undefined) ?? [])[0];
     const classification = ((raw.classifications as Json[] | undefined) ?? [])[0];
@@ -140,7 +151,7 @@ export function parseSeatGeek(json: unknown): FoundEvent[] {
   for (const raw of list as Json[]) {
     const id = raw?.id;
     const title = str(raw?.title);
-    const url = str(raw?.url);
+    const url = webUrl(raw?.url);
     const when = str(raw?.datetime_utc);
     if ((typeof id !== "number" && typeof id !== "string") || !title || !url || !when || raw.time_tbd === true || raw.datetime_tbd === true) continue;
     const venue = raw.venue as Json | undefined;
@@ -325,7 +336,7 @@ export function categoryFromTitle(title: string): string | null {
 export function parseFuncheapDay(html: string): FoundEvent[] {
   const events: FoundEvent[] = [];
   for (const raw of structuredEvents(html)) {
-    const url = str(raw.url);
+    const url = webUrl(raw.url);
     const name = str(raw.name);
     const start = str(raw.startDate);
     if (!url || !name || !start || Number.isNaN(Date.parse(start))) continue;

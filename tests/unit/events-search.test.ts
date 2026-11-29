@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  webUrl,
   categoryFromTitle,
   dayPath,
   decodeEntities,
@@ -285,5 +286,16 @@ describe("local San Francisco calendars", () => {
 
   it("turns HTML character codes back into characters", () => {
     expect(decodeEntities("SF&#8217;s &#8220;Best&#8221; &amp; Co &#x2014; &nbsp;ok &bogus;")).toBe("SF’s “Best” & Co —  ok &bogus;");
+  });
+});
+
+describe("links from listings", () => {
+  it("are only ever web addresses", () => {
+    expect(webUrl("https://www.ticketmaster.com/event/123")).toBe("https://www.ticketmaster.com/event/123");
+    expect(webUrl(" http://sf.funcheap.com/x/ ")).toBe("http://sf.funcheap.com/x/");
+    expect(webUrl("javascript:alert(1)")).toBeNull();
+    expect(webUrl("data:text/html,<b>hi</b>")).toBeNull();
+    expect(webUrl("not a link")).toBeNull();
+    expect(webUrl(42)).toBeNull();
   });
 });

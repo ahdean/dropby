@@ -27,7 +27,8 @@ Built with Next.js (App Router), TypeScript, Tailwind, and Supabase (database, s
 5. [How it works](#how-it-works)
 6. [Where things are in the code](#where-things-are-in-the-code)
 7. [Changing things](#changing-things)
-8. [Troubleshooting](#troubleshooting)
+8. [Security and privacy checklist](#security-and-privacy-checklist)
+9. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -525,6 +526,23 @@ public/sw.js             service worker (installable app); public/offline.html i
 - **More countries for phone numbers:** `src/lib/phone.ts` and the `+1` shown on the sign-in form.
 
 ---
+
+## Security and privacy checklist
+
+How wheet keeps things private, and what to keep an eye on as the site owner.
+
+**Built in (checked in the tests):**
+- Every table has row-level security: people only ever read what was shared with them, and someone signed out can read nothing except an invite link's preview (inviter's name and picture, the event's title, time, description and picture; never where it is or who's going).
+- Phone numbers stay in Supabase's sign-in table. Nobody is ever shown anyone's number; "Find people" only answers for whole numbers you already have, for people who allow it, up to 3,000 a day.
+- Keys stay on the server: only the database address and its public key reach browsers. The repository is public, so keys must only ever be in Vercel's Environment Variables (never in a file in the repository).
+- Server functions (place and event search, Maps links, sign-in) check you're signed in; Google searches stop at the monthly cap.
+- Invite links are random (about 70 bits), last 30 days and can be switched off. Pictures are stored under random names; anyone given a picture's exact address can see that picture.
+- Links from event listings are only ever web addresses. Nothing people write is turned into a link or raw HTML.
+
+**Your settings to keep right:**
+- Vercel: `DEV_LOGIN_ENABLED` stays `false` (while it's `true`, anyone can sign in as anyone with the dev code). `/setup/check` shows "not found" while it's off.
+- Supabase → Authentication → **Rate Limits**: keep the limits on texts and sign-ins (they stop people guessing codes and running up Twilio bills). **Test Phone Numbers**: give them a "valid until" date and remove them when you're done; anyone who knows a test number and its code can sign in as that test account, and see whatever its connections share with it, so don't leave a test account connected to your real one.
+- Twilio: Fraud Guard on and a spending alert. Google Cloud: the key restricted to Places API (New), with the daily quota from Step 6.
 
 ## Troubleshooting
 
