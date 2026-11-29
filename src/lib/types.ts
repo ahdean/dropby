@@ -115,7 +115,8 @@ export type NotificationType =
   | "invite_accepted"
   | "dm"
   | "block_dm"
-  | "idea_vote";
+  | "idea_vote"
+  | "adventure";
 
 export interface NotificationRow {
   id: string;
@@ -124,6 +125,8 @@ export interface NotificationRow {
   actor_id: string | null;
   block_id: string | null;
   group_id: string | null;
+  /** adventure: which adventure (missing until the adventures database file is run). */
+  adventure_id?: string | null;
   occurrence: number | null;
   data: {
     actor_name?: string;

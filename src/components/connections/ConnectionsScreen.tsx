@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
+import { AdventureButton } from "@/components/adventure/AdventureButton";
 import { InviteDialog } from "@/components/calendar/InviteDialog";
 import { useMessaging } from "@/components/messages/Messaging";
 import { Avatar, AvatarStack } from "@/components/ui/Avatar";
@@ -135,6 +136,7 @@ export function ConnectionsScreen() {
         </Button>
       </div>
       <h1 className="text-[15px] text-ink">Connections</h1>
+      <AdventureButton />
 
       <Section id="connections" title="Connections" count={connections.length}>
         {isLoading ? (

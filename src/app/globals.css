@@ -2048,3 +2048,33 @@ dialog::backdrop {
     opacity: 0.9;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   The "Start an adventure" button: the X on the map glints, and the little
+   ranger bobs as if setting off.
+   --------------------------------------------------------------------------- */
+.adventure-glint {
+  width: 6px;
+  height: 6px;
+  background: #fff8d0;
+  box-shadow: 0 0 0 1px #f2c94c;
+  opacity: 0;
+  animation: adventure-glint 2.4s steps(1, end) infinite;
+}
+@keyframes adventure-glint {
+  0%, 70% { opacity: 0; }
+  75% { opacity: 1; transform: scale(1); }
+  85% { opacity: 1; transform: scale(0.5); }
+  90%, 100% { opacity: 0; }
+}
+.adventure-walker {
+  animation: adventure-walk 1.2s steps(2, end) infinite;
+}
+@keyframes adventure-walk {
+  0% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+.adventure-button:hover .adventure-walker { animation-duration: 0.5s; }
+@media (prefers-reduced-motion: reduce) {
+  .adventure-glint, .adventure-walker { animation: none; }
+}

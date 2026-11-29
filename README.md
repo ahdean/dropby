@@ -179,6 +179,7 @@ Files are numbered by date; run any you haven't run yet, oldest first. Running a
 | `20261128000100_activities.sql` | Activities (with favourite spots), a type for each saved place, ideas on Free time and "I'm up for it" |
 | `20261128000200_activity_sections.sql` | Each activity remembers its section (Food & drink, At home…) |
 | `20261129000100_service_usage.sql` | A monthly cap on Google place searches (900 unless set), so there's no surprise bill |
+| `20261130000100_adventures.sql` | Adventures: a game for two friends, its "What's happened" log, invitations and notifications |
 
 (Developers: `npm run db:push` applies whatever is pending.)
 
@@ -394,6 +395,19 @@ Things to do together, and where (`src/lib/activities.ts`, screens in `src/compo
 - **Upcoming events.** Ideas also shows events near Home: local happenings in and around San Francisco for the coming week from Funcheap SF and DoTheBay (no key needed), and concerts, games and shows for two weeks from Ticketmaster and SeatGeek (whichever has a key, Step 6): under **Events**, and a few mixed in with the ideas. Each card shows when, where, how far, the price when the listing says ("Free", "$18") and where it's from. An event that starts while friends are free goes with them ("Mika and Priya are free Mon 7 – 9 PM"). **Invite them** / **Host it** makes an event of your own at its time (three hours), with the venue and the tickets link; **Tickets** opens the listing; **Share** sends it. `src/lib/events-search.ts`, `src/app/(app)/event-search-actions.ts`.
 - **The Ideas browser.** **Ideas** in the calendar's toolbar opens cards to flip through (arrows, swipe or the arrow keys). First come ideas for times when friends are free in the next two weeks ("Sam and Mika are free Sun 12 – 4 PM"), each with the idea that fits that time best (your pairs and activities first, then the list; brunch in the morning, at weekends; nothing out of season); then your own activities, then the list, in an order that changes daily. Filters: All, With friends, or a kind of idea. On each card: **Invite them** / **Host it** (a new event with the plan, at that time and shared with those friends; on its own, at the next time it suits), **Add to your free time** (as an idea; or **Be free then too**, new Free time then with the idea on it), **Share** (the phone's share sheet, or copy: "Anyone up for brunch Sunday 12 – 4 PM? 🥞") and, for ideas from the list, **Save** to your activities. **Places** (for ideas you go out for) shows real places near Home for it; **Host it here** makes the event there.
 
+### Adventures
+
+A game for two friends, played whenever each of you is free (`src/lib/adventure` for the rules, `src/components/adventure` for the screens, page `/adventure`). The **Start an adventure** button (a treasure map) is at the top of the help window and of Connections.
+
+- **Starting.** Adventures lists your adventures and invitations, and your connections with a **Start** button each (one adventure per friend at a time). Your friend is notified and taps **Start the adventure** (or **No thanks**). Each of you then picks a hero.
+- **Heroes.** Eight animal heroes (Mara Ranger, Bulldog Knight, Alpaca Healer, Owl Sage, Fox Tinkerer, Tortoise Guardian, Rabbit Scout, Raccoon Rogue), each with its own mix of the **12 attributes**: Clever, Fast, Strong, Noble, Compassion, Fearless, Inventive, Resilient, Hard-working, Honesty, Selflessness and Ambition (1 to 20). Your two heroes make a **bond** with its own name ("The Tinkering Wind"), the same for both of you, and in the arena each borrows a little of the other's best attribute. Everything that happens depends on the pair.
+- **Levels and the skill tree.** XP comes from everything; each level gives one **skill point**. Four branches (Swift, Cunning, Might, Heart) of four skills each, a little like Diablo II's: each skill needs the one below it, and some need a level or an attribute (Quake needs Strong 8). There are far more ranks than points, so each hero ends up different. The **Heroes** tab shows both heroes' attributes and trees; a number on it means you have points to spend.
+- **The story.** A choose-your-own-adventure with dilemmas (Chapter 1, The Lantern Valley, six scenes). Each of you answers on your own; your answer changes your own hero (keeping a found purse: +Ambition, −Honesty), and once both have answered, what happens next depends on the two answers together (agreeing, or which two different ones) and changes both heroes. Some answers are only open to pairs strong enough together ("Needs 12 Inventive between you"). A **!** on Story means it's waiting for you.
+- **The arena.** Twenty heroes on stone platforms in a ring (you, your friend's hero run by the computer, and 18 rivals). At "Go!" everyone runs to catch critters for a minute; the tally at the end decides the places. Steer with the arrow keys / WASD or by tapping where to run; skills are buttons (or keys 1–9): Dash, Lure, Snare, Shout, Shield, Quake… Stunning your own partner is allowed, but it costs you Noble (and toughens them up); helping them (Rally, Share, Inspire) raises your Selflessness. Winning: +1 Ambition.
+- **Training.** Games played alone that train attributes: **Snake** (Fast, Hard-working) and **Memory** (Clever, Inventive). Scores give training progress (100 makes a point), XP and coins.
+- **The village.** Coins from everything go into a shared purse that builds the village (12 plots): Cottage (more XP), Well, Garden, Library, Training Yard, Forge, Watchtower, Shrine, Market (more coins). Each helps both heroes: raises attributes when built, makes some training count for more, or brings more XP or coins.
+- **What's happened.** Every move is written to the adventure's log (and your friend is notified, one notification per adventure until read). The game lives in one row per adventure (`adventures.state`, a JSON document); each move is checked by the same rules on both sides (`applyAction` in `src/lib/adventure/state.ts`) and saved with a version number, so two moves at the same moment never overwrite each other (the second is replayed on top of the first).
+
 ### Chats in blocks
 
 One tap on a block opens everything about it, over the calendar:
@@ -428,6 +442,7 @@ supabase/migrations/     The database: tables, security rules, triggers. START H
   2026111400…_direct_messages.sql  private messages (added later; see "Updating the database")
   2026111500…, 2026112600…   saved places; event pictures and hidden places
   2026112800…_activities.sql activities, place types, ideas on Free time, "I'm up for it"
+  2026113000…_adventures.sql adventures for two: the game, its log, invitations
 
 src/lib/                 Logic with no screens in it (all unit-tested)
   constants.ts             product settings: hours shown, snap, weeks ahead …
@@ -437,6 +452,8 @@ src/lib/                 Logic with no screens in it (all unit-tested)
   calendar/model.ts        rows → what the calendar draws
   audience.ts              the "Shared with" list: everyone, groups, people
   activities.ts            place types, the idea library, ideas on Free time, suggestions
+  adventure/               the adventure game's rules: attributes, heroes, skills, levels, bond, story,
+                           village, the moves (state.ts), the arena engine, snake and memory
   themes.ts                the designs and how the chosen one is applied
   event-picture.ts         where event pictures are stored
   data/                    reading and writing Supabase (one file per area)
@@ -448,6 +465,7 @@ src/components/
   messages/                private conversations and the inbox
   places/                  managing saved places
   activities/              activities manager, idea picker, ideas on Free time, the Ideas browser
+  adventure/               the Adventures page: list, hero picker and art, story, arena, training, village, skill tree
   event/Chat.tsx           a block's chat (comments and private messages), shown in the editor and in calendar/EventPeek.tsx
   connections/, profile/   those pages
   shell/                   header, notifications, help, first-run welcome
@@ -458,7 +476,7 @@ src/components/
   designs/                 the landscape scenes and props for Sunset, Noir, Flowers, Winter, Fall, Summer and Beach; the designs' own logos and help-button pictures
 
 src/app/                 Pages (thin: they mostly render one component)
-  (app)/                   signed-in pages: calendar, e/[id], connections, profile
+  (app)/                   signed-in pages: calendar, e/[id], connections, profile, adventure
   login/                   sign-in page and its server actions
   i/[token]/               public invite preview
   globals.css              the theme: colours, tiles, beams
@@ -480,6 +498,13 @@ public/sw.js             service worker (installable app); public/offline.html i
 - **The mara and alpaca pixel art:** `src/components/mara/sprites.ts` (each picture is rows of letters, one per pixel). The scene's timing is in `src/app/globals.css` (search for `ms-`). After changing the mara's face, `npx tsx scripts/make-icons.ts` redraws the app icons.
 - **Event icons** (the favourites row and the longer list in the editor): `src/lib/event-icon.ts`. The default is wheet's own green open door.
 - **Interface icons:** each is a 12×12 bitmap in `src/components/ui/PixelIcon.tsx`. App icons and the favicon (the line-drawn mara face, from `src/components/mara/icon.ts`): `npx tsx scripts/make-icons.ts`.
+- **The adventure game** (all in `src/lib/adventure`; nothing needs a database change):
+  - *More story:* add scenes to `SCENES` in `story.ts` and point an outcome's `next` at the first one (the last scene's outcomes have `next: null` for now). Each scene has choices (with their own attribute changes, and optionally a `together` requirement) and outcomes chosen by the two answers.
+  - *A hero:* add it to `HEROES` in `heroes.ts` (two primary attributes, two secondary, one weakness) and its 16×16 picture to `src/components/adventure/hero-art.ts`.
+  - *A skill:* add it to `SKILLS` in `skills.ts`; what an active skill does in the arena is in `triggerSkill` in `arena.ts`.
+  - *A building:* add it to `BUILDINGS` in `town.ts`.
+  - *A training game:* write its rules in `minigames.ts`, its screen in `src/components/adventure/Training.tsx`, and what it trains in the `training` move in `state.ts`.
+  - *Balance* (XP per level, how fast training works, arena speeds, coins): `progression.ts`, `state.ts`, `arena.ts`. The unit tests in `tests/unit/adventure.test.ts` check the rules.
 - **A database rule:** add a **new** file in `supabase/migrations` (never edit one that has already been applied to the live database), add a test in `tests/db`, then apply it (SQL Editor, or `npm run db:push`).
 - **More countries for phone numbers:** `src/lib/phone.ts` and the `+1` shown on the sign-in form.
 

@@ -77,6 +77,14 @@ function render(n: NotificationRow, zone: string): Rendered {
         href: event,
       };
     }
+    case "adventure":
+      return {
+        icon: "star",
+        tone: "text-locked",
+        text: `${who} ${n.data.preview?.startsWith("wants to") ? n.data.preview : "made a move in your adventure"}`,
+        detail: n.data.preview?.startsWith("wants to") ? undefined : n.data.preview,
+        href: n.adventure_id ? `/adventure?id=${n.adventure_id}` : "/adventure",
+      };
     case "connected":
       return { icon: "users", tone: "text-free", text: `${who} connected with you`, href: "/connections" };
     case "group_added":

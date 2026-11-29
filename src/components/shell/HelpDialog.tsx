@@ -1,6 +1,7 @@
 "use client";
 
 import { Dialog } from "@/components/ui/Dialog";
+import { AdventureButton } from "@/components/adventure/AdventureButton";
 import { Button } from "@/components/ui/Button";
 import { DesignPicker } from "@/components/profile/DesignPicker";
 import { DesignScene } from "./DesignScene";
@@ -30,6 +31,8 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
       <div className="space-y-4">
         {/* Designs with a little scene greet you with it here. */}
         <DesignScene />
+        {/* A way into the game */}
+        <AdventureButton onGo={onClose} />
         <ul className="space-y-3">
           <li className="flex items-center gap-3">
             <Swatch kind="free" />

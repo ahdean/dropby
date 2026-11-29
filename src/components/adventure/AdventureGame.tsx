@@ -1,0 +1,273 @@
+"use client";
+
+import Link from "next/link";
+import { useState, type ReactNode } from "react";
+import { ArenaGame } from "./ArenaGame";
+import { HeroPicker } from "./HeroPicker";
+import { HeroPortrait } from "./HeroPortrait";
+import { HeroSheet } from "./HeroSheet";
+import { StoryPanel } from "./StoryPanel";
+import { Training } from "./Training";
+import { Village } from "./Village";
+import { Button } from "@/components/ui/Button";
+import { useFeedback } from "@/components/ui/Feedback";
+import { PixelIcon } from "@/components/ui/PixelIcon";
+import { bondOf } from "@/lib/adventure/bond";
+import { hero } from "@/lib/adventure/heroes";
+import type { Action } from "@/lib/adventure/state";
+import { RuleError } from "@/lib/adventure/state";
+import { partnerOf, stateOf, useAdventureActions, useAdventureLog, type AdventureRow } from "@/lib/data/adventures";
+import { useMe, useProfiles } from "@/lib/data/profiles";
+import { useSession } from "@/lib/data/session";
+import { timeAgo } from "@/lib/time";
+
+type Tab = "story" | "arena" | "training" | "village" | "heroes";
+
+const TABS: { id: Tab; label: string; emoji: string }[] = [
+  { id: "story", label: "Story", emoji: "📜" },
+  { id: "arena", label: "Arena", emoji: "🏟️" },
+  { id: "training", label: "Training", emoji: "🎯" },
+  { id: "village", label: "Village", emoji: "🏡" },
+  { id: "heroes", label: "Heroes", emoji: "⭐" },
+];
+
+/** One adventure: the two heroes at the top, then the story, arena, training, village and heroes. */
+export function AdventureGame({ row }: { row: AdventureRow }) {
+  const { userId } = useSession();
+  const { me } = useMe();
+  const { byId: profiles } = useProfiles();
+  const { toast, toastError } = useFeedback();
+  const actions = useAdventureActions(me?.name?.split(" ")[0] ?? "");
+  const log = useAdventureLog(row.id);
+  const [tab, setTab] = useState<Tab>("story");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+
+  const partnerId = partnerOf(row, userId);
+  const partnerName = profiles.get(partnerId)?.name?.split(" ")[0] ?? "Your friend";
+  const state = stateOf(row);
+  const mine = state.players[userId];
+  const theirs = state.players[partnerId];
+  const myHero = hero(mine.hero);
+  const theirHero = hero(theirs.hero);
+  const bond = myHero && theirHero ? bondOf(myHero, theirHero) : null;
+
+  /** Make a move; the line for the log comes back (or null if it wasn't allowed). */
+  const act = async (action: Action): Promise<string | null> => {
+    setBusy(true);
+    try {
+      return await actions.act(row, action);
+    } catch (error) {
+      toastError(error instanceof RuleError ? error.message : error, "Couldn't do that.");
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // An invitation not yet accepted.
+  if (row.status === "invited") {
+    const invitedMe = row.partner_id === userId;
+    return (
+      <Frame>
+        <div className="panel space-y-3 p-4 text-center">
+          <AdventurePicture />
+          <p className="text-ink">
+            {invitedMe ? `${partnerName} wants to start an adventure with you.` : `Waiting for ${partnerName} to say yes to your adventure.`}
+          </p>
+          <div className="flex justify-center gap-2">
+            {invitedMe && (
+              <Button
+                variant="join"
+                icon="check"
+                busy={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await actions.accept(row);
+                    toast("The adventure begins!", "success");
+                  } catch (error) {
+                    toastError(error);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Start the adventure
+              </Button>
+            )}
+            <Button
+              variant="dark"
+              onClick={async () => {
+                try {
+                  await actions.remove(row.id);
+                } catch (error) {
+                  toastError(error);
+                }
+              }}
+            >
+              {invitedMe ? "No thanks" : "Cancel the invitation"}
+            </Button>
+          </div>
+        </div>
+      </Frame>
+    );
+  }
+
+  // Your hero first.
+  if (!myHero) {
+    return (
+      <Frame>
+        <section className="panel p-4">
+          <h2 className="mb-3 font-display text-[12px] text-ink">Choose your hero</h2>
+          <HeroPicker
+            partnerHero={theirs.hero}
+            busy={busy}
+            onChoose={async (id) => {
+              const line = await act({ type: "choose-hero", hero: id });
+              if (line) toast(`You're the ${hero(id)?.name}!`, "success");
+            }}
+          />
+        </section>
+      </Frame>
+    );
+  }
+
+  const storyWaitsOnMe = Boolean(state.story.scene && theirHero && !state.story.answers[userId]);
+
+  return (
+    <Frame>
+      {/* the two heroes, side by side */}
+      <section className="panel flex flex-wrap items-center gap-3 p-3">
+        <HeroChip name="You" playerHero={mine.hero} level={mine.level} />
+        <span className="font-display text-[10px] text-ink-faint" aria-hidden="true">
+          &amp;
+        </span>
+        <HeroChip name={partnerName} playerHero={theirs.hero} level={theirs.level} />
+        <div className="ml-auto text-right">
+          {bond ? (
+            <div className="font-display text-[10px] text-locked" title={bond.blurb}>
+              {bond.name}
+            </div>
+          ) : (
+            <div className="text-[16px] text-ink-faint">Waiting for {partnerName} to choose a hero</div>
+          )}
+          <div className="text-ink-dim">🪙 {state.coins} coins</div>
+        </div>
+      </section>
+
+      <nav className="flex flex-wrap gap-1" role="tablist" aria-label="Adventure">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            onClick={() => {
+              setTab(t.id);
+              setNote(null);
+            }}
+            className={`btn btn-sm tile relative ${tab === t.id ? "tile-locked" : "tile-dark"}`}
+          >
+            <span aria-hidden="true">{t.emoji}</span>
+            {t.label}
+            {t.id === "story" && storyWaitsOnMe && <span className="badge absolute -right-2 -top-2">!</span>}
+            {t.id === "heroes" && mine.skillPoints > 0 && <span className="badge absolute -right-2 -top-2">{mine.skillPoints}</span>}
+          </button>
+        ))}
+      </nav>
+
+      <section className="panel p-4" role="tabpanel">
+        {tab === "story" && (
+          <StoryPanel
+            state={state}
+            me={userId}
+            partner={partnerId}
+            partnerName={partnerName}
+            busy={busy}
+            onAnswer={(sceneId, choice) => void act({ type: "story-answer", scene: sceneId, choice })}
+          />
+        )}
+        {tab === "arena" && (
+          <ArenaGame
+            you={{ name: "You", heroId: myHero.id, attributes: mine.attributes, skills: mine.skills }}
+            partner={theirHero ? { name: `${partnerName} the ${theirHero.animal}`, heroId: theirHero.id, attributes: theirs.attributes, skills: theirs.skills } : null}
+            level={mine.level}
+            borrow={bond && theirHero ? { you: bond.borrow(myHero, theirHero), partner: bond.borrow(theirHero, myHero) } : {}}
+            busy={busy}
+            note={note}
+            onFinish={async (result) => {
+              setNote(null);
+              const line = await act({
+                type: "arena",
+                captures: result.captures,
+                place: result.place,
+                stunnedPartner: result.stunnedPartner,
+                helpedPartner: result.helpedPartner,
+              });
+              setNote(line);
+            }}
+          />
+        )}
+        {tab === "training" && <Training player={mine} busy={busy} onResult={(game, score) => act({ type: "training", game, score })} />}
+        {tab === "village" && <Village state={state} busy={busy} onBuild={(id, plot) => void act({ type: "build", building: id, plot })} />}
+        {tab === "heroes" && (
+          <div className="space-y-6">
+            <HeroSheet player={mine} owner="Your" mine busy={busy} onLearn={(id) => void act({ type: "learn-skill", skill: id })} />
+            <div className="border-t-2 border-black pt-4">
+              <HeroSheet player={theirs} owner={partnerName} mine={false} busy onLearn={() => {}} />
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* what's happened lately */}
+      {log.length > 0 && (
+        <section className="panel p-4" aria-label="What's happened">
+          <div className="label">What&apos;s happened</div>
+          <ul className="space-y-1">
+            {log.slice(0, 10).map((line) => (
+              <li key={line.id} className="text-[17px]">
+                <span className="text-ink">{line.summary}</span> <span className="text-ink-faint">· {timeAgo(line.created_at)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </Frame>
+  );
+}
+
+function HeroChip({ name, playerHero, level }: { name: string; playerHero: Parameters<typeof HeroPortrait>[0]["id"]; level: number }) {
+  return (
+    <span className="flex items-center gap-2">
+      <HeroPortrait id={playerHero} size={44} />
+      <span>
+        <span className="block text-ink">{name}</span>
+        <span className="block text-[15px] text-ink-faint">{playerHero ? `${hero(playerHero)?.name} · Lv ${level}` : "choosing a hero"}</span>
+      </span>
+    </span>
+  );
+}
+
+function Frame({ children }: { children: ReactNode }) {
+  return (
+    <main className="mx-auto w-full max-w-3xl flex-1 space-y-3 px-3 py-4 sm:px-5 sm:py-6">
+      <Link href="/adventure" className="btn-ghost">
+        <PixelIcon name="left" size={12} />
+        Adventures
+      </Link>
+      {children}
+    </main>
+  );
+}
+
+/** A little scene for the adventure: a hero setting out with a map. */
+export function AdventurePicture({ size = 56 }: { size?: number }) {
+  return (
+    <span className="inline-flex items-end gap-1" aria-hidden="true">
+      <HeroPortrait id="mara-ranger" size={size} />
+      <span className="adventure-flag text-[28px] leading-none">🗺️</span>
+    </span>
+  );
+}
