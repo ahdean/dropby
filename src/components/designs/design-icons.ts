@@ -9,7 +9,6 @@
  * SVG image once and shown by DesignMark.tsx with .only-<design>.
  */
 import { BRICK_TILE, BULLDOG_FACE, BULLDOG_PALETTE, DEN_PALETTE } from "@/components/bulldog/sprites";
-import { mainIconPixels } from "@/components/mara/icon";
 import { GRASS_TILE, MARA_FACE, MARA_MINI, MARA_SIT, PALETTE, mirror, replaceRows, sprite, type Sprite } from "@/components/mara/sprites";
 
 type Grid = string[][];
@@ -59,8 +58,19 @@ const LOGOS: Record<string, () => Grid> = {
     stamp(g, MARA_FACE, FACE_X, FACE_Y, { k: "#7fd0ff", d: "#2a78c2", e: "#7fd0ff", n: "#7fd0ff", h: "#ffffff" });
     return g;
   },
-  /** Light: the line-drawn mara, as on the browser tab. */
-  light: () => mainIconPixels(32),
+  /** Light: the mara swimming, up to its nose in the sea. */
+  light: () => {
+    const g = canvas(32, 32, "#8fd3ff");
+    disc(g, 27, 5, 4, "#fff1a0");
+    fullFace(g);
+    fill(g, 0, 22, 32, 10, "#2f8fd0");
+    for (let x = 0; x < 32; x += 6) {
+      fill(g, x, 22, 3, 1, "#ffffff");
+      fill(g, x + 3, 21, 2, 1, "#ffffff");
+    }
+    for (const [x, y] of [[4, 26], [18, 25], [11, 29], [24, 28]]) fill(g, x, y, 4, 1, "#5ab4ea");
+    return g;
+  },
   /** Mara: the classic, the face on a grass tile. */
   mara: () => {
     const g = canvas(32, 32, "#79b04a");
@@ -188,17 +198,23 @@ const LOGOS: Record<string, () => Grid> = {
     fullFace(g, SHADES_FACE, { s: "#ffffff" });
     return g;
   },
-  /** Beach: the mara swimming, up to its nose in the sea. */
+  /** Beach: the mara in a straw sun hat, the sea behind and sand in front, a starfish beside it. */
   beach: () => {
-    const g = canvas(32, 32, "#8fd3ff");
-    disc(g, 27, 5, 4, "#fff1a0");
+    const g = canvas(32, 32, "#a8e0ff");
+    fill(g, 0, 17, 32, 7, "#3aa0dc");
+    for (let x = 1; x < 32; x += 7) fill(g, x, 17, 3, 1, "#ffffff");
+    fill(g, 0, 24, 32, 8, "#f3d98b");
+    for (const [x, y] of [[2, 27], [8, 30], [25, 30], [29, 26]]) put(g, x, y, "#d9b765");
     fullFace(g);
-    fill(g, 0, 22, 32, 10, "#2f8fd0");
-    for (let x = 0; x < 32; x += 6) {
-      fill(g, x, 22, 3, 1, "#ffffff");
-      fill(g, x + 3, 21, 2, 1, "#ffffff");
-    }
-    for (const [x, y] of [[4, 26], [18, 25], [11, 29], [24, 28]]) fill(g, x, y, 4, 1, "#5ab4ea");
+    // the hat: a straw crown with a red band, and a wide brim shading the eyes' edges
+    fill(g, 11, 6, 10, 5, "#ecca70");
+    fill(g, 12, 5, 8, 1, "#ecca70");
+    fill(g, 11, 9, 10, 1, "#d6453a");
+    for (const x of [13, 16, 19]) put(g, x, 7, "#c9a14a");
+    fill(g, 4, 11, 24, 2, "#ecca70");
+    fill(g, 3, 12, 26, 1, "#c9a14a");
+    // a starfish on the sand
+    for (const [x, y] of [[28, 27], [27, 28], [28, 28], [29, 28], [27, 30], [29, 30], [28, 29]]) put(g, x, y, "#f07a3a");
     return g;
   },
 };

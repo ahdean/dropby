@@ -75,6 +75,13 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
           <p className="text-ink">
             {invitedMe ? `${partnerName} wants to start an adventure with you.` : `Waiting for ${partnerName} to say yes to your adventure.`}
           </p>
+          {!invitedMe && (
+            <p className="text-[16px] text-ink-faint">
+              Adventures normally start straight away. This one waits because the database is missing the file
+              supabase/migrations/20261201000100_adventures_start_right_away.sql: once it&apos;s run in Supabase (see README), adventures start
+              at once, this one included.
+            </p>
+          )}
           <div className="flex justify-center gap-2">
             {invitedMe && (
               <Button
