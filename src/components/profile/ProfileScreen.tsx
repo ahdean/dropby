@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { PlacesManager } from "@/components/places/PlacesManager";
 import { ActivitiesManager } from "@/components/activities/ActivitiesManager";
+import { ServicesCheck } from "./ServicesCheck";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { errorMessage, useFeedback } from "@/components/ui/Feedback";
@@ -165,6 +166,10 @@ export function ProfileScreen() {
 
       <Card title="Saved places">
         <PlacesManager />
+      </Card>
+
+      <Card title="Places & events">
+        <ServicesCheck />
       </Card>
 
       <Card title="Design">

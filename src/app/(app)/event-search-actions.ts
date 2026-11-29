@@ -126,3 +126,65 @@ export async function searchEvents(input: { near: LatLng; fromIso: string; toIso
   });
   return { ok: true, events: mergeEvents(...lists), sources: jobs.map((j) => j.source), failed };
 }
+
+export interface ServiceStatus {
+  name: string;
+  state: "ok" | "off" | "error";
+  detail: string;
+}
+
+/** Are the events services working? A small request to each, for the Profile page's "Check services". */
+export async function checkEventServices(): Promise<ServiceStatus[]> {
+  const supabase = await createSupabaseServer();
+  const { data } = await supabase.auth.getUser();
+  if (!data.user) return [{ name: "Events", state: "error", detail: "Sign in again." }];
+
+  const now = new Date();
+  const week = new Date(now.getTime() + 7 * 24 * 3600_000).toISOString();
+  const sf = { lat: 37.7749, lng: -122.4194 };
+  const today = todayKey(SF_ZONE);
+  const describe = (error: unknown) => (error instanceof Error ? error.message : "couldn't be reached");
+
+  const check = async (name: string, key: string | null, missing: string, run: () => Promise<number>): Promise<ServiceStatus> => {
+    if (key === null) return { name, state: "off", detail: missing };
+    try {
+      const count = await run();
+      return { name, state: "ok", detail: `Working: ${count} event${count === 1 ? "" : "s"} found near San Francisco.` };
+    } catch (error) {
+      return { name, state: "error", detail: `Not working: ${describe(error)}.` };
+    }
+  };
+
+  const ticketmasterKey = env("TICKETMASTER_API_KEY");
+  const seatgeekId = env("SEATGEEK_CLIENT_ID");
+  return Promise.all([
+    check("Ticketmaster", ticketmasterKey, "No TICKETMASTER_API_KEY in Vercel yet.", async () => {
+      const base = (env("TICKETMASTER_API_BASE") ?? "https://app.ticketmaster.com").replace(/\/$/, "");
+      return parseTicketmaster(await getJsonExplained(ticketmasterUrl(base, ticketmasterKey!, sf, now.toISOString(), week))).length;
+    }),
+    check("SeatGeek", seatgeekId, "No SEATGEEK_CLIENT_ID in Vercel yet.", async () => {
+      const base = (env("SEATGEEK_API_BASE") ?? "https://api.seatgeek.com").replace(/\/$/, "");
+      return parseSeatGeek(await getJsonExplained(seatgeekUrl(base, seatgeekId!, sf, now.toISOString(), week))).length;
+    }),
+    check("DoTheBay", "", "", async () => {
+      const base = (env("DOTHEBAY_BASE") ?? "https://dothebay.com").replace(/\/$/, "");
+      return parseDoTheBayDay(JSON.parse(await getCached(`${base}/events/${dayPath(today)}.json`, "application/json")), today).length;
+    }),
+    check("Funcheap SF", "", "", async () => {
+      const base = (env("FUNCHEAP_BASE") ?? "https://sf.funcheap.com").replace(/\/$/, "");
+      return parseFuncheapDay(await getCached(`${base}/${dayPath(today)}/`, "text/html")).length;
+    }),
+  ]);
+}
+
+/** Like getJson, but a refusal says what the service said (a wrong key, say). */
+async function getJsonExplained(url: string): Promise<unknown> {
+  const response = await fetch(url, { signal: AbortSignal.timeout(8000), cache: "no-store", headers: { accept: "application/json" } });
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const b = body as { fault?: { faultstring?: string }; message?: string; errors?: { detail?: string }[] } | null;
+    const said = b?.fault?.faultstring ?? b?.message ?? b?.errors?.[0]?.detail;
+    throw new Error(said ? `the service said "${said}" (${response.status})` : `the service answered ${response.status}`);
+  }
+  return body;
+}

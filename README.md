@@ -133,13 +133,19 @@ These switch on **Find a place near home** (real places for an activity, from Go
 
 **Google Maps (places)**
 
-1. Open [console.cloud.google.com](https://console.cloud.google.com), create a project (any name, e.g. "wheet"), and add a billing account when asked. Google requires one, but gives a free allowance every month; a group of friends searching now and then is unlikely to go past it.
-2. **APIs & Services → Library**, search for **Places API (New)** and click **Enable**.
-3. **APIs & Services → Credentials → Create credentials → API key**. Click the new key; under **API restrictions** choose **Restrict key** and tick **Places API (New)**; save. (Leave "Application restrictions" as None: the key is only used from Vercel's servers.)
-4. Optional but sensible: **APIs & Services → Places API (New) → Quotas**, and lower the requests per day (for example to 300), so a mistake can never run up a bill.
+1. Open [console.cloud.google.com](https://console.cloud.google.com), create a project (any name, e.g. "wheet"), and add a billing account when asked. New accounts start on a free trial with credit: during the trial Google can't charge your card unless you choose **Activate full account** yourself.
+2. **☰ → APIs & Services → Library**, search for **Places API (New)** (the one that says "(New)"; not plain "Places API") and click **Enable**.
+3. **☰ → APIs & Services → Credentials → + Create credentials → API key**, and copy the key.
+4. Restrict the key (recommended): on the same Credentials page, click the key's **name** (or the ⋮ / pencil on its row → **Edit API key**). Under **Application restrictions** leave **None**. Under **API restrictions** choose **Restrict key**, open the **Select APIs** list, tick **Places API (New)**, click **OK**, then **Save** at the bottom. Only APIs enabled in the project appear in that list, so if it's missing, do step 2 first. It takes up to five minutes to apply.
 5. In Vercel add `GOOGLE_MAPS_API_KEY` with the key, and redeploy.
+6. In the app: **Profile → Places & events → Check services** says whether the key works, or what Google said is wrong.
 
-Each "Find a place" search is one Places Text Search (with ratings and opening hours). The place's map spot for **Home** is looked up once and remembered on each device for a month. Google's terms don't allow keeping their results, so nothing from them is stored.
+**No surprise bill.** wheet's place search is a Google "Text Search Enterprise" request (it shows ratings and opening hours): the first 1,000 each month are free, then Google charges $35 per 1,000. wheet counts every search (finding Home on the map included) and **stops at 900 a month**, so it stays inside the free part whatever Google's settings say; searches start again on the 1st. The count is shown under Check services. To change the limit, set `GOOGLE_PLACES_MONTHLY_LIMIT` in Vercel (for example `0` to switch searching off). The cap needs the database file `20261129000100_service_usage.sql`; until it's run, wheet doesn't search at all. Two optional extra safety nets in Google's console:
+
+- **A budget alert** (an email if spending ever appears): **☰ → Billing → Budgets & alerts → Create budget**, choose this project, set an amount such as $1, and keep the email alerts at 50%, 90% and 100%. (A budget only warns; it doesn't stop anything.)
+- **A quota**: **☰ → APIs & Services → Enabled APIs & services → Places API (New) → Quotas & System Limits**. Find the row for Text Search requests per minute (type "SearchText" in the filter), tick it, click **Edit** (pencil), enter a lower number such as 10, and **Submit**. Places API (New) mostly has per-minute limits, not per-day ones, so this slows a runaway but doesn't cap a month; wheet's own cap is the one that does.
+
+Google's terms don't allow keeping their results, so nothing from them is stored; the place's map spot for **Home** is remembered on each device for a month.
 
 **Ticketmaster and SeatGeek (events)**
 
@@ -172,6 +178,7 @@ Files are numbered by date; run any you haven't run yet, oldest first. Running a
 | `20261127000100_block_chats.sql` | A chat in every block (Free time too), one per week, plus private chats inside a block |
 | `20261128000100_activities.sql` | Activities (with favourite spots), a type for each saved place, ideas on Free time and "I'm up for it" |
 | `20261128000200_activity_sections.sql` | Each activity remembers its section (Food & drink, At home…) |
+| `20261129000100_service_usage.sql` | A monthly cap on Google place searches (900 unless set), so there's no surprise bill |
 
 (Developers: `npm run db:push` applies whatever is pending.)
 

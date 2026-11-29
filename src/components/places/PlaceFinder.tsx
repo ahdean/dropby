@@ -136,8 +136,16 @@ export function PlaceFinder({
             Couldn&apos;t search just now. Try again in a moment.
           </p>
         ) : result && !result.ok ? (
-          <p className={result.reason === "not-set-up" ? "text-locked" : "text-danger"} role="alert">
-            {result.reason === "not-set-up" ? NOT_SET_UP : result.reason === "signed-out" ? "Sign in again to search." : (result.message ?? "Couldn't search just now.")}
+          <p className={result.reason === "failed" || result.reason === "signed-out" ? "text-danger" : "text-locked"} role="alert">
+            {result.reason === "not-set-up"
+              ? NOT_SET_UP
+              : result.reason === "signed-out"
+                ? "Sign in again to search."
+                : result.reason === "limit"
+                  ? "This month's place searches are used up (wheet stops before Google would charge). They start again on the 1st."
+                  : result.reason === "cap-not-set-up"
+                    ? "Place search is waiting for the newest database file to be run in Supabase (it keeps searches inside Google's free allowance)."
+                    : (result.message ?? "Couldn't search just now.")}
           </p>
         ) : result && result.places.length === 0 ? (
           <p className="slot px-3 py-2 text-ink-dim">Nothing found. Try other words.</p>
