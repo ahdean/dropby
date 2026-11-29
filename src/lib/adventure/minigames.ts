@@ -98,6 +98,18 @@ export const NBACK_LETTERS = ["C", "H", "K", "L", "Q", "R", "S", "T"] as const;
 export const NBACK_POSITIONS = 8;
 export const NBACK_MATCHES = 6;
 export const NBACK_TURN_MS = 3000;
+export const NBACK_MIN = 1;
+export const NBACK_MAX = 9;
+
+/**
+ * How each letter is said: spelled out, so voices say "see" rather than
+ * "capital C" (some read a lone capital letter that way).
+ */
+const SPOKEN: Record<string, string> = { C: "see", H: "aitch", K: "kay", L: "el", Q: "queue", R: "are", S: "ess", T: "tee" };
+
+export function spokenLetter(letter: string): string {
+  return SPOKEN[letter] ?? letter.toLowerCase();
+}
 
 export type NBackKind = "position" | "letter";
 
@@ -183,6 +195,6 @@ export function nbackResult(game: NBack): NBackResult {
   });
   const caught = hits.position + hits.letter;
   const percent = caught + misses + wrong === 0 ? 0 : Math.round((100 * caught) / (caught + misses + wrong));
-  const next = percent >= 80 ? Math.min(9, game.n + 1) : percent < 50 ? Math.max(1, game.n - 1) : game.n;
+  const next = percent >= 80 ? Math.min(NBACK_MAX, game.n + 1) : percent < 50 ? Math.max(NBACK_MIN, game.n - 1) : game.n;
   return { hits, misses, wrong, percent, score: Math.max(0, caught - wrong) * game.n, next };
 }

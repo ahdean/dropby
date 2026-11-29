@@ -7,6 +7,7 @@ import { together } from "@/lib/adventure/bond";
 import { hero } from "@/lib/adventure/heroes";
 import { roleOf, storyStatus, type AdventureState } from "@/lib/adventure/state";
 import { ROADS, choiceOpen, choicesFor, fillIn, scene, sceneText } from "@/lib/adventure/story";
+import { StoryArt } from "./StoryArt";
 
 /**
  * The story: the scene you're on and its choice. Scenes of your own part you
@@ -44,6 +45,9 @@ export function StoryPanel({
   const theirAnswer = current ? state.story.waiting[current.id]?.[partner] : undefined;
   const road = state.players[me].road;
   const forBoth = current?.who === "both";
+  // The panels show the two heroes by part: whoever started the adventure is left on the island.
+  const firstId = state.story.first;
+  const secondId = firstId === me ? partner : me;
 
   return (
     <div className="space-y-4">
@@ -61,6 +65,7 @@ export function StoryPanel({
         </div>
       ) : (
         <div className="space-y-3">
+          <StoryArt scene={current.id} first={state.players[firstId]?.hero ?? null} second={state.players[secondId]?.hero ?? null} />
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-display text-[8px] uppercase text-ink-faint">{current.chapter}</span>

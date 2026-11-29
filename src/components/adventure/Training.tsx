@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { Button, IconButton } from "@/components/ui/Button";
 import {
   NBACK_MATCHES,
+  NBACK_MAX,
+  NBACK_MIN,
   NBACK_TURN_MS,
   SNAKE_SIZE,
   advance,
@@ -13,6 +15,7 @@ import {
   nextTurn,
   press,
   snakeDelay,
+  spokenLetter,
   turn,
   type Dir,
   type NBack,
@@ -23,6 +26,8 @@ import {
 import type { PlayerState } from "@/lib/adventure/state";
 
 type Game = "snake" | "nback";
+
+const noSubscribe = () => () => {};
 
 /**
  * Training: games played alone that raise particular attributes. Pick one,
@@ -199,8 +204,10 @@ function SnakeGame({ onDone, onBack, note, busy }: { onDone: (score: number) => 
 
 // --- Dual N-Back --------------------------------------------------------------
 
-/** The grid's squares for positions 0–7 (square 4 is the middle, where a letter shows when it isn't said). */
+/** The grid's squares for positions 0–7 (square 4, the middle, is never lit). */
 const CELLS = [0, 1, 2, 3, 5, 6, 7, 8];
+
+const canSpeakNow = () => typeof window !== "undefined" && "speechSynthesis" in window;
 
 function NBackGame({
   level,
@@ -218,47 +225,45 @@ function NBackGame({
   const [game, setGame] = useState<NBack | null>(null);
   /** The turn whose square is lit (it goes out after a moment). */
   const [litIndex, setLitIndex] = useState(-1);
-  const [canSpeak] = useState(() => typeof window !== "undefined" && "speechSynthesis" in window);
-  const [sound, setSound] = useState(canSpeak);
+  const [paused, setPaused] = useState(false);
+  /** A level picked with − and +; otherwise the suggested one. */
+  const [picked, setPicked] = useState<number | null>(null);
+  const canSpeak = useSyncExternalStore(noSubscribe, canSpeakNow, () => true);
   const turns = useRef<NBackTurn[]>([]);
   const reported = useRef<NBack | null>(null);
   const running = Boolean(game && !game.over);
   const index = game?.index ?? -1;
   const result = game?.over ? nbackResult(game) : null;
   const turn = game && running && index >= 0 ? game.turns[index] : null;
-  const lit = turn && litIndex === index ? turn : null;
+  const lit = turn && litIndex === index && !paused ? turn : null;
+  const n = picked ?? (result ? result.next : level);
 
-  const say = useCallback(
-    (words: string, volume = 1) => {
-      if (!sound || !canSpeak) return;
-      try {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(words);
-        u.volume = volume;
-        window.speechSynthesis.speak(u);
-      } catch {
-        // No voice: the letters can be shown instead.
-      }
-    },
-    [sound, canSpeak],
-  );
+  const say = useCallback((words: string) => {
+    if (!canSpeakNow()) return;
+    try {
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(new SpeechSynthesisUtterance(words));
+    } catch {
+      // No voice available: nothing to say it with.
+    }
+  }, []);
 
-  // A new turn every three seconds: the square lights up and the letter is said.
+  // A new turn every three seconds (unless paused): the square lights up and the letter is said.
   useEffect(() => {
-    if (!running) return;
+    if (!running || paused) return;
     const id = window.setTimeout(
       () => {
         const next = index + 1;
         setGame((g) => (g ? nextTurn(g) : g));
         if (next < turns.current.length) {
           setLitIndex(next);
-          say(turns.current[next].letter);
+          say(spokenLetter(turns.current[next].letter));
         }
       },
       index < 0 ? 1200 : NBACK_TURN_MS,
     );
     return () => window.clearTimeout(id);
-  }, [running, index, say]);
+  }, [running, paused, index, say]);
 
   // The square goes out after a moment.
   useEffect(() => {
@@ -277,37 +282,65 @@ function NBackGame({
 
   const hit = useCallback((kind: NBackKind) => setGame((g) => (g ? press(g, kind) : g)), []);
 
-  // A for Position, L for Sound.
+  const pause = useCallback(() => {
+    setPaused(true);
+    setLitIndex(-1);
+    if (canSpeakNow()) window.speechSynthesis.cancel();
+  }, []);
+
+  // A for Position, L for Sound, P to pause.
   useEffect(() => {
     if (!running) return;
     const onKey = (event: KeyboardEvent) => {
-      const kind = event.key === "a" || event.key === "A" ? "position" : event.key === "l" || event.key === "L" ? "letter" : null;
+      const key = event.key.toLowerCase();
+      if (key === "p") {
+        event.preventDefault();
+        if (paused) setPaused(false);
+        else pause();
+        return;
+      }
+      if (paused) return;
+      const kind = key === "a" ? "position" : key === "l" ? "letter" : null;
       if (!kind) return;
       event.preventDefault();
       hit(kind);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [running, hit]);
+  }, [running, paused, hit, pause]);
+
+  // Switching away from the page pauses the round.
+  useEffect(() => {
+    if (!running) return;
+    const onHide = () => document.hidden && pause();
+    document.addEventListener("visibilitychange", onHide);
+    return () => document.removeEventListener("visibilitychange", onHide);
+  }, [running, pause]);
 
   // No talking after leaving.
-  useEffect(() => () => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
-  }, []);
+  useEffect(
+    () => () => {
+      if (canSpeakNow()) window.speechSynthesis.cancel();
+    },
+    [],
+  );
 
-  const start = (n: number) => {
+  const start = () => {
     const g = createNBack(Math.floor(Math.random() * 1e9), n);
     turns.current = g.turns;
     say("Ready"); // also lets a phone speak the letters that follow
     setLitIndex(-1);
+    setPaused(false);
+    setPicked(null);
     setGame(g);
   };
 
-  const n = result ? result.next : (game?.n ?? level);
   const buttonTone = (kind: NBackKind) => {
     if (!game || !turn || !game.pressed[index][kind]) return "tile-dark";
     return turn.match[kind] ? "tile-join" : "tile-danger";
   };
+
+  const steps = (k: number) => `${k} turn${k === 1 ? "" : "s"}`;
 
   return (
     <div className="space-y-3">
@@ -316,66 +349,97 @@ function NBackGame({
           Training
         </Button>
         <span className="ml-auto text-ink">
-          {game?.n ?? level}-back{running && index >= 0 ? ` · turn ${index + 1} of ${game!.turns.length}` : ""}
+          {running ? game!.n : n}-back{running && index >= 0 ? ` · turn ${index + 1} of ${game!.turns.length}` : ""}
         </span>
+        {running && (
+          <Button size="sm" variant="dark" onClick={() => (paused ? setPaused(false) : pause())} aria-pressed={paused}>
+            {paused ? "▶ Resume" : "❚❚ Pause"}
+          </Button>
+        )}
       </div>
 
       {!running && (
-        <div className="slot space-y-3 px-3 py-4 text-center">
-          {result ? (
-            <>
+        <div className="slot space-y-3 px-3 py-4">
+          {result && (
+            <div className="space-y-1 text-center">
               <p className="font-display text-[12px] text-ink">
-                {result.percent}% · score {result.score}
+                {result.percent}% · {result.score} points
               </p>
               <p className="text-ink-dim">
-                Squares {result.hits.position} of {NBACK_MATCHES} · {sound ? "Sounds" : "Letters"} {result.hits.letter} of {NBACK_MATCHES}
+                Squares {result.hits.position} of {NBACK_MATCHES} · Sounds {result.hits.letter} of {NBACK_MATCHES}
                 {result.wrong > 0 ? ` · ${result.wrong} wrong press${result.wrong === 1 ? "" : "es"}` : ""}
               </p>
               <p className="text-ink">
-                {result.next > game!.n ? `Well done! Next round: ${result.next}-back.` : result.next < game!.n ? `Next round: ${result.next}-back, one step easier.` : `Next round: ${result.next}-back again.`}
+                {result.next > game!.n ? `Well done! Try ${result.next}-back next.` : result.next < game!.n ? `Try ${result.next}-back next, one step easier.` : `Try ${result.next}-back again.`}
               </p>
               <p className="text-ink-dim">{busy ? "Saving…" : (note ?? "")}</p>
-            </>
-          ) : (
-            <p className="text-ink-dim">
-              Every three seconds a square lights up and a letter is {sound ? "said" : "shown in the middle"}. Press <span className="text-ink">Position</span> when the
-              square is where it was {n} turn{n === 1 ? "" : "s"} before, and <span className="text-ink">{sound ? "Sound" : "Letter"}</span> when the letter is the one
-              from {n} turn{n === 1 ? "" : "s"} before. Sometimes both, often neither. About a minute.
-            </p>
+            </div>
           )}
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <Button variant="join" onClick={() => start(n)}>
-              {result ? "Play again" : "Start"}
-            </Button>
-            {canSpeak && (
-              <Button variant="dark" size="sm" onClick={() => setSound((s) => !s)} aria-pressed={!sound}>
-                {sound ? "🔊 Letters said out loud" : "🔤 Letters shown"}
+
+          <details open={!result} className="text-ink-dim">
+            <summary className="cursor-pointer text-ink">How to play</summary>
+            <ol className="mt-2 list-decimal space-y-1 pl-5 text-[17px]">
+              <li>Turn your sound on. Every three seconds a square lights up on the grid and a letter is said out loud.</li>
+              <li>
+                Press <span className="text-ink">Position</span> (or A) when the square lights up in the same place as {steps(n)} before.
+              </li>
+              <li>
+                Press <span className="text-ink">Sound</span> (or L) when you hear the same letter as {steps(n)} before.
+              </li>
+              <li>Sometimes both match, sometimes one, often neither: then press nothing.</li>
+              <li>
+                Example at 2-back: you hear &ldquo;see, tee, see&rdquo;. The third letter matches the one two turns before, so press Sound.
+              </li>
+              <li>
+                Each match you catch scores {n} point{n === 1 ? "" : "s"} at {n}-back (a wrong press loses as many), so higher levels score more.
+                A round is {20 + n} turns, about a minute; ❚❚ Pause (or P) stops it.
+              </li>
+            </ol>
+          </details>
+
+          {canSpeak ? (
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <span className="flex items-center gap-1" role="group" aria-label="Level">
+                <IconButton icon="left" label="One step easier" disabled={n <= NBACK_MIN} onClick={() => setPicked(Math.max(NBACK_MIN, n - 1))} />
+                <span className="w-20 text-center font-display text-[11px] text-ink">{n}-back</span>
+                <IconButton icon="right" label="One step harder" disabled={n >= NBACK_MAX} onClick={() => setPicked(Math.min(NBACK_MAX, n + 1))} />
+              </span>
+              <Button variant="join" onClick={start}>
+                {result ? "Play again" : "Start"}
               </Button>
-            )}
-          </div>
+            </div>
+          ) : (
+            <p className="text-locked">Dual N-Back needs sound, and this browser can&apos;t speak the letters. Try Chrome or Safari.</p>
+          )}
         </div>
       )}
 
-      <div className="mx-auto grid w-full max-w-[300px] grid-cols-3 gap-2" aria-hidden={!running}>
-        {Array.from({ length: 9 }, (_, cell) => (
-          <div
-            key={cell}
-            className={`flex aspect-square items-center justify-center border-2 border-black font-display text-[22px] ${
-              lit && CELLS[lit.position] === cell ? "bg-free" : cell === 4 ? "bg-panel" : "bg-panel-2"
-            }`}
-          >
-            {cell === 4 && lit && !sound ? lit.letter : ""}
+      <div className="relative mx-auto w-full max-w-[300px]">
+        <div className="grid grid-cols-3 gap-2" aria-hidden={!running}>
+          {Array.from({ length: 9 }, (_, cell) => (
+            <div
+              key={cell}
+              className={`aspect-square border-2 border-black ${lit && CELLS[lit.position] === cell ? "bg-free" : cell === 4 ? "bg-panel" : "bg-panel-2"}`}
+            />
+          ))}
+        </div>
+        {running && paused && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/60">
+            <p className="font-display text-[12px] text-white">Paused</p>
+            <Button variant="join" onClick={() => setPaused(false)}>
+              ▶ Resume
+            </Button>
           </div>
-        ))}
+        )}
       </div>
 
       {running && (
         <div className="mx-auto grid max-w-[300px] grid-cols-2 gap-2">
-          <button type="button" className={`btn tile ${buttonTone("position")} py-4`} onClick={() => hit("position")}>
+          <button type="button" disabled={paused} className={`btn tile ${buttonTone("position")} py-4`} onClick={() => hit("position")}>
             Position <span className="hidden text-ink-faint sm:inline">(A)</span>
           </button>
-          <button type="button" className={`btn tile ${buttonTone("letter")} py-4`} onClick={() => hit("letter")}>
-            {sound ? "Sound" : "Letter"} <span className="hidden text-ink-faint sm:inline">(L)</span>
+          <button type="button" disabled={paused} className={`btn tile ${buttonTone("letter")} py-4`} onClick={() => hit("letter")}>
+            Sound <span className="hidden text-ink-faint sm:inline">(L)</span>
           </button>
         </div>
       )}

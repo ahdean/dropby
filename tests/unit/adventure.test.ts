@@ -6,13 +6,14 @@ import { ATTRIBUTE_IDS, changeAttributes, describeChange, flatAttributes, topAtt
 import { ARENA_RADIUS, MATCH_SECONDS, RUNNERS, createArena, randomFrom, results, step, triggerSkill } from "@/lib/adventure/arena";
 import { bondOf, together } from "@/lib/adventure/bond";
 import { HEROES, hero, heroAttributes } from "@/lib/adventure/heroes";
-import { NBACK_MATCHES, advance, createNBack, createSnake, nbackResult, nextTurn, press, turn, SNAKE_SIZE } from "@/lib/adventure/minigames";
+import { NBACK_LETTERS, NBACK_MATCHES, advance, createNBack, createSnake, nbackResult, nextTurn, press, spokenLetter, turn, SNAKE_SIZE } from "@/lib/adventure/minigames";
 import { gainXp, train, xpToNext, type Growing } from "@/lib/adventure/progression";
 import { SKILLS, activeSkills, skill, whyNot } from "@/lib/adventure/skills";
 import { RuleError, applyAction, initialState, normalizeState, ordinal, storyStatus, type AdventureState } from "@/lib/adventure/state";
 import { SCENES, START, choiceOpen, choicesFor, fillIn, outcomeFor, playsIn, scene, type Role, type StoryChoice, type StoryScene } from "@/lib/adventure/story";
 import { BUILDINGS, PLOTS, coinBoost, trainingBoost, xpBoost } from "@/lib/adventure/town";
 import { heroSprite } from "@/components/adventure/hero-art";
+import { hasStoryArt } from "@/components/adventure/StoryArt";
 
 const A = "player-a";
 const B = "player-b";
@@ -149,6 +150,12 @@ describe("the story", () => {
     const pulley = scene("bridge")!.choices.find((c) => c.id === "build")!;
     expect(choiceOpen(pulley, flatAttributes(6))).toBe(false);
     expect(choiceOpen(pulley, { ...flatAttributes(6), inventive: 12 })).toBe(true);
+  });
+
+  it("has a comic panel for every scene of Chapter 1", () => {
+    const chapterOne = SCENES.filter((s) => s.chapter.startsWith("Chapter 1"));
+    expect(chapterOne.length).toBeGreaterThan(10);
+    for (const s of chapterOne) expect(hasStoryArt(s.id), s.id).toBe(true);
   });
 
   it("fills in the reader's words", () => {
@@ -441,6 +448,9 @@ describe("training games", () => {
     for (let i = 0; i <= game.turns.length; i++) idle = nextTurn(idle);
     expect(nbackResult(idle)).toMatchObject({ percent: 0, score: 0, next: 1, misses: 12 });
     expect(nbackResult({ ...idle, n: 1 }).next).toBe(1);
+    // Letters are said as words, never "capital C".
+    for (const letter of NBACK_LETTERS) expect(spokenLetter(letter)).toMatch(/^[a-z]+$/);
+    expect(spokenLetter("C")).toBe("see");
     // Wrong presses count against you.
     let wild = nextTurn(game);
     wild = press(wild, "position");
