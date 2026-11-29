@@ -26,7 +26,7 @@ function friendly(error: { message?: string; code?: string; status?: number } | 
   if (code === "over_sms_send_rate_limit" || code === "over_request_rate_limit" || error?.status === 429) {
     return "Too many attempts. Wait a minute and try again.";
   }
-  if (code === "invalid_credentials") return "Wrong phone number or password.";
+  if (code === "invalid_credentials") return "Wrong phone number or password. (A code, texted or a test code, goes in \"Text me a code\" instead.)";
   if (code === "phone_provider_disabled" || /logins are disabled|provider is disabled/i.test(message)) {
     return "Phone sign-in is not switched on yet (README, step 4). Until then, use \"Text me a code\" with the dev code.";
   }
