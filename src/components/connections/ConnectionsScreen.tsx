@@ -36,8 +36,6 @@ export function ConnectionsScreen() {
   const { toast, toastError, confirm } = useFeedback();
 
   const [inviteOpen, setInviteOpen] = useState(false);
-  /** A number to send the invite to (from "Find people"). */
-  const [inviteTo, setInviteTo] = useState<string | undefined>(undefined);
   const [groupDialog, setGroupDialog] = useState<{ group: Group | null } | null>(null);
 
   const connections = useMemo(
@@ -113,12 +111,7 @@ export function ConnectionsScreen() {
       </div>
       <h1 className="text-[15px] text-ink">Connections</h1>
       <ConnectionRequests />
-      <FindPeople
-        onInvite={(phone) => {
-          setInviteTo(phone);
-          setInviteOpen(true);
-        }}
-      />
+      <FindPeople />
       <AdventureButton />
 
       <Section id="connections" title="Connections" count={connections.length}>
@@ -236,7 +229,7 @@ export function ConnectionsScreen() {
         </Section>
       )}
 
-      <InviteDialog open={inviteOpen} onClose={() => { setInviteOpen(false); setInviteTo(undefined); }} block={null} to={inviteTo} />
+      <InviteDialog open={inviteOpen} onClose={() => setInviteOpen(false)} block={null} />
       <GroupDialog
         open={groupDialog !== null}
         group={groupDialog?.group ?? null}

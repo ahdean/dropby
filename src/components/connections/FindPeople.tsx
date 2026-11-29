@@ -1,10 +1,12 @@
 "use client";
 
-import { useRef, useState, useSyncExternalStore, type ChangeEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useState, useSyncExternalStore, type ChangeEvent } from "react";
 import { PersonRow, Section } from "./parts";
 import { Button } from "@/components/ui/Button";
 import { useFeedback } from "@/components/ui/Feedback";
-import { contactNumbers, contactPicker, parseVCards, pickContacts, type Contact } from "@/lib/contacts";
+import { contactNumbers, contactPicker, pickContacts } from "@/lib/contacts";
+import { createInvite, useInvites } from "@/lib/data/events";
 import {
   FIND_NOT_SET_UP,
   findPeopleByPhone,
@@ -14,38 +16,71 @@ import {
   type FoundPerson,
   type FoundStatus,
 } from "@/lib/data/find-people";
-import { formatUsPhoneInput, normalizeUsPhone } from "@/lib/phone";
+import { keys } from "@/lib/data/keys";
+import { useMe } from "@/lib/data/profiles";
+import { useSession } from "@/lib/data/session";
+import { getSiteUrl } from "@/lib/env";
+import { formatUsPhone, formatUsPhoneInput, normalizeUsPhone } from "@/lib/phone";
+import { inviteMessage, inviteUrl, smsHref } from "@/lib/share";
+import { useZone } from "@/lib/zone";
 
 /** Someone found, with what they're called in your contacts (if they came from there). */
 type Match = FoundPerson & { contactName?: string };
 
+/** What a typed number turned out to be. */
+type Lookup = { phone: string } & ({ kind: "person"; person: Match } | { kind: "nobody"; message: string } | { kind: "you" });
+
 const noSubscribe = () => () => {};
+/** Phones (touch screens) open Messages for a text; computers copy the invite instead. */
+const isTouch = () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
 
 /**
- * Find people already on wheet: type a number, or check your contacts (the
- * phone's contact picker where there is one, or a contacts file). Each match
- * gets Connect (a request they accept) or Accept (they asked you first).
+ * Invite someone by phone number: type it, and if they're on wheet they show
+ * up with Connect (a request they accept); if not, one tap texts them an
+ * invite (Messages opens with it written and addressed). On phones that can
+ * share their contacts with a website (Chrome on Android), you can also pick
+ * people from your contacts.
  */
-export function FindPeople({ onInvite }: { onInvite: (phone?: string) => void }) {
+export function FindPeople() {
   const { toast, toastError } = useFeedback();
   const actions = useRequestActions();
+  const queryClient = useQueryClient();
+  const { phone: myPhone } = useSession();
+  const { me } = useMe();
+  const zone = useZone();
+  const links = useInvites(null, true);
   const [number, setNumber] = useState("");
+  const [lookup, setLookup] = useState<Lookup | null>(null);
   const [searching, setSearching] = useState(false);
-  const [single, setSingle] = useState<{ phone: string; person: Match | null } | null>(null);
   const [fromContacts, setFromContacts] = useState<{ found: Match[]; missing: number } | null>(null);
   const [status, setStatus] = useState<Record<string, FoundStatus>>({});
   const [busy, setBusy] = useState<string | null>(null);
-  const file = useRef<HTMLInputElement>(null);
-  // The contact picker is only on some phones; the server never has one.
+  // Only on phones whose browser offers its contact picker; never on the server.
   const hasPicker = useSyncExternalStore(noSubscribe, () => contactPicker() !== null, () => false);
+  const touch = useSyncExternalStore(noSubscribe, isTouch, () => true);
 
   const statusOf = (p: Match) => status[p.id] ?? p.status;
 
+  /** The invite text, with a connect link: your newest one that still has a week to run, or a new one. */
+  const inviteText = async (): Promise<string> => {
+    const weekAhead = Date.now() + 7 * 24 * 3600_000;
+    const fresh = (links.data ?? []).find((link) => Date.parse(link.expires_at) > weekAhead);
+    const token = fresh?.token ?? (await createInvite(null));
+    if (!fresh) void queryClient.invalidateQueries({ queryKey: keys.invites(null) });
+    const origin = getSiteUrl() ?? window.location.origin;
+    return inviteMessage({ inviterName: me?.name ?? "", block: null, zone, url: inviteUrl(origin, token) });
+  };
+
   const lookUp = async (phone: string) => {
+    if (myPhone && storedForm(myPhone) === storedForm(phone)) {
+      setLookup({ phone, kind: "you" });
+      return;
+    }
     setSearching(true);
     try {
       const [found] = await findPeopleByPhone([phone]);
-      setSingle({ phone, person: found ?? null });
+      // Not on wheet: get the invite ready now, so one tap sends it.
+      setLookup(found ? { phone, kind: "person", person: found } : { phone, kind: "nobody", message: await inviteText() });
     } catch (error) {
       toastError(error);
     } finally {
@@ -58,42 +93,17 @@ export function FindPeople({ onInvite }: { onInvite: (phone?: string) => void })
     setNumber(value);
     const phone = normalizeUsPhone(value);
     // A whole number: look it up straight away.
-    if (phone && phone !== single?.phone) void lookUp(phone);
-    if (!phone) setSingle(null);
+    if (phone && phone !== lookup?.phone) void lookUp(phone);
+    if (!phone) setLookup(null);
   };
 
-  const checkContacts = async (contacts: Contact[]) => {
-    const numbers = contactNumbers(contacts);
-    if (numbers.size === 0) {
-      toast("No US phone numbers in those contacts.", "error");
-      return;
-    }
-    setSearching(true);
+  const copyInvite = async (message: string, phone: string) => {
     try {
-      const names = new Map([...numbers].map(([phone, name]) => [storedForm(phone), name]));
-      const found = await findPeopleByPhone([...numbers.keys()]);
-      const matches = found.map((p) => ({ ...p, contactName: names.get(p.phone) })).sort((a, b) => a.name.localeCompare(b.name));
-      setFromContacts({ found: matches, missing: numbers.size - found.length });
-    } catch (error) {
-      toastError(error);
-    } finally {
-      setSearching(false);
-    }
-  };
-
-  const choose = async () => {
-    try {
-      await checkContacts(await pickContacts());
+      await navigator.clipboard.writeText(message);
+      toast(`Invite copied: paste it into a text to ${formatUsPhone(phone)}`, "success");
     } catch {
-      // Closed the picker: nothing to do.
+      toast("Couldn't copy. Use Invite a friend by text instead.", "error");
     }
-  };
-
-  const readFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const chosen = event.target.files?.[0];
-    event.target.value = "";
-    if (!chosen) return;
-    await checkContacts(parseVCards(await chosen.text()));
   };
 
   const connect = async (p: Match) => {
@@ -122,14 +132,31 @@ export function FindPeople({ onInvite }: { onInvite: (phone?: string) => void })
     }
   };
 
-  const askAll = async (people: Match[]) => {
-    for (const p of people) await connect(p);
+  const chooseContacts = async () => {
+    let numbers: Map<string, string>;
+    try {
+      numbers = contactNumbers(await pickContacts());
+    } catch {
+      return; // closed the picker
+    }
+    if (numbers.size === 0) return;
+    setSearching(true);
+    try {
+      const names = new Map([...numbers].map(([phone, name]) => [storedForm(phone), name]));
+      const found = await findPeopleByPhone([...numbers.keys()]);
+      const matches = found.map((p) => ({ ...p, contactName: names.get(p.phone) })).sort((a, b) => a.name.localeCompare(b.name));
+      setFromContacts({ found: matches, missing: numbers.size - found.length });
+    } catch (error) {
+      toastError(error);
+    } finally {
+      setSearching(false);
+    }
   };
 
   const row = (p: Match) => {
     const s = statusOf(p);
     return (
-      <PersonRow key={p.id} person={p} detail={p.contactName && p.contactName !== p.name ? `${p.contactName} in your contacts` : undefined}>
+      <PersonRow key={p.id} person={p} detail={p.contactName && p.contactName !== p.name ? `${p.contactName} in your contacts` : "is on wheet"}>
         {s === "none" && (
           <Button size="sm" variant="join" icon="plus" busy={busy === p.id} onClick={() => void connect(p)}>
             Connect
@@ -149,7 +176,7 @@ export function FindPeople({ onInvite }: { onInvite: (phone?: string) => void })
   const toAsk = fromContacts?.found.filter((p) => statusOf(p) === "none") ?? [];
 
   return (
-    <Section id="find" title="Find people on wheet">
+    <Section id="find" title="Invite by phone number">
       <div className="space-y-3">
         <div>
           <label htmlFor="find-number" className="label">
@@ -158,6 +185,7 @@ export function FindPeople({ onInvite }: { onInvite: (phone?: string) => void })
           <input
             id="find-number"
             className="field"
+            type="tel"
             inputMode="tel"
             autoComplete="off"
             placeholder="(555) 555-5555"
@@ -165,80 +193,73 @@ export function FindPeople({ onInvite }: { onInvite: (phone?: string) => void })
             onChange={onNumber}
           />
         </div>
+
         {searching && <p className="animate-blink text-ink-dim">Looking…</p>}
-        {single && !searching && (
-          single.person ? (
-            <ul>{row(single.person)}</ul>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="min-w-0 flex-1 text-ink-dim">No one on wheet has that number yet.</p>
-              <Button size="sm" variant="free" icon="send" onClick={() => onInvite(single.phone)}>
-                Invite them by text
-              </Button>
-            </div>
-          )
+        {!searching && !lookup && !fromContacts && (
+          <p className="text-[17px] text-ink-faint">
+            If they&apos;re on wheet, you&apos;ll see them and can connect. If not, you can text them an invite.
+          </p>
         )}
-
-        <div className="flex flex-wrap items-center gap-2">
-          {hasPicker && (
-            <Button variant="free" icon="users" onClick={() => void choose()}>
-              Choose from your contacts
-            </Button>
-          )}
-          <Button variant={hasPicker ? "stone" : "free"} icon="users" onClick={() => file.current?.click()}>
-            {hasPicker ? "Use a contacts file" : "Check your contacts (file)"}
-          </Button>
-          <input ref={file} type="file" accept=".vcf,text/vcard,text/x-vcard" className="sr-only" tabIndex={-1} aria-label="Contacts file" onChange={readFile} />
-        </div>
-
-        {fromContacts && (
+        {!searching && lookup?.kind === "you" && <p className="text-ink-dim">That&apos;s your own number.</p>}
+        {!searching && lookup?.kind === "person" && <ul>{row(lookup.person)}</ul>}
+        {!searching && lookup?.kind === "nobody" && (
           <div className="space-y-2">
-            {fromContacts.found.length === 0 ? (
-              <p className="text-ink-dim">None of those contacts are on wheet yet.</p>
+            <p className="text-ink-dim">Not on wheet yet. When they sign up from your invite, you&apos;re connected.</p>
+            {touch ? (
+              <a href={smsHref(lookup.message, lookup.phone)} className="btn tile tile-join w-full sm:w-auto">
+                Text them an invite
+              </a>
             ) : (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="label !mb-0">On wheet ({fromContacts.found.length})</span>
-                  {toAsk.length > 1 && (
-                    <Button size="sm" variant="join" icon="plus" busy={busy !== null} onClick={() => void askAll(toAsk)}>
-                      Connect with all {toAsk.length}
-                    </Button>
-                  )}
-                </div>
-                <ul className="divide-y-2 divide-black">{fromContacts.found.map(row)}</ul>
-              </>
-            )}
-            {fromContacts.missing > 0 && (
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="min-w-0 flex-1 text-ink-dim">
-                  {fromContacts.missing} {fromContacts.missing === 1 ? "contact isn't" : "contacts aren't"} on wheet yet.
-                </p>
-                <Button size="sm" variant="free" icon="send" onClick={() => onInvite()}>
-                  Invite someone
-                </Button>
-              </div>
+              <Button variant="join" icon="copy" onClick={() => void copyInvite(lookup.message, lookup.phone)}>
+                Copy the invite
+              </Button>
             )}
           </div>
         )}
 
-        <details className="text-[17px] text-ink-dim">
-          <summary className="cursor-pointer text-ink-faint">Where do I get a contacts file? And is this private?</summary>
-          <ul className="mt-2 list-disc space-y-1 pl-5">
-            <li>
-              <span className="text-ink">iPhone (iCloud):</span> on a computer, open icloud.com → Contacts, select all, then Export vCard.
-            </li>
-            <li>
-              <span className="text-ink">Mac:</span> in Contacts, select all, then File → Export → Export vCard.
-            </li>
-            <li>
-              <span className="text-ink">Android / Google:</span> contacts.google.com → Export → vCard.
-            </li>
-            <li>
-              Only exact numbers are looked up, and they aren&apos;t saved. People who&apos;d rather not be found can switch it off on their Profile.
-              Finding someone doesn&apos;t connect you: they get a request to accept.
-            </li>
-          </ul>
-        </details>
+        {hasPicker && (
+          <div className="space-y-2 border-t-2 border-black pt-3">
+            <Button variant="free" icon="users" onClick={() => void chooseContacts()}>
+              Choose from your contacts
+            </Button>
+            {fromContacts && (
+              <>
+                {fromContacts.found.length === 0 ? (
+                  <p className="text-ink-dim">None of them are on wheet yet.</p>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="label !mb-0">On wheet ({fromContacts.found.length})</span>
+                      {toAsk.length > 1 && (
+                        <Button
+                          size="sm"
+                          variant="join"
+                          icon="plus"
+                          busy={busy !== null}
+                          onClick={async () => {
+                            for (const p of toAsk) await connect(p);
+                          }}
+                        >
+                          Connect with all {toAsk.length}
+                        </Button>
+                      )}
+                    </div>
+                    <ul className="divide-y-2 divide-black">{fromContacts.found.map(row)}</ul>
+                  </>
+                )}
+                {fromContacts.missing > 0 && (
+                  <p className="text-[17px] text-ink-dim">
+                    {fromContacts.missing} {fromContacts.missing === 1 ? "isn't" : "aren't"} on wheet yet: type a number above to text an invite.
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        <p className="text-[16px] text-ink-faint">
+          Only whole numbers are looked up, and they aren&apos;t saved. Connecting sends a request they accept.
+        </p>
       </div>
     </Section>
   );

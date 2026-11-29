@@ -355,10 +355,10 @@ Inviting someone who isn't on wheet creates an unguessable link and a ready-writ
 
 ### Finding people
 
-Connections → **Find people on wheet** (`src/components/connections/FindPeople.tsx`, `src/lib/contacts.ts`, `src/lib/data/find-people.ts`):
+Connections → **Invite by phone number** (`src/components/connections/FindPeople.tsx`, `src/lib/data/find-people.ts`):
 
-- **By number.** Type a phone number: as soon as it's a whole number, it's looked up. Someone on wheet shows with **Connect**; nobody, with **Invite them by text** (the invite text, addressed to that number).
-- **From your contacts.** On Android (Chrome), **Choose from your contacts** opens the phone's contact picker. Everywhere else, **Check your contacts (file)** reads a contacts file (.vcf: iCloud.com → Contacts → Export vCard, the Mac's Contacts app, or Google Contacts → Export). The page lists who's on wheet (with their name in your contacts), with **Connect** for each or **Connect with all**, and how many aren't on wheet yet. Browsers on iPhone can't open the address book directly, hence the file.
+- **Type their number.** As soon as it's a whole number, it's looked up. Someone on wheet shows with **Connect**. Someone who isn't gets **Text them an invite** on a phone (Messages opens with the invite written and addressed to them; you press send), or **Copy the invite** on a computer. The invite uses your connect link (a recent one that still has a week to run, or a new one); when they sign up from it, you're connected. wheet doesn't send the text itself: it goes from your phone, as you.
+- **Contacts, on phones that allow it.** Chrome on Android shows **Choose from your contacts**: the phone's own picker, then who's on wheet (with their name in your contacts), with **Connect** for each or **Connect with all**. iPhones don't let websites read contacts, and computers don't have the picker, so there's no contacts option there.
 - **Requests.** Finding someone doesn't connect you: **Connect** sends a request, they're told ("Alex wants to connect"), and **Requests** at the top of Connections has **Accept** / **Decline** (and **Cancel** for ones you sent). If you both asked, you're connected at once. Declining is quiet: the sender still sees it waiting, and asking again doesn't notify again.
 - **Privacy.** Only exact, whole numbers are looked up (no searching by name or part of a number), the numbers aren't stored, and each person can look up at most 3,000 numbers a day (500 at a time). Profile → **Let people who have my number find me** switches being found off. Blocked people never find each other, and a request to someone who blocked you looks sent but goes nowhere.
 
@@ -467,7 +467,7 @@ src/lib/                 Logic with no screens in it (all unit-tested)
   calendar/intervals.ts    overlap, snapping, drag maths, stacking
   calendar/model.ts        rows → what the calendar draws
   audience.ts              the "Shared with" list: everyone, groups, people
-  contacts.ts              phone numbers from a contacts file (.vcf) or the phone's contact picker
+  contacts.ts              phone numbers from the phone's contact picker (Android)
   activities.ts            place types, the idea library, ideas on Free time, suggestions
   adventure/               the adventure game's rules: attributes, heroes, skills, levels, bond, story,
                            village, the moves (state.ts), the arena engine, snake and memory
@@ -484,7 +484,7 @@ src/components/
   activities/              activities manager, idea picker, ideas on Free time, the Ideas browser
   adventure/               the Adventures page: list, hero picker and art, story, arena, training, village, skill tree
   event/Chat.tsx           a block's chat (comments and private messages), shown in the editor and in calendar/EventPeek.tsx
-  connections/, profile/   those pages (connections/FindPeople.tsx: find people and requests)
+  connections/, profile/   those pages (connections/FindPeople.tsx: invite by phone number, contacts, requests)
   shell/                   header, notifications, help, first-run welcome
   ui/                      buttons, dialogs, avatars, pixel icons
   mara/                    the Mara design's pixel art, the mara-and-alpaca scene, the mara icons and the curious peeking mara
