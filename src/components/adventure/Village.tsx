@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useSyncExternalStore, type ReactNode } from "react";
-import { HouseView } from "./HouseView";
+import { useState, type ReactNode } from "react";
+import { useNow } from "./useNow";
+import { LotView } from "./lot/LotView";
 import { Button } from "@/components/ui/Button";
 import type { Action, AdventureState } from "@/lib/adventure/state";
 import { BUILDINGS, building, scaledCost, type Cost } from "@/lib/adventure/town";
@@ -27,15 +28,6 @@ import {
   type Village as VillageState,
 } from "@/lib/adventure/village";
 
-/** The time, every couple of seconds (0 on the server), so the fields fill up on screen. */
-const subscribeTick = (onTick: () => void) => {
-  const id = window.setInterval(onTick, 2000);
-  return () => window.clearInterval(id);
-};
-const tick = () => Math.floor(Date.now() / 2000) * 2000;
-export function useNow(): number {
-  return useSyncExternalStore(subscribeTick, tick, () => 0);
-}
 
 type Tile = { kind: "field"; index: number } | { kind: "plot"; index: number };
 /** The 6 × 6 map: the ring of fields round the village's 4 × 4 plots. */
@@ -52,22 +44,22 @@ const FIELD_TINT: Record<FieldKind, string> = { grove: "#5f9a4a", pasture: "#a8d
  * The village you build together. Fields all around grow timber, wool, honey
  * and crystals, filling up while you're away; Harvest brings in everything
  * ready. Meadows and ponds help the fields beside them. Building plots in the
- * middle; houses can be furnished inside.
+ * middle; every building can be gone into, to build, decorate and improve.
  */
-export function Village({ state, onAct, busy }: { state: AdventureState; onAct: (action: Action) => Promise<string | null>; busy: boolean }) {
+export function Village({ state, me, onAct, busy }: { state: AdventureState; me: string; onAct: (action: Action) => Promise<string | null>; busy: boolean }) {
   const now = useNow();
   const [selected, setSelected] = useState<Tile | null>(null);
   const [inside, setInside] = useState<number | null>(null);
   const v = state.village;
-  const cap = capacity(v.levels, state.town);
+  const cap = capacity(v, state.town);
   const waiting = readyAll(v, state.town, now);
   const anyReady = RESOURCES.some((r) => Math.floor(waiting[r.id]) > 0);
 
-  if (inside !== null && state.town[inside] === "house") {
-    return <HouseView state={state} village={v} plot={inside} onAct={onAct} busy={busy} onBack={() => setInside(null)} />;
+  if (inside !== null && state.town[inside]) {
+    return <LotView state={state} me={me} plot={inside} onAct={onAct} busy={busy} onBack={() => setInside(null)} />;
   }
 
-  const homes = comfort(v);
+  const homes = comfort(v, state.town);
   return (
     <div className="space-y-3">
       <ResourceBar village={v} coins={state.coins} cap={cap} per={rates(v, state.town)} />
@@ -161,7 +153,7 @@ export function Village({ state, onAct, busy }: { state: AdventureState; onAct: 
 
       <p className="text-[16px] text-ink-dim">
         🏠 Comfort {homes}
-        {homes >= 10 ? ` · +${Math.round((homeBoost(v) - 1) * 100)}% XP from comfy homes` : " · furnish houses for more XP"} · the storehouse keeps {cap} of each · 🪙 coins
+        {homes >= 10 ? ` · +${Math.round((homeBoost(v, state.town) - 1) * 100)}% XP from comfy homes` : " · furnish houses (and give them what a home needs) for more XP"} · the storehouse keeps {cap} of each · 🪙 coins
         come from the arena, training and the story
       </p>
     </div>
@@ -314,17 +306,15 @@ function TileSheet({
         {b.maxLevel ? ` · level ${level}` : ""}
       </div>
       <div className="text-[16px] text-ink-dim">{b.blurb}</div>
-      {b.id === "warehouse" && <div className="text-[16px] text-ink-dim">Keeps {capacity(village.levels, state.town)} of each.</div>}
+      {b.id === "warehouse" && <div className="text-[16px] text-ink-dim">Keeps {capacity(village, state.town)} of each.</div>}
       {b.maxLevel && level < b.maxLevel && (
         <CostButton cost={scaledCost(b.cost, level + 1)} village={village} coins={state.coins} busy={busy} onClick={() => void onAct({ type: "upgrade", building: b.id })}>
           Raise to level {level + 1}
         </CostButton>
       )}
-      {b.house && (
-        <Button variant="join" icon="door" onClick={() => onEnter(tile.index)}>
-          Go inside
-        </Button>
-      )}
+      <Button variant="join" icon="door" onClick={() => onEnter(tile.index)}>
+        {b.house ? "Go inside: furnish, build and garden" : "Go inside: improve and decorate"}
+      </Button>
     </div>
   );
 }

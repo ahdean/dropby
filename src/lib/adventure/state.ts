@@ -18,18 +18,10 @@ import {
   FIELDS,
   FIELD_MAX_LEVEL,
   FIELD_PLOTS,
-  FLOORS,
-  ITEMS,
-  MAX_ITEMS_PER_ROOM,
-  ROOM_NAMES,
-  WALLS,
-  canPlace,
   describeCost,
   fieldCost,
   homeBoost,
   isFieldKind,
-  isItemId,
-  newHouse,
   newVillage,
   normalizeVillage,
   pay,
@@ -39,11 +31,29 @@ import {
   RESOURCES,
   shortfall,
   type FieldKind,
-  type FloorId,
-  type ItemId,
   type Village,
-  type WallId,
 } from "./village";
+import {
+  ITEM,
+  LOT_TILES,
+  MAX_ITEMS,
+  WALL_COST,
+  WORKOUT_HOURS,
+  buildWalls,
+  canPlace,
+  defaultLot,
+  eraseWalls,
+  improvements,
+  isColor,
+  isItemId,
+  nextUid,
+  paintGround,
+  validGround,
+  validWall,
+  workoutKey,
+  type ItemId,
+  type Lot,
+} from "./home";
 
 export interface PlayerState {
   hero: HeroId | null;
@@ -59,6 +69,8 @@ export interface PlayerState {
   road: RoadId | null;
   /** The level of Dual N-Back to play next (how many steps back). */
   nback: number;
+  /** When this player last used each piece of exercise equipment (by workoutKey). */
+  workouts: Record<string, number>;
 }
 
 export interface StoryEntry {
@@ -107,16 +119,22 @@ export type Action =
   | { type: "harvest" }
   /** Raise a building a level (the warehouse). */
   | { type: "upgrade"; building: BuildingId }
-  /** In the house on `plot`, room `room`: put furniture down, move it, take it away, or change the floor or wallpaper. */
-  | { type: "furnish"; plot: number; room: number; item: ItemId; x: number; y: number }
-  | { type: "move-item"; plot: number; room: number; uid: string; x: number; y: number }
-  | { type: "remove-item"; plot: number; room: number; uid: string }
-  | { type: "decorate"; plot: number; room: number; floor?: FloorId; wall?: WallId };
+  /**
+   * On the lot of the building on `plot`: lay ground, build or repaint walls,
+   * or take walls away, on some tiles (`style`: the two-character ground or wall).
+   */
+  | { type: "paint"; plot: number; tool: "ground" | "wall" | "erase"; tiles: number[]; style?: string }
+  /** Put something down (turned `r` quarter turns, in colour `c`), move or turn it, recolour it, take it away, or use it to exercise. */
+  | { type: "furnish"; plot: number; item: ItemId; x: number; y: number; r?: number; c?: number }
+  | { type: "move-item"; plot: number; uid: string; x: number; y: number; r?: number }
+  | { type: "recolor"; plot: number; uid: string; c: number }
+  | { type: "remove-item"; plot: number; uid: string }
+  | { type: "use"; plot: number; uid: string };
 
 export class RuleError extends Error {}
 
 function newPlayer(): PlayerState {
-  return { hero: null, level: 1, xp: 0, skillPoints: 1, skills: {}, attributes: flatAttributes(3), training: {}, best: {}, road: null, nback: 2 };
+  return { hero: null, level: 1, xp: 0, skillPoints: 1, skills: {}, attributes: flatAttributes(3), training: {}, best: {}, road: null, nback: 2, workouts: {} };
 }
 
 /** The story at its start: whoever started the adventure (playerIds[0]) plays the first part. */
@@ -215,6 +233,7 @@ export function normalizeState(raw: unknown, playerIds: [string, string]): Adven
       best: { ...(p.best ?? {}) },
       road: isRoadId(p.road) ? p.road : null,
       nback: typeof p.nback === "number" && p.nback >= 1 && p.nback <= 9 ? Math.floor(p.nback) : 2,
+      workouts: Object.fromEntries(Object.entries(p.workouts && typeof p.workouts === "object" ? p.workouts : {}).filter(([, t]) => typeof t === "number" && Number.isFinite(t))),
     };
   }
   const town = Array.from({ length: PLOTS }, (_, i) => {
@@ -247,16 +266,42 @@ export function normalizeState(raw: unknown, playerIds: [string, string]): Adven
 
 const name = (id: HeroId | null) => hero(id)?.name ?? "hero";
 
-/** XP with the village's bonus, then any level-ups noted. */
-/** XP with the village's bonuses (buildings, comfy homes), then any level-ups noted. */
+/** How much more XP everything brings: the buildings, their improvements, and comfy homes. */
+export function xpMultiplier(s: Pick<AdventureState, "town" | "village">): number {
+  return (xpBoost(s.town) + improvements(s.village.lots, s.town).xp) * homeBoost(s.village, s.town);
+}
+
+/** How much more coins everything brings: the market and its stalls. */
+export function coinMultiplier(s: Pick<AdventureState, "town" | "village">): number {
+  return coinBoost(s.town) + improvements(s.village.lots, s.town).coins;
+}
+
+/** How much more training of an attribute counts: the buildings for it and their improvements. */
+export function trainingMultiplier(s: Pick<AdventureState, "town" | "village">, attribute: AttributeId): number {
+  return trainingBoost(s.town, attribute) + (improvements(s.village.lots, s.town).trains[attribute] ?? 0);
+}
+
+/** XP with the village's bonuses, then any level-ups noted. */
 function withXp(p: PlayerState, amount: number, s: AdventureState): { player: PlayerState; note: string } {
-  const { hero: next, levelsGained } = gainXp(p, amount * xpBoost(s.town) * homeBoost(s.village));
+  const { hero: next, levelsGained } = gainXp(p, amount * xpMultiplier(s));
   return { player: next, note: levelsGained > 0 ? ` and reached level ${next.level}` : "" };
 }
 
-function trainWithTown(p: PlayerState, points: Partial<Record<AttributeId, number>>, town: AdventureState["town"]) {
-  const boosted = Object.fromEntries(Object.entries(points).map(([id, v]) => [id, (v ?? 0) * trainingBoost(town, id as AttributeId)]));
+function trainWithTown(p: PlayerState, points: Partial<Record<AttributeId, number>>, s: AdventureState) {
+  const boosted = Object.fromEntries(Object.entries(points).map(([id, v]) => [id, (v ?? 0) * trainingMultiplier(s, id as AttributeId)]));
   return train(p, boosted);
+}
+
+/** How long until a player can use a piece of exercise equipment again (0 = now). */
+export function workoutWait(player: PlayerState | undefined, plot: number, uid: string, now: number): number {
+  const last = player?.workouts?.[workoutKey(plot, uid)] ?? 0;
+  return Math.max(0, last + WORKOUT_HOURS * 3_600_000 - now);
+}
+
+/** "2h 10m", "35m". */
+export function formatWait(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`;
 }
 
 /**
@@ -340,7 +385,7 @@ export function applyAction(
       }
       s.players[me] = mine;
       s.players[partner] = theirs;
-      s.coins += Math.round((outcome.coins ?? 0) * coinBoost(s.town));
+      s.coins += Math.round((outcome.coins ?? 0) * coinMultiplier(s));
       const waiting = { ...s.story.waiting };
       delete waiting[current.id];
       s.story = {
@@ -363,12 +408,12 @@ export function applyAction(
           : action.game === "td"
             ? { inventive: score * 6, resilient: score * 4 }
             : { clever: score * 6, inventive: score * 3 };
-      const trained = trainWithTown(self, points, s.town);
+      const trained = trainWithTown(self, points, s);
       const xp = withXp(trained.hero, 10 + score * 2, s);
       const best = Math.max(self.best[action.game] ?? 0, score);
       const nback = action.game === "nback" && typeof action.level === "number" ? Math.max(1, Math.min(9, Math.floor(action.level))) : self.nback;
       s.players[me] = { ...xp.player, best: { ...self.best, [action.game]: best }, nback };
-      s.coins += Math.round(Math.floor(score / 3) * coinBoost(s.town));
+      s.coins += Math.round(Math.floor(score / 3) * coinMultiplier(s));
       const raised = trained.raised.length ? `: ${describeChange(Object.fromEntries(trained.raised.map((id) => [id, 1])) as AttributeChange)}` : "";
       const game = action.game === "snake" ? "Snake" : action.game === "td" ? "Tower Defense" : "Dual N-Back";
       return { state: s, summary: `{me} trained at ${game} (score ${score})${xp.note}${raised}.` };
@@ -391,19 +436,19 @@ export function applyAction(
       const stunned = Math.max(0, Math.min(20, Math.floor(action.stunnedPartner)));
       if (stunned > 0) {
         mine = { ...mine, attributes: changeAttributes(mine.attributes, { noble: -1 }) };
-        theirs = trainWithTown(theirs, { resilient: stunned * 25 }, s.town).hero;
+        theirs = trainWithTown(theirs, { resilient: stunned * 25 }, s).hero;
         notes.push("−1 Noble for stunning your partner, who toughened up");
       }
       // Helping your partner (Rally, Share, Inspire) trains your selflessness, and gives them XP too.
       const helped = Math.max(0, Math.min(50, Math.floor(action.helpedPartner ?? 0)));
       if (helped > 0) {
-        mine = trainWithTown(mine, { selflessness: helped * 20 }, s.town).hero;
+        mine = trainWithTown(mine, { selflessness: helped * 20 }, s).hero;
         theirs = withXp(theirs, helped * 5, s).player;
         notes.push(`helped your partner ${helped} time${helped === 1 ? "" : "s"}, and they gain XP too`);
       }
       s.players[me] = mine;
       s.players[partner] = theirs;
-      s.coins += Math.round(captures * 2 * coinBoost(s.town));
+      s.coins += Math.round(captures * 2 * coinMultiplier(s));
       const extra = notes.length ? ` (${notes.join("; ")})` : "";
       return { state: s, summary: `{me}'s ${name(self.hero)} caught ${captures} critter${captures === 1 ? "" : "s"} in the arena, finishing ${ordinal(place)}${gained.note}${extra}.` };
     }
@@ -417,7 +462,10 @@ export function applyAction(
       buy(s, b.cost, `a ${b.name}`);
       s.town[action.plot] = b.id;
       if (b.maxLevel) s.village.levels = { ...s.village.levels, [b.id]: 1 };
-      if (b.house) s.village.houses = { ...s.village.houses, [String(action.plot)]: newHouse() };
+      // A fresh lot (the building's starting layout), whatever stood here before.
+      const lots = { ...s.village.lots };
+      delete lots[String(action.plot)];
+      s.village.lots = lots;
       if (b.onBuild) {
         s.players[me] = { ...self, attributes: changeAttributes(self.attributes, b.onBuild) };
         s.players[partner] = { ...other, attributes: changeAttributes(other.attributes, b.onBuild) };
@@ -464,51 +512,99 @@ export function applyAction(
       return { state: s, summary: `{me} brought in the harvest: ${words.join(" · ")}.` };
     }
 
+    case "paint": {
+      const lot = lotOf(s, action.plot);
+      const tiles = [...new Set(Array.isArray(action.tiles) ? action.tiles : [])];
+      if (tiles.length === 0 || tiles.length > LOT_TILES || !tiles.every((i) => Number.isInteger(i) && i >= 0 && i < LOT_TILES)) throw new RuleError("Those tiles aren't on the lot.");
+      const where = placeName(s, action.plot);
+      if (action.tool === "ground") {
+        if (!action.style || !validGround(action.style)) throw new RuleError("No such ground.");
+        setLot(s, action.plot, paintGround(lot, tiles, action.style));
+        return { state: s, summary: `{me} laid new ground at ${where}.`, quiet: true };
+      }
+      if (action.tool === "wall") {
+        if (!action.style || !validWall(action.style)) throw new RuleError("No such wall.");
+        const built = buildWalls(lot, tiles, action.style);
+        if (built.skipped === tiles.length) throw new RuleError("Something's in the way: move it first.");
+        if (built.added > 0) buy(s, { timber: (WALL_COST.timber ?? 0) * built.added }, built.added === 1 ? "a piece of wall" : `${built.added} pieces of wall`);
+        setLot(s, action.plot, built.lot);
+        return { state: s, summary: `{me} built walls at ${where}.`, quiet: true };
+      }
+      if (action.tool === "erase") {
+        const erased = eraseWalls(lot, tiles);
+        setLot(s, action.plot, erased.lot);
+        for (const p of erased.removed) giveBack(s, p.item, p.free);
+        return { state: s, summary: `{me} took walls down at ${where}.`, quiet: true };
+      }
+      throw new RuleError("No such tool.");
+    }
+
     case "furnish": {
-      const room = roomAt(s, action.plot, action.room);
+      const lot = lotOf(s, action.plot);
+      const b = s.town[action.plot]!;
       if (!isItemId(action.item)) throw new RuleError("No such thing to put in.");
-      if (room.items.length >= MAX_ITEMS_PER_ROOM) throw new RuleError("This room is full.");
-      if (!canPlace(room, action.item, action.x, action.y)) throw new RuleError("That doesn't fit there.");
-      const def = ITEMS[action.item];
-      buy(s, def.cost, `a ${def.name.toLowerCase()}`);
-      const uid = String(1 + room.items.reduce((m, p) => Math.max(m, Number(p.uid) || 0), 0));
-      room.items.push({ uid, item: action.item, x: action.x, y: action.y });
-      return { state: s, summary: `{me} put a ${def.name.toLowerCase()} in the ${ROOM_NAMES[action.room].toLowerCase()}.` };
+      const def = ITEM[action.item];
+      const thing = def.name.toLowerCase();
+      if (def.improve && def.improve.building !== b) throw new RuleError(`The ${thing} belongs in the ${building(def.improve.building).name}.`);
+      if (def.improve && lot.items.filter((p) => p.item === action.item).length >= def.improve.max) throw new RuleError(`Only ${def.improve.max} of the ${thing} count here: that's plenty.`);
+      if (lot.items.length >= MAX_ITEMS) throw new RuleError("This lot is full.");
+      const r = def.layer === "wall" ? 0 : quarterTurns(action.r);
+      if (!canPlace(lot, action.item, action.x, action.y, r)) throw new RuleError(def.layer === "wall" ? "That goes on a wall." : "That doesn't fit there.");
+      buy(s, def.cost, aName(def.name));
+      const c = def.tint !== undefined && isColor(action.c) ? action.c : undefined;
+      setLot(s, action.plot, { ...lot, items: [...lot.items, { uid: nextUid(lot), item: action.item, x: action.x, y: action.y, ...(r ? { r } : {}), ...(c !== undefined ? { c } : {}) }] });
+      const where = placeName(s, action.plot);
+      if (def.improve) return { state: s, summary: `{me} improved ${where} (${thing}): ${def.improve.blurb}` };
+      if (def.workout) return { state: s, summary: `{me} put ${aName(def.name)} in ${where}, for working out.` };
+      return { state: s, summary: `{me} put ${aName(def.name)} in ${where}.`, quiet: true };
     }
 
     case "move-item": {
-      const room = roomAt(s, action.plot, action.room);
-      const placed = room.items.find((p) => p.uid === action.uid);
+      const lot = lotOf(s, action.plot);
+      const placed = lot.items.find((p) => p.uid === action.uid);
       if (!placed) throw new RuleError("That's not there any more.");
-      if (!canPlace(room, placed.item, action.x, action.y, placed.uid)) throw new RuleError("That doesn't fit there.");
-      placed.x = action.x;
-      placed.y = action.y;
-      return { state: s, summary: `{me} moved the ${ITEMS[placed.item].name.toLowerCase()}.`, quiet: true };
+      const r = ITEM[placed.item].layer === "wall" ? 0 : action.r === undefined ? (placed.r ?? 0) : quarterTurns(action.r);
+      if (!canPlace(lot, placed.item, action.x, action.y, r, placed.uid)) throw new RuleError("That doesn't fit there.");
+      setLot(s, action.plot, { ...lot, items: lot.items.map((p) => (p.uid === placed.uid ? { ...p, x: action.x, y: action.y, r } : p)) });
+      return { state: s, summary: `{me} moved the ${ITEM[placed.item].name.toLowerCase()}.`, quiet: true };
+    }
+
+    case "recolor": {
+      const lot = lotOf(s, action.plot);
+      const placed = lot.items.find((p) => p.uid === action.uid);
+      if (!placed) throw new RuleError("That's not there any more.");
+      if (ITEM[placed.item].tint === undefined || !isColor(action.c)) throw new RuleError("That doesn't come in other colours.");
+      setLot(s, action.plot, { ...lot, items: lot.items.map((p) => (p.uid === placed.uid ? { ...p, c: action.c } : p)) });
+      return { state: s, summary: `{me} recoloured the ${ITEM[placed.item].name.toLowerCase()}.`, quiet: true };
     }
 
     case "remove-item": {
-      const room = roomAt(s, action.plot, action.room);
-      const placed = room.items.find((p) => p.uid === action.uid);
+      const lot = lotOf(s, action.plot);
+      const placed = lot.items.find((p) => p.uid === action.uid);
       if (!placed) throw new RuleError("That's not there any more.");
-      room.items = room.items.filter((p) => p.uid !== action.uid);
-      // Taking something away gives back what it cost (as in a build mode).
-      const back = refund(ITEMS[placed.item].cost, s.village, s.coins);
-      s.village = back.village;
-      s.coins = back.coins;
-      return { state: s, summary: `{me} took the ${ITEMS[placed.item].name.toLowerCase()} away.`, quiet: true };
+      setLot(s, action.plot, { ...lot, items: lot.items.filter((p) => p.uid !== action.uid) });
+      // Taking something away gives back what it cost (as in a build mode), unless it came with the building.
+      giveBack(s, placed.item, placed.free);
+      return { state: s, summary: `{me} took the ${ITEM[placed.item].name.toLowerCase()} away.`, quiet: true };
     }
 
-    case "decorate": {
-      const room = roomAt(s, action.plot, action.room);
-      if (action.floor !== undefined) {
-        if (!(action.floor in FLOORS)) throw new RuleError("No such floor.");
-        room.floor = action.floor;
-      }
-      if (action.wall !== undefined) {
-        if (!(action.wall in WALLS)) throw new RuleError("No such wallpaper.");
-        room.wall = action.wall;
-      }
-      return { state: s, summary: `{me} redecorated the ${ROOM_NAMES[action.room].toLowerCase()}.`, quiet: true };
+    case "use": {
+      if (!self.hero) throw new RuleError("Choose your hero first.");
+      const lot = lotOf(s, action.plot);
+      const placed = lot.items.find((p) => p.uid === action.uid);
+      if (!placed) throw new RuleError("That's not there any more.");
+      const def = ITEM[placed.item];
+      const thing = def.name.toLowerCase();
+      if (!def.workout) throw new RuleError(`The ${thing} isn't for exercise.`);
+      const wait = workoutWait(self, action.plot, placed.uid, now);
+      if (wait > 0) throw new RuleError(`Have a rest first: the ${thing} is yours again in ${formatWait(wait)}.`);
+      const trained = trainWithTown(self, { [def.workout.attribute]: def.workout.points }, s);
+      const gained = withXp(trained.hero, 5, s);
+      const workouts = Object.fromEntries(Object.entries(self.workouts ?? {}).filter(([, t]) => now - t < WORKOUT_HOURS * 3_600_000));
+      workouts[workoutKey(action.plot, placed.uid)] = now;
+      s.players[me] = { ...gained.player, workouts };
+      const raised = trained.raised.length ? `: ${describeChange(Object.fromEntries(trained.raised.map((id) => [id, 1])) as AttributeChange)}` : "";
+      return { state: s, summary: `{me} ${def.workout.verb}${gained.note}${raised}.` };
     }
   }
 }
@@ -522,12 +618,40 @@ function buy(s: AdventureState, cost: Cost, what: string) {
   s.coins = paid.coins;
 }
 
-/** A room of the house on a plot (in the state being changed). */
-function roomAt(s: AdventureState, plot: number, room: number) {
-  const house = s.town[plot] === "house" ? s.village.houses[String(plot)] : undefined;
-  const r = house?.rooms[room];
-  if (!r) throw new RuleError("There's no such room.");
-  return r;
+/** The lot of the building on a plot (its starting layout if nobody has changed it yet). */
+function lotOf(s: AdventureState, plot: number): Lot {
+  const b = Number.isInteger(plot) && plot >= 0 && plot < PLOTS ? s.town[plot] : null;
+  if (!b) throw new RuleError("There's no building there.");
+  const lot = s.village.lots[String(plot)];
+  return lot && lot.b === b ? lot : defaultLot(b);
+}
+
+function setLot(s: AdventureState, plot: number, lot: Lot) {
+  s.village.lots = { ...s.village.lots, [String(plot)]: lot };
+}
+
+/** Give back what a thing cost (unless it came with the building). */
+function giveBack(s: AdventureState, item: ItemId, free?: boolean) {
+  if (free) return;
+  const back = refund(ITEM[item].cost, s.village, s.coins);
+  s.village = back.village;
+  s.coins = back.coins;
+}
+
+/** "a chair", "an oak tree", "some dumbbells". */
+export function aName(name: string): string {
+  const lower = name.toLowerCase();
+  if (/[^s]s$/.test(lower) && !lower.endsWith("glass")) return `some ${lower}`;
+  return `${/^[aeiou]/.test(lower) ? "an" : "a"} ${lower}`;
+}
+
+const quarterTurns = (r: unknown) => (Number.isInteger(r) ? (((r as number) % 4) + 4) % 4 : 0);
+
+/** What to call a building's lot: "House 2", "the Storehouse". */
+export function placeName(s: Pick<AdventureState, "town">, plot: number): string {
+  const b = s.town[plot];
+  if (b === "house") return `House ${s.town.slice(0, plot + 1).filter((t) => t === "house").length}`;
+  return b ? `the ${building(b).name}` : "the village";
 }
 
 export function ordinal(n: number): string {

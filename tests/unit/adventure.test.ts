@@ -14,16 +14,10 @@ import { ORDER, SCENES, START, choiceOpen, choicesFor, fillIn, outcomeFor, plays
 import { BUILDINGS, PLOTS, coinBoost, trainingBoost, xpBoost } from "@/lib/adventure/town";
 import {
   FILL_HOURS,
-  ROOM_H,
-  ROOM_W,
-  canPlace,
   capacity,
-  comfort,
   harvest,
-  homeBoost,
   neighbourBoost,
   neighbours,
-  newHouse,
   newVillage,
   normalizeVillage,
   rates,
@@ -275,33 +269,8 @@ describe("fields, resources and homes", () => {
     expect(fieldReady(h2.village, town, 0, 1000 + 2 * HOUR)).toBeCloseTo(11);
     town[3] = "warehouse";
     town[4] = "sawmill";
-    expect(capacity({ warehouse: 2 }, town)).toBe(900);
+    expect(capacity({ levels: { warehouse: 2 }, lots: {} }, town)).toBe(900);
     expect(rates(v, town).timber).toBeCloseTo(10);
-  });
-
-  it("fits furniture inside the room, on its own layer, without overlapping", () => {
-    const room = newHouse().rooms[0];
-    expect(canPlace(room, "bed", 0, 1)).toBe(true);
-    expect(canPlace(room, "bed", 0, 0)).toBe(false); // the top row is wall
-    expect(canPlace(room, "bed", ROOM_W - 1, 1)).toBe(false); // too wide
-    expect(canPlace(room, "bed", 0, ROOM_H - 2)).toBe(false); // too long
-    expect(canPlace(room, "window", 3, 0)).toBe(true);
-    expect(canPlace(room, "window", 3, 2)).toBe(false); // windows go on the wall
-    room.items.push({ uid: "1", item: "bed", x: 0, y: 1 });
-    expect(canPlace(room, "chair", 1, 2)).toBe(false); // on the bed
-    expect(canPlace(room, "rug", 0, 2)).toBe(true); // a rug can go under it
-    expect(canPlace(room, "chair", 2, 2)).toBe(true);
-    expect(canPlace(room, "bed", 1, 1, "1")).toBe(true); // moving the bed itself
-  });
-
-  it("makes comfy homes worth more XP, up to 30%", () => {
-    const v = newVillage();
-    v.houses["5"] = newHouse();
-    v.houses["5"].rooms[2].items.push({ uid: "1", item: "bed", x: 0, y: 1 }, { uid: "2", item: "sofa", x: 3, y: 1 });
-    expect(comfort(v)).toBe(11);
-    expect(homeBoost(v)).toBeCloseTo(1.02);
-    for (let i = 0; i < 40; i++) v.houses["5"].rooms[0].items.push({ uid: String(10 + i), item: "bed", x: 0, y: 1 });
-    expect(homeBoost(v)).toBeCloseTo(1.3);
   });
 
   it("keeps a stored village in shape, including one from before the four resources", () => {
@@ -311,9 +280,9 @@ describe("fields, resources and homes", () => {
     expect(v.resources).toEqual({ timber: 5, wool: 100, honey: 80, crystal: 30 });
     expect(v.fields[0]).toEqual({ kind: "grove", level: 3, since: 0 });
     expect(v.fields[1]).toBeNull();
-    expect(Object.keys(v.houses)).toEqual(["2"]);
-    expect(v.houses["2"].rooms[0]).toMatchObject({ floor: "planks", items: [{ item: "bed" }] });
-    expect(v.houses["2"].rooms).toHaveLength(3);
+    // The old house's furniture moved into a house on a lot; nothing for plot 7, where there's no house.
+    expect(Object.keys(v.lots)).toEqual(["2"]);
+    expect(v.lots["2"].items.filter((p) => p.item === "bed")).toHaveLength(1);
     const old = normalizeVillage({ resources: { wood: 40, stone: 120, grain: 70 }, fields: [{ kind: "farm", level: 4 }, { kind: "woodcutter", level: 2 }] }, town);
     expect(old.resources).toEqual({ timber: 40, wool: 70, honey: 80, crystal: 30 });
     expect(old.fields[0]).toEqual({ kind: "pasture", level: 3, since: 0 });
@@ -519,29 +488,13 @@ describe("playing: the rules for every move", () => {
     expect(up.summary).toBe("{me} raised the Storehouse to level 2.");
   });
 
-  it("builds up to four houses, and furnishes them: put in, move, take away (getting it back), redecorate", () => {
+  it("builds up to four houses, each on its own lot", () => {
     let s = ready();
     s = { ...s, coins: 500, village: { ...s.village, resources: { timber: 1000, wool: 1000, honey: 1000, crystal: 1000 } } };
-    s = play(s, A, { type: "build", building: "house", plot: 5 });
-    expect(s.village.houses["5"].rooms).toHaveLength(3);
-    for (const plot of [6, 7, 8]) s = play(s, A, { type: "build", building: "house", plot });
+    for (const plot of [5, 6, 7, 8]) s = play(s, A, { type: "build", building: "house", plot });
     expect(() => play(s, A, { type: "build", building: "house", plot: 9 })).toThrow(/room for 4 houses/);
-    const before = s.village.resources.timber;
-    const r = applyAction(s, B, A, { type: "furnish", plot: 5, room: 2, item: "bed", x: 0, y: 1 });
-    expect(r.summary).toBe("{me} put a bed in the bedroom.");
-    s = r.state;
-    expect(s.village.resources.timber).toBe(before - 25);
-    expect(() => play(s, A, { type: "furnish", plot: 5, room: 2, item: "chair", x: 1, y: 2 })).toThrow(/doesn't fit/);
-    const moved = applyAction(s, A, B, { type: "move-item", plot: 5, room: 2, uid: "1", x: 4, y: 2 });
-    expect(moved.quiet).toBe(true);
-    s = moved.state;
-    expect(s.village.houses["5"].rooms[2].items[0]).toMatchObject({ x: 4, y: 2 });
-    s = play(s, A, { type: "decorate", plot: 5, room: 2, wall: "brick", floor: "stone" });
-    expect(s.village.houses["5"].rooms[2]).toMatchObject({ wall: "brick", floor: "stone" });
-    s = play(s, A, { type: "remove-item", plot: 5, room: 2, uid: "1" });
-    expect(s.village.houses["5"].rooms[2].items).toEqual([]);
-    expect(s.village.resources.timber).toBe(before);
-    expect(() => play(s, A, { type: "furnish", plot: 0, room: 0, item: "bed", x: 0, y: 1 })).toThrow(/no such room/);
+    // Lots are only stored once changed.
+    expect(s.village.lots).toEqual({});
   });
 
   it("fills in anything missing from a stored state", () => {
@@ -551,7 +504,7 @@ describe("playing: the rules for every move", () => {
     expect(s.players[B].hero).toBeNull();
     expect(s.town).toHaveLength(PLOTS);
     expect(s.story).toMatchObject({ first: A, at: { [A]: "camp", [B]: "dawn" } });
-    expect(s.players[A]).toMatchObject({ road: null, nback: 2 });
+    expect(s.players[A]).toMatchObject({ road: null, nback: 2, workouts: {} });
     // A story from before the two parts starts afresh.
     const old = normalizeState({ story: { scene: "bridge", answers: { [A]: "jump" }, history: [] } }, [A, B]);
     expect(old.story.at).toEqual({ [A]: "camp", [B]: "dawn" });
