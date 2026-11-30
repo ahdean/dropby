@@ -1,5 +1,5 @@
 /**
- * Pixel art for the story's comic panels (StoryArt.tsx): the people and
+ * Pixel art for the story's films (film/world.tsx): the people and
  * things in Chapter 1 that aren't heroes. Each is rows of letters, one per
  * pixel, with its own palette ("." is see-through).
  */

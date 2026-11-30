@@ -2079,10 +2079,25 @@ dialog::backdrop {
   .adventure-glint, .adventure-walker { animation: none; }
 }
 
-/* --- The story's comic panels (components/adventure/StoryArt.tsx) -------------
-   Everything is in the panel's own 96 × 48 pixel units. The resting style of
-   anything that moves once is where it ends up, so with reduced motion (no
-   animation) each panel is a still of its last moment. */
+/* --- The story's films (components/adventure/film/) ----------------------------
+   The films move people and the camera themselves (engine.tsx); these are the
+   little loops in the world: waves, flames, smoke, stars, clouds drifting,
+   birds, fish jumping. Units are the world's own. With reduced motion they
+   stop, and each film shows its last moment. */
+.story-art .sa-drift { animation: sa-drift 40s ease-in-out infinite alternate; }
+@keyframes sa-drift { from { transform: translateX(-30px); } to { transform: translateX(30px); } }
+.story-art .sa-fly { animation: sa-fly 30s linear infinite; }
+@keyframes sa-fly { from { transform: translate(-200px, 10px); } to { transform: translate(900px, -20px); } }
+.story-art .sa-plume { transform-box: fill-box; transform-origin: center; animation: sa-plume 4.8s ease-out infinite; }
+@keyframes sa-plume { from { transform: translate(0, 0) scale(0.5); opacity: 0.9; } to { transform: translate(8px, -46px) scale(2.4); opacity: 0; } }
+.story-art .sa-jump { opacity: 0; animation: sa-jump 7s ease-in-out infinite; }
+@keyframes sa-jump {
+  0%, 80% { opacity: 0; transform: translate(0, 0); }
+  82% { opacity: 1; transform: translate(1px, -2px); }
+  90% { opacity: 1; transform: translate(4px, -6px); }
+  97% { opacity: 1; transform: translate(8px, 0); }
+  100% { opacity: 0; transform: translate(8px, 0); }
+}
 .story-art .sa-waves { animation: sa-waves 2.4s steps(4) infinite; }
 @keyframes sa-waves { to { transform: translateX(-6px); } }
 .story-art .sa-flame-a, .story-art .sa-flap-a { animation: sa-flicker 0.5s steps(1) infinite; }
@@ -2094,51 +2109,15 @@ dialog::backdrop {
 @keyframes sa-smoke { from { transform: translate(0, 0); opacity: 0.8; } to { transform: translate(3px, -14px); opacity: 0; } }
 .story-art .sa-twinkle { animation: sa-twinkle 2s steps(2) infinite; }
 @keyframes sa-twinkle { 50% { opacity: 0.25; } }
-.story-art .sa-bob { animation: sa-bob 0.8s steps(2) infinite; }
-@keyframes sa-bob { 50% { transform: translateY(-1px); } }
-.story-art .sa-hop { animation: sa-hop 0.5s steps(2) infinite; }
-@keyframes sa-hop { 50% { transform: translateY(-3px); } }
 .story-art .sa-zzz { animation: sa-zzz 2.4s linear infinite; }
 @keyframes sa-zzz { 0% { transform: translate(0, 0); opacity: 0; } 20% { opacity: 1; } 100% { transform: translate(4px, -9px); opacity: 0; } }
 .story-art .sa-shake { animation: sa-shake 0.3s steps(2) infinite; }
 @keyframes sa-shake { 50% { transform: translate(0.5px, -0.5px); } }
-/* Pops in after its delay (set on the element). */
-.story-art .sa-pop { transform-box: fill-box; transform-origin: center; animation: sa-pop 0.35s ease-out both; }
-@keyframes sa-pop { 0% { transform: scale(0); opacity: 0; } 60% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
-/* Disappears after its delay. */
-.story-art .sa-vanish { opacity: 0; animation: sa-vanish 0.01s steps(1) both; }
-@keyframes sa-vanish { from { opacity: 1; } to { opacity: 0; } }
-/* Rook's boat leaving; the phone dropping from it into the lake. */
-.story-art .sa-sail-away { transform: translateX(70px); animation: sa-sail-away 5s linear 0.8s both; }
-@keyframes sa-sail-away { from { transform: translateX(0); } to { transform: translateX(70px); } }
-.story-art .sa-phone-drop { opacity: 0; animation: sa-phone-drop 2.8s linear both; }
-@keyframes sa-phone-drop { 0%, 66% { opacity: 0; transform: translateY(0); } 68% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; transform: translateY(7px); } }
-.story-art .sa-splash { transform-box: fill-box; transform-origin: center; opacity: 0; animation: sa-splash 3.6s ease-out both; }
-@keyframes sa-splash { 0%, 75% { opacity: 0; transform: scale(0.2); } 78% { opacity: 1; } 100% { opacity: 0; transform: scale(1.6); } }
-.story-art .sa-pace { animation: sa-pace 6s ease-in-out infinite alternate; }
-@keyframes sa-pace { from { transform: translateX(-18px); } to { transform: translateX(18px); } }
-.story-art .sa-run { transform: translateX(30px); animation: sa-run 3.2s linear infinite; }
-@keyframes sa-run { from { transform: translateX(-45px); } to { transform: translateX(100px); } }
-.story-art .sa-leap { opacity: 0; animation: sa-leap 3s ease-out both; }
-@keyframes sa-leap { 0%, 60% { opacity: 0; transform: translate(0, 0); } 62% { opacity: 1; } 80% { transform: translate(6px, -8px); } 100% { opacity: 0; transform: translate(12px, 2px); } }
-.story-art .sa-sunrise { animation: sa-sunrise 6s ease-out both; }
-@keyframes sa-sunrise { from { transform: translateY(8px); } }
-.story-art .sa-glide { animation: sa-glide 7s ease-out both; }
-@keyframes sa-glide { from { transform: translateX(-40px); } }
-.story-art .sa-enter { animation: sa-enter 3s ease-out 0.4s both; }
-@keyframes sa-enter { from { transform: translateX(40px); } }
 @media (prefers-reduced-motion: reduce) {
   .story-art * { animation: none !important; }
 }
-/* Comic strips inside one panel: a frame shown for a while, and the last one for good. */
-.story-art .sa-window { opacity: 0; animation-name: sa-window; animation-timing-function: steps(1); animation-fill-mode: none; }
-@keyframes sa-window { from, to { opacity: 1; } }
-.story-art .sa-after { animation-name: sa-hidden; animation-timing-function: steps(1); }
-@keyframes sa-hidden { from, to { opacity: 0; } }
-/* Sad things: tears, a rain cloud, looking left and right. */
+/* Sad things: tears, a rain cloud. */
 .story-art .sa-tear { animation: sa-tear 1.4s ease-in infinite; }
-@keyframes sa-tear { 0% { transform: translateY(0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(5px); opacity: 0; } }
+@keyframes sa-tear { 0% { transform: translateY(0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(3px); opacity: 0; } }
 .story-art .sa-rain { animation: sa-rain 0.75s linear infinite; }
 @keyframes sa-rain { from { transform: translateY(0); opacity: 1; } to { transform: translateY(3px); opacity: 0; } }
-.story-art .sa-look-a { animation: sa-flicker 1.6s steps(1) infinite; }
-.story-art .sa-look-b { opacity: 0; animation: sa-flicker 1.6s steps(1) -0.8s infinite; }
