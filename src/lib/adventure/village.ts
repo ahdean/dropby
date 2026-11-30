@@ -1,12 +1,13 @@
 /**
- * Fields, resources and homes: the land around the village (a little like
- * Travian) and the inside of its houses (a little like The Sims).
+ * The land around the village and the inside of its houses.
  *
- * Fields: a ring of plots around the village. Each can be a farm, a
- * woodcutter's or a quarry, making grain, wood or stone every hour, more at
- * each level. What's made piles up until the warehouse is full. Amounts are
- * brought up to date (`settle`) whenever someone does something, and shown
- * ticking up in between.
+ * Fields: a ring of plots around the village. Groves grow timber, sheep
+ * pastures grow wool, beehives make honey and the crystal cave yields
+ * crystals (slowly: they're rare). Each field fills up by itself over about
+ * eight hours and then waits to be harvested: one Harvest brings in
+ * everything ready, as much as the storehouse holds. Where things go matters:
+ * a flower meadow makes the beehives beside it busier, and a pond helps the
+ * groves and pastures next to it. Fields can be raised to level 3.
  *
  * Houses: each house has three rooms, each a grid of tiles. The top row is
  * wall (for windows, pictures, the fireplace); the rest is floor (beds,
@@ -15,52 +16,165 @@
  * are free to change.
  *
  * Adding a field kind, a piece of furniture, a floor or a wallpaper: add it
- * to FIELDS, ITEMS, FLOORS or WALLS (and its picture in HouseView.tsx).
+ * to FIELDS, ITEMS, FLOORS or WALLS (and furniture's picture in HouseView.tsx).
  */
 import { PLOTS, building, resourceBoost, scaledCost, type BuildingId, type Cost, type Resource } from "./town";
 
 export const RESOURCES: { id: Resource; name: string; emoji: string }[] = [
-  { id: "wood", name: "Wood", emoji: "🪵" },
-  { id: "stone", name: "Stone", emoji: "🪨" },
-  { id: "grain", name: "Grain", emoji: "🌾" },
+  { id: "timber", name: "Timber", emoji: "🪵" },
+  { id: "wool", name: "Wool", emoji: "🧶" },
+  { id: "honey", name: "Honey", emoji: "🍯" },
+  { id: "crystal", name: "Crystals", emoji: "💎" },
 ];
 
-// --- Fields ----------------------------------------------------------------------
+// --- The map ----------------------------------------------------------------------
 
-export type FieldKind = "farm" | "woodcutter" | "quarry";
+/**
+ * The map is 6 × 6 tiles: the outer ring is the fields (numbered round from
+ * the top left, clockwise), the middle 4 × 4 the village's building plots.
+ */
+export const FIELD_CELLS: [number, number][] = (() => {
+  const ring: [number, number][] = [];
+  for (let c = 0; c < 6; c++) ring.push([0, c]);
+  for (let r = 1; r < 5; r++) ring.push([r, 5]);
+  for (let c = 5; c >= 0; c--) ring.push([5, c]);
+  for (let r = 4; r >= 1; r--) ring.push([r, 0]);
+  return ring;
+})();
 
-export const FIELDS: Record<FieldKind, { name: string; emoji: string; makes: Resource; cost: Cost; blurb: string }> = {
-  farm: { name: "Farm", emoji: "🌾", makes: "grain", cost: { wood: 15, stone: 10 }, blurb: "Fields of grain." },
-  woodcutter: { name: "Woodcutter", emoji: "🌲", makes: "wood", cost: { stone: 15, grain: 10 }, blurb: "A woodcutter's hut by the trees." },
-  quarry: { name: "Quarry", emoji: "⛏️", makes: "stone", cost: { wood: 15, grain: 10 }, blurb: "Stone dug from the hillside." },
+/** How many field plots ring the village. */
+export const FIELD_PLOTS = FIELD_CELLS.length;
+
+/** The fields next to a field (sharing a side on the map). */
+export function neighbours(index: number): number[] {
+  const [r, c] = FIELD_CELLS[index];
+  return FIELD_CELLS.map(([rr, cc], i) => (Math.abs(rr - r) + Math.abs(cc - c) === 1 ? i : -1)).filter((i) => i >= 0);
+}
+
+// --- Fields -----------------------------------------------------------------------
+
+export type FieldKind = "grove" | "pasture" | "beehive" | "cave" | "meadow" | "pond";
+
+export interface FieldDef {
+  name: string;
+  emoji: string;
+  blurb: string;
+  cost: Cost;
+  /** What it grows, and how much an hour at each level (index 1–3). */
+  makes?: Resource;
+  rate?: number[];
+  /** Helps the fields beside it: their output, a fraction more. */
+  helps?: Partial<Record<FieldKind, number>>;
+}
+
+export const FIELDS: Record<FieldKind, FieldDef> = {
+  grove: { name: "Grove", emoji: "🌳", makes: "timber", rate: [0, 8, 14, 22], cost: { wool: 10, honey: 5 }, blurb: "Trees to fell for timber; they grow back." },
+  pasture: { name: "Sheep pasture", emoji: "🐑", makes: "wool", rate: [0, 6, 11, 18], cost: { timber: 15, honey: 5 }, blurb: "Woolly sheep, sheared for wool." },
+  beehive: { name: "Beehive", emoji: "🐝", makes: "honey", rate: [0, 5, 9, 15], cost: { timber: 12, wool: 4 }, blurb: "Bees making honey." },
+  cave: { name: "Crystal cave", emoji: "💎", makes: "crystal", rate: [0, 2, 4, 7], cost: { timber: 25, wool: 10, honey: 10 }, blurb: "Glittering crystals, slow to find." },
+  meadow: { name: "Flower meadow", emoji: "🌸", helps: { beehive: 0.5, pasture: 0.2 }, cost: { honey: 6 }, blurb: "Flowers: beehives beside it make half as much again, pastures a fifth more." },
+  pond: { name: "Pond", emoji: "💧", helps: { grove: 0.25, pasture: 0.25 }, cost: { timber: 10, wool: 5 }, blurb: "Water: groves and pastures beside it grow a quarter more." },
 };
 
 export function isFieldKind(value: unknown): value is FieldKind {
-  return value === "farm" || value === "woodcutter" || value === "quarry";
+  return typeof value === "string" && value in FIELDS;
 }
 
-/** How many field plots ring the village. */
-export const FIELD_PLOTS = 20;
-export const FIELD_MAX_LEVEL = 5;
-/** What a field makes each hour, by level (index 1–5). */
-export const FIELD_RATE = [0, 6, 10, 16, 25, 38];
+export const FIELD_MAX_LEVEL = 3;
+/** A field fills up in this many hours, then waits to be harvested. */
+export const FILL_HOURS = 8;
 
-/** The cost of bringing a field to `level` (1 = planting it). */
+/** The cost of bringing a field to `level` (1 = making it). */
 export function fieldCost(kind: FieldKind, level: number): Cost {
-  return scaledCost(FIELDS[kind].cost, level);
+  return scaledCost(FIELDS[kind].cost, level, 1.8);
 }
 
 export interface Field {
   kind: FieldKind;
   level: number;
+  /** When it was last harvested (or made), in milliseconds; 0 = not started yet. */
+  since: number;
 }
 
-// --- Storage ---------------------------------------------------------------------
+/** How much more a field grows thanks to the meadows and ponds beside it (1 = no more). */
+export function neighbourBoost(fields: readonly (Field | null)[], index: number): number {
+  const f = fields[index];
+  if (!f) return 1;
+  return 1 + neighbours(index).reduce((sum, i) => sum + (fields[i] ? (FIELDS[fields[i]!.kind].helps?.[f.kind] ?? 0) : 0), 0);
+}
 
-/** How much of each resource can be kept: 200, and 250 more for each warehouse level. */
+/** What a field grows an hour, with its neighbours and the village's buildings. */
+export function fieldRate(village: Village, town: readonly (BuildingId | null)[], index: number): number {
+  const f = village.fields[index];
+  const def = f ? FIELDS[f.kind] : undefined;
+  if (!f || !def?.makes || !def.rate) return 0;
+  return def.rate[f.level] * neighbourBoost(village.fields, index) * resourceBoost(town, def.makes);
+}
+
+/** What's waiting in a field to be harvested (it stops growing when full). */
+export function ready(village: Village, town: readonly (BuildingId | null)[], index: number, now: number): number {
+  const f = village.fields[index];
+  if (!f || !f.since || now <= f.since) return 0;
+  const rate = fieldRate(village, town, index);
+  return Math.min(rate * FILL_HOURS, (rate * (now - f.since)) / 3_600_000);
+}
+
+/** Everything ready across the fields, by resource. */
+export function readyAll(village: Village, town: readonly (BuildingId | null)[], now: number): Record<Resource, number> {
+  const out: Record<Resource, number> = { timber: 0, wool: 0, honey: 0, crystal: 0 };
+  village.fields.forEach((f, i) => {
+    const makes = f ? FIELDS[f.kind].makes : undefined;
+    if (makes) out[makes] += ready(village, town, i, now);
+  });
+  return out;
+}
+
+/** What the fields grow an hour, altogether. */
+export function rates(village: Village, town: readonly (BuildingId | null)[]): Record<Resource, number> {
+  const out: Record<Resource, number> = { timber: 0, wool: 0, honey: 0, crystal: 0 };
+  village.fields.forEach((f, i) => {
+    const makes = f ? FIELDS[f.kind].makes : undefined;
+    if (makes) out[makes] += fieldRate(village, town, i);
+  });
+  return out;
+}
+
+/** Start the clock on fields that haven't started yet (a new or older village). */
+export function wake(village: Village, now: number): Village {
+  if (village.fields.every((f) => !f || f.since)) return village;
+  return { ...village, fields: village.fields.map((f) => (f && !f.since ? { ...f, since: now } : f)) };
+}
+
+/**
+ * Bring in everything ready, as much as the storehouse holds. A field whose
+ * harvest doesn't all fit keeps the rest for next time.
+ */
+export function harvest(village: Village, town: readonly (BuildingId | null)[], now: number): { village: Village; got: Record<Resource, number> } {
+  const cap = capacity(village.levels, town);
+  const resources = { ...village.resources };
+  const got: Record<Resource, number> = { timber: 0, wool: 0, honey: 0, crystal: 0 };
+  const fields = village.fields.map((f, i) => {
+    const makes = f ? FIELDS[f.kind].makes : undefined;
+    if (!f || !makes) return f;
+    const amount = ready(village, town, i, now);
+    const take = Math.max(0, Math.min(amount, cap - resources[makes]));
+    resources[makes] += take;
+    got[makes] += take;
+    if (amount <= 0) return f;
+    // What didn't fit stays in the field: the clock goes back by that much.
+    const rate = fieldRate(village, town, i);
+    const left = amount - take;
+    return { ...f, since: left > 0 && rate > 0 ? now - (left / rate) * 3_600_000 : now };
+  });
+  return { village: { ...village, resources, fields }, got };
+}
+
+// --- Storage ----------------------------------------------------------------------
+
+/** How much of each resource can be kept: 300, and 300 more for each storehouse level. */
 export function capacity(levels: Village["levels"], town: readonly (BuildingId | null)[]): number {
   const level = town.includes("warehouse") ? Math.max(1, levels.warehouse ?? 1) : 0;
-  return 200 + 250 * level;
+  return 300 + 300 * level;
 }
 
 // --- Homes -----------------------------------------------------------------------
@@ -87,23 +201,23 @@ export type ItemId =
 export type Layer = "floor" | "wall" | "rug";
 
 export const ITEMS: Record<ItemId, { name: string; emoji: string; w: number; h: number; layer: Layer; cost: Cost; comfort: number }> = {
-  bed: { name: "Bed", emoji: "🛏️", w: 2, h: 3, layer: "floor", cost: { wood: 25, grain: 10 }, comfort: 6 },
-  sofa: { name: "Sofa", emoji: "🛋️", w: 3, h: 1, layer: "floor", cost: { wood: 20, grain: 15 }, comfort: 5 },
-  table: { name: "Table", emoji: "🍽️", w: 2, h: 2, layer: "floor", cost: { wood: 15 }, comfort: 2 },
-  chair: { name: "Chair", emoji: "🪑", w: 1, h: 1, layer: "floor", cost: { wood: 6 }, comfort: 1 },
-  desk: { name: "Desk", emoji: "✏️", w: 2, h: 1, layer: "floor", cost: { wood: 15 }, comfort: 2 },
-  bookshelf: { name: "Bookshelf", emoji: "📚", w: 2, h: 1, layer: "floor", cost: { wood: 20 }, comfort: 3 },
-  stove: { name: "Stove", emoji: "🍳", w: 1, h: 1, layer: "floor", cost: { stone: 20 }, comfort: 2 },
-  fridge: { name: "Icebox", emoji: "🧊", w: 1, h: 1, layer: "floor", cost: { stone: 12, coins: 8 }, comfort: 2 },
-  bath: { name: "Bathtub", emoji: "🛁", w: 2, h: 1, layer: "floor", cost: { stone: 25 }, comfort: 4 },
-  lamp: { name: "Lamp", emoji: "💡", w: 1, h: 1, layer: "floor", cost: { stone: 6, coins: 4 }, comfort: 2 },
-  plant: { name: "Plant", emoji: "🪴", w: 1, h: 1, layer: "floor", cost: { grain: 6 }, comfort: 2 },
-  toybox: { name: "Toy box", emoji: "🧸", w: 1, h: 1, layer: "floor", cost: { wood: 8 }, comfort: 2 },
-  rug: { name: "Rug", emoji: "🟥", w: 3, h: 2, layer: "rug", cost: { grain: 12 }, comfort: 2 },
-  fireplace: { name: "Fireplace", emoji: "🔥", w: 2, h: 1, layer: "wall", cost: { stone: 30 }, comfort: 5 },
-  window: { name: "Window", emoji: "🪟", w: 1, h: 1, layer: "wall", cost: { wood: 6, stone: 6 }, comfort: 1 },
-  painting: { name: "Painting", emoji: "🖼️", w: 1, h: 1, layer: "wall", cost: { coins: 12 }, comfort: 2 },
-  clock: { name: "Clock", emoji: "🕰️", w: 1, h: 1, layer: "wall", cost: { wood: 8, coins: 6 }, comfort: 1 },
+  bed: { name: "Bed", emoji: "🛏️", w: 2, h: 3, layer: "floor", cost: { timber: 25, wool: 15 }, comfort: 6 },
+  sofa: { name: "Sofa", emoji: "🛋️", w: 3, h: 1, layer: "floor", cost: { timber: 20, wool: 20 }, comfort: 5 },
+  table: { name: "Table", emoji: "🍽️", w: 2, h: 2, layer: "floor", cost: { timber: 15 }, comfort: 2 },
+  chair: { name: "Chair", emoji: "🪑", w: 1, h: 1, layer: "floor", cost: { timber: 6 }, comfort: 1 },
+  desk: { name: "Desk", emoji: "✏️", w: 2, h: 1, layer: "floor", cost: { timber: 15 }, comfort: 2 },
+  bookshelf: { name: "Bookshelf", emoji: "📚", w: 2, h: 1, layer: "floor", cost: { timber: 20 }, comfort: 3 },
+  stove: { name: "Stove", emoji: "🍳", w: 1, h: 1, layer: "floor", cost: { timber: 10, crystal: 4 }, comfort: 2 },
+  fridge: { name: "Icebox", emoji: "🧊", w: 1, h: 1, layer: "floor", cost: { timber: 8, crystal: 3, coins: 6 }, comfort: 2 },
+  bath: { name: "Bathtub", emoji: "🛁", w: 2, h: 1, layer: "floor", cost: { timber: 12, crystal: 5 }, comfort: 4 },
+  lamp: { name: "Lamp", emoji: "💡", w: 1, h: 1, layer: "floor", cost: { honey: 6, crystal: 2 }, comfort: 2 },
+  plant: { name: "Plant", emoji: "🪴", w: 1, h: 1, layer: "floor", cost: { honey: 4 }, comfort: 2 },
+  toybox: { name: "Toy box", emoji: "🧸", w: 1, h: 1, layer: "floor", cost: { timber: 6, wool: 4 }, comfort: 2 },
+  rug: { name: "Rug", emoji: "🟥", w: 3, h: 2, layer: "rug", cost: { wool: 14 }, comfort: 2 },
+  fireplace: { name: "Fireplace", emoji: "🔥", w: 2, h: 1, layer: "wall", cost: { timber: 10, crystal: 8 }, comfort: 5 },
+  window: { name: "Window", emoji: "🪟", w: 1, h: 1, layer: "wall", cost: { timber: 6, crystal: 2 }, comfort: 1 },
+  painting: { name: "Painting", emoji: "🖼️", w: 1, h: 1, layer: "wall", cost: { coins: 10, honey: 4 }, comfort: 2 },
+  clock: { name: "Clock", emoji: "🕰️", w: 1, h: 1, layer: "wall", cost: { timber: 8, coins: 5 }, comfort: 1 },
 };
 
 export function isItemId(value: unknown): value is ItemId {
@@ -189,52 +303,31 @@ export function homeBoost(village: Village): number {
 
 export interface Village {
   resources: Record<Resource, number>;
-  /** When the amounts were last brought up to date (milliseconds); 0 = not yet started. */
-  at: number;
   fields: (Field | null)[];
-  /** Levels of the buildings that have them (the warehouse). */
+  /** Levels of the buildings that have them (the storehouse). */
   levels: Partial<Record<BuildingId, number>>;
   /** Each house's rooms, by the plot it stands on. */
   houses: Record<string, House>;
 }
 
-/** A new village: a farm, a woodcutter's and a quarry to start, and a little of everything. */
+/** A new village: a grove, a pasture, a beehive beside a meadow, and a crystal cave, and a little of everything. */
 export function newVillage(): Village {
   const fields: (Field | null)[] = Array.from({ length: FIELD_PLOTS }, () => null);
-  fields[0] = { kind: "farm", level: 1 };
-  fields[7] = { kind: "woodcutter", level: 1 };
-  fields[13] = { kind: "quarry", level: 1 };
-  return { resources: { wood: 150, stone: 150, grain: 150 }, at: 0, fields, levels: {}, houses: {} };
+  fields[0] = { kind: "grove", level: 1, since: 0 };
+  fields[5] = { kind: "pasture", level: 1, since: 0 };
+  fields[10] = { kind: "beehive", level: 1, since: 0 };
+  fields[11] = { kind: "meadow", level: 1, since: 0 };
+  fields[15] = { kind: "cave", level: 1, since: 0 };
+  return { resources: { timber: 150, wool: 100, honey: 80, crystal: 30 }, fields, levels: {}, houses: {} };
 }
 
-/** What the fields make each hour, with the buildings' boosts. */
-export function rates(village: Village, town: readonly (BuildingId | null)[]): Record<Resource, number> {
-  const out: Record<Resource, number> = { wood: 0, stone: 0, grain: 0 };
-  for (const f of village.fields) if (f) out[FIELDS[f.kind].makes] += FIELD_RATE[f.level] ?? 0;
-  for (const r of RESOURCES) out[r.id] = Math.round(out[r.id] * resourceBoost(town, r.id));
-  return out;
-}
-
-/** The amounts brought up to `now`: what the fields made since, up to what the warehouse holds. */
-export function settle(village: Village, town: readonly (BuildingId | null)[], now: number): Village {
-  if (!village.at || now <= village.at) return { ...village, at: Math.max(village.at, now) };
-  const hours = (now - village.at) / 3_600_000;
-  const cap = capacity(village.levels, town);
-  const per = rates(village, town);
-  const resources = { ...village.resources };
-  for (const r of RESOURCES) {
-    const had = resources[r.id];
-    resources[r.id] = had >= cap ? had : Math.min(cap, had + per[r.id] * hours);
-  }
-  return { ...village, resources, at: now };
-}
-
-/** What's missing to pay for something ("12 wood, 5 coins"), or null when it can be paid. */
+/** What's missing to pay for something ("12 timber, 5 coins"), or null when it can be paid. */
 export function shortfall(cost: Cost, village: Village, coins: number): string | null {
   const missing: string[] = [];
   for (const r of RESOURCES) {
     const need = cost[r.id] ?? 0;
-    if (Math.floor(village.resources[r.id]) < need) missing.push(`${need - Math.floor(village.resources[r.id])} ${r.name.toLowerCase()}`);
+    const have = Math.floor(village.resources[r.id]);
+    if (have < need) missing.push(`${need - have} ${r.name.toLowerCase()}`);
   }
   if ((cost.coins ?? 0) > coins) missing.push(`${(cost.coins ?? 0) - coins} coins`);
   return missing.length ? missing.join(", ") : null;
@@ -247,22 +340,45 @@ export function pay(cost: Cost, village: Village, coins: number): { village: Vil
   return { village: { ...village, resources }, coins: coins - (cost.coins ?? 0) };
 }
 
-/** A cost in words: "30 wood · 10 stone · 20 coins". */
+/** Give back what something cost (taking furniture away). */
+export function refund(cost: Cost, village: Village, coins: number): { village: Village; coins: number } {
+  const resources = { ...village.resources };
+  for (const r of RESOURCES) resources[r.id] += cost[r.id] ?? 0;
+  return { village: { ...village, resources }, coins: coins + (cost.coins ?? 0) };
+}
+
+/** A cost in words: "🪵 30 · 🧶 10 · 🪙 20". */
 export function describeCost(cost: Cost): string {
   const parts = RESOURCES.filter((r) => cost[r.id]).map((r) => `${r.emoji} ${cost[r.id]}`);
   if (cost.coins) parts.push(`🪙 ${cost.coins}`);
   return parts.join(" · ") || "free";
 }
 
-/** A stored village made whole: anything missing or out of shape set right. */
+/** Fields and resources from before the four resources (farms, woodcutters, quarries; wood, stone, grain). */
+const OLD_FIELDS: Record<string, FieldKind> = { farm: "pasture", woodcutter: "grove", quarry: "cave" };
+
+/** A stored village made whole: anything missing, old or out of shape set right. */
 export function normalizeVillage(raw: unknown, town: readonly (BuildingId | null)[]): Village {
   const base = newVillage();
-  const v = (raw && typeof raw === "object" ? raw : null) as Partial<Village> | null;
+  const v = (raw && typeof raw === "object" ? raw : null) as (Partial<Village> & { resources?: Record<string, number> }) | null;
   if (!v) return base;
   const num = (value: unknown, fallback: number) => (typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : fallback);
+  const old = v.resources && !("timber" in v.resources) && ("wood" in v.resources || "stone" in v.resources);
+  const resources = old
+    ? { timber: num(v.resources!.wood, 150), wool: num(v.resources!.grain, 100), honey: 80, crystal: Math.round(num(v.resources!.stone, 120) / 4) }
+    : {
+        timber: num(v.resources?.timber, base.resources.timber),
+        wool: num(v.resources?.wool, base.resources.wool),
+        honey: num(v.resources?.honey, base.resources.honey),
+        crystal: num(v.resources?.crystal, base.resources.crystal),
+      };
   const fields = Array.from({ length: FIELD_PLOTS }, (_, i) => {
-    const f = Array.isArray(v.fields) ? (v.fields[i] as Partial<Field> | null) : base.fields[i];
-    return f && isFieldKind(f.kind) ? { kind: f.kind, level: Math.max(1, Math.min(FIELD_MAX_LEVEL, Math.floor(num(f.level, 1)))) } : null;
+    const f = Array.isArray(v.fields) ? (v.fields[i] as (Partial<Field> & { kind?: string }) | null) : base.fields[i];
+    if (!f) return null;
+    const kind = isFieldKind(f.kind) ? f.kind : f.kind && OLD_FIELDS[f.kind];
+    if (!kind) return null;
+    const level = FIELDS[kind].rate ? Math.max(1, Math.min(FIELD_MAX_LEVEL, Math.floor(num(f.level, 1)))) : 1;
+    return { kind, level, since: num(f.since, 0) };
   });
   const houses: Record<string, House> = {};
   for (let plot = 0; plot < PLOTS; plot++) {
@@ -286,11 +402,5 @@ export function normalizeVillage(raw: unknown, town: readonly (BuildingId | null
     const max = building(id as BuildingId)?.maxLevel;
     if (max) levels[id as BuildingId] = Math.max(1, Math.min(max, Math.floor(num(level, 1))));
   }
-  return {
-    resources: { wood: num(v.resources?.wood, base.resources.wood), stone: num(v.resources?.stone, base.resources.stone), grain: num(v.resources?.grain, base.resources.grain) },
-    at: num(v.at, 0),
-    fields,
-    levels,
-    houses,
-  };
+  return { resources, fields, levels, houses };
 }

@@ -13,7 +13,7 @@ import { gainXp, train } from "./progression";
 import { isSkillId, skill, whyNot, type SkillId, type SkillRanks } from "./skills";
 import { ORDER, START, choiceOpen, choicesFor, isRoadId, outcomeFor, outcomeText, playsIn, scene, type RoadId, type Role, type StoryScene } from "./story";
 import { together } from "./bond";
-import { PLOTS, building, coinBoost, isBuildingId, scaledCost, trainingBoost, xpBoost, type BuildingId, type Cost } from "./town";
+import { PLOTS, RENAMED_BUILDINGS, building, coinBoost, isBuildingId, scaledCost, trainingBoost, xpBoost, type BuildingId, type Cost } from "./town";
 import {
   FIELDS,
   FIELD_MAX_LEVEL,
@@ -33,7 +33,10 @@ import {
   newVillage,
   normalizeVillage,
   pay,
-  settle,
+  harvest,
+  refund,
+  wake,
+  RESOURCES,
   shortfall,
   type FieldKind,
   type FloorId,
@@ -98,8 +101,10 @@ export type Action =
   | { type: "training"; game: "snake" | "nback"; score: number; /** Dual N-Back: the level to play next time. */ level?: number }
   | { type: "arena"; captures: number; place: number; stunnedPartner: number; helpedPartner: number }
   | { type: "build"; building: BuildingId; plot: number }
-  /** Plant a field on an empty field plot (with `kind`), or raise one a level. */
+  /** Make a field on an empty field plot (with `kind`), or raise one a level. */
   | { type: "field"; plot: number; kind?: FieldKind }
+  /** Bring in everything the fields have ready. */
+  | { type: "harvest" }
   /** Raise a building a level (the warehouse). */
   | { type: "upgrade"; building: BuildingId }
   /** In the house on `plot`, room `room`: put furniture down, move it, take it away, or change the floor or wallpaper. */
@@ -213,7 +218,8 @@ export function normalizeState(raw: unknown, playerIds: [string, string]): Adven
     };
   }
   const town = Array.from({ length: PLOTS }, (_, i) => {
-    const plot = Array.isArray(s.town) ? s.town[i] : null;
+    const raw = Array.isArray(s.town) ? s.town[i] : null;
+    const plot = typeof raw === "string" && raw in RENAMED_BUILDINGS ? RENAMED_BUILDINGS[raw] : raw;
     return isBuildingId(plot) ? plot : null;
   });
   // A story from before the parts (no "at"), or none: start it afresh.
@@ -265,8 +271,8 @@ export function applyAction(
   now: number = Date.now(),
 ): { state: AdventureState; summary: string; quiet?: boolean } {
   const s: AdventureState = structuredClone(state);
-  // What the fields made up to now, before anything else.
-  s.village = settle(s.village, s.town, now);
+  // Fields that haven't started growing yet start now.
+  s.village = wake(s.village, now);
   const self = s.players[me];
   const other = s.players[partner];
   if (!self || !other) throw new RuleError("You're not in this adventure.");
@@ -430,17 +436,28 @@ export function applyAction(
       if (!Number.isInteger(action.plot) || action.plot < 0 || action.plot >= FIELD_PLOTS) throw new RuleError("No such field.");
       const field = s.village.fields[action.plot];
       if (!field) {
-        if (!isFieldKind(action.kind)) throw new RuleError("Choose what to plant.");
+        if (!isFieldKind(action.kind)) throw new RuleError("Choose what to make here.");
         const f = FIELDS[action.kind];
-        buy(s, fieldCost(action.kind, 1), `a ${f.name}`);
-        s.village.fields = s.village.fields.map((x, i) => (i === action.plot ? { kind: action.kind!, level: 1 } : x));
-        return { state: s, summary: `{me} started a ${f.name} in the fields.` };
+        buy(s, fieldCost(action.kind, 1), `a ${f.name.toLowerCase()}`);
+        s.village.fields = s.village.fields.map((x, i) => (i === action.plot ? { kind: action.kind!, level: 1, since: now } : x));
+        return { state: s, summary: `{me} made a ${f.name.toLowerCase()} in the fields.` };
       }
-      if (field.level >= FIELD_MAX_LEVEL) throw new RuleError("That field is as big as it gets.");
       const f = FIELDS[field.kind];
-      buy(s, fieldCost(field.kind, field.level + 1), `${f.name} level ${field.level + 1}`);
-      s.village.fields = s.village.fields.map((x, i) => (i === action.plot ? { ...field, level: field.level + 1 } : x));
-      return { state: s, summary: `{me} raised a ${f.name} to level ${field.level + 1}.` };
+      if (!f.rate) throw new RuleError(`A ${f.name.toLowerCase()} doesn't get bigger.`);
+      if (field.level >= FIELD_MAX_LEVEL) throw new RuleError("That field is as big as it gets.");
+      // Bring the harvest in first, so the bigger field starts fresh.
+      s.village = harvest(s.village, s.town, now).village;
+      buy(s, fieldCost(field.kind, field.level + 1), `${f.name.toLowerCase()} level ${field.level + 1}`);
+      s.village.fields = s.village.fields.map((x, i) => (i === action.plot && x ? { ...x, level: x.level + 1 } : x));
+      return { state: s, summary: `{me} raised a ${f.name.toLowerCase()} to level ${field.level + 1}.` };
+    }
+
+    case "harvest": {
+      const { village, got } = harvest(s.village, s.town, now);
+      const words = RESOURCES.filter((r) => Math.floor(got[r.id]) > 0).map((r) => `${r.emoji} ${Math.floor(got[r.id])}`);
+      if (words.length === 0) throw new RuleError("Nothing's ready to harvest yet (or the storehouse is full).");
+      s.village = village;
+      return { state: s, summary: `{me} brought in the harvest: ${words.join(" · ")}.` };
     }
 
     case "furnish": {
@@ -471,9 +488,9 @@ export function applyAction(
       if (!placed) throw new RuleError("That's not there any more.");
       room.items = room.items.filter((p) => p.uid !== action.uid);
       // Taking something away gives back what it cost (as in a build mode).
-      const cost = ITEMS[placed.item].cost;
-      for (const r of ["wood", "stone", "grain"] as const) s.village.resources[r] += cost[r] ?? 0;
-      s.coins += cost.coins ?? 0;
+      const back = refund(ITEMS[placed.item].cost, s.village, s.coins);
+      s.village = back.village;
+      s.coins = back.coins;
       return { state: s, summary: `{me} took the ${ITEMS[placed.item].name.toLowerCase()} away.`, quiet: true };
     }
 

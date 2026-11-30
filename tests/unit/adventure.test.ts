@@ -12,7 +12,25 @@ import { SKILLS, activeSkills, skill, whyNot } from "@/lib/adventure/skills";
 import { RuleError, applyAction, initialState, normalizeState, ordinal, storyPages, storyStatus, type AdventureState } from "@/lib/adventure/state";
 import { ORDER, SCENES, START, choiceOpen, choicesFor, fillIn, outcomeFor, playsIn, scene, type Role, type StoryChoice, type StoryScene } from "@/lib/adventure/story";
 import { BUILDINGS, PLOTS, coinBoost, trainingBoost, xpBoost } from "@/lib/adventure/town";
-import { FIELD_RATE, ROOM_H, ROOM_W, canPlace, capacity, comfort, homeBoost, newHouse, newVillage, normalizeVillage, rates, settle } from "@/lib/adventure/village";
+import {
+  FILL_HOURS,
+  ROOM_H,
+  ROOM_W,
+  canPlace,
+  capacity,
+  comfort,
+  harvest,
+  homeBoost,
+  neighbourBoost,
+  neighbours,
+  newHouse,
+  newVillage,
+  normalizeVillage,
+  rates,
+  ready as fieldReady,
+  readyAll,
+  wake,
+} from "@/lib/adventure/village";
 import { heroSprite } from "@/components/adventure/hero-art";
 import { hasStoryArt } from "@/components/adventure/StoryArt";
 
@@ -195,25 +213,32 @@ describe("fields, resources and homes", () => {
   const empty = () => Array.from({ length: PLOTS }, () => null) as AdventureState["town"];
   const HOUR = 3_600_000;
 
-  it("starts with a farm, a woodcutter's and a quarry making a little every hour", () => {
+  it("starts with a grove, a pasture, a beehive by a meadow and a crystal cave", () => {
     const v = newVillage();
-    expect(v.fields.filter(Boolean)).toHaveLength(3);
-    expect(rates(v, empty())).toEqual({ wood: FIELD_RATE[1], stone: FIELD_RATE[1], grain: FIELD_RATE[1] });
+    expect(v.fields.filter(Boolean).map((f) => f!.kind).sort()).toEqual(["beehive", "cave", "grove", "meadow", "pasture"]);
+    expect(neighbours(10)).toContain(11);
+    expect(neighbourBoost(v.fields, 10)).toBe(1.5); // the beehive, next to the meadow
+    expect(rates(v, empty())).toEqual({ timber: 8, wool: 6, honey: 7.5, crystal: 2 });
   });
 
-  it("makes resources over time, up to what the warehouse holds", () => {
+  it("fills fields over time; a harvest brings in what's ready, up to what the storehouse keeps", () => {
     const town = empty();
-    let v = { ...newVillage(), at: 0 };
-    v = settle(v, town, 1000);
-    expect(v.resources.wood).toBe(150); // nothing for the time before it started
-    v = settle(v, town, 1000 + 2 * HOUR);
-    expect(v.resources.wood).toBeCloseTo(150 + 2 * FIELD_RATE[1]);
-    v = settle(v, town, 1000 + 500 * HOUR);
-    expect(v.resources.wood).toBe(capacity(v.levels, town));
+    const v = wake(newVillage(), 1000);
+    expect(readyAll(v, town, 1000 + 2 * HOUR).timber).toBeCloseTo(16);
+    expect(fieldReady(v, town, 0, 1000 + 100 * HOUR)).toBeCloseTo(8 * FILL_HOURS); // full: it stops growing
+    const h = harvest(v, town, 1000 + 2 * HOUR);
+    expect(h.got.timber).toBeCloseTo(16);
+    expect(h.village.resources.timber).toBeCloseTo(166);
+    expect(fieldReady(h.village, town, 0, 1000 + 2 * HOUR)).toBe(0);
+    // A nearly full storehouse: what doesn't fit stays in the field for next time.
+    const crowded = { ...v, resources: { ...v.resources, timber: 295 } };
+    const h2 = harvest(crowded, town, 1000 + 2 * HOUR);
+    expect(h2.village.resources.timber).toBe(300);
+    expect(fieldReady(h2.village, town, 0, 1000 + 2 * HOUR)).toBeCloseTo(11);
     town[3] = "warehouse";
     town[4] = "sawmill";
-    expect(capacity({ warehouse: 2 }, town)).toBe(700);
-    expect(rates(v, town).wood).toBe(Math.round(FIELD_RATE[1] * 1.25));
+    expect(capacity({ warehouse: 2 }, town)).toBe(900);
+    expect(rates(v, town).timber).toBeCloseTo(10);
   });
 
   it("fits furniture inside the room, on its own layer, without overlapping", () => {
@@ -241,16 +266,20 @@ describe("fields, resources and homes", () => {
     expect(homeBoost(v)).toBeCloseTo(1.3);
   });
 
-  it("keeps a stored village in shape", () => {
+  it("keeps a stored village in shape, including one from before the four resources", () => {
     const town = empty();
     town[2] = "house";
-    const v = normalizeVillage({ resources: { wood: 5 }, fields: [{ kind: "farm", level: 9 }, { kind: "nonsense" }], houses: { "2": { rooms: [{ floor: "lava", items: [{ uid: "1", item: "bed", x: 0, y: 1 }, { item: "unicorn" }] }] }, "7": { rooms: [] } } }, town);
-    expect(v.resources).toEqual({ wood: 5, stone: 150, grain: 150 });
-    expect(v.fields[0]).toEqual({ kind: "farm", level: 5 });
+    const v = normalizeVillage({ resources: { timber: 5 }, fields: [{ kind: "grove", level: 9 }, { kind: "nonsense" }], houses: { "2": { rooms: [{ floor: "lava", items: [{ uid: "1", item: "bed", x: 0, y: 1 }, { item: "unicorn" }] }] }, "7": { rooms: [] } } }, town);
+    expect(v.resources).toEqual({ timber: 5, wool: 100, honey: 80, crystal: 30 });
+    expect(v.fields[0]).toEqual({ kind: "grove", level: 3, since: 0 });
     expect(v.fields[1]).toBeNull();
     expect(Object.keys(v.houses)).toEqual(["2"]);
     expect(v.houses["2"].rooms[0]).toMatchObject({ floor: "planks", items: [{ item: "bed" }] });
     expect(v.houses["2"].rooms).toHaveLength(3);
+    const old = normalizeVillage({ resources: { wood: 40, stone: 120, grain: 70 }, fields: [{ kind: "farm", level: 4 }, { kind: "woodcutter", level: 2 }] }, town);
+    expect(old.resources).toEqual({ timber: 40, wool: 70, honey: 80, crystal: 30 });
+    expect(old.fields[0]).toEqual({ kind: "pasture", level: 3, since: 0 });
+    expect(old.fields[1]).toEqual({ kind: "grove", level: 2, since: 0 });
   });
 });
 
@@ -431,36 +460,39 @@ describe("playing: the rules for every move", () => {
     expect(() => play(s, A, { type: "build", building: "market", plot: 4 })).toThrow(/Not enough for a Market .*short of 10 coins/);
   });
 
-  it("plants and raises fields, builds with resources and coins, and raises the warehouse", () => {
+  it("makes and raises fields, harvests, builds with resources and coins, and raises the storehouse", () => {
     let s = ready();
-    const T = s.village.at; // no time passes between these first moves
-    s = applyAction(s, A, B, { type: "field", plot: 1, kind: "farm" }, T).state;
-    expect(s.village.fields[1]).toEqual({ kind: "farm", level: 1 });
-    expect(s.village.resources).toMatchObject({ wood: 135, stone: 140, grain: 150 });
-    s = applyAction(s, B, A, { type: "field", plot: 1 }, T).state;
-    expect(s.village.fields[1]).toEqual({ kind: "farm", level: 2 });
-    expect(() => applyAction(s, A, B, { type: "field", plot: 2 }, T)).toThrow(/Choose what to plant/);
-    // An hour later the fields have made more: two farms now.
-    const later = applyAction(s, A, B, { type: "build", building: "warehouse", plot: 0 }, T + 3_600_000).state;
-    expect(later.village.resources.grain).toBeCloseTo(s.village.resources.grain + FIELD_RATE[1] + FIELD_RATE[2]);
-    expect(later.village.levels.warehouse).toBe(1);
-    const up = applyAction({ ...later, village: { ...later.village, resources: { wood: 200, stone: 200, grain: 200 } } }, A, B, { type: "upgrade", building: "warehouse" }, T + 3_600_000);
+    const T = Date.now();
+    s = applyAction(s, A, B, { type: "field", plot: 1, kind: "pasture" }, T).state;
+    expect(s.village.fields[1]).toEqual({ kind: "pasture", level: 1, since: T });
+    expect(s.village.resources).toMatchObject({ timber: 135, honey: 75 });
+    expect(() => applyAction(s, A, B, { type: "harvest" }, T)).toThrow(/Nothing's ready/);
+    const later = T + 3 * 3_600_000;
+    const h = applyAction(s, B, A, { type: "harvest" }, later);
+    expect(h.summary).toMatch(/^\{me\} brought in the harvest: 🪵 24/);
+    s = h.state;
+    s = applyAction(s, A, B, { type: "field", plot: 1 }, later).state;
+    expect(s.village.fields[1]!.level).toBe(2);
+    expect(() => applyAction(s, A, B, { type: "field", plot: 11 }, later)).toThrow(/doesn't get bigger/); // the meadow
+    expect(() => applyAction(s, A, B, { type: "field", plot: 2 }, later)).toThrow(/Choose what to make/);
+    s = applyAction({ ...s, village: { ...s.village, resources: { timber: 300, wool: 300, honey: 300, crystal: 100 } } }, A, B, { type: "build", building: "warehouse", plot: 0 }, later).state;
+    const up = applyAction(s, A, B, { type: "upgrade", building: "warehouse" }, later);
     expect(up.state.village.levels.warehouse).toBe(2);
-    expect(up.summary).toBe("{me} raised the Warehouse to level 2.");
+    expect(up.summary).toBe("{me} raised the Storehouse to level 2.");
   });
 
   it("builds up to four houses, and furnishes them: put in, move, take away (getting it back), redecorate", () => {
     let s = ready();
-    s = { ...s, coins: 500, village: { ...s.village, resources: { wood: 1000, stone: 1000, grain: 1000 } } };
+    s = { ...s, coins: 500, village: { ...s.village, resources: { timber: 1000, wool: 1000, honey: 1000, crystal: 1000 } } };
     s = play(s, A, { type: "build", building: "house", plot: 5 });
     expect(s.village.houses["5"].rooms).toHaveLength(3);
     for (const plot of [6, 7, 8]) s = play(s, A, { type: "build", building: "house", plot });
     expect(() => play(s, A, { type: "build", building: "house", plot: 9 })).toThrow(/room for 4 houses/);
-    const before = s.village.resources.wood;
+    const before = s.village.resources.timber;
     const r = applyAction(s, B, A, { type: "furnish", plot: 5, room: 2, item: "bed", x: 0, y: 1 });
     expect(r.summary).toBe("{me} put a bed in the bedroom.");
     s = r.state;
-    expect(s.village.resources.wood).toBe(before - 25);
+    expect(s.village.resources.timber).toBe(before - 25);
     expect(() => play(s, A, { type: "furnish", plot: 5, room: 2, item: "chair", x: 1, y: 2 })).toThrow(/doesn't fit/);
     const moved = applyAction(s, A, B, { type: "move-item", plot: 5, room: 2, uid: "1", x: 4, y: 2 });
     expect(moved.quiet).toBe(true);
@@ -470,7 +502,7 @@ describe("playing: the rules for every move", () => {
     expect(s.village.houses["5"].rooms[2]).toMatchObject({ wall: "brick", floor: "stone" });
     s = play(s, A, { type: "remove-item", plot: 5, room: 2, uid: "1" });
     expect(s.village.houses["5"].rooms[2].items).toEqual([]);
-    expect(s.village.resources.wood).toBe(before);
+    expect(s.village.resources.timber).toBe(before);
     expect(() => play(s, A, { type: "furnish", plot: 0, room: 0, item: "bed", x: 0, y: 1 })).toThrow(/no such room/);
   });
 
