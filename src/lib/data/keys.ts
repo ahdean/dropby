@@ -30,6 +30,8 @@ export const keys = {
   /** Whether the viewer can be found by phone number. */
   findable: ["findable"] as const,
   blocked: ["blocked"] as const,
+  /** A person's answers to the owl and the alpaca. */
+  personality: (userId: string) => ["personality", userId] as const,
   notifications: ["notifications"] as const,
   /** Everything to do with private messages (prefix). */
   dms: ["dm"] as const,

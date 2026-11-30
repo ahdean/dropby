@@ -9,6 +9,7 @@ import { HeroSheet } from "./HeroSheet";
 import { StoryPanel } from "./StoryPanel";
 import { Training } from "./Training";
 import { Village } from "./Village";
+import { NatureCard } from "./nature/NatureCard";
 import { Button } from "@/components/ui/Button";
 import { useFeedback } from "@/components/ui/Feedback";
 import { PixelIcon } from "@/components/ui/PixelIcon";
@@ -226,6 +227,10 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
             <HeroSheet player={mine} owner="Your" mine busy={busy} onLearn={(id) => void act({ type: "learn-skill", skill: id })} />
             <div className="border-t-2 border-black pt-4">
               <HeroSheet player={theirs} owner={partnerName} mine={false} busy onLearn={() => {}} />
+            </div>
+            <div className="space-y-3 border-t-2 border-black pt-4">
+              <NatureCard userId={userId} />
+              <NatureCard userId={partnerId} name={partnerName} />
             </div>
           </div>
         )}
