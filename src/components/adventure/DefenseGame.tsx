@@ -1,0 +1,492 @@
+"use client";
+
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Button } from "@/components/ui/Button";
+import {
+  COLS,
+  GOAL,
+  MAP,
+  MAX_TOWER_LEVEL,
+  MONSTERS,
+  ROWS,
+  START,
+  TOWERS,
+  TOWER_KINDS,
+  WAVES,
+  WAYPOINTS,
+  build,
+  createDefense,
+  defenseScore,
+  sell,
+  startWave,
+  step,
+  towerStats,
+  upgrade,
+  upgradeCost,
+  waveGoing,
+  whyNotBuild,
+  type Cell,
+  type Defense,
+  type Tower,
+  type TowerKind,
+} from "@/lib/adventure/defense";
+
+const CELL = 20;
+const W = COLS * CELL;
+const H = ROWS * CELL;
+
+const TOWER_COLOR: Record<TowerKind, string> = {
+  pebble: "#d8c49a",
+  arrow: "#a8743f",
+  frost: "#9fd8f0",
+  shock: "#f2d14c",
+  fire: "#f08a2a",
+  cannon: "#4a4a55",
+  gust: "#e8f0f4",
+  barracks: "#4a78c2",
+};
+
+/** What the page around the board shows (a copy, refreshed from the game a few times a second). */
+type Hud = {
+  gold: number;
+  lives: number;
+  wave: number;
+  going: boolean;
+  over: Defense["over"];
+  kills: number;
+  held: number;
+  towers: Pick<Tower, "id" | "kind" | "level" | "spent">[];
+};
+const hudOf = (d: Defense): Hud => ({
+  gold: d.gold,
+  lives: d.lives,
+  wave: d.wave,
+  going: waveGoing(d),
+  over: d.over,
+  kills: d.kills,
+  held: defenseScore(d).waves,
+  towers: d.towers.map(({ id, kind, level, spent }) => ({ id, kind, level, spent })),
+});
+
+function draw(ctx: CanvasRenderingContext2D, d: Defense, hover: Cell | null, picked: TowerKind | null, selected: number | null) {
+  ctx.imageSmoothingEnabled = false;
+  // The ground.
+  for (let y = 0; y < ROWS; y++)
+    for (let x = 0; x < COLS; x++) {
+      const ch = MAP[y][x];
+      const px = x * CELL;
+      const py = y * CELL;
+      ctx.fillStyle = (x + y) % 2 ? "#86bf5f" : "#7db556";
+      ctx.fillRect(px, py, CELL, CELL);
+      if (ch === "~") {
+        ctx.fillStyle = "#4f8fd0";
+        ctx.fillRect(px, py, CELL, CELL);
+        ctx.fillStyle = "#8cc4ef";
+        ctx.fillRect(px + 3 + ((d.t * 4 + y) % 6), py + 6, 6, 1);
+        ctx.fillRect(px + 9 - ((d.t * 4 + x) % 6), py + 13, 6, 1);
+      } else if (ch === "#") {
+        // A boulder (round, so it doesn't look like a tower).
+        ctx.fillStyle = "#4a4a52";
+        ctx.beginPath();
+        ctx.ellipse(px + 10, py + 11, 9, 7.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#7a7a84";
+        ctx.beginPath();
+        ctx.ellipse(px + 9, py + 10, 7, 5.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#9a9aa4";
+        ctx.fillRect(px + 6, py + 7, 4, 2);
+      } else if (ch === "T") {
+        ctx.fillStyle = "#4a3420";
+        ctx.fillRect(px + 8, py + 12, 4, 7);
+        ctx.fillStyle = (x * 7 + y) % 3 ? "#2f6a2a" : "#3a7a32";
+        ctx.beginPath();
+        ctx.arc(px + 10, py + 9, 8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  // The way the monsters will go, as things stand.
+  ctx.fillStyle = "rgba(255, 244, 184, 0.55)";
+  for (const c of d.route) ctx.fillRect(c.x * CELL + CELL / 2 - 1.5, c.y * CELL + CELL / 2 - 1.5, 3, 3);
+  // Entrance, waypoints, gate.
+  ctx.fillStyle = "#2b2321";
+  ctx.fillRect(START.x * CELL, START.y * CELL + 2, CELL, CELL - 4);
+  ctx.fillStyle = "#5a3a6a";
+  ctx.fillRect(START.x * CELL + 3, START.y * CELL + 5, CELL - 6, CELL - 8);
+  ctx.fillStyle = "#7a4a22";
+  ctx.fillRect(GOAL.x * CELL + 2, GOAL.y * CELL, CELL - 4, CELL);
+  ctx.fillStyle = "#d6453a";
+  ctx.fillRect(GOAL.x * CELL + 7, GOAL.y * CELL + 7, 6, 5);
+  ctx.font = "bold 10px monospace";
+  ctx.textAlign = "center";
+  WAYPOINTS.forEach((w, i) => {
+    ctx.fillStyle = "#3a2a1a";
+    ctx.fillRect(w.x * CELL + 6, w.y * CELL + 3, 2, 15);
+    ctx.fillStyle = "#d6453a";
+    ctx.fillRect(w.x * CELL + 8, w.y * CELL + 3, 9, 7);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(String(i + 1), w.x * CELL + 12.5, w.y * CELL + 9.5);
+  });
+  // Towers.
+  ctx.font = "12px sans-serif";
+  for (const t of d.towers) {
+    const px = t.x * CELL;
+    const py = t.y * CELL;
+    ctx.fillStyle = "#2b2321";
+    ctx.fillRect(px + 1, py + 1, CELL - 2, CELL - 2);
+    ctx.fillStyle = TOWER_COLOR[t.kind];
+    ctx.fillRect(px + 2, py + 2, CELL - 4, CELL - 4);
+    ctx.fillText(TOWERS[t.kind].emoji, px + CELL / 2, py + CELL / 2 + 4);
+    for (let i = 1; i < t.level; i++) {
+      ctx.fillStyle = "#ffd84d";
+      ctx.fillRect(px + 3 + (i - 1) * 4, py + 2, 3, 3);
+    }
+  }
+  const sel = d.towers.find((t) => t.id === selected);
+  if (sel) {
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.8)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc((sel.x + 0.5) * CELL, (sel.y + 0.5) * CELL, towerStats(sel).range * CELL, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = "#ffd84d";
+    ctx.strokeRect(sel.x * CELL + 0.5, sel.y * CELL + 0.5, CELL - 1, CELL - 1);
+  }
+  // Where a tower would go.
+  if (hover && picked) {
+    const ok = !whyNotBuild(d, picked, hover.x, hover.y);
+    ctx.fillStyle = ok ? "rgba(76, 175, 80, 0.45)" : "rgba(214, 69, 58, 0.45)";
+    ctx.fillRect(hover.x * CELL, hover.y * CELL, CELL, CELL);
+    ctx.strokeStyle = ok ? "rgba(255,255,255,0.6)" : "rgba(214,69,58,0.6)";
+    ctx.beginPath();
+    ctx.arc((hover.x + 0.5) * CELL, (hover.y + 0.5) * CELL, TOWERS[picked].range * CELL, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  // Soldiers.
+  for (const s of d.soldiers) {
+    if (s.downUntil) continue;
+    const px = s.x * CELL;
+    const py = s.y * CELL;
+    ctx.fillStyle = "#2b2321";
+    ctx.fillRect(px - 4, py - 6, 8, 11);
+    ctx.fillStyle = "#4a78c2";
+    ctx.fillRect(px - 3, py - 2, 6, 6);
+    ctx.fillStyle = "#c8ccd4";
+    ctx.fillRect(px - 3, py - 5, 6, 3);
+    const t = d.towers.find((x) => x.id === s.tower);
+    const max = t ? towerStats(t).soldiers!.hp : 50;
+    ctx.fillStyle = "#2b2321";
+    ctx.fillRect(px - 5, py - 9, 10, 2);
+    ctx.fillStyle = "#6bbf59";
+    ctx.fillRect(px - 5, py - 9, 10 * Math.max(0, s.hp / max), 2);
+  }
+  // Monsters.
+  for (const m of d.monsters) {
+    const def = MONSTERS[m.kind];
+    const px = m.x * CELL;
+    const py = m.y * CELL;
+    const r = def.size * CELL;
+    ctx.fillStyle = "#2b2321";
+    ctx.beginPath();
+    ctx.arc(px, py, r + 1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = m.burnUntil > d.t && Math.floor(d.t * 10) % 2 ? "#f08a2a" : def.color;
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(px - r / 2 - 1, py - 2, 2, 2);
+    ctx.fillRect(px + r / 2 - 1, py - 2, 2, 2);
+    if (m.slowUntil > d.t) {
+      ctx.strokeStyle = "#9fd8f0";
+      ctx.beginPath();
+      ctx.arc(px, py, r + 2.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (m.stunUntil > d.t) {
+      ctx.fillStyle = "#ffd84d";
+      ctx.fillText("✦", px, py - r - 3);
+    }
+    ctx.fillStyle = "#2b2321";
+    ctx.fillRect(px - 7, py - r - 5, 14, 2);
+    ctx.fillStyle = m.hp / m.maxHp > 0.4 ? "#6bbf59" : "#d6453a";
+    ctx.fillRect(px - 7, py - r - 5, 14 * Math.max(0, m.hp / m.maxHp), 2);
+  }
+  // Shots and blasts.
+  for (const e of d.effects) {
+    const fx = e.from.x * CELL;
+    const fy = e.from.y * CELL;
+    const tx = e.to.x * CELL;
+    const ty = e.to.y * CELL;
+    if (e.kind === "boom") {
+      ctx.fillStyle = "rgba(240, 138, 42, 0.45)";
+      ctx.beginPath();
+      ctx.arc(tx, ty, (e.radius ?? 1) * CELL, 0, Math.PI * 2);
+      ctx.fill();
+      continue;
+    }
+    ctx.strokeStyle = e.kind === "frost" ? "#bfe6ff" : e.kind === "zap" ? "#ffe14d" : e.kind === "fire" ? "#ff8a3a" : e.kind === "gust" ? "#ffffff" : "#fff4d6";
+    ctx.lineWidth = e.kind === "gust" ? 3 : 1.5;
+    ctx.beginPath();
+    ctx.moveTo(fx, fy);
+    if (e.kind === "zap") {
+      ctx.lineTo((fx + tx) / 2 + 4, (fy + ty) / 2 - 4);
+      ctx.lineTo((fx + tx) / 2 - 4, (fy + ty) / 2 + 4);
+    }
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+  }
+}
+
+/**
+ * Tower defense: build a maze of towers on the grass so the monsters take
+ * the long way (through waypoints 1, 2 and 3) and get defeated before they
+ * reach the gate. Gold from defeated monsters pays for more towers.
+ */
+export function DefenseGame({ onDone, onBack, note, busy }: { onDone: (score: number) => void; onBack: () => void; note: string | null; busy: boolean }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const game = useRef<Defense | null>(null);
+  const hover = useRef<Cell | null>(null);
+  const reported = useRef(false);
+  const [round, setRound] = useState(0);
+  const [hud, setHud] = useState<Hud | null>(null);
+  const [picked, setPicked] = useState<TowerKind | null>("pebble");
+  const [selected, setSelected] = useState<number | null>(null);
+  const [speed, setSpeed] = useState(1);
+  const [paused, setPaused] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const pickedRef = useRef(picked);
+  const selectedRef = useRef(selected);
+  useEffect(() => {
+    pickedRef.current = picked;
+    selectedRef.current = selected;
+  }, [picked, selected]);
+
+  // The game loop: move on (unless paused), draw, and now and then refresh the numbers above.
+  useEffect(() => {
+    if (!round) return;
+    let raf = 0;
+    let last = performance.now();
+    let lastHud = 0;
+    const frame = (now: number) => {
+      const d = game.current;
+      const ctx = canvas.current?.getContext("2d");
+      if (!d || !ctx) return;
+      let dt = Math.min(0.1, (now - last) / 1000) * speed;
+      last = now;
+      if (!paused) {
+        while (dt > 0) {
+          step(d, Math.min(0.05, dt));
+          dt -= 0.05;
+        }
+      }
+      draw(ctx, d, hover.current, pickedRef.current, selectedRef.current);
+      if (now - lastHud > 120) {
+        lastHud = now;
+        setHud(hudOf(d));
+      }
+      if (d.over && !reported.current) {
+        reported.current = true;
+        setHud(hudOf(d));
+        onDone(defenseScore(d).score);
+        return;
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [round, speed, paused, onDone]);
+
+  // Switching away pauses the game.
+  useEffect(() => {
+    if (!round) return;
+    const onHide = () => document.hidden && setPaused(true);
+    document.addEventListener("visibilitychange", onHide);
+    return () => document.removeEventListener("visibilitychange", onHide);
+  }, [round]);
+
+  const begin = () => {
+    game.current = createDefense(Math.floor(Math.random() * 1e9));
+    reported.current = false;
+    setSelected(null);
+    setMessage(null);
+    setPaused(false);
+    setHud(hudOf(game.current));
+    setRound((r) => r + 1);
+  };
+
+  const cellAt = (e: ReactPointerEvent<HTMLCanvasElement>): Cell | null => {
+    const el = canvas.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    const x = Math.floor(((e.clientX - rect.left) / rect.width) * COLS);
+    const y = Math.floor(((e.clientY - rect.top) / rect.height) * ROWS);
+    return x >= 0 && y >= 0 && x < COLS && y < ROWS ? { x, y } : null;
+  };
+
+  const tap = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    const d = game.current;
+    const c = cellAt(e);
+    if (!d || !c || d.over) return;
+    const tower = d.towers.find((t) => t.x === c.x && t.y === c.y);
+    if (tower) {
+      setSelected(tower.id);
+      setPicked(null);
+      setMessage(null);
+      return;
+    }
+    if (picked) {
+      const why = whyNotBuild(d, picked, c.x, c.y);
+      if (why) setMessage(why);
+      else {
+        build(d, picked, c.x, c.y);
+        setMessage(null);
+        setHud(hudOf(d));
+      }
+      return;
+    }
+    setSelected(null);
+  };
+
+  const sel = hud && selected !== null ? hud.towers.find((t) => t.id === selected) : undefined;
+  const st = sel ? towerStats(sel) : null;
+  /** Do something to the game, then refresh the page around it. */
+  const withGame = (fn: (g: Defense) => unknown) => {
+    const g = game.current;
+    if (!g) return;
+    fn(g);
+    setHud(hudOf(g));
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="dark" icon="left" onClick={onBack}>
+          Training
+        </Button>
+        {hud && (
+          <span className="text-ink">
+            ❤️ {hud.lives} · 🪙 {hud.gold} · Wave {hud.wave}/{WAVES}
+          </span>
+        )}
+        {hud && !hud.over && (
+          <span className="ml-auto flex flex-wrap gap-1">
+            <Button size="sm" variant="join" disabled={hud.wave >= WAVES} onClick={() => withGame(startWave)}>
+              {hud.going ? "Next wave now (+5)" : hud.wave === 0 ? "▶ First wave" : "▶ Next wave"}
+            </Button>
+            <Button size="sm" variant="dark" onClick={() => setSpeed((s) => (s >= 3 ? 1 : s + 1))}>
+              ×{speed}
+            </Button>
+            <Button size="sm" variant="dark" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
+              {paused ? "▶" : "❚❚"}
+            </Button>
+          </span>
+        )}
+      </div>
+
+      <div className="relative mx-auto w-full max-w-[720px]">
+        <canvas
+          ref={canvas}
+          width={W}
+          height={H}
+          className="pixelated block w-full touch-none border-2 border-black bg-[#7db556]"
+          onPointerMove={(e) => (hover.current = cellAt(e))}
+          onPointerLeave={() => (hover.current = null)}
+          onPointerUp={tap}
+          aria-label="Tower defense"
+        />
+        {(!round || hud?.over) && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 overflow-auto bg-black/65 p-4 text-center">
+            {hud?.over ? (
+              <>
+                <p className="font-display text-[12px] text-white">{hud.over === "won" ? "You held the gate!" : "The gate fell."}</p>
+                <p className="text-white">
+                  {hud.held} waves held · {hud.kills} monsters · {busy ? "Saving…" : (note ?? "")}
+                </p>
+                <Button variant="join" onClick={begin}>
+                  Play again
+                </Button>
+              </>
+            ) : (
+              <>
+                <p className="font-display text-[12px] text-white">Tower defense</p>
+                <p className="max-w-md text-[16px] text-white">
+                  Monsters walk from the cave on the left through flags 1, 2 and 3 to your gate on the right, always the shortest way round your towers. Build a
+                  maze so they take the long way, past your towers. Defeated monsters drop gold for more towers. Twenty waves.
+                </p>
+                <Button variant="join" onClick={begin}>
+                  Start
+                </Button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      {round > 0 && (
+        <>
+          <p className="min-h-[1.4em] text-center text-[16px] text-ink-dim" role="status">
+            {message ?? (picked ? `Tap the grass to build a ${TOWERS[picked].name.toLowerCase()} tower (${TOWERS[picked].cost} gold).` : sel ? "" : "Pick a tower below, or tap one of yours.")}
+          </p>
+          {sel && st && hud && (
+            <div className="slot flex flex-wrap items-center gap-2 px-3 py-2">
+              <span className="text-ink">
+                {TOWERS[sel.kind].emoji} {TOWERS[sel.kind].name} · level {sel.level}
+              </span>
+              <span className="text-[15px] text-ink-dim">
+                {st.soldiers ? `${st.soldiers.count} soldiers · ${Math.round(st.soldiers.hp)} hp` : `${Math.round(st.damage * 10) / 10} damage · reach ${st.range.toFixed(1)}`}
+              </span>
+              <span className="ml-auto flex gap-1">
+                {sel.level < MAX_TOWER_LEVEL && (
+                  <Button size="sm" variant="join" disabled={hud.gold < upgradeCost(sel.kind, sel.level + 1)} onClick={() => withGame((g) => upgrade(g, sel.id))}>
+                    Raise ({upgradeCost(sel.kind, sel.level + 1)})
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="dark"
+                  onClick={() => {
+                    withGame((g) => sell(g, sel.id));
+                    setSelected(null);
+                  }}
+                >
+                  Sell (+{Math.floor(sel.spent * 0.7)})
+                </Button>
+              </span>
+            </div>
+          )}
+          <ul className="grid grid-cols-4 gap-1 sm:grid-cols-8" aria-label="Towers">
+            {TOWER_KINDS.map((kind) => {
+              const def = TOWERS[kind];
+              const active = picked === kind;
+              const afford = (hud?.gold ?? 0) >= def.cost;
+              return (
+                <li key={kind}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPicked(active ? null : kind);
+                      setSelected(null);
+                      setMessage(null);
+                    }}
+                    aria-pressed={active}
+                    title={def.blurb}
+                    className={`tile flex w-full flex-col items-center px-1 py-1 ${active ? "tile-locked" : "tile-dark"} ${afford ? "" : "opacity-60"}`}
+                  >
+                    <span className="text-[20px] leading-none" aria-hidden="true">
+                      {def.emoji}
+                    </span>
+                    <span className="text-[13px] leading-tight text-ink">{def.name}</span>
+                    <span className="text-[12px] leading-tight text-ink-faint">🪙 {def.cost}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {picked && <p className="text-center text-[15px] text-ink-faint">{TOWERS[picked].blurb}</p>}
+        </>
+      )}
+    </div>
+  );
+}

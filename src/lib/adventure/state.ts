@@ -54,7 +54,7 @@ export interface PlayerState {
   attributes: Attributes;
   /** Training progress toward the next point of each attribute (0–99). */
   training: Partial<Record<AttributeId, number>>;
-  best: { snake?: number; nback?: number; arena?: number };
+  best: { snake?: number; nback?: number; td?: number; arena?: number };
   /** The road the story has set this hero on (a playstyle), once it has. */
   road: RoadId | null;
   /** The level of Dual N-Back to play next (how many steps back). */
@@ -98,7 +98,7 @@ export type Action =
   | { type: "choose-hero"; hero: HeroId }
   | { type: "learn-skill"; skill: SkillId }
   | { type: "story-answer"; scene: string; choice: string }
-  | { type: "training"; game: "snake" | "nback"; score: number; /** Dual N-Back: the level to play next time. */ level?: number }
+  | { type: "training"; game: "snake" | "nback" | "td"; score: number; /** Dual N-Back: the level to play next time. */ level?: number }
   | { type: "arena"; captures: number; place: number; stunnedPartner: number; helpedPartner: number }
   | { type: "build"; building: BuildingId; plot: number }
   /** Make a field on an empty field plot (with `kind`), or raise one a level. */
@@ -358,7 +358,11 @@ export function applyAction(
       if (!self.hero) throw new RuleError("Choose your hero first.");
       const score = Math.max(0, Math.min(500, Math.floor(action.score)));
       const points: Partial<Record<AttributeId, number>> =
-        action.game === "snake" ? { fast: score * 6, hardWorking: score * 3 } : { clever: score * 6, inventive: score * 3 };
+        action.game === "snake"
+          ? { fast: score * 6, hardWorking: score * 3 }
+          : action.game === "td"
+            ? { inventive: score * 6, resilient: score * 4 }
+            : { clever: score * 6, inventive: score * 3 };
       const trained = trainWithTown(self, points, s.town);
       const xp = withXp(trained.hero, 10 + score * 2, s);
       const best = Math.max(self.best[action.game] ?? 0, score);
@@ -366,7 +370,7 @@ export function applyAction(
       s.players[me] = { ...xp.player, best: { ...self.best, [action.game]: best }, nback };
       s.coins += Math.round(Math.floor(score / 3) * coinBoost(s.town));
       const raised = trained.raised.length ? `: ${describeChange(Object.fromEntries(trained.raised.map((id) => [id, 1])) as AttributeChange)}` : "";
-      const game = action.game === "snake" ? "Snake" : "Dual N-Back";
+      const game = action.game === "snake" ? "Snake" : action.game === "td" ? "Tower Defense" : "Dual N-Back";
       return { state: s, summary: `{me} trained at ${game} (score ${score})${xp.note}${raised}.` };
     }
 

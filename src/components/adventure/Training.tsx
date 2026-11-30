@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
+import { DefenseGame } from "./DefenseGame";
 import { Button, IconButton } from "@/components/ui/Button";
 import {
   NBACK_MATCHES,
@@ -25,7 +26,7 @@ import {
 } from "@/lib/adventure/minigames";
 import type { PlayerState } from "@/lib/adventure/state";
 
-type Game = "snake" | "nback";
+type Game = "snake" | "nback" | "td";
 
 const noSubscribe = () => () => {};
 
@@ -53,6 +54,7 @@ export function Training({
   if (game === "snake") return <SnakeGame onDone={(score) => void finish("snake", score)} onBack={() => setGame(null)} note={note} busy={busy} />;
   if (game === "nback")
     return <NBackGame level={player.nback} onDone={(score, next) => void finish("nback", score, next)} onBack={() => setGame(null)} note={note} busy={busy} />;
+  if (game === "td") return <DefenseGame onDone={(score) => void finish("td", score)} onBack={() => setGame(null)} note={note} busy={busy} />;
 
   return (
     <div className="space-y-3">
@@ -75,6 +77,15 @@ export function Training({
               <span className="block text-[16px] text-ink-dim">
                 Trains 🧠 Clever and ⚙️ Inventive · {player.nback}-back{player.best.nback ? ` · best ${player.best.nback}` : ""}
               </span>
+            </span>
+          </button>
+        </li>
+        <li>
+          <button type="button" className="slot flex w-full items-center gap-3 px-3 py-3 text-left hover:bg-panel-3" onClick={() => { setNote(null); setGame("td"); }}>
+            <span className="text-[30px]" aria-hidden="true">🏰</span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-ink">Tower Defense</span>
+              <span className="block text-[16px] text-ink-dim">Trains ⚙️ Inventive and 🛡️ Resilient{player.best.td ? ` · best ${player.best.td}` : ""}</span>
             </span>
           </button>
         </li>
