@@ -37,11 +37,13 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
   const { me } = useMe();
   const { byId: profiles } = useProfiles();
   const { toast, toastError } = useFeedback();
-  const actions = useAdventureActions(me?.name?.split(" ")[0] ?? "");
+  const partnerFirstName = profiles.get(partnerOf(row, userId))?.name?.split(" ")[0] ?? "";
+  const actions = useAdventureActions(me?.name?.split(" ")[0] ?? "", partnerFirstName);
   const log = useAdventureLog(row.id);
   const [tab, setTab] = useState<Tab>("story");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [showAllLog, setShowAllLog] = useState(false);
 
   const partnerId = partnerOf(row, userId);
   const partnerName = profiles.get(partnerId)?.name?.split(" ")[0] ?? "Your friend";
@@ -218,7 +220,7 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
           />
         )}
         {tab === "training" && <Training player={mine} busy={busy} onResult={(game, score, level) => act({ type: "training", game, score, level })} />}
-        {tab === "village" && <Village state={state} busy={busy} onBuild={(id, plot) => void act({ type: "build", building: id, plot })} />}
+        {tab === "village" && <Village state={state} busy={busy} onAct={act} />}
         {tab === "heroes" && (
           <div className="space-y-6">
             <HeroSheet player={mine} owner="Your" mine busy={busy} onLearn={(id) => void act({ type: "learn-skill", skill: id })} />
@@ -233,13 +235,24 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
       {log.length > 0 && (
         <section className="panel p-4" aria-label="What's happened">
           <div className="label">What&apos;s happened</div>
-          <ul className="space-y-1">
-            {log.slice(0, 10).map((line) => (
-              <li key={line.id} className="text-[17px]">
-                <span className="text-ink">{line.summary}</span> <span className="text-ink-faint">· {timeAgo(line.created_at)}</span>
+          <ul className="space-y-1.5">
+            {log.slice(0, showAllLog ? log.length : 12).map((line) => (
+              <li key={line.id} className="flex items-start gap-2 text-[17px]">
+                <HeroPortrait id={state.players[line.user_id]?.hero ?? null} size={22} className="mt-0.5 shrink-0" />
+                <span className="min-w-0">
+                  <span className="text-ink">{line.summary}</span>{" "}
+                  <span className="text-ink-faint">
+                    · {line.user_id === userId ? "you" : partnerName} · {timeAgo(line.created_at)}
+                  </span>
+                </span>
               </li>
             ))}
           </ul>
+          {log.length > 12 && (
+            <button type="button" className="btn-ghost mt-2" onClick={() => setShowAllLog((v) => !v)}>
+              {showAllLog ? "Show less" : `Show all ${log.length}`}
+            </button>
+          )}
         </section>
       )}
     </Frame>

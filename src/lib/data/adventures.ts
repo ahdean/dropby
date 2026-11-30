@@ -108,7 +108,7 @@ export function useAdventureLog(id: string | null) {
         .select("id, user_id, kind, summary, created_at")
         .eq("adventure_id", id!)
         .order("created_at", { ascending: false })
-        .limit(30);
+        .limit(50);
       if (error) throw error;
       return data as LogLine[];
     },
@@ -122,7 +122,7 @@ function explain(error: { code?: string; message?: string }): Error {
   return new Error(error.message ?? "Couldn't save that.");
 }
 
-export function useAdventureActions(myName: string) {
+export function useAdventureActions(myName: string, partnerName = "") {
   const queryClient = useQueryClient();
   const { userId } = useSession();
   return useMemo(() => {
@@ -175,7 +175,7 @@ export function useAdventureActions(myName: string) {
         let current = row;
         for (let attempt = 0; attempt < 4; attempt++) {
           const partner = partnerOf(current, userId);
-          const { state, summary } = applyAction(stateOf(current), userId, partner, action);
+          const { state, summary, quiet } = applyAction(stateOf(current), userId, partner, action);
           const { data, error } = await getSupabase()
             .from("adventures")
             .update({ state, version: current.version + 1 })
@@ -185,12 +185,14 @@ export function useAdventureActions(myName: string) {
           if (error && error.code !== "40001") throw explain(error);
           if (!error && data && data.length === 1) {
             patch(data[0] as AdventureRow);
-            const line = summary.replaceAll("{me}", myName || "Someone");
+            const line = summary.replaceAll("{me}", myName || "Someone").replaceAll("{partner}", partnerName || "their friend");
             const kind = action.type === "story-answer" ? "story" : action.type;
             // The log is for reading back (and tells the other player); a failure here doesn't undo the move.
-            void getSupabase()
+            // Small moves (moving furniture, wallpaper) aren't logged.
+            if (!quiet)
+              void getSupabase()
               .from("adventure_log")
-              .insert({ adventure_id: current.id, kind, summary: line.slice(0, 300) })
+              .insert({ adventure_id: current.id, kind, summary: line.length > 300 ? `${line.slice(0, 299)}…` : line })
               .then(() => queryClient.invalidateQueries({ queryKey: KEYS.log(current.id) }));
             return line;
           }
@@ -200,5 +202,5 @@ export function useAdventureActions(myName: string) {
         throw new RuleError("The adventure is busy: try again in a moment.");
       },
     };
-  }, [myName, queryClient, userId]);
+  }, [myName, partnerName, queryClient, userId]);
 }

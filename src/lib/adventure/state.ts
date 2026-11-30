@@ -13,7 +13,34 @@ import { gainXp, train } from "./progression";
 import { isSkillId, skill, whyNot, type SkillId, type SkillRanks } from "./skills";
 import { ORDER, START, choiceOpen, choicesFor, isRoadId, outcomeFor, outcomeText, playsIn, scene, type RoadId, type Role, type StoryScene } from "./story";
 import { together } from "./bond";
-import { PLOTS, building, coinBoost, isBuildingId, trainingBoost, xpBoost, type BuildingId } from "./town";
+import { PLOTS, building, coinBoost, isBuildingId, scaledCost, trainingBoost, xpBoost, type BuildingId, type Cost } from "./town";
+import {
+  FIELDS,
+  FIELD_MAX_LEVEL,
+  FIELD_PLOTS,
+  FLOORS,
+  ITEMS,
+  MAX_ITEMS_PER_ROOM,
+  ROOM_NAMES,
+  WALLS,
+  canPlace,
+  describeCost,
+  fieldCost,
+  homeBoost,
+  isFieldKind,
+  isItemId,
+  newHouse,
+  newVillage,
+  normalizeVillage,
+  pay,
+  settle,
+  shortfall,
+  type FieldKind,
+  type FloorId,
+  type ItemId,
+  type Village,
+  type WallId,
+} from "./village";
 
 export interface PlayerState {
   hero: HeroId | null;
@@ -60,6 +87,8 @@ export interface AdventureState {
   town: (BuildingId | null)[];
   /** The village's coins, shared by both players. */
   coins: number;
+  /** The fields around the village, its wood, stone and grain, and the insides of its houses. */
+  village: Village;
 }
 
 export type Action =
@@ -68,7 +97,16 @@ export type Action =
   | { type: "story-answer"; scene: string; choice: string }
   | { type: "training"; game: "snake" | "nback"; score: number; /** Dual N-Back: the level to play next time. */ level?: number }
   | { type: "arena"; captures: number; place: number; stunnedPartner: number; helpedPartner: number }
-  | { type: "build"; building: BuildingId; plot: number };
+  | { type: "build"; building: BuildingId; plot: number }
+  /** Plant a field on an empty field plot (with `kind`), or raise one a level. */
+  | { type: "field"; plot: number; kind?: FieldKind }
+  /** Raise a building a level (the warehouse). */
+  | { type: "upgrade"; building: BuildingId }
+  /** In the house on `plot`, room `room`: put furniture down, move it, take it away, or change the floor or wallpaper. */
+  | { type: "furnish"; plot: number; room: number; item: ItemId; x: number; y: number }
+  | { type: "move-item"; plot: number; room: number; uid: string; x: number; y: number }
+  | { type: "remove-item"; plot: number; room: number; uid: string }
+  | { type: "decorate"; plot: number; room: number; floor?: FloorId; wall?: WallId };
 
 export class RuleError extends Error {}
 
@@ -152,6 +190,7 @@ export function initialState(playerIds: [string, string]): AdventureState {
     town: Array.from({ length: PLOTS }, () => null),
     // Enough for a first building.
     coins: 25,
+    village: newVillage(),
   };
 }
 
@@ -196,14 +235,16 @@ export function normalizeState(raw: unknown, playerIds: [string, string]): Adven
         : base.story,
     town,
     coins: typeof s.coins === "number" && Number.isFinite(s.coins) ? Math.max(0, Math.floor(s.coins)) : base.coins,
+    village: normalizeVillage(s.village, town),
   };
 }
 
 const name = (id: HeroId | null) => hero(id)?.name ?? "hero";
 
 /** XP with the village's bonus, then any level-ups noted. */
-function withXp(p: PlayerState, amount: number, town: AdventureState["town"]): { player: PlayerState; note: string } {
-  const { hero: next, levelsGained } = gainXp(p, amount * xpBoost(town));
+/** XP with the village's bonuses (buildings, comfy homes), then any level-ups noted. */
+function withXp(p: PlayerState, amount: number, s: AdventureState): { player: PlayerState; note: string } {
+  const { hero: next, levelsGained } = gainXp(p, amount * xpBoost(s.town) * homeBoost(s.village));
   return { player: next, note: levelsGained > 0 ? ` and reached level ${next.level}` : "" };
 }
 
@@ -214,10 +255,18 @@ function trainWithTown(p: PlayerState, points: Partial<Record<AttributeId, numbe
 
 /**
  * Apply one player's action. Throws a RuleError (with words for the player)
- * when the rules don't allow it. `summary` uses "{me}" for the player's name.
+ * when the rules don't allow it. `summary` uses "{me}" for the player's name and "{partner}" for the other's.
  */
-export function applyAction(state: AdventureState, me: string, partner: string, action: Action): { state: AdventureState; summary: string } {
+export function applyAction(
+  state: AdventureState,
+  me: string,
+  partner: string,
+  action: Action,
+  now: number = Date.now(),
+): { state: AdventureState; summary: string; quiet?: boolean } {
   const s: AdventureState = structuredClone(state);
+  // What the fields made up to now, before anything else.
+  s.village = settle(s.village, s.town, now);
   const self = s.players[me];
   const other = s.players[partner];
   if (!self || !other) throw new RuleError("You're not in this adventure.");
@@ -253,7 +302,7 @@ export function applyAction(state: AdventureState, me: string, partner: string, 
       // A scene played alone: it changes your hero, and you move straight on.
       if (current.who !== "both") {
         const changed: PlayerState = { ...self, attributes: changeAttributes(self.attributes, choice.effects), road: choice.road ?? self.road };
-        const gained = withXp(changed, current.xp ?? 10, s.town);
+        const gained = withXp(changed, current.xp ?? 10, s);
         s.players[me] = gained.player;
         s.story.at = { ...s.story.at, [me]: choice.next !== undefined ? choice.next : (current.next ?? null) };
         s.story.history = [...s.story.history, { scene: current.id, players: [me], answers: { [me]: choice.id }, outcome: choice.result ?? "" }];
@@ -266,7 +315,7 @@ export function applyAction(state: AdventureState, me: string, partner: string, 
       if (!partnerAnswer) {
         s.story.waiting = { ...s.story.waiting, [current.id]: answers };
         const there = s.story.at[partner] === current.id;
-        return { state: s, summary: there ? `{me} answered "${current.title}". Your turn!` : `{me} reached "${current.title}" and is waiting for you there.` };
+        return { state: s, summary: there ? `{me} has made their choice at "${current.title}". Your turn!` : `{me} reached "${current.title}" and is waiting for you there.` };
       }
 
       // Both have answered: what happens depends on the two answers together.
@@ -280,8 +329,8 @@ export function applyAction(state: AdventureState, me: string, partner: string, 
         road: partnerChoice?.road ?? other.road,
       };
       if (outcome.xp) {
-        mine = withXp(mine, outcome.xp, s.town).player;
-        theirs = withXp(theirs, outcome.xp, s.town).player;
+        mine = withXp(mine, outcome.xp, s).player;
+        theirs = withXp(theirs, outcome.xp, s).player;
       }
       s.players[me] = mine;
       s.players[partner] = theirs;
@@ -295,7 +344,8 @@ export function applyAction(state: AdventureState, me: string, partner: string, 
         history: [...s.story.history, { scene: current.id, players: [me, partner], answers: { [me]: choice.id, [partner]: partnerAnswer }, outcome: words }],
         flags: { ...s.story.flags, ...(outcome.flags ?? {}) },
       };
-      return { state: s, summary: `"${current.title}": ${words}` };
+      // Both decisions, then what came of them. ({partner} is filled in with the other player's name.)
+      return { state: s, summary: `"${current.title}": {me} chose "${choice.label}" and {partner} chose "${partnerChoice?.label ?? partnerAnswer}". ${words}` };
     }
 
     case "training": {
@@ -304,7 +354,7 @@ export function applyAction(state: AdventureState, me: string, partner: string, 
       const points: Partial<Record<AttributeId, number>> =
         action.game === "snake" ? { fast: score * 6, hardWorking: score * 3 } : { clever: score * 6, inventive: score * 3 };
       const trained = trainWithTown(self, points, s.town);
-      const xp = withXp(trained.hero, 10 + score * 2, s.town);
+      const xp = withXp(trained.hero, 10 + score * 2, s);
       const best = Math.max(self.best[action.game] ?? 0, score);
       const nback = action.game === "nback" && typeof action.level === "number" ? Math.max(1, Math.min(9, Math.floor(action.level))) : self.nback;
       s.players[me] = { ...xp.player, best: { ...self.best, [action.game]: best }, nback };
@@ -319,7 +369,7 @@ export function applyAction(state: AdventureState, me: string, partner: string, 
       const captures = Math.max(0, Math.min(200, Math.floor(action.captures)));
       const place = Math.max(1, Math.min(20, Math.floor(action.place)));
       const won = place === 1;
-      const gained = withXp(self, 20 + captures * 5 + (won ? 40 : place <= 3 ? 20 : 0), s.town);
+      const gained = withXp(self, 20 + captures * 5 + (won ? 40 : place <= 3 ? 20 : 0), s);
       let mine: PlayerState = { ...gained.player, best: { ...self.best, arena: Math.max(self.best.arena ?? 0, captures) } };
       let theirs = other;
       const notes: string[] = [];
@@ -338,7 +388,7 @@ export function applyAction(state: AdventureState, me: string, partner: string, 
       const helped = Math.max(0, Math.min(50, Math.floor(action.helpedPartner ?? 0)));
       if (helped > 0) {
         mine = trainWithTown(mine, { selflessness: helped * 20 }, s.town).hero;
-        theirs = withXp(theirs, helped * 5, s.town).player;
+        theirs = withXp(theirs, helped * 5, s).player;
         notes.push(`helped your partner ${helped} time${helped === 1 ? "" : "s"}, and they gain XP too`);
       }
       s.players[me] = mine;
@@ -351,11 +401,13 @@ export function applyAction(state: AdventureState, me: string, partner: string, 
     case "build": {
       if (!isBuildingId(action.building)) throw new RuleError("No such building.");
       const b = building(action.building);
-      if (s.town.includes(b.id)) throw new RuleError(`The village already has a ${b.name}.`);
+      const count = s.town.filter((t) => t === b.id).length;
+      if (count >= (b.max ?? 1)) throw new RuleError(b.max ? `The village has room for ${b.max} ${b.name.toLowerCase()}s.` : `The village already has a ${b.name}.`);
       if (!Number.isInteger(action.plot) || action.plot < 0 || action.plot >= PLOTS || s.town[action.plot] !== null) throw new RuleError("That plot isn't free.");
-      if (s.coins < b.cost) throw new RuleError(`A ${b.name} costs ${b.cost} coins; the village has ${s.coins}.`);
-      s.coins -= b.cost;
+      buy(s, b.cost, `a ${b.name}`);
       s.town[action.plot] = b.id;
+      if (b.maxLevel) s.village.levels = { ...s.village.levels, [b.id]: 1 };
+      if (b.house) s.village.houses = { ...s.village.houses, [String(action.plot)]: newHouse() };
       if (b.onBuild) {
         s.players[me] = { ...self, attributes: changeAttributes(self.attributes, b.onBuild) };
         s.players[partner] = { ...other, attributes: changeAttributes(other.attributes, b.onBuild) };
@@ -363,7 +415,98 @@ export function applyAction(state: AdventureState, me: string, partner: string, 
       const change = b.onBuild ? ` (${describeChange(b.onBuild)} for both)` : "";
       return { state: s, summary: `{me} built a ${b.name} in the village${change}.` };
     }
+
+    case "upgrade": {
+      if (!isBuildingId(action.building) || !s.town.includes(action.building)) throw new RuleError("The village hasn't got one of those.");
+      const b = building(action.building);
+      const level = s.village.levels[b.id] ?? 1;
+      if (!b.maxLevel || level >= b.maxLevel) throw new RuleError(`The ${b.name} can't go any higher.`);
+      buy(s, scaledCost(b.cost, level + 1), `${b.name} level ${level + 1}`);
+      s.village.levels = { ...s.village.levels, [b.id]: level + 1 };
+      return { state: s, summary: `{me} raised the ${b.name} to level ${level + 1}.` };
+    }
+
+    case "field": {
+      if (!Number.isInteger(action.plot) || action.plot < 0 || action.plot >= FIELD_PLOTS) throw new RuleError("No such field.");
+      const field = s.village.fields[action.plot];
+      if (!field) {
+        if (!isFieldKind(action.kind)) throw new RuleError("Choose what to plant.");
+        const f = FIELDS[action.kind];
+        buy(s, fieldCost(action.kind, 1), `a ${f.name}`);
+        s.village.fields = s.village.fields.map((x, i) => (i === action.plot ? { kind: action.kind!, level: 1 } : x));
+        return { state: s, summary: `{me} started a ${f.name} in the fields.` };
+      }
+      if (field.level >= FIELD_MAX_LEVEL) throw new RuleError("That field is as big as it gets.");
+      const f = FIELDS[field.kind];
+      buy(s, fieldCost(field.kind, field.level + 1), `${f.name} level ${field.level + 1}`);
+      s.village.fields = s.village.fields.map((x, i) => (i === action.plot ? { ...field, level: field.level + 1 } : x));
+      return { state: s, summary: `{me} raised a ${f.name} to level ${field.level + 1}.` };
+    }
+
+    case "furnish": {
+      const room = roomAt(s, action.plot, action.room);
+      if (!isItemId(action.item)) throw new RuleError("No such thing to put in.");
+      if (room.items.length >= MAX_ITEMS_PER_ROOM) throw new RuleError("This room is full.");
+      if (!canPlace(room, action.item, action.x, action.y)) throw new RuleError("That doesn't fit there.");
+      const def = ITEMS[action.item];
+      buy(s, def.cost, `a ${def.name.toLowerCase()}`);
+      const uid = String(1 + room.items.reduce((m, p) => Math.max(m, Number(p.uid) || 0), 0));
+      room.items.push({ uid, item: action.item, x: action.x, y: action.y });
+      return { state: s, summary: `{me} put a ${def.name.toLowerCase()} in the ${ROOM_NAMES[action.room].toLowerCase()}.` };
+    }
+
+    case "move-item": {
+      const room = roomAt(s, action.plot, action.room);
+      const placed = room.items.find((p) => p.uid === action.uid);
+      if (!placed) throw new RuleError("That's not there any more.");
+      if (!canPlace(room, placed.item, action.x, action.y, placed.uid)) throw new RuleError("That doesn't fit there.");
+      placed.x = action.x;
+      placed.y = action.y;
+      return { state: s, summary: `{me} moved the ${ITEMS[placed.item].name.toLowerCase()}.`, quiet: true };
+    }
+
+    case "remove-item": {
+      const room = roomAt(s, action.plot, action.room);
+      const placed = room.items.find((p) => p.uid === action.uid);
+      if (!placed) throw new RuleError("That's not there any more.");
+      room.items = room.items.filter((p) => p.uid !== action.uid);
+      // Taking something away gives back what it cost (as in a build mode).
+      const cost = ITEMS[placed.item].cost;
+      for (const r of ["wood", "stone", "grain"] as const) s.village.resources[r] += cost[r] ?? 0;
+      s.coins += cost.coins ?? 0;
+      return { state: s, summary: `{me} took the ${ITEMS[placed.item].name.toLowerCase()} away.`, quiet: true };
+    }
+
+    case "decorate": {
+      const room = roomAt(s, action.plot, action.room);
+      if (action.floor !== undefined) {
+        if (!(action.floor in FLOORS)) throw new RuleError("No such floor.");
+        room.floor = action.floor;
+      }
+      if (action.wall !== undefined) {
+        if (!(action.wall in WALLS)) throw new RuleError("No such wallpaper.");
+        room.wall = action.wall;
+      }
+      return { state: s, summary: `{me} redecorated the ${ROOM_NAMES[action.room].toLowerCase()}.`, quiet: true };
+    }
   }
+}
+
+/** Pay for something from the village's resources and coins, or say what's missing. */
+function buy(s: AdventureState, cost: Cost, what: string) {
+  const missing = shortfall(cost, s.village, s.coins);
+  if (missing) throw new RuleError(`Not enough for ${what} (${describeCost(cost)}): short of ${missing}.`);
+  const paid = pay(cost, s.village, s.coins);
+  s.village = paid.village;
+  s.coins = paid.coins;
+}
+
+/** A room of the house on a plot (in the state being changed). */
+function roomAt(s: AdventureState, plot: number, room: number) {
+  const house = s.town[plot] === "house" ? s.village.houses[String(plot)] : undefined;
+  const r = house?.rooms[room];
+  if (!r) throw new RuleError("There's no such room.");
+  return r;
 }
 
 export function ordinal(n: number): string {
