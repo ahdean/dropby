@@ -271,13 +271,13 @@ export function normalizeVillage(raw: unknown, town: readonly (BuildingId | null
   for (let plot = 0; plot < PLOTS; plot++) {
     const b = town[plot];
     if (!b) continue;
-    const lot = normalizeLot((v.lots as Record<string, unknown> | undefined)?.[String(plot)], b);
-    if (lot) lots[String(plot)] = lot;
+    const fixed = normalizeLot((v.lots as Record<string, unknown> | undefined)?.[String(plot)], b);
     // A house from before lots: its three rooms of furniture move into a new house.
     const old = (v as { houses?: Record<string, { rooms?: unknown }> }).houses?.[String(plot)];
-    if (!lot && b === "house" && old?.rooms) {
-      const moved = houseFromRooms(old.rooms);
+    const moved = fixed ?? (b === "house" && old?.rooms ? houseFromRooms(old.rooms) : null);
+    if (moved) {
       lots[String(plot)] = moved.lot;
+      // What didn't fit in a rebuilt lot is handed back.
       for (const cost of moved.refund) for (const r of RESOURCES) resources[r.id] += cost[r.id] ?? 0;
     }
   }

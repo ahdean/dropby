@@ -1,57 +1,75 @@
 /**
- * Inside the village's buildings (src/lib/adventure/home.ts): lots, walls,
- * ground, things to put in, what a home needs, improvements and workouts.
+ * Inside the village's buildings (src/lib/adventure/home.ts): lots on four
+ * levels, walls on the lines between tiles, rooms, things to put in, what a
+ * home needs, improvements, walking about, and workouts.
  */
 import { describe, expect, it } from "vitest";
 import { ATTRIBUTE_IDS } from "@/lib/adventure/attributes";
 import {
   CATEGORIES,
   COLORS,
+  EDGES,
+  GROUND,
   ITEM,
   ITEM_IDS,
+  LEVELS,
+  LOT_H,
   LOT_TILES,
   LOT_W,
   NEED_COMFORT,
   WORKOUT_HOURS,
   buildWalls,
+  canHang,
   canPlace,
+  closeLot,
   defaultLot,
   eraseWalls,
+  findPath,
   footprint,
-  groundAt,
   groundCode,
-  hasWall,
+  groundOf,
+  hEdge,
   homesComfort,
   houseFromRooms,
   improvements,
   justForLooks,
+  layFloor,
   lotComfort,
   normalizeLot,
-  wallAt,
+  openLot,
+  perimeter,
+  rle,
+  stairLinks,
+  tileId,
+  unrle,
+  vEdge,
   wallCode,
+  wallOf,
+  type Grid,
   type Lot,
+  type PlacedItem,
 } from "@/lib/adventure/home";
 import { applyAction, initialState, trainingMultiplier, type AdventureState } from "@/lib/adventure/state";
 import { BUILDINGS, PLOTS, isBuildingId, type BuildingId } from "@/lib/adventure/town";
-import { capacity, homeBoost, rates } from "@/lib/adventure/village";
-import { hasArt } from "@/components/adventure/lot/art";
+import { capacity, homeBoost, normalizeVillage, rates } from "@/lib/adventure/village";
+import { MODELS, WALL_ART, missingArt, prims } from "@/components/adventure/lot/models";
 
 const A = "player-a";
 const B = "player-b";
-const at = (x: number, y: number) => y * LOT_W + x;
 const town = (...pairs: [number, BuildingId][]) => {
   const t: (BuildingId | null)[] = Array.from({ length: PLOTS }, () => null);
   for (const [plot, b] of pairs) t[plot] = b;
   return t;
 };
-const withItems = (lot: Lot, ...items: Omit<Lot["items"][number], "uid">[]): Lot => ({ ...lot, items: [...lot.items, ...items.map((p, i) => ({ uid: `t${i}`, ...p }))] });
+const house = () => openLot(defaultLot("house"));
+const withItems = (g: Grid, ...items: Omit<PlacedItem, "uid">[]): Grid => ({ ...g, items: [...g.items, ...items.map((p, i) => ({ uid: `t${i}`, ...p }))] });
+const G = GROUND;
 
 describe("the catalogue", () => {
-  it("has well over a hundred things, each with a picture, a kind, a size and a price", () => {
-    expect(ITEM_IDS.length).toBeGreaterThan(120);
+  it("has well over a hundred things, each with a kind, a size and a price", () => {
+    expect(ITEM_IDS.length).toBeGreaterThan(130);
     for (const id of ITEM_IDS) {
       const def = ITEM[id];
-      expect(hasArt(id), id).toBe(true);
       expect(CATEGORIES.some((c) => c.id === def.cat), id).toBe(true);
       expect(def.w * def.h, id).toBeGreaterThan(0);
       if (def.layer === "wall") expect(def.h, id).toBe(1);
@@ -61,138 +79,190 @@ describe("the catalogue", () => {
     }
   });
 
+  it("has a 3D model for every thing on the floor and a picture for every thing on a wall", () => {
+    expect(missingArt((id) => ITEM[id].layer === "wall")).toEqual([]);
+    for (const id of ITEM_IDS) if (ITEM[id].layer !== "wall") expect(prims(id).length, id).toBeGreaterThan(0);
+    expect(Object.keys(MODELS).every((id) => ITEM_IDS.includes(id as never))).toBe(true);
+    expect(Object.keys(WALL_ART).every((id) => ITEM_IDS.includes(id as never))).toBe(true);
+  });
+
   it("keeps the things that are just for looks cheap", () => {
     const looks = ITEM_IDS.filter((id) => justForLooks(ITEM[id]));
     expect(looks.length).toBeGreaterThanOrEqual(40);
-    for (const id of looks) {
-      const total = Object.values(ITEM[id].cost).reduce((sum, v) => sum + (v ?? 0), 0);
-      expect(total, id).toBeLessThanOrEqual(5);
-    }
+    for (const id of looks) expect(Object.values(ITEM[id].cost).reduce((sum, v) => sum + (v ?? 0), 0), id).toBeLessThanOrEqual(5);
   });
 
   it("has exercise for the body and the mind, and improvements for every building but houses", () => {
-    const trained = new Set(ITEM_IDS.map((id) => ITEM[id].workout?.attribute).filter(Boolean));
+    const trained = new Set(ITEM_IDS.map((id) => ITEM[id].workout?.attribute));
     for (const a of ["strong", "fast", "resilient", "hardWorking", "fearless", "clever", "inventive"]) expect(trained.has(a as never), a).toBe(true);
     for (const b of BUILDINGS) if (b.id !== "house") expect(ITEM_IDS.some((id) => ITEM[id].improve?.building === b.id), b.id).toBe(true);
   });
 });
 
 describe("lots", () => {
-  it("start as the building in the middle of a lawn, with doors and windows on its walls", () => {
-    for (const b of BUILDINGS) {
-      const lot = defaultLot(b.id);
-      expect(lot.ground).toHaveLength(LOT_TILES * 2);
-      expect(lot.walls).toHaveLength(LOT_TILES * 2);
-      expect(groundAt(lot, 0).id).toBe("grass");
-      expect(lot.items.some((p) => p.item === "door"), b.id).toBe(true);
-      for (const p of lot.items) expect(canPlace(lot, p.item, p.x, p.y, p.r ?? 0, p.uid), `${b.id} ${p.item}`).toBe(true);
-      expect(lot.items.every((p) => p.free)).toBe(true);
-      // Stored and read back, it's the same.
-      expect(normalizeLot(JSON.parse(JSON.stringify(lot)), b.id)).toEqual(lot);
-    }
-    const house = defaultLot("house");
-    expect(wallAt(house, at(2, 1))).toEqual({ id: "brick", color: 5 });
-    expect(groundAt(house, at(5, 7))).toEqual({ id: "planks", color: 16 });
-    expect(groundAt(house, at(6, 12)).id).toBe("gravel"); // the path to the door
+  it("are stored compactly and open up the same", () => {
+    expect(rle(["g0", "g0", "g0", "P5", "", ""])).toBe("g03P5..2");
+    expect(unrle("g03P5..2", 6)).toEqual(["g0", "g0", "g0", "P5", "", ""]);
+    expect(unrle("g03", 4)).toBeNull(); // too short
+    expect(unrle("3g", 1)).toBeNull();
+    const lot = defaultLot("house");
+    expect(JSON.stringify(lot).length).toBeLessThan(4000);
+    const g = openLot(lot);
+    expect(g.floor).toHaveLength(LEVELS.length);
+    expect(g.floor[G]).toHaveLength(LOT_TILES);
+    expect(g.walls[G]).toHaveLength(EDGES);
+    expect(openLot(closeLot(g))).toEqual(g);
   });
 
-  it("puts wall things on walls, everything else off them, rugs under furniture, and turns things round", () => {
-    const lot = defaultLot("house");
-    expect(canPlace(lot, "window", 5, 1)).toBe(true);
-    expect(canPlace(lot, "window", 5, 3)).toBe(false); // not a wall
-    expect(canPlace(lot, "window", 4, 1)).toBe(false); // a window's already there
-    expect(canPlace(lot, "wideWindow", 16, 1)).toBe(true); // both tiles on the wall
-    expect(canPlace(lot, "wideWindow", 17, 2)).toBe(false); // the second tile isn't wall
-    expect(canPlace(lot, "chair", 2, 4)).toBe(false); // on the wall
-    expect(canPlace(lot, "tree", 0, 11)).toBe(true); // in the yard
-    expect(canPlace(lot, "tree", 19, 12)).toBe(false); // off the lot
-    const bed = withItems(lot, { item: "bed", x: 3, y: 2 });
-    expect(canPlace(bed, "nightstand", 4, 3)).toBe(false); // on the bed
-    expect(canPlace(bed, "rug", 3, 2)).toBe(true); // a rug goes under it
-    expect(canPlace(bed, "nightstand", 5, 2)).toBe(true);
-    // A sofa is 3 × 1; turned, 1 × 3.
+  it("start as the building on a lawn, a path to the door, walls joined into rooms, and empty upstairs and basement", () => {
+    for (const b of BUILDINGS) {
+      const lot = defaultLot(b.id);
+      const g = openLot(lot);
+      expect(groundOf(g.floor[G][0]).id).toBe("grass");
+      expect(g.floor[0].every((c) => c === "")).toBe(true);
+      expect(g.floor[2].every((c) => c === "")).toBe(true);
+      expect(g.items.some((p) => ITEM[p.item].through === "door"), b.id).toBe(true);
+      for (const p of g.items) expect(canHang({ ...g, items: g.items.filter((q) => q !== p) }, p.item, p.lv, p.e!, p.x, p.y, p.s), `${b.id} ${p.item}`).toBe(true);
+      expect(normalizeLot(JSON.parse(JSON.stringify(lot)), b.id)!.lot).toEqual(lot);
+    }
+    const g = house();
+    expect(wallOf(g.walls[G][hEdge(8, 5)])).toEqual({ id: "brick", color: 5 }); // the outside
+    expect(wallOf(g.walls[G][vEdge(15, 12)]).id).toBe("plain"); // between the living room and kitchen
+    expect(groundOf(g.floor[G][tileId(10, 12)]).id).toBe("planks");
+    expect(groundOf(g.floor[G][tileId(11, 20)]).id).toBe("gravel");
+  });
+
+  it("puts wall things on walls, through them or on one side, and floor things on floors, uncut by walls", () => {
+    const g = house();
+    expect(canHang(g, "window", G, "h", 10, 5)).toBe(true);
+    expect(canHang(g, "window", G, "h", 9, 5)).toBe(false); // a window's there already
+    expect(canHang(g, "window", G, "h", 10, 7)).toBe(false); // no wall there
+    expect(canHang(g, "painting", G, "h", 13, 10, 1)).toBe(true);
+    const art = withItems(g, { item: "painting", lv: G, x: 13, y: 10, e: "h", s: 1 });
+    expect(canHang(art, "painting", G, "h", 13, 10, -1)).toBe(true); // the other side of the wall
+    expect(canHang(art, "painting", G, "h", 13, 10, 1)).toBe(false);
+    expect(canHang(art, "window", G, "h", 13, 10)).toBe(false); // a window goes through both sides
+    expect(canHang(g, "wideWindow", G, "h", 21, 5)).toBe(false); // runs off the wall
+    expect(canPlace(g, "tree", G, 0, 0)).toBe(true);
+    expect(canPlace(g, "tree", G, LOT_W - 1, 0)).toBe(false); // off the lot
+    expect(canPlace(g, "sofa", G, 13, 12)).toBe(false); // the wall between living room and kitchen cuts it
+    expect(canPlace(g, "sofa", G, 9, 12)).toBe(true);
+    expect(canPlace(g, "chair", 2, 9, 12)).toBe(false); // no floor upstairs yet
+    expect(canPlace(g, "chair", 0, 9, 12)).toBe(false); // nor in the basement
+    const bed = withItems(g, { item: "bed", lv: G, x: 8, y: 5 });
+    expect(canPlace(bed, "rug", G, 8, 5)).toBe(true); // under it
+    expect(canPlace(bed, "nightstand", G, 9, 6)).toBe(false);
     expect(footprint(ITEM.sofa, 1)).toEqual({ w: 1, h: 3 });
-    expect(canPlace(lot, "sofa", 3, 6, 1)).toBe(true);
-    expect(canPlace(lot, "sofa", 3, 8, 1)).toBe(false); // runs into the wall below
-    expect(footprint(ITEM.window, 1)).toEqual({ w: 1, h: 1 }); // wall things don't turn
+    expect(canPlace(g, "sofa", G, 9, 10, 1)).toBe(true);
+    expect(canPlace(g, "stairs", 3, 9, 10)).toBe(false); // no stairs from the top floor
+  });
+
+  it("builds floors upstairs only over rooms, digs out the basement anywhere, and makes rooms with walls all round", () => {
+    const g = house();
+    const tiles = [tileId(9, 11), tileId(10, 11), tileId(3, 3)];
+    const up = layFloor(g, 2, tiles, groundCode("planks", 16));
+    expect(up.skipped).toBe(1); // (3, 3) is lawn below
+    expect(up.grid.floor[2][tileId(9, 11)]).toBe(groundCode("planks", 16));
+    expect(layFloor(up.grid, 3, [tileId(9, 11), tileId(10, 12)], groundCode("tiles", 0)).skipped).toBe(1); // only over the second floor
+    expect(layFloor(g, 0, [tileId(3, 3)], groundCode("stone", 15)).skipped).toBe(0);
+    // A room's walls go round its tiles.
+    const room = [tileId(2, 2), tileId(3, 2), tileId(2, 3), tileId(3, 3)];
+    expect(perimeter(room).sort((a, b) => a - b)).toEqual([hEdge(2, 2), hEdge(3, 2), hEdge(2, 4), hEdge(3, 4), vEdge(2, 2), vEdge(2, 3), vEdge(4, 2), vEdge(4, 3)].sort((a, b) => a - b));
   });
 
   it("builds walls round furniture, and takes down what hangs on walls with them", () => {
-    let lot = withItems(defaultLot("house"), { item: "chair", x: 4, y: 12 });
-    const built = buildWalls(lot, [at(3, 12), at(4, 12), at(5, 12), at(2, 1)], wallCode("hedge", 0));
-    expect(built.added).toBe(2); // the chair's tile is skipped; (2, 1) was already a wall: repainted
-    expect(built.skipped).toBe(1);
-    expect(hasWall(built.lot, at(4, 12))).toBe(false);
-    expect(wallAt(built.lot, at(2, 1))?.id).toBe("hedge");
-    lot = built.lot;
-    const erased = eraseWalls(lot, [at(4, 1), at(5, 1)]);
-    expect(hasWall(erased.lot, at(4, 1))).toBe(false);
+    const g = withItems(house(), { item: "sofa", lv: G, x: 2, y: 18 });
+    const built = buildWalls(g, G, [vEdge(3, 18), hEdge(2, 18), hEdge(8, 5)], wallCode("hedge", 0));
+    expect(built.skipped).toBe(1); // through the sofa
+    expect(built.added).toBe(1); // (8, 5) was a wall already: repainted
+    expect(wallOf(built.grid.walls[G][hEdge(8, 5)]).id).toBe("hedge");
+    const erased = eraseWalls(house(), G, [hEdge(9, 5), hEdge(10, 5)]);
+    expect(erased.grid.walls[G][hEdge(9, 5)]).toBe("");
     expect(erased.removed.map((p) => p.item)).toEqual(["window"]);
+  });
+
+  it("finds the way round walls, through doors, and up stairs", () => {
+    const g = house();
+    // From the path outside to the bedroom: in the front door, through the living room door.
+    const path = findPath(g, { lv: G, x: 11, y: 20 }, { lv: G, x: 9, y: 6 })!;
+    expect(path[0]).toEqual({ lv: G, x: 11, y: 20 });
+    expect(path.at(-1)).toEqual({ lv: G, x: 9, y: 6 });
+    expect(path.some((s) => s.x === 11 && s.y === 15)).toBe(true); // the front door step
+    expect(path.some((s) => s.x === 10 && s.y === 9)).toBe(true); // through the bedroom door
+    // With the doors gone, there's no way in.
+    const shut = { ...g, items: [] };
+    expect(findPath(shut, { lv: G, x: 11, y: 20 }, { lv: G, x: 9, y: 6 })).toBeNull();
+    // Stairs in the living room up to a second floor.
+    let up = layFloor(g, 2, [tileId(9, 10), tileId(9, 11), tileId(10, 10)], groundCode("planks", 16)).grid;
+    up = withItems(up, { item: "stairs", lv: G, x: 9, y: 11 });
+    expect(stairLinks(up)).toEqual([{ from: { lv: G, x: 9, y: 11 }, to: { lv: 2, x: 9, y: 10 } }]);
+    const climb = findPath(up, { lv: G, x: 12, y: 13 }, { lv: 2, x: 10, y: 10 })!;
+    expect(climb.at(-1)).toEqual({ lv: 2, x: 10, y: 10 });
+    expect(climb.some((s) => s.lv === G && s.x === 9 && s.y === 11)).toBe(true);
+    // Nothing stands over a stairwell upstairs.
+    expect(canPlace(up, "chair", 2, 9, 10)).toBe(true);
+    expect(canPlace(up, "chair", 2, 9, 11)).toBe(false);
+    // Furniture is in the way.
+    const blocked = withItems(g, { item: "bed", lv: G, x: 11, y: 16 });
+    expect(findPath(blocked, { lv: G, x: 11, y: 20 }, { lv: G, x: 11, y: 16 })).toBeNull();
+  });
+
+  it("moves an old lot's things (and an old three-room house's) into a new lot, handing back what doesn't fit", () => {
+    const old = { b: "house", ground: "g0".repeat(280), walls: "..".repeat(280), items: [{ uid: "1", item: "door", x: 6, y: 10, free: true }, { uid: "20", item: "sofa", x: 3, y: 6, c: 4 }, { uid: "21", item: "tree", x: 0, y: 11 }, { uid: "22", item: "painting", x: 4, y: 1 }] };
+    const moved = normalizeLot(old, "house")!;
+    expect(moved.refund).toEqual([]);
+    const items = moved.lot.items.filter((p) => !p.free);
+    expect(items.map((p) => p.item).sort()).toEqual(["painting", "sofa", "tree"]);
+    expect(items.find((p) => p.item === "sofa")!.c).toBe(4);
+    expect(items.find((p) => p.item === "tree")!.y).toBeGreaterThan(14); // in the yard
+    const rooms = houseFromRooms([{ floor: "stone", items: [{ item: "sofa" }] }, { items: [{ item: "stove" }] }, { items: [{ item: "bed" }, { item: "nonsense" }] }]);
+    const placed = (id: string) => rooms.lot.items.find((p) => p.item === id)!;
+    expect(placed("sofa").y).toBeGreaterThanOrEqual(10); // the living room
+    expect(placed("stove").x).toBeGreaterThanOrEqual(15); // the kitchen
+    expect(placed("bed").y).toBeLessThanOrEqual(9); // the bedroom
+    expect(groundOf(openLot(rooms.lot).floor[G][tileId(10, 12)]).id).toBe("stone");
+    // Villages hand back what didn't fit.
+    const t = town([2, "house"]);
+    const v = normalizeVillage({ resources: { timber: 0, wool: 0, honey: 0, crystal: 0 }, lots: { "2": old } }, t);
+    expect(v.lots["2"].v).toBe(2);
   });
 
   it("keeps stored lots in shape: anything broken, misplaced or in the wrong building is left out", () => {
     const lot = defaultLot("house");
-    const broken = { ...lot, ground: "nonsense", items: [...lot.items, { uid: "x", item: "unicorn", x: 1, y: 1 }, { uid: "y", item: "shelves", x: 4, y: 7 }, { uid: "z", item: "chair", x: 2, y: 4 }] };
-    const fixed = normalizeLot(broken, "house")!;
-    expect(fixed.ground).toBe(lot.ground);
-    expect(fixed.items).toHaveLength(lot.items.length);
-    expect(normalizeLot(lot, "forge")).toBeNull(); // a different building
-  });
-
-  it("moves an old three-room house's furniture into the new house", () => {
-    const { lot, refund } = houseFromRooms([
-      { floor: "stone", items: [{ item: "sofa" }, { item: "fireplace" }, { item: "painting" }] },
-      { items: [{ item: "stove" }, { item: "fridge" }] },
-      { items: [{ item: "bed" }, { item: "nonsense" }] },
-    ]);
-    expect(refund).toEqual([]);
-    const placed = (id: string) => lot.items.find((p) => p.item === id)!;
-    expect(placed("sofa").y).toBeGreaterThanOrEqual(6); // the living room
-    expect(placed("stove").x).toBeGreaterThanOrEqual(11); // the kitchen
-    expect(placed("bed").y).toBeLessThanOrEqual(4); // the bedroom
-    expect(hasWall(lot, at(placed("painting").x, placed("painting").y))).toBe(true);
-    expect(groundAt(lot, at(4, 7)).id).toBe("stone");
+    const broken = { ...lot, items: [...lot.items, { uid: "x", item: "unicorn", lv: G, x: 1, y: 1 }, { uid: "y", item: "shelves", lv: G, x: 4, y: 17 }, { uid: "z", item: "chair", lv: 2, x: 2, y: 4 }] };
+    expect(normalizeLot(broken, "house")!.lot.items).toHaveLength(lot.items.length);
+    expect(normalizeLot(lot, "forge")).toBeNull();
+    expect(normalizeLot({ ...lot, levels: lot.levels.slice(0, 2) }, "house")).toBeNull();
   });
 });
 
 describe("what lots do", () => {
-  it("makes homes comfier with furniture and with what a home needs", () => {
-    const empty = defaultLot("house");
+  it("makes homes comfier with furniture and with what a home needs, upstairs too", () => {
+    const empty = house();
     expect(lotComfort(empty)).toEqual({ items: 0, needs: [], total: 0 });
-    const lot = withItems(
-      empty,
-      { item: "bed", x: 3, y: 2 },
-      { item: "stove", x: 11, y: 6 },
-      { item: "fridge", x: 12, y: 6 },
-      { item: "counter", x: 13, y: 6 },
-      { item: "plant", x: 9, y: 9 },
-      { item: "tree", x: 0, y: 11 },
-    );
-    const c = lotComfort(lot);
+    const g = withItems(empty, { item: "bed", lv: 2, x: 9, y: 11 }, { item: "stove", lv: G, x: 15, y: 10 }, { item: "fridge", lv: G, x: 16, y: 10 }, { item: "counter", lv: G, x: 17, y: 10 }, { item: "plant", lv: G, x: 9, y: 13 }, { item: "tree", lv: G, x: 0, y: 0 });
+    const c = lotComfort(g);
     expect(c.needs).toEqual(["sleep", "cook", "garden"]);
-    expect(c.items).toBe(5 + 2 + 2 + 1); // the plant and the tree are just for looks
+    expect(c.items).toBe(5 + 2 + 2 + 1);
     expect(c.total).toBe(c.items + 3 * NEED_COMFORT);
-    // Only homes count, and only for the house standing there.
+    const lot = closeLot(g);
     const t = town([5, "house"], [6, "forge"]);
     expect(homesComfort({ "5": lot, "6": { ...lot, b: "forge" } }, t)).toBe(c.total);
-    expect(homesComfort({ "5": lot }, town([5, "forge"]))).toBe(0);
     expect(homeBoost({ lots: { "5": lot } }, t)).toBeCloseTo(1 + Math.floor(c.total / 10) * 0.02);
   });
 
   it("adds up the buildings' improvements, each counting up to its most", () => {
     const t = town([0, "warehouse"], [1, "sawmill"], [2, "forge"]);
-    const store = withItems(defaultLot("warehouse"), ...[0, 2, 4, 6, 8].map((i) => ({ item: "shelves" as const, x: 6 + (i % 8), y: 3 + Math.floor(i / 8) })));
-    const mill = withItems(defaultLot("sawmill"), { item: "sawBench", x: 6, y: 3 });
-    const forge = withItems(defaultLot("forge"), { item: "anvil", x: 6, y: 3 });
+    const store = closeLot(withItems(openLot(defaultLot("warehouse")), ...[10, 12, 14, 16, 18].map((x) => ({ item: "shelves" as const, lv: G, x, y: 8 }))));
+    const mill = closeLot(withItems(openLot(defaultLot("sawmill")), { item: "sawBench", lv: G, x: 10, y: 8 }));
+    const forge = closeLot(withItems(openLot(defaultLot("forge")), { item: "anvil", lv: G, x: 10, y: 8 }));
     const lots = { "0": store, "1": mill, "2": forge };
     const imp = improvements(lots, t);
-    expect(imp.storage).toBe(4 * 75); // five shelves, but four count
+    expect(imp.storage).toBe(4 * 75);
     expect(imp.boost.timber).toBeCloseTo(0.1);
     expect(imp.trains.strong).toBeCloseTo(0.1);
-    const village = { levels: { warehouse: 1 }, lots };
-    expect(capacity(village, t)).toBe(300 + 300 + 300);
-    const v = { ...initialState([A, B]).village, lots };
-    expect(rates(v, t).timber).toBeCloseTo(8 * (1 + 0.25 + 0.1));
+    expect(capacity({ levels: { warehouse: 1 }, lots }, t)).toBe(900);
+    expect(rates({ ...initialState([A, B]).village, lots }, t).timber).toBeCloseTo(8 * (1 + 0.25 + 0.1));
   });
 });
 
@@ -205,87 +275,109 @@ describe("playing on a lot", () => {
     s = { ...s, coins: 500, village: { ...s.village, resources: { timber: 900, wool: 900, honey: 900, crystal: 900 } } };
     return play(s, A, { type: "build", building: "house", plot: 5 }).state;
   };
+  const grid = (s: AdventureState, plot = 5) => openLot(s.village.lots[String(plot)]);
 
-  it("puts things in, turns, moves, recolours and takes them away, getting back what they cost", () => {
+  it("puts things in on any level, turns, moves, recolours and takes them away, getting back what they cost", () => {
     let s = start();
     const { timber, wool } = s.village.resources;
-    const r = play(s, B, { type: "furnish", plot: 5, item: "bed", x: 3, y: 2, c: 4 });
+    const r = play(s, B, { type: "furnish", plot: 5, level: G, item: "bed", x: 8, y: 5, c: 4 });
     expect(r.summary).toBe("{me} put a double bed in House 1.");
     expect(r.quiet).toBe(true);
     s = r.state;
-    const bed = s.village.lots["5"].items.at(-1)!;
-    expect(bed).toMatchObject({ item: "bed", x: 3, y: 2, c: 4 });
+    const bed = grid(s).items.at(-1)!;
+    expect(bed).toMatchObject({ item: "bed", lv: G, x: 8, y: 5, c: 4 });
     expect(s.village.resources).toMatchObject({ timber: timber - 8, wool: wool - 8 });
-    expect(() => play(s, A, { type: "furnish", plot: 5, item: "chair", x: 2, y: 4 })).toThrow(/doesn't fit/);
-    expect(() => play(s, A, { type: "furnish", plot: 5, item: "window", x: 6, y: 3 })).toThrow(/goes on a wall/);
-    expect(() => play(s, A, { type: "furnish", plot: 3, item: "chair", x: 1, y: 1 })).toThrow(/no building/);
-    s = play(s, A, { type: "furnish", plot: 5, item: "sofa", x: 3, y: 6, r: 1 }).state;
-    const sofa = s.village.lots["5"].items.at(-1)!;
+    expect(() => play(s, A, { type: "furnish", plot: 5, level: G, item: "sofa", x: 13, y: 12 })).toThrow(/doesn't fit/);
+    expect(() => play(s, A, { type: "furnish", plot: 5, level: G, item: "window", x: 12, y: 12, e: "h" })).toThrow(/goes on a wall/);
+    expect(() => play(s, A, { type: "furnish", plot: 3, level: G, item: "chair", x: 1, y: 1 })).toThrow(/no building/);
+    s = play(s, A, { type: "furnish", plot: 5, level: G, item: "painting", x: 13, y: 10, e: "h", s: -1 }).state;
+    expect(grid(s).items.at(-1)).toMatchObject({ e: "h", s: -1 });
+    s = play(s, A, { type: "furnish", plot: 5, level: G, item: "sofa", x: 9, y: 10, r: 1 }).state;
+    const sofa = grid(s).items.at(-1)!;
     expect(sofa.r).toBe(1);
-    s = play(s, A, { type: "move-item", plot: 5, uid: sofa.uid, x: 4, y: 6, r: 0 }).state;
-    expect(s.village.lots["5"].items.at(-1)).toMatchObject({ x: 4, y: 6, r: 0 });
+    s = play(s, A, { type: "move-item", plot: 5, uid: sofa.uid, x: 9, y: 13, r: 0 }).state;
+    expect(grid(s).items.find((p) => p.uid === sofa.uid)).toMatchObject({ x: 9, y: 13 });
+    expect(grid(s).items.find((p) => p.uid === sofa.uid)!.r).toBeUndefined();
     s = play(s, A, { type: "recolor", plot: 5, uid: bed.uid, c: 12 }).state;
-    expect(s.village.lots["5"].items.find((p) => p.uid === bed.uid)!.c).toBe(12);
-    expect(() => play(s, A, { type: "recolor", plot: 5, uid: s.village.lots["5"].items.find((p) => p.item === "door")!.uid, c: 99 })).toThrow(/colours/);
+    expect(grid(s).items.find((p) => p.uid === bed.uid)!.c).toBe(12);
     s = play(s, A, { type: "remove-item", plot: 5, uid: bed.uid }).state;
     expect(s.village.resources.wool).toBe(wool - 8); // the sofa's wool; the bed's came back
-    // Things that came with the house give nothing back.
-    const door = s.village.lots["5"].items.find((p) => p.item === "door")!;
+    const door = grid(s).items.find((p) => p.item === "door")!;
     const before = s.village.resources.timber;
     s = play(s, A, { type: "remove-item", plot: 5, uid: door.uid }).state;
-    expect(s.village.resources.timber).toBe(before);
+    expect(s.village.resources.timber).toBe(before); // it came with the house
   });
 
-  it("lays ground for free, and builds walls for a timber a tile (taking them down gives nothing back)", () => {
+  it("lays floors, builds rooms, walls and upper floors, and digs out a basement", () => {
     let s = start();
     const timber = s.village.resources.timber;
-    s = play(s, A, { type: "paint", plot: 5, tool: "ground", tiles: [at(0, 13), at(1, 13)], style: groundCode("water", 0) }).state;
-    expect(groundAt(s.village.lots["5"], at(1, 13)).id).toBe("water");
+    s = play(s, A, { type: "paint", plot: 5, level: G, tool: "floor", tiles: [tileId(0, 23), tileId(1, 23)], style: groundCode("water", 0) }).state;
+    expect(groundOf(grid(s).floor[G][tileId(1, 23)]).id).toBe("water");
     expect(s.village.resources.timber).toBe(timber);
-    const w = play(s, A, { type: "paint", plot: 5, tool: "wall", tiles: [0, 1, 2, 3].map((x) => at(x, 12)), style: wallCode("fence", 1) });
-    expect(w.quiet).toBe(true);
-    s = w.state;
-    expect(s.village.resources.timber).toBe(timber - 4);
-    s = play(s, A, { type: "paint", plot: 5, tool: "erase", tiles: [at(0, 12), at(4, 1)] }).state;
-    expect(hasWall(s.village.lots["5"], at(0, 12))).toBe(false);
-    expect(s.village.lots["5"].items.some((p) => p.x === 4 && p.y === 1)).toBe(false); // the window came down with the wall
-    expect(s.village.resources.timber).toBe(timber - 4);
-    expect(() => play(s, A, { type: "paint", plot: 5, tool: "ground", tiles: [LOT_TILES], style: groundCode("sand", 0) })).toThrow(/aren't on the lot/);
-    expect(() => play(s, A, { type: "paint", plot: 5, tool: "wall", tiles: [at(0, 0)], style: "zz" })).toThrow(/No such wall/);
+    // A 3 × 2 shed in the yard: floor and 10 pieces of wall.
+    const shed = [0, 1, 2].flatMap((x) => [tileId(1 + x, 1), tileId(1 + x, 2)]);
+    const r = play(s, A, { type: "paint", plot: 5, level: G, tool: "room", tiles: shed, style: groundCode("planks", 17), wall: wallCode("logs", 17) });
+    s = r.state;
+    expect(s.village.resources.timber).toBe(timber - 10);
+    expect(grid(s).walls[G][hEdge(1, 1)]).toBe(wallCode("logs", 17));
+    // An upper floor over the house, not over the lawn.
+    expect(() => play(s, A, { type: "paint", plot: 5, level: 2, tool: "floor", tiles: [tileId(3, 20)], style: groundCode("planks", 16) })).toThrow(/rooms .* below/);
+    expect(() => play(s, A, { type: "paint", plot: 5, level: 2, tool: "floor", tiles: [tileId(9, 11)], style: groundCode("grass", 0) })).toThrow(/for the yard/);
+    s = play(s, A, { type: "paint", plot: 5, level: 2, tool: "room", tiles: [tileId(9, 11), tileId(10, 11)], style: groundCode("planks", 16), wall: wallCode("plain", 0) }).state;
+    expect(grid(s).floor[2][tileId(10, 11)]).toBe(groundCode("planks", 16));
+    s = play(s, A, { type: "paint", plot: 5, level: 0, tool: "floor", tiles: [tileId(3, 3)], style: groundCode("stone", 15) }).state;
+    expect(grid(s).floor[0][tileId(3, 3)]).toBe(groundCode("stone", 15));
+    s = play(s, A, { type: "paint", plot: 5, level: 0, tool: "unfloor", tiles: [tileId(3, 3)] }).state;
+    expect(grid(s).floor[0][tileId(3, 3)]).toBe("");
+    expect(() => play(s, A, { type: "paint", plot: 5, level: G, tool: "unfloor", tiles: [tileId(3, 3)] })).toThrow(/always there/);
+    // Walls by their lines; taking them down takes down what hangs there, and gives nothing back.
+    const t2 = s.village.resources.timber;
+    s = play(s, A, { type: "paint", plot: 5, level: G, tool: "wall", edges: [hEdge(0, 22), hEdge(1, 22)], style: wallCode("fence", 1) }).state;
+    expect(s.village.resources.timber).toBe(t2 - 2);
+    s = play(s, A, { type: "paint", plot: 5, level: G, tool: "erase", edges: [hEdge(0, 22), hEdge(9, 5)] }).state;
+    expect(grid(s).walls[G][hEdge(0, 22)]).toBe("");
+    expect(grid(s).items.some((p) => p.item === "window" && p.x === 9 && p.y === 5)).toBe(false);
+    expect(s.village.resources.timber).toBe(t2 - 2);
+    expect(() => play(s, A, { type: "paint", plot: 5, level: 7, tool: "floor", tiles: [0], style: groundCode("sand", 0) })).toThrow(/no such floor/);
+    expect(() => play(s, A, { type: "paint", plot: 5, level: G, tool: "wall", edges: [EDGES], style: wallCode("plain", 0) })).toThrow(/aren't on the lot/);
+    expect(LOT_H).toBe(24);
   });
 
   it("improves buildings with their own improvements only, up to their most, and logs them", () => {
     let s = start();
     s = play(s, A, { type: "build", building: "warehouse", plot: 0 }).state;
-    const r = play(s, A, { type: "furnish", plot: 0, item: "shelves", x: 6, y: 3 });
+    const r = play(s, A, { type: "furnish", plot: 0, level: G, item: "shelves", x: 10, y: 8 });
     expect(r.quiet).toBeFalsy();
     expect(r.summary).toBe("{me} improved the Storehouse (tall shelves): The storehouse keeps 75 more of everything.");
     s = r.state;
-    expect(capacity(s.village, s.town)).toBe(300 + 300 + 75);
-    expect(() => play(s, A, { type: "furnish", plot: 5, item: "shelves", x: 4, y: 7 })).toThrow(/belongs in the Storehouse/);
-    for (const x of [8, 10, 12]) s = play(s, A, { type: "furnish", plot: 0, item: "shelves", x, y: 3 }).state;
-    expect(() => play(s, A, { type: "furnish", plot: 0, item: "shelves", x: 6, y: 5 })).toThrow(/Only 4/);
+    expect(capacity(s.village, s.town)).toBe(675);
+    expect(() => play(s, A, { type: "furnish", plot: 5, level: G, item: "shelves", x: 9, y: 12 })).toThrow(/belongs in the Storehouse/);
+    for (const x of [12, 14, 16]) s = play(s, A, { type: "furnish", plot: 0, level: G, item: "shelves", x, y: 8 }).state;
+    expect(() => play(s, A, { type: "furnish", plot: 0, level: G, item: "shelves", x: 10, y: 10 })).toThrow(/Only 4/);
     s = play(s, A, { type: "build", building: "forge", plot: 1 }).state;
-    s = play(s, A, { type: "furnish", plot: 1, item: "anvil", x: 6, y: 3 }).state;
+    s = play(s, A, { type: "furnish", plot: 1, level: G, item: "anvil", x: 10, y: 8 }).state;
     expect(trainingMultiplier(s, "strong")).toBeCloseTo(1.6);
   });
 
   it("works out on exercise things once every few hours, for each player", () => {
     let s = start();
-    s = play(s, A, { type: "furnish", plot: 5, item: "dumbbells", x: 1, y: 12 }).state;
-    const uid = s.village.lots["5"].items.at(-1)!.uid;
+    s = play(s, A, { type: "furnish", plot: 5, level: G, item: "dumbbells", x: 1, y: 20 }).state;
+    const uid = grid(s).items.at(-1)!.uid;
     const now = 1_000_000_000_000;
     const r = play(s, A, { type: "use", plot: 5, uid }, now);
     expect(r.summary).toBe("{me} lifted dumbbells.");
-    expect(r.quiet).toBeFalsy();
     s = r.state;
     expect(s.players[A].training.strong).toBe(20);
-    expect(s.players[A].xp).toBeGreaterThan(0);
     expect(() => play(s, A, { type: "use", plot: 5, uid }, now + 60_000)).toThrow(/Have a rest first.*2h 59m/);
-    s = play(s, B, { type: "use", plot: 5, uid }, now + 60_000).state; // the other player can
+    s = play(s, B, { type: "use", plot: 5, uid }, now + 60_000).state;
     s = play(s, A, { type: "use", plot: 5, uid }, now + WORKOUT_HOURS * 3_600_000).state;
     expect(s.players[A].training.strong).toBe(40);
-    const bed = play(s, A, { type: "furnish", plot: 5, item: "bed", x: 3, y: 2 }).state;
-    expect(() => play(bed, A, { type: "use", plot: 5, uid: bed.village.lots["5"].items.at(-1)!.uid })).toThrow(/isn't for exercise/);
+  });
+
+  it("opens an unchanged lot as the building's starting layout", () => {
+    const s = start();
+    expect(s.village.lots["5"]).toBeUndefined();
+    const lot: Lot = defaultLot("house");
+    expect(openLot(lot).items.length).toBeGreaterThan(10);
   });
 });

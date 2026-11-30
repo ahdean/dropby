@@ -34,25 +34,36 @@ import {
   type Village,
 } from "./village";
 import {
+  EDGES,
+  GROUND,
+  GROUNDS,
   ITEM,
+  LEVELS,
   LOT_TILES,
   MAX_ITEMS,
   WALL_COST,
   WORKOUT_HOURS,
   buildWalls,
-  canPlace,
+  closeLot,
   defaultLot,
   eraseWalls,
+  fits,
+  groundOf,
   improvements,
   isColor,
   isItemId,
+  layFloor,
   nextUid,
-  paintGround,
+  openLot,
+  perimeter,
+  removeFloor,
+  supported,
   validGround,
   validWall,
   workoutKey,
   type ItemId,
   type Lot,
+  type PlacedItem,
 } from "./home";
 
 export interface PlayerState {
@@ -120,13 +131,19 @@ export type Action =
   /** Raise a building a level (the warehouse). */
   | { type: "upgrade"; building: BuildingId }
   /**
-   * On the lot of the building on `plot`: lay ground, build or repaint walls,
-   * or take walls away, on some tiles (`style`: the two-character ground or wall).
+   * On one level of the lot of the building on `plot`: lay floor on tiles
+   * (`style`: the two-character floor), take floor away, build or repaint
+   * walls on wall lines (`style`: the wall), take walls down, or make a room
+   * (floor on the tiles, `wall` all round them).
    */
-  | { type: "paint"; plot: number; tool: "ground" | "wall" | "erase"; tiles: number[]; style?: string }
-  /** Put something down (turned `r` quarter turns, in colour `c`), move or turn it, recolour it, take it away, or use it to exercise. */
-  | { type: "furnish"; plot: number; item: ItemId; x: number; y: number; r?: number; c?: number }
-  | { type: "move-item"; plot: number; uid: string; x: number; y: number; r?: number }
+  | { type: "paint"; plot: number; level: number; tool: "floor" | "unfloor" | "wall" | "erase" | "room"; tiles?: number[]; edges?: number[]; style?: string; wall?: string }
+  /**
+   * Put something down on a level: on the floor (turned `r` quarter turns)
+   * or on a wall (`e`, `s`), in colour `c`; move it (to another level too) or
+   * turn it; recolour it; take it away; or use it to exercise.
+   */
+  | { type: "furnish"; plot: number; level: number; item: ItemId; x: number; y: number; r?: number; c?: number; e?: "h" | "v"; s?: 1 | -1 }
+  | { type: "move-item"; plot: number; uid: string; level?: number; x: number; y: number; r?: number; e?: "h" | "v"; s?: 1 | -1 }
   | { type: "recolor"; plot: number; uid: string; c: number }
   | { type: "remove-item"; plot: number; uid: string }
   | { type: "use"; plot: number; uid: string };
@@ -513,26 +530,49 @@ export function applyAction(
     }
 
     case "paint": {
-      const lot = lotOf(s, action.plot);
-      const tiles = [...new Set(Array.isArray(action.tiles) ? action.tiles : [])];
-      if (tiles.length === 0 || tiles.length > LOT_TILES || !tiles.every((i) => Number.isInteger(i) && i >= 0 && i < LOT_TILES)) throw new RuleError("Those tiles aren't on the lot.");
+      const g = openLot(lotOf(s, action.plot));
+      const lv = action.level;
+      if (!Number.isInteger(lv) || lv < 0 || lv >= LEVELS.length) throw new RuleError("There's no such floor.");
       const where = placeName(s, action.plot);
-      if (action.tool === "ground") {
-        if (!action.style || !validGround(action.style)) throw new RuleError("No such ground.");
-        setLot(s, action.plot, paintGround(lot, tiles, action.style));
-        return { state: s, summary: `{me} laid new ground at ${where}.`, quiet: true };
+      const tiles = [...new Set(Array.isArray(action.tiles) ? action.tiles : [])];
+      const edges = [...new Set(Array.isArray(action.edges) ? action.edges : [])];
+      const tool = action.tool;
+      if (tool === "floor" || tool === "unfloor" || tool === "room") {
+        if (tiles.length === 0 || tiles.length > LOT_TILES || !tiles.every((i) => Number.isInteger(i) && i >= 0 && i < LOT_TILES)) throw new RuleError("Those tiles aren't on the lot.");
+      } else if (edges.length === 0 || edges.length > EDGES || !edges.every((i) => Number.isInteger(i) && i >= 0 && i < EDGES)) throw new RuleError("Those walls aren't on the lot.");
+      if (tool === "floor" || tool === "room") {
+        if (!action.style || !validGround(action.style)) throw new RuleError("No such floor.");
+        if (lv !== GROUND && GROUNDS[groundOf(action.style).id].outdoor) throw new RuleError("That's for the yard, on the ground floor.");
+        const laid = layFloor(g, lv, tiles, action.style);
+        if (laid.skipped === tiles.length) throw new RuleError(lv > GROUND ? "An upper floor needs rooms (or floor) below it to stand on." : "Nothing to lay there.");
+        let grid = laid.grid;
+        if (tool === "room") {
+          if (!action.wall || !validWall(action.wall)) throw new RuleError("No such wall.");
+          const held = tiles.filter((i) => supported(g, lv, i));
+          const built = buildWalls(grid, lv, perimeter(held), action.wall);
+          if (built.added > 0) buy(s, { timber: (WALL_COST.timber ?? 0) * built.added }, built.added === 1 ? "a piece of wall" : `${built.added} pieces of wall`);
+          grid = built.grid;
+        }
+        setLot(s, action.plot, closeLot(grid));
+        return { state: s, summary: tool === "room" ? `{me} built a room at ${where}.` : `{me} laid floor at ${where}.`, quiet: true };
       }
-      if (action.tool === "wall") {
+      if (tool === "unfloor") {
+        const removed = removeFloor(g, lv, tiles);
+        if (removed.skipped === tiles.length) throw new RuleError(lv === GROUND ? "The ground floor is always there: lay lawn instead." : "Move what's standing there first.");
+        setLot(s, action.plot, closeLot(removed.grid));
+        return { state: s, summary: `{me} took floor away at ${where}.`, quiet: true };
+      }
+      if (tool === "wall") {
         if (!action.style || !validWall(action.style)) throw new RuleError("No such wall.");
-        const built = buildWalls(lot, tiles, action.style);
-        if (built.skipped === tiles.length) throw new RuleError("Something's in the way: move it first.");
+        const built = buildWalls(g, lv, edges, action.style);
+        if (built.skipped === edges.length) throw new RuleError("Something's in the way: move it first.");
         if (built.added > 0) buy(s, { timber: (WALL_COST.timber ?? 0) * built.added }, built.added === 1 ? "a piece of wall" : `${built.added} pieces of wall`);
-        setLot(s, action.plot, built.lot);
+        setLot(s, action.plot, closeLot(built.grid));
         return { state: s, summary: `{me} built walls at ${where}.`, quiet: true };
       }
-      if (action.tool === "erase") {
-        const erased = eraseWalls(lot, tiles);
-        setLot(s, action.plot, erased.lot);
+      if (tool === "erase") {
+        const erased = eraseWalls(g, lv, edges);
+        setLot(s, action.plot, closeLot(erased.grid));
         for (const p of erased.removed) giveBack(s, p.item, p.free);
         return { state: s, summary: `{me} took walls down at ${where}.`, quiet: true };
       }
@@ -540,19 +580,23 @@ export function applyAction(
     }
 
     case "furnish": {
-      const lot = lotOf(s, action.plot);
+      const g = openLot(lotOf(s, action.plot));
       const b = s.town[action.plot]!;
       if (!isItemId(action.item)) throw new RuleError("No such thing to put in.");
       const def = ITEM[action.item];
       const thing = def.name.toLowerCase();
       if (def.improve && def.improve.building !== b) throw new RuleError(`The ${thing} belongs in the ${building(def.improve.building).name}.`);
-      if (def.improve && lot.items.filter((p) => p.item === action.item).length >= def.improve.max) throw new RuleError(`Only ${def.improve.max} of the ${thing} count here: that's plenty.`);
-      if (lot.items.length >= MAX_ITEMS) throw new RuleError("This lot is full.");
-      const r = def.layer === "wall" ? 0 : quarterTurns(action.r);
-      if (!canPlace(lot, action.item, action.x, action.y, r)) throw new RuleError(def.layer === "wall" ? "That goes on a wall." : "That doesn't fit there.");
+      if (def.improve && g.items.filter((p) => p.item === action.item).length >= def.improve.max) throw new RuleError(`Only ${def.improve.max} of the ${thing} count here: that's plenty.`);
+      if (g.items.length >= MAX_ITEMS) throw new RuleError("This lot is full.");
+      const placed: PlacedItem = { uid: nextUid(g.items), item: action.item, lv: action.level, x: action.x, y: action.y };
+      if (def.layer === "wall") {
+        placed.e = action.e === "v" ? "v" : "h";
+        placed.s = action.s === -1 ? -1 : 1;
+      } else if (quarterTurns(action.r)) placed.r = quarterTurns(action.r);
+      if (def.tint !== undefined && isColor(action.c)) placed.c = action.c;
+      if (!fits(g, placed)) throw new RuleError(def.layer === "wall" ? "That goes on a wall." : def.stairs && action.level >= LEVELS.length - 1 ? "Stairs from the top floor would go nowhere." : "That doesn't fit there.");
       buy(s, def.cost, aName(def.name));
-      const c = def.tint !== undefined && isColor(action.c) ? action.c : undefined;
-      setLot(s, action.plot, { ...lot, items: [...lot.items, { uid: nextUid(lot), item: action.item, x: action.x, y: action.y, ...(r ? { r } : {}), ...(c !== undefined ? { c } : {}) }] });
+      setLot(s, action.plot, closeLot({ ...g, items: [...g.items, placed] }));
       const where = placeName(s, action.plot);
       if (def.improve) return { state: s, summary: `{me} improved ${where} (${thing}): ${def.improve.blurb}` };
       if (def.workout) return { state: s, summary: `{me} put ${aName(def.name)} in ${where}, for working out.` };
@@ -560,29 +604,37 @@ export function applyAction(
     }
 
     case "move-item": {
-      const lot = lotOf(s, action.plot);
-      const placed = lot.items.find((p) => p.uid === action.uid);
-      if (!placed) throw new RuleError("That's not there any more.");
-      const r = ITEM[placed.item].layer === "wall" ? 0 : action.r === undefined ? (placed.r ?? 0) : quarterTurns(action.r);
-      if (!canPlace(lot, placed.item, action.x, action.y, r, placed.uid)) throw new RuleError("That doesn't fit there.");
-      setLot(s, action.plot, { ...lot, items: lot.items.map((p) => (p.uid === placed.uid ? { ...p, x: action.x, y: action.y, r } : p)) });
-      return { state: s, summary: `{me} moved the ${ITEM[placed.item].name.toLowerCase()}.`, quiet: true };
+      const g = openLot(lotOf(s, action.plot));
+      const old = g.items.find((p) => p.uid === action.uid);
+      if (!old) throw new RuleError("That's not there any more.");
+      const def = ITEM[old.item];
+      const moved: PlacedItem = { ...old, lv: action.level ?? old.lv, x: action.x, y: action.y };
+      if (def.layer === "wall") {
+        if (action.e) moved.e = action.e === "v" ? "v" : "h";
+        if (action.s) moved.s = action.s === -1 ? -1 : 1;
+      } else if (action.r !== undefined) {
+        if (quarterTurns(action.r)) moved.r = quarterTurns(action.r);
+        else delete moved.r;
+      }
+      if (!fits(g, moved, old.uid)) throw new RuleError("That doesn't fit there.");
+      setLot(s, action.plot, closeLot({ ...g, items: g.items.map((p) => (p.uid === old.uid ? moved : p)) }));
+      return { state: s, summary: `{me} moved the ${def.name.toLowerCase()}.`, quiet: true };
     }
 
     case "recolor": {
-      const lot = lotOf(s, action.plot);
-      const placed = lot.items.find((p) => p.uid === action.uid);
+      const g = openLot(lotOf(s, action.plot));
+      const placed = g.items.find((p) => p.uid === action.uid);
       if (!placed) throw new RuleError("That's not there any more.");
       if (ITEM[placed.item].tint === undefined || !isColor(action.c)) throw new RuleError("That doesn't come in other colours.");
-      setLot(s, action.plot, { ...lot, items: lot.items.map((p) => (p.uid === placed.uid ? { ...p, c: action.c } : p)) });
+      setLot(s, action.plot, closeLot({ ...g, items: g.items.map((p) => (p.uid === placed.uid ? { ...p, c: action.c } : p)) }));
       return { state: s, summary: `{me} recoloured the ${ITEM[placed.item].name.toLowerCase()}.`, quiet: true };
     }
 
     case "remove-item": {
-      const lot = lotOf(s, action.plot);
-      const placed = lot.items.find((p) => p.uid === action.uid);
+      const g = openLot(lotOf(s, action.plot));
+      const placed = g.items.find((p) => p.uid === action.uid);
       if (!placed) throw new RuleError("That's not there any more.");
-      setLot(s, action.plot, { ...lot, items: lot.items.filter((p) => p.uid !== action.uid) });
+      setLot(s, action.plot, closeLot({ ...g, items: g.items.filter((p) => p.uid !== action.uid) }));
       // Taking something away gives back what it cost (as in a build mode), unless it came with the building.
       giveBack(s, placed.item, placed.free);
       return { state: s, summary: `{me} took the ${ITEM[placed.item].name.toLowerCase()} away.`, quiet: true };
@@ -590,8 +642,7 @@ export function applyAction(
 
     case "use": {
       if (!self.hero) throw new RuleError("Choose your hero first.");
-      const lot = lotOf(s, action.plot);
-      const placed = lot.items.find((p) => p.uid === action.uid);
+      const placed = lotOf(s, action.plot).items.find((p) => p.uid === action.uid);
       if (!placed) throw new RuleError("That's not there any more.");
       const def = ITEM[placed.item];
       const thing = def.name.toLowerCase();
