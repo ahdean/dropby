@@ -187,6 +187,7 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
       <section className="panel p-4" role="tabpanel">
         {tab === "story" && (
           <StoryPanel
+            adventureId={row.id}
             state={state}
             me={userId}
             partner={partnerId}

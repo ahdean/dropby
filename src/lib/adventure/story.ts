@@ -63,6 +63,8 @@ export interface StoryChoice {
   road?: RoadId;
   /** In a scene played alone: what happens, shown with the next scene. */
   result?: string;
+  /** The same, told to the other player when they read this part of the story ({friend} did it). */
+  told?: string;
   /** In a scene played alone: where this answer leads, if not the scene's `next`. */
   next?: string | null;
 }
@@ -96,6 +98,8 @@ export interface StoryScene {
   text: string;
   /** In a scene for both: different words for each player. */
   textFor?: Partial<Record<Role, string>>;
+  /** In a scene played alone: its words told to the other player, who reads it as {friend}'s part ("you" is the reader). */
+  told?: string;
   choices: StoryChoice[];
   /** Played alone: the next scene (unless the answer says), and the XP for it (10 unless set). */
   next?: string | null;
@@ -115,10 +119,11 @@ export const SCENES: readonly StoryScene[] = [
     title: "Camping on the island",
     who: "first",
     text: "You were small then: a young {animal} who had never spent a night away from home. Your best friend Rook sailed the two of you out to the little island in the middle of the lake. You fished all afternoon, built a crackling fire, and cooked what you caught for dinner. The biggest fish of the day is still sizzling on its stick.",
+    told: "{friend} was small then: a young {friendAnimal} who had never spent a night away from home. Their best friend Rook sailed the two of them out to the little island in the middle of the lake. They fished all afternoon, built a crackling fire, and cooked what they caught for dinner. The biggest fish of the day is still sizzling on its stick.",
     choices: [
-      { id: "give", label: "Give Rook the biggest fish", effects: { selflessness: 1 }, result: "Rook grins and eats it in four bites. Later you crawl into your own tent, warm and full, and fall asleep to the lapping of the water." },
-      { id: "split", label: "Split it fairly down the middle", effects: { noble: 1 }, result: "Half each, to the last flake. Then off to your separate tents, and you fall asleep to the lapping of the water." },
-      { id: "keep", label: "Keep it: you caught it", effects: { ambition: 1 }, result: "Rook sulks a little, then laughs it off. You fall asleep in your own tent, full and pleased with yourself." },
+      { id: "give", label: "Give Rook the biggest fish", effects: { selflessness: 1 }, result: "Rook grins and eats it in four bites. Later you crawl into your own tent, warm and full, and fall asleep to the lapping of the water.", told: "{friend} gives Rook the biggest fish. Rook grins and eats it in four bites, and later they crawl into their own tents and fall asleep to the lapping of the water." },
+      { id: "split", label: "Split it fairly down the middle", effects: { noble: 1 }, result: "Half each, to the last flake. Then off to your separate tents, and you fall asleep to the lapping of the water.", told: "{friend} splits it fairly down the middle, half each to the last flake. Then off to their separate tents, to sleep to the lapping of the water." },
+      { id: "keep", label: "Keep it: you caught it", effects: { ambition: 1 }, result: "Rook sulks a little, then laughs it off. You fall asleep in your own tent, full and pleased with yourself.", told: "{friend} keeps it: they caught it. Rook sulks a little, then laughs it off, and {friend} falls asleep full and pleased." },
     ],
     next: "alone",
   },
@@ -128,10 +133,11 @@ export const SCENES: readonly StoryScene[] = [
     title: "Left behind",
     who: "first",
     text: "Early next morning, while you slept, Rook's phone rang: a little emergency at home. Rook packed up in a rush and sailed away without waking you, and halfway across the lake your phone, left in the boat, slipped over the side and sank. You wake to silence. Rook's tent is gone. The boat is gone. And your phone is nowhere to be found.",
+    told: "Early next morning, while {friend} slept, Rook's phone rang: a little emergency at home. Rook packed up in a rush and sailed away without waking them, and halfway across the lake {friend}'s phone, left in the boat, slipped over the side and sank. {friend} wakes to silence. Rook's tent is gone. The boat is gone. And their phone is nowhere to be found.",
     choices: [
-      { id: "search", label: "Search every inch of camp for your phone", effects: { hardWorking: 1 }, result: "You turn out your bag, your tent and every bush, twice. No phone. It just isn't here." },
-      { id: "shout", label: "Shout for Rook until your voice gives out", effects: { fearless: 1 }, result: "Your voice bounces back off the water. Nobody answers, and your phone is nowhere." },
-      { id: "think", label: "Sit down and think it through", effects: { clever: 1 }, result: "Rook must have left in a hurry, and your phone went too. Nobody knows you're here. You'll have to find your own way home." },
+      { id: "search", label: "Search every inch of camp for your phone", effects: { hardWorking: 1 }, result: "You turn out your bag, your tent and every bush, twice. No phone. It just isn't here.", told: "{friend} turns out their bag, their tent and every bush, twice. No phone." },
+      { id: "shout", label: "Shout for Rook until your voice gives out", effects: { fearless: 1 }, result: "Your voice bounces back off the water. Nobody answers, and your phone is nowhere.", told: "{friend} shouts for Rook until their voice gives out. Nobody answers." },
+      { id: "think", label: "Sit down and think it through", effects: { clever: 1 }, result: "Rook must have left in a hurry, and your phone went too. Nobody knows you're here. You'll have to find your own way home.", told: "{friend} sits down and thinks it through: Rook left in a hurry, the phone went too, and nobody knows they're here. They'll have to find their own way home." },
     ],
     next: "explore",
   },
@@ -141,10 +147,11 @@ export const SCENES: readonly StoryScene[] = [
     title: "A way home?",
     who: "first",
     text: "There has to be a way home. You set off to explore: through the pines, over the rocks, along the pebbly shore. But wherever you go, there's water on every side. It really is an island.",
+    told: "There has to be a way home. {friend} sets off to explore: through the pines, over the rocks, along the pebbly shore. But wherever they go, there's water on every side. It really is an island.",
     choices: [
-      { id: "climb", label: "Climb the tallest rock and look around", effects: { fearless: 1 }, result: "From the top you can see the far shore, a long, long way off. Much too far to swim." },
-      { id: "shore", label: "Walk the whole shore, all the way round", effects: { resilient: 1 }, result: "It takes all morning. No bridge, no boat, nobody. Just water, and more water." },
-      { id: "raft", label: "Drag driftwood together for a raft", effects: { inventive: 1 }, result: "You lash some logs together with vines. It sinks the moment you sit on it. Still: a good idea." },
+      { id: "climb", label: "Climb the tallest rock and look around", effects: { fearless: 1 }, result: "From the top you can see the far shore, a long, long way off. Much too far to swim.", told: "{friend} climbs the tallest rock. The far shore is a long, long way off: much too far to swim." },
+      { id: "shore", label: "Walk the whole shore, all the way round", effects: { resilient: 1 }, result: "It takes all morning. No bridge, no boat, nobody. Just water, and more water.", told: "{friend} walks the whole shore, all the way round. It takes all morning. No bridge, no boat, nobody." },
+      { id: "raft", label: "Drag driftwood together for a raft", effects: { inventive: 1 }, result: "You lash some logs together with vines. It sinks the moment you sit on it. Still: a good idea.", told: "{friend} lashes some driftwood together with vines. It sinks the moment they sit on it. Still: a good idea." },
     ],
     next: "sharp",
   },
@@ -154,10 +161,11 @@ export const SCENES: readonly StoryScene[] = [
     title: "Something sharp",
     who: "first",
     text: "Ouch! Something sharp, hidden in the sand, bites into your foot. It's bleeding, and it really hurts.",
+    told: "Ouch! Something sharp, hidden in the sand, bites into {friend}'s foot. It's bleeding, and it really hurts.",
     choices: [
-      { id: "wash", label: "Wash it in the lake and wrap it in your sock", effects: { clever: 1 }, result: "Cold water, a clean(ish) sock, a tight knot. It still stings, but you can walk." },
-      { id: "grit", label: "Grit your teeth and keep going", effects: { resilient: 1 }, result: "You limp on, one step at a time. It hurts, but you don't stop." },
-      { id: "crutch", label: "Make a walking stick from a branch", effects: { inventive: 1 }, result: "A forked branch makes a fine crutch. You hobble on, rather pleased with it." },
+      { id: "wash", label: "Wash it in the lake and wrap it in your sock", effects: { clever: 1 }, result: "Cold water, a clean(ish) sock, a tight knot. It still stings, but you can walk.", told: "{friend} washes it in the lake and wraps it in a sock. It still stings, but they can walk." },
+      { id: "grit", label: "Grit your teeth and keep going", effects: { resilient: 1 }, result: "You limp on, one step at a time. It hurts, but you don't stop.", told: "{friend} grits their teeth and limps on, one step at a time." },
+      { id: "crutch", label: "Make a walking stick from a branch", effects: { inventive: 1 }, result: "A forked branch makes a fine crutch. You hobble on, rather pleased with it.", told: "{friend} makes a crutch from a forked branch and hobbles on, rather pleased with it." },
     ],
     next: "chased",
   },
@@ -167,10 +175,11 @@ export const SCENES: readonly StoryScene[] = [
     title: "Chased!",
     who: "first",
     text: "You wander too close to a nest in the reeds. An enormous goose rears up, hissing, wings spread wide, and charges straight at you.",
+    told: "{friend} wanders too close to a nest in the reeds. An enormous goose rears up, hissing, wings spread wide, and charges straight at them.",
     choices: [
-      { id: "run", label: "Run!", effects: { fast: 1 }, result: "You run faster than you've ever run, sore foot and all. The goose gives up at the trees, honking rudely." },
-      { id: "stand", label: "Stand your ground and flap right back", effects: { fearless: 1 }, result: "You puff yourself up and flap your arms. The goose stops, stares, and decides you're not worth it." },
-      { id: "back", label: "Back away slowly: it's guarding its eggs", effects: { compassion: 1 }, result: "Slowly, slowly, you back away. The goose settles down on its nest and lets you go." },
+      { id: "run", label: "Run!", effects: { fast: 1 }, result: "You run faster than you've ever run, sore foot and all. The goose gives up at the trees, honking rudely.", told: "{friend} runs faster than they've ever run, sore foot and all. The goose gives up at the trees, honking rudely." },
+      { id: "stand", label: "Stand your ground and flap right back", effects: { fearless: 1 }, result: "You puff yourself up and flap your arms. The goose stops, stares, and decides you're not worth it.", told: "{friend} puffs up and flaps right back. The goose stops, stares, and decides they're not worth it." },
+      { id: "back", label: "Back away slowly: it's guarding its eggs", effects: { compassion: 1 }, result: "Slowly, slowly, you back away. The goose settles down on its nest and lets you go.", told: "{friend} backs away slowly. The goose settles down on its eggs and lets them go." },
     ],
     next: "pole",
   },
@@ -180,10 +189,11 @@ export const SCENES: readonly StoryScene[] = [
     title: "The broken pole",
     who: "first",
     text: "By afternoon you're starving. You limp back to camp, find your old fishing pole and cast out. Something bites, a big one, and with a loud crack the pole snaps in two. The fish is gone.",
+    told: "By afternoon {friend} is starving. They limp back to camp, find their old fishing pole and cast out. Something bites, a big one, and with a loud crack the pole snaps in two. The fish is gone.",
     choices: [
-      { id: "mend", label: "Mend it with fishing line and a stick", effects: { inventive: 1 }, result: "Your mended pole wobbles and bends and catches nothing but weed. At least it holds together." },
-      { id: "hands", label: "Wade in and try to catch one with your hands", effects: { hardWorking: 1 }, result: "An hour in the cold water. You touch a fish twice. You catch none." },
-      { id: "berries", label: "Look for berries instead", effects: { clever: 1 }, result: "A handful of sour berries. Better than nothing. Just." },
+      { id: "mend", label: "Mend it with fishing line and a stick", effects: { inventive: 1 }, result: "Your mended pole wobbles and bends and catches nothing but weed. At least it holds together.", told: "{friend} mends it with fishing line and a stick. It catches nothing but weed." },
+      { id: "hands", label: "Wade in and try to catch one with your hands", effects: { hardWorking: 1 }, result: "An hour in the cold water. You touch a fish twice. You catch none.", told: "{friend} wades in to catch one by hand. An hour in the cold water, and not one fish." },
+      { id: "berries", label: "Look for berries instead", effects: { clever: 1 }, result: "A handful of sour berries. Better than nothing. Just.", told: "{friend} finds a handful of sour berries. Better than nothing. Just." },
     ],
     next: "night",
   },
@@ -193,10 +203,11 @@ export const SCENES: readonly StoryScene[] = [
     title: "Alone by the fire",
     who: "first",
     text: "Night comes. The fire is down to embers, your foot throbs and your tummy rumbles. You curl up by the ashes, tired and hungry and sad, wishing more than anything that you were home.",
+    told: "Night comes. The fire is down to embers, {friend}'s foot throbs and their tummy rumbles. They curl up by the ashes, tired and hungry and sad, wishing more than anything that they were home.",
     choices: [
-      { id: "promise", label: "Promise yourself you'll get home, somehow", effects: { ambition: 1 }, result: "\"Tomorrow,\" you whisper. \"Tomorrow I'll find a way.\" Then you fall asleep." },
-      { id: "cry", label: "Have a good cry: it's allowed", effects: { honesty: 1 }, result: "You cry until you're all cried out, and then, at last, you sleep." },
-      { id: "stars", label: "Count the stars until you fall asleep", effects: { resilient: 1 }, result: "You get to two hundred and twelve. Then you're fast asleep." },
+      { id: "promise", label: "Promise yourself you'll get home, somehow", effects: { ambition: 1 }, result: "\"Tomorrow,\" you whisper. \"Tomorrow I'll find a way.\" Then you fall asleep.", told: "\"Tomorrow,\" {friend} whispers. \"Tomorrow I'll find a way.\" Then they fall asleep." },
+      { id: "cry", label: "Have a good cry: it's allowed", effects: { honesty: 1 }, result: "You cry until you're all cried out, and then, at last, you sleep.", told: "{friend} cries until they're all cried out, and then, at last, sleeps." },
+      { id: "stars", label: "Count the stars until you fall asleep", effects: { resilient: 1 }, result: "You get to two hundred and twelve. Then you're fast asleep.", told: "{friend} counts the stars, gets to two hundred and twelve, and falls fast asleep." },
     ],
     next: "breakfast",
   },
@@ -208,10 +219,11 @@ export const SCENES: readonly StoryScene[] = [
     title: "Dawn on the lake",
     who: "second",
     text: "You were small then too: a young {animal} who loved nothing more than early mornings on the water. Today your gran has taken you out in her old sailboat before sunrise, to catch breakfast.",
+    told: "Meanwhile, the next morning: {friend} was small then too, a young {friendAnimal} who loved nothing more than early mornings on the water. Today their gran has taken them out in her old sailboat before sunrise, to catch breakfast.",
     choices: [
-      { id: "steer", label: "Take the tiller and sail her yourself", effects: { ambition: 1 }, result: "Gran lets you steer while she fishes. You only nearly hit one rock, and by sunrise there are three fish in the bucket." },
-      { id: "fish", label: "Fish off the back of the boat", effects: { hardWorking: 1 }, result: "Patience pays: three fat fish, flapping in the bucket." },
-      { id: "watch", label: "Keep watch from the front", effects: { clever: 1 }, result: "You spot everything: herons, a sunken log, and a thin curl of smoke on the island. Gran fills the bucket with fish." },
+      { id: "steer", label: "Take the tiller and sail her yourself", effects: { ambition: 1 }, result: "Gran lets you steer while she fishes. You only nearly hit one rock, and by sunrise there are three fish in the bucket.", told: "Gran lets {friend} steer while she fishes. By sunrise there are three fish in the bucket." },
+      { id: "fish", label: "Fish off the back of the boat", effects: { hardWorking: 1 }, result: "Patience pays: three fat fish, flapping in the bucket.", told: "{friend} fishes off the back: three fat fish, flapping in the bucket." },
+      { id: "watch", label: "Keep watch from the front", effects: { clever: 1 }, result: "You spot everything: herons, a sunken log, and a thin curl of smoke on the island. Gran fills the bucket with fish.", told: "{friend} keeps watch from the front and spots a thin curl of smoke on the island, while Gran fills the bucket with fish." },
     ],
     next: "smoke",
   },
@@ -221,10 +233,11 @@ export const SCENES: readonly StoryScene[] = [
     title: "Smoke on the island",
     who: "second",
     text: "Gran pulls the boat up on the island's beach to cook breakfast. Up among the pines, a thin trail of smoke is rising from somebody's campfire. But there's no other boat on the beach.",
+    told: "Gran pulls the boat up on the island's beach to cook breakfast. Up among the pines, {friend} spots a thin trail of smoke rising from your campfire. But there's no other boat on the beach.",
     choices: [
-      { id: "go", label: "Go and see who's there", effects: { fearless: 1 }, result: "You grab a fish from the bucket, just in case, and creep up the path." },
-      { id: "tell", label: "Tell Gran first, then go", effects: { honesty: 1 }, result: "\"Go on, then,\" says Gran, \"and take them a fish.\" You head up the path." },
-      { id: "fish", label: "Wrap up a fish, in case someone's hungry", effects: { selflessness: 1 }, result: "You wrap the biggest fish in a leaf and carry it up the path." },
+      { id: "go", label: "Go and see who's there", effects: { fearless: 1 }, result: "You grab a fish from the bucket, just in case, and creep up the path.", told: "{friend} grabs a fish and creeps up the path." },
+      { id: "tell", label: "Tell Gran first, then go", effects: { honesty: 1 }, result: "\"Go on, then,\" says Gran, \"and take them a fish.\" You head up the path.", told: "\"Go on, then,\" says Gran, \"and take them a fish.\" {friend} heads up the path." },
+      { id: "fish", label: "Wrap up a fish, in case someone's hungry", effects: { selflessness: 1 }, result: "You wrap the biggest fish in a leaf and carry it up the path.", told: "{friend} wraps the biggest fish in a leaf and carries it up the path." },
     ],
     next: "camper",
   },
@@ -234,10 +247,11 @@ export const SCENES: readonly StoryScene[] = [
     title: "The sleeping camper",
     who: "second",
     text: "At the top of the path is a tiny camp: one tent, a dead fire, a fishing pole snapped in two. A young {friendAnimal} is curled up asleep by the ashes, with a sock tied round one foot. It looks like they've had a terrible day.",
+    told: "At the top of the path, {friend} finds a tiny camp: one tent, a dead fire, a fishing pole snapped in two. And you, curled up asleep by the ashes, with a sock tied round one foot.",
     choices: [
-      { id: "fire", label: "Get the fire going and cook the fish", effects: { inventive: 1 }, result: "You blow on the embers until the flames come back, and soon the fish is sizzling." },
-      { id: "wait", label: "Sit down quietly and wait for them to wake", effects: { compassion: 1 }, result: "You sit down beside them with the fish, and wait." },
-      { id: "wake", label: "Wake them gently", effects: { noble: 1 }, result: "You touch their shoulder, very gently." },
+      { id: "fire", label: "Get the fire going and cook the fish", effects: { inventive: 1 }, result: "You blow on the embers until the flames come back, and soon the fish is sizzling.", told: "{friend} blows on the embers until the flames come back, and soon the fish is sizzling." },
+      { id: "wait", label: "Sit down quietly and wait for them to wake", effects: { compassion: 1 }, result: "You sit down beside them with the fish, and wait.", told: "{friend} sits down beside you with the fish, and waits." },
+      { id: "wake", label: "Wake them gently", effects: { noble: 1 }, result: "You touch their shoulder, very gently.", told: "{friend} touches your shoulder, very gently." },
     ],
     next: "breakfast",
   },
@@ -304,9 +318,9 @@ export const SCENES: readonly StoryScene[] = [
     text: "Back home, you run into Rook.",
     textFor: {
       first:
-        "Back home, the very next day, you turn a corner with your new friend {friend} and there's Rook. Rook goes bright red. \"I'm so sorry. There was an emergency, and I was in a rush, and I thought... I don't know what I thought. And I think I dropped your phone in the lake.\"",
+        "Back home, the very next day, you turn a corner with your new friend {friend} and there's Rook. Rook goes a bit red. \"Oops, sorry. There was a little emergency, and I was in a rush. Oh, and I think I dropped your phone in the lake.\"",
       second:
-        "Back home, the very next day, you and your new friend turn a corner and run straight into Rook: the one who left them on the island. Rook goes bright red and starts saying sorry, over and over.",
+        "Back home, the very next day, you and your new friend turn a corner and run straight into Rook: the one who left them on the island. Rook goes a bit red and mumbles, \"Oops, sorry.\"",
     },
     choices: [
       { id: "forgive", label: "Forgive Rook, and let it go", role: "first", effects: { compassion: 2, selflessness: 1, noble: 1 }, road: "kind" },
@@ -510,3 +524,30 @@ export function outcomeText(outcome: StoryOutcome, first: string, second: string
 export function fillIn(text: string, words: { animal: string; friend: string; friendAnimal: string }): string {
   return text.replaceAll("{animal}", words.animal).replaceAll("{friendAnimal}", words.friendAnimal).replaceAll("{friend}", words.friend);
 }
+
+/**
+ * The whole story in reading order, the same for both players: the first
+ * part, then the second, then on from where the two meet. (Each player
+ * reads it all; they only answer in their own part and the scenes for both.)
+ */
+export const ORDER: readonly string[] = (() => {
+  const order: string[] = [];
+  const nextOf = (s: StoryScene): string | null =>
+    s.who === "both" ? (s.outcomes?.[0]?.next ?? null) : s.choices[0]?.next !== undefined ? (s.choices[0].next ?? null) : (s.next ?? null);
+  /** Follow the story from a scene; stop before a scene for both (returning it) when asked. */
+  const walk = (from: string | null, stopAtBoth: boolean): string | null => {
+    let id = from;
+    while (id && !order.includes(id)) {
+      const s = scene(id);
+      if (!s) return null;
+      if (stopAtBoth && s.who === "both") return id;
+      order.push(id);
+      id = nextOf(s);
+    }
+    return null;
+  };
+  const meeting = walk(START.first, true);
+  walk(START.second, true);
+  walk(meeting, false);
+  return order;
+})();

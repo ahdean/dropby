@@ -9,8 +9,8 @@ import { HEROES, hero, heroAttributes } from "@/lib/adventure/heroes";
 import { NBACK_LETTERS, NBACK_MATCHES, advance, createNBack, createSnake, nbackResult, nextTurn, press, spokenLetter, turn, SNAKE_SIZE } from "@/lib/adventure/minigames";
 import { gainXp, train, xpToNext, type Growing } from "@/lib/adventure/progression";
 import { SKILLS, activeSkills, skill, whyNot } from "@/lib/adventure/skills";
-import { RuleError, applyAction, initialState, normalizeState, ordinal, storyStatus, type AdventureState } from "@/lib/adventure/state";
-import { SCENES, START, choiceOpen, choicesFor, fillIn, outcomeFor, playsIn, scene, type Role, type StoryChoice, type StoryScene } from "@/lib/adventure/story";
+import { RuleError, applyAction, initialState, normalizeState, ordinal, storyPages, storyStatus, type AdventureState } from "@/lib/adventure/state";
+import { ORDER, SCENES, START, choiceOpen, choicesFor, fillIn, outcomeFor, playsIn, scene, type Role, type StoryChoice, type StoryScene } from "@/lib/adventure/story";
 import { BUILDINGS, PLOTS, coinBoost, trainingBoost, xpBoost } from "@/lib/adventure/town";
 import { heroSprite } from "@/components/adventure/hero-art";
 import { hasStoryArt } from "@/components/adventure/StoryArt";
@@ -152,6 +152,17 @@ describe("the story", () => {
     expect(choiceOpen(pulley, { ...flatAttributes(6), inventive: 12 })).toBe(true);
   });
 
+  it("reads as one story for both players, each part told for the friend too", () => {
+    expect(ORDER.slice(0, 12)).toEqual(["camp", "alone", "explore", "sharp", "chased", "pole", "night", "dawn", "smoke", "camper", "breakfast", "rook"]);
+    expect(new Set(ORDER).size).toBe(ORDER.length);
+    for (const s of SCENES.filter((x) => x.who !== "both")) {
+      expect(s.told, `${s.id} told`).toBeTruthy();
+      for (const c of s.choices) expect(c.told, `${s.id}/${c.id} told`).toBeTruthy();
+    }
+    expect(scene("rook")!.textFor!.first).toContain("Oops, sorry");
+    expect(scene("rook")!.textFor!.second).toContain("Oops, sorry");
+  });
+
   it("has a comic panel for every scene of Chapter 1", () => {
     const chapterOne = SCENES.filter((s) => s.chapter.startsWith("Chapter 1"));
     expect(chapterOne.length).toBeGreaterThan(10);
@@ -284,6 +295,25 @@ describe("playing: the rules for every move", () => {
     expect(s.players[B].attributes.fearless - before[B].attributes.fearless).toBe(2);
     expect(s.players[B].attributes.compassion - before[B].attributes.compassion).toBe(-1);
     expect(s.players[B].attributes.honesty - before[B].attributes.honesty).toBe(1);
+  });
+
+  it("shows each reader the whole story so far as pages, the friend's part included", () => {
+    let s = ready();
+    // B starts: A's part hasn't been played, so it waits as one page before B's own scene.
+    expect(storyPages(s, B).map((p) => p.kind)).toEqual(["pending", "current"]);
+    expect(storyPages(s, B)[0]).toMatchObject({ kind: "pending", count: 7 });
+    s = play(s, A, { type: "story-answer", scene: "camp", choice: "give" });
+    s = play(s, A, { type: "story-answer", scene: "alone", choice: "think" });
+    const forB = storyPages(s, B);
+    expect(forB.map((p) => p.key)).toEqual(["camp", "alone", "pending-explore", "dawn"]);
+    expect(forB[0]).toMatchObject({ kind: "played", by: "friend" });
+    // A sees their own part so far and their next scene; nothing of B's yet (it comes later in the story).
+    s = play(s, B, { type: "story-answer", scene: "dawn", choice: "watch" });
+    expect(storyPages(s, A).map((p) => p.key)).toEqual(["camp", "alone", "explore"]);
+    // Once A reaches the meeting, B's part sits before it, in order.
+    s = playPart(s, A);
+    expect(storyPages(s, A).map((p) => p.key)).toEqual(["camp", "alone", "explore", "sharp", "chased", "pole", "night", "dawn", "pending-smoke", "breakfast"]);
+    expect(storyPages(s, A)[7]).toMatchObject({ kind: "played", by: "friend" });
   });
 
   it("closes the pair-only answers until the two are strong enough together", () => {

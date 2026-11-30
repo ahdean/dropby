@@ -11,7 +11,7 @@ import { changeAttributes, describeChange, flatAttributes, type AttributeChange,
 import { hero, heroAttributes, isHeroId, type HeroId } from "./heroes";
 import { gainXp, train } from "./progression";
 import { isSkillId, skill, whyNot, type SkillId, type SkillRanks } from "./skills";
-import { START, choiceOpen, choicesFor, isRoadId, outcomeFor, outcomeText, playsIn, scene, type RoadId, type Role, type StoryScene } from "./story";
+import { ORDER, START, choiceOpen, choicesFor, isRoadId, outcomeFor, outcomeText, playsIn, scene, type RoadId, type Role, type StoryScene } from "./story";
 import { together } from "./bond";
 import { PLOTS, building, coinBoost, isBuildingId, trainingBoost, xpBoost, type BuildingId } from "./town";
 
@@ -95,6 +95,53 @@ export function storyStatus(state: AdventureState, player: string): { scene: Sto
   const current = scene(state.story.at[player]) ?? null;
   const answered = Boolean(current && state.story.waiting[current.id]?.[player]);
   return { scene: current, answered, yourTurn: Boolean(current && !answered && state.players[player]?.hero) };
+}
+
+/**
+ * The story as pages for one reader, in reading order: every scene played so
+ * far (theirs, their friend's, and the ones for both), their friend's part
+ * not played yet as one "still to come" page, and then the reader's own
+ * scene (to answer, or answered and waiting), or the end of the story so far.
+ * Nothing past the reader's own scene is shown yet.
+ */
+export type StoryPage =
+  | { key: string; kind: "played"; scene: StoryScene; entry: StoryEntry; by: "me" | "friend" | "both" }
+  | { key: string; kind: "current"; scene: StoryScene }
+  | { key: string; kind: "pending"; count: number }
+  | { key: string; kind: "end" };
+
+export function storyPages(state: AdventureState, reader: string): StoryPage[] {
+  const pages: StoryPage[] = [];
+  const at = state.story.at[reader] ?? null;
+  const role = roleOf(state, reader);
+  // The friend's part not played yet, gathered into one page.
+  const waiting: { key: string; count: number }[] = [];
+  const flush = () => {
+    const w = waiting.pop();
+    if (w) pages.push({ kind: "pending", key: w.key, count: w.count });
+  };
+  for (const id of ORDER) {
+    const s = scene(id)!;
+    const entry = [...state.story.history].reverse().find((h) => h.scene === id);
+    if (entry) {
+      flush();
+      pages.push({ key: id, kind: "played", scene: s, entry, by: s.who === "both" ? "both" : entry.players.includes(reader) ? "me" : "friend" });
+    } else if (id === at) {
+      flush();
+      pages.push({ key: id, kind: "current", scene: s });
+      return pages;
+    } else if (s.who !== "both" && s.who !== role) {
+      if (waiting.length) waiting[0].count += 1;
+      else waiting.push({ key: `pending-${id}`, count: 1 });
+    } else {
+      break; // the reader's own part, or a meeting, not reached yet
+    }
+  }
+  flush();
+  const current = scene(at);
+  if (current) pages.push({ key: current.id, kind: "current", scene: current });
+  else if (at === null) pages.push({ key: "end", kind: "end" });
+  return pages;
 }
 
 export function initialState(playerIds: [string, string]): AdventureState {

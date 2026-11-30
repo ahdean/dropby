@@ -33,7 +33,8 @@ import {
  */
 
 type Cast = { first: HeroId | null; second: HeroId | null };
-type Panel = { caption: string; draw: (cast: Cast) => ReactNode };
+/** `captions`: the panel draws its own captions (one per frame of a strip); `caption` still names it. */
+type Panel = { caption: string; captions?: boolean; draw: (cast: Cast) => ReactNode };
 
 // --- Building blocks -----------------------------------------------------------
 
@@ -218,6 +219,75 @@ function Caption({ text }: { text: string }) {
   );
 }
 
+/** Shown from `from` seconds until `to` (or for good): one frame of a comic strip played in a single panel. */
+function Frame({ from, to, children }: { from: number; to?: number; children: ReactNode }) {
+  if (to === undefined) {
+    return from > 0 ? (
+      <g className="sa-after" style={{ animationDuration: `${from}s` }}>
+        {children}
+      </g>
+    ) : (
+      <>{children}</>
+    );
+  }
+  return (
+    <g className="sa-window" style={{ animationDelay: `${from}s`, animationDuration: `${to - from}s` }}>
+      {children}
+    </g>
+  );
+}
+
+/** Tears running down from a hero's eyes (the hero drawn at x, y, scale s). */
+function Tears({ x, y, s = 1, delay = 0 }: { x: number; y: number; s?: number; delay?: number }) {
+  return (
+    <>
+      {[
+        [4, 0],
+        [11, 0.7],
+      ].map(([dx, d]) => (
+        <rect key={dx} className="sa-tear" style={{ animationDelay: `${delay + d}s` }} x={x + dx * s} y={y + 8 * s} width={1} height={1.6} fill="#7fd0ff" />
+      ))}
+    </>
+  );
+}
+
+/** A little rain cloud over someone's head. */
+function Gloom({ x, y, delay = 0 }: { x: number; y: number; delay?: number }) {
+  return (
+    <g className="sa-pop" style={{ animationDelay: `${delay}s` }}>
+      <rect x={x + 3} y={y - 1} width={4} height={1} fill="#6a6f7a" />
+      <rect x={x + 1} y={y} width={8} height={3} fill="#6a6f7a" />
+      <rect x={x} y={y + 1} width={10} height={2} fill="#6a6f7a" />
+      {[1.5, 4.5, 7.5].map((dx, i) => (
+        <rect key={dx} className="sa-rain" style={{ animationDelay: `${i * 0.25}s` }} x={x + dx} y={y + 3.5} width={0.6} height={1.5} fill="#7fb3e0" />
+      ))}
+    </g>
+  );
+}
+
+/** A thought bubble with a picture in it, trailing little puffs down to the thinker on its left. */
+function Thought({ x, y, w, h, delay = 0, children }: { x: number; y: number; w: number; h: number; delay?: number; children: ReactNode }) {
+  return (
+    <g className="sa-pop" style={{ animationDelay: `${delay}s` }}>
+      <circle cx={x - 3} cy={y + h + 3} r={0.8} fill="#ffffff" stroke="#2b2321" strokeWidth={0.4} />
+      <circle cx={x - 0.5} cy={y + h + 1} r={1.3} fill="#ffffff" stroke="#2b2321" strokeWidth={0.4} />
+      <rect x={x} y={y} width={w} height={h} rx={3} fill="#ffffff" stroke="#2b2321" strokeWidth={0.5} />
+      {children}
+    </g>
+  );
+}
+
+/** A word on its own, popping in ("grumble…"). */
+function Word({ x, y, text, delay = 0, color = "#ffffff", size = 3 }: { x: number; y: number; text: string; delay?: number; color?: string; size?: number }) {
+  return (
+    <g className="sa-pop" style={{ animationDelay: `${delay}s` }}>
+      <text className="font-display" x={x} y={y} fontSize={size} fill={color} stroke="#2b2321" strokeWidth={0.4} paintOrder="stroke">
+        {text}
+      </text>
+    </g>
+  );
+}
+
 const DAY_SKY = ["#9fd4f5", "#b4ddf8", "#cbe9fb", "#e0f3ff"];
 const SUNSET_SKY = ["#2b2a5c", "#5a3570", "#a8466c", "#e0704a", "#f7b05a"];
 const DAWN_SKY = ["#3b3f7a", "#7a4f8f", "#c76b8f", "#f5a46b", "#ffd28a"];
@@ -248,7 +318,8 @@ const PANELS: Record<string, Panel> = {
     ),
   },
   alone: {
-    caption: "Early next morning...",
+    caption: "Left behind",
+    captions: true,
     draw: ({ first }) => (
       <>
         <Bands colors={DAY_SKY} y1={23} />
@@ -257,29 +328,51 @@ const PANELS: Record<string, Panel> = {
         <polygon points="0,27 40,27 45,48 0,48" fill="#5c8a3a" />
         <Pine x={2} y={12} />
         <Tent x={12} y={24} color="#e0703a" dark="#7a2f14" />
-        <rect x={30} y={33} width={8} height={2} fill="#7aa25a" />
-        <g className="sa-vanish" style={{ animationDelay: "4.2s" }}>
-          <Zzz x={24} y={24} />
-        </g>
-        <g className="sa-sail-away">
-          <Boat x={46} y={17}>
-            <Thing art={ROOK} palette={ROOK_PALETTE} x={50} y={22} s={0.6} />
-          </Boat>
-          <Bang x={56} y={12} text="RING!" delay={0.2} />
-        </g>
-        <g className="sa-phone-drop">
-          <Thing art={PHONE} palette={PHONE_PALETTE} x={70} y={31} />
-        </g>
-        <circle className="sa-splash" cx={71.5} cy={39} r={3} fill="none" stroke="#ffffff" strokeWidth={0.6} />
-        <g className="sa-pop" style={{ animationDelay: "4.2s" }}>
-          <Hero id={first} x={27} y={25} s={0.75} />
-        </g>
-        <Bubble x={8} y={12} text="Rook...?" delay={4.5} />
+        {/* 1. Rook's phone rings. */}
+        <Frame from={0} to={3.4}>
+          <Tent x={26} y={24} color="#3a9a8a" dark="#1d5a50" />
+          <Boat x={46} y={17} />
+          <Thing art={ROOK} palette={ROOK_PALETTE} x={36} y={20} className="sa-hop" />
+          <Zzz x={20} y={24} />
+          <Bang x={74} y={9} text="RING!" delay={0.3} />
+          <Bubble x={36} y={11} text="Uh-oh!" delay={1.6} />
+          <Caption text="Early next morning..." />
+        </Frame>
+        {/* 2. Rook sails off in a rush, and the phone slips over the side. */}
+        <Frame from={3.4} to={8.6}>
+          <rect x={28} y={33} width={10} height={2} fill="#7aa25a" />
+          <Zzz x={20} y={24} />
+          <g className="sa-sail-away" style={{ animationDelay: "3.6s" }}>
+            <Boat x={46} y={17}>
+              <Thing art={ROOK} palette={ROOK_PALETTE} x={50} y={22} s={0.6} />
+            </Boat>
+          </g>
+          <g className="sa-phone-drop" style={{ animationDelay: "2.8s" }}>
+            <Thing art={PHONE} palette={PHONE_PALETTE} x={70} y={31} />
+          </g>
+          <circle className="sa-splash" style={{ animationDelay: "2.8s" }} cx={71.5} cy={39} r={3} fill="none" stroke="#ffffff" strokeWidth={0.6} />
+          <Word x={64} y={46} text="plop" delay={5.8} size={2.6} />
+          <Caption text="Rook rushes off..." />
+        </Frame>
+        {/* 3. Alone. */}
+        <Frame from={8.6}>
+          <rect x={28} y={33} width={10} height={2} fill="#7aa25a" />
+          <rect className="sa-vanish" style={{ animationDelay: "11s" }} x={89} y={21} width={2} height={1} fill="#5a3a22" />
+          <Hero id={first} x={27} y={21} className="sa-look-a" />
+          <Hero id={first} x={27} y={21} flip className="sa-look-b" />
+          <Frame from={8.6} to={11}>
+            <Bubble x={6} y={11} text="Rook...?" delay={9} />
+          </Frame>
+          <Gloom x={30} y={14} delay={11} />
+          <Tears x={27} y={21} delay={11.5} />
+          <Caption text="Alone." />
+        </Frame>
       </>
     ),
   },
   explore: {
     caption: "Water on every side.",
+    captions: true,
     draw: ({ first }) => (
       <>
         <Bands colors={DAY_SKY} y1={16} />
@@ -289,10 +382,20 @@ const PANELS: Record<string, Panel> = {
         <ellipse cx={48} cy={37} rx={25} ry={5} fill="#5c8a3a" />
         <Pine x={28} y={22} />
         <Pine x={62} y={23} />
-        <g className="sa-pace">
-          <Hero id={first} x={40} y={21} className="sa-bob" />
-        </g>
-        <Bubble x={42} y={9} text="Hello? Anyone?" delay={1} />
+        <Frame from={0} to={6}>
+          <g className="sa-pace">
+            <Hero id={first} x={40} y={21} className="sa-bob" />
+          </g>
+          <Bubble x={42} y={9} text="Hello? Anyone?" delay={1} />
+          <Caption text="Water on every side." />
+        </Frame>
+        <Frame from={6}>
+          <Hero id={first} x={40} y={22} />
+          <Bubble x={36} y={5} text="How do I get home?" delay={6.4} />
+          <Gloom x={43} y={15} delay={7.4} />
+          <Tears x={40} y={22} delay={7.8} />
+          <Caption text="No way home." />
+        </Frame>
       </>
     ),
   },
@@ -369,12 +472,16 @@ const PANELS: Record<string, Panel> = {
             <Thing art={FISH} palette={FISH_PALETTE} x={56} y={29} />
           </g>
           <Bang x={70} y={13} text="CRACK!" delay={1.8} />
+          <Gloom x={15} y={9} delay={3.4} />
+          <Tears x={12} y={16} delay={3.8} />
+          <Word x={2} y={46} text="grumble..." delay={4.4} size={2.6} color="#ffd28a" />
         </>
       );
     },
   },
   night: {
     caption: "Alone, hungry and sad.",
+    captions: true,
     draw: ({ first }) => (
       <>
         <Bands colors={["#0b1026", "#141a3a", "#1d2750"]} y1={23} />
@@ -408,8 +515,34 @@ const PANELS: Record<string, Panel> = {
           <rect x={53} y={39} width={1} height={1} fill="#f08a2a" />
         </g>
         <rect x={51} y={41} width={8} height={1} fill="#3a2a1a" />
-        <Hero id={first} x={32} y={32} lie />
-        <Zzz x={46} y={30} />
+        {/* 1. Hungry and crying by the embers. */}
+        <Frame from={0} to={4.5}>
+          <Hero id={first} x={32} y={26} />
+          <Tears x={32} y={26} delay={0.6} />
+          <Word x={44} y={47} text="grumble..." delay={1.6} size={2.6} color="#ffd28a" />
+          <Caption text="Alone, hungry and sad." />
+        </Frame>
+        {/* 2. Wishing for home. */}
+        <Frame from={4.5} to={9}>
+          <Hero id={first} x={32} y={26} />
+          <Tears x={32} y={26} delay={4.5} />
+          <Thought x={52} y={8} w={30} h={15} delay={4.8}>
+            <g transform="translate(57 10) scale(0.5)">
+              <House x={2} y={0} wall="#e8d8b8" roof="#b5443b" />
+            </g>
+            <rect x={73} y={12} width={2} height={2} fill="#e04a6a" />
+            <rect x={76} y={12} width={2} height={2} fill="#e04a6a" />
+            <rect x={73} y={14} width={5} height={2} fill="#e04a6a" />
+            <rect x={74} y={16} width={3} height={1} fill="#e04a6a" />
+          </Thought>
+          <Caption text="Wishing for home." />
+        </Frame>
+        {/* 3. Asleep at last. */}
+        <Frame from={9}>
+          <Hero id={first} x={32} y={32} lie />
+          <Zzz x={46} y={30} />
+          <Caption text="Asleep at last." />
+        </Frame>
       </>
     ),
   },
@@ -512,7 +645,7 @@ const PANELS: Record<string, Panel> = {
         <Hero id={second} x={22} y={22} />
         <Thing art={ROOK} palette={ROOK_PALETTE} x={66} y={22} flip className="sa-bob" />
         <rect className="sa-pop" style={{ animationDelay: "1.4s" }} x={82} y={22} width={1} height={2} fill="#7fd0ff" />
-        <Bubble x={46} y={10} text="I'm so sorry!" delay={0.8} />
+        <Bubble x={46} y={10} text="Oops, sorry!" delay={0.8} />
       </>
     ),
   },
@@ -531,7 +664,7 @@ export function StoryArt({ scene, first, second }: { scene: string; first: HeroI
     <figure className="story-art relative overflow-hidden border-4 border-black bg-black">
       <svg key={`${scene}-${take}`} viewBox="0 0 96 48" className="block w-full" shapeRendering="crispEdges" role="img" aria-label={panel.caption}>
         {panel.draw({ first, second })}
-        <Caption text={panel.caption} />
+        {!panel.captions && <Caption text={panel.caption} />}
       </svg>
       <button
         type="button"
