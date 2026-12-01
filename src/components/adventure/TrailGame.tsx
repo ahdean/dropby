@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { TrailMap, WorldOfJourneys } from "./TrailMap";
 import { JOURNEYS, buy, choose, createTrail, forage, moveOn, rest, setPace, setRations, trailScore, travel, type JourneyId, type Trail } from "@/lib/adventure/trail";
 
 /** Each journey's look: sky, land (or sea), and what travels. */
@@ -47,6 +48,7 @@ export function TrailGame({ onDone, onBack, note, busy }: { onDone: (score: numb
           {back}
           <span className="ml-auto text-[16px] text-ink-dim">🐪 The Long Road · trains 🛡️ Resilient and ⭐ Ambition</span>
         </div>
+        <WorldOfJourneys />
         <p className="text-ink-dim">Lead a journey from history. Keep everyone fed (and watered), choose when to push hard and when to rest, decide what to do when things go wrong, and learn about each place you pass.</p>
         <ul className="grid gap-2">
           {(Object.keys(JOURNEYS) as JourneyId[]).map((id) => {
@@ -118,6 +120,9 @@ export function TrailGame({ onDone, onBack, note, busy }: { onDone: (score: numb
           <span className="inline-block -scale-x-100">{scene.traveller}</span>
         </span>
       </div>
+
+      {/* Where in the world. */}
+      <TrailMap journey={trail.journey} distance={trail.distance} reached={trail.reached} traveller={j.emoji} />
 
       {/* How everyone's doing. */}
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-[16px] text-ink">

@@ -267,3 +267,24 @@ describe("Ant Hill", () => {
     expect(markPile(markPile(c, 5), 5).marked).toBeNull();
   });
 });
+
+import { positionOn } from "@/components/adventure/TrailMap";
+import { LAND_PATH } from "@/lib/adventure/world-land";
+
+describe("The Long Road's map", () => {
+  it("puts every landmark in the world, and the traveller between the landmarks either side", () => {
+    for (const j of Object.values(JOURNEYS)) for (const m of j.landmarks) {
+      expect(Math.abs(m.lat), m.name).toBeLessThanOrEqual(90);
+      expect(Math.abs(m.lon), m.name).toBeLessThanOrEqual(180);
+    }
+    // Halfway between Fort Kearny (320) and Chimney Rock (560): halfway between them on the map.
+    const [x, y] = positionOn("oregon", 440);
+    expect(x).toBeCloseTo((((-99.0 + -103.35) / 2) + 180) * 3);
+    expect(y).toBeCloseTo((90 - (40.64 + 41.7) / 2) * 3);
+    // The coastline: no line across the whole world (shapes crossing the date line are split).
+    for (const piece of LAND_PATH.split("M").slice(1)) {
+      const xs = piece.split(/[LZ]/).filter(Boolean).map((p) => Number(p.split(" ")[0]));
+      for (let i = 1; i < xs.length; i++) expect(Math.abs(xs[i] - xs[i - 1])).toBeLessThan(540);
+    }
+  });
+});

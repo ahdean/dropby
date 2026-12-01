@@ -38,6 +38,9 @@ export interface TrailEvent {
 export interface Landmark {
   at: number;
   name: string;
+  /** Where it is in the world: latitude and longitude (degrees). */
+  lat: number;
+  lon: number;
   fact: string;
   /** Somewhere to buy food (and water) with money. */
   trade?: boolean;
@@ -85,17 +88,17 @@ export const JOURNEYS: Record<JourneyId, Journey> = {
     price: 1,
     money: "dollars",
     landmarks: [
-      { at: 0, name: "Independence, Missouri", fact: "The busiest starting town for the Oregon Trail. Families bought wagons, oxen, flour, bacon and coffee here, and left in spring so the grass would be green for the animals." },
-      { at: 100, name: "The Kansas River", fact: "The first big river crossing. Wagons were ferried across, or floated with their beds sealed (caulked) like boats." },
-      { at: 320, name: "Fort Kearny", fact: "Built in 1848 on the Platte River to protect travellers. For weeks the trail followed the wide, shallow Platte: “a mile wide and an inch deep”.", trade: true },
-      { at: 560, name: "Chimney Rock", fact: "A tall spire of clay and sandstone, the most mentioned landmark in travellers' diaries. It could be seen for days before you reached it." },
-      { at: 640, name: "Fort Laramie", fact: "A trading post where emigrants rested, mended wagons and traded. Lakota, Cheyenne and Arapaho people traded here too.", trade: true },
-      { at: 830, name: "Independence Rock", fact: "Travellers hoped to reach it by the 4th of July to beat the mountain snows. Thousands carved or painted their names on it." },
-      { at: 930, name: "South Pass", fact: "A wide, gentle saddle across the Rocky Mountains: the reason wagons could cross the continent at all." },
-      { at: 1290, name: "Fort Hall", fact: "A Hudson's Bay Company post in what's now Idaho. Some wagons turned south here for California.", trade: true },
-      { at: 1600, name: "The Blue Mountains", fact: "Steep, thickly forested mountains. Wagons were sometimes lowered down slopes with ropes tied round trees." },
-      { at: 1790, name: "The Dalles", fact: "Here the trail met the Columbia River. Before the Barlow Road opened in 1846, wagons had to be rafted down the dangerous river." },
-      { at: 2000, name: "The Willamette Valley", fact: "Rich farmland at the end of the trail. Over 300,000 people made the journey west between the 1840s and 1860s." },
+      { at: 0, name: "Independence, Missouri", lat: 39.09, lon: -94.42, fact: "The busiest starting town for the Oregon Trail. Families bought wagons, oxen, flour, bacon and coffee here, and left in spring so the grass would be green for the animals." },
+      { at: 100, name: "The Kansas River", lat: 39.05, lon: -95.68, fact: "The first big river crossing. Wagons were ferried across, or floated with their beds sealed (caulked) like boats." },
+      { at: 320, name: "Fort Kearny", lat: 40.64, lon: -99.0, fact: "Built in 1848 on the Platte River to protect travellers. For weeks the trail followed the wide, shallow Platte: “a mile wide and an inch deep”.", trade: true },
+      { at: 560, name: "Chimney Rock", lat: 41.7, lon: -103.35, fact: "A tall spire of clay and sandstone, the most mentioned landmark in travellers' diaries. It could be seen for days before you reached it." },
+      { at: 640, name: "Fort Laramie", lat: 42.2, lon: -104.56, fact: "A trading post where emigrants rested, mended wagons and traded. Lakota, Cheyenne and Arapaho people traded here too.", trade: true },
+      { at: 830, name: "Independence Rock", lat: 42.49, lon: -107.13, fact: "Travellers hoped to reach it by the 4th of July to beat the mountain snows. Thousands carved or painted their names on it." },
+      { at: 930, name: "South Pass", lat: 42.36, lon: -108.92, fact: "A wide, gentle saddle across the Rocky Mountains: the reason wagons could cross the continent at all." },
+      { at: 1290, name: "Fort Hall", lat: 43.03, lon: -112.43, fact: "A Hudson's Bay Company post in what's now Idaho. Some wagons turned south here for California.", trade: true },
+      { at: 1600, name: "The Blue Mountains", lat: 45.5, lon: -118.3, fact: "Steep, thickly forested mountains. Wagons were sometimes lowered down slopes with ropes tied round trees." },
+      { at: 1790, name: "The Dalles", lat: 45.6, lon: -121.18, fact: "Here the trail met the Columbia River. Before the Barlow Road opened in 1846, wagons had to be rafted down the dangerous river." },
+      { at: 2000, name: "The Willamette Valley", lat: 45.36, lon: -122.61, fact: "Rich farmland at the end of the trail. Over 300,000 people made the journey west between the 1840s and 1860s." },
     ],
     events: [
       {
@@ -174,16 +177,16 @@ export const JOURNEYS: Record<JourneyId, Journey> = {
     price: 1.5,
     money: "silver coins",
     landmarks: [
-      { at: 0, name: "Venice", fact: "A rich trading city built on islands. Merchants like the Polo family traded glass, wool and silver for silk and spices from the East." },
-      { at: 900, name: "Acre", fact: "A crusader port on the coast of the Holy Land, where caravans and ships met.", trade: true },
-      { at: 1900, name: "Tabriz", fact: "A great market city in Persia, where silk, carpets and pearls changed hands.", trade: true },
-      { at: 3100, name: "Merv", fact: "Once one of the biggest cities in the world, an oasis on the edge of the desert. Mongol armies had sacked it fifty years before." },
-      { at: 3900, name: "Samarkand", fact: "A blue-domed city on the Silk Road, famous for its paper, made with a method learned from China.", trade: true },
-      { at: 5000, name: "The Pamir Mountains", fact: "“The Roof of the World”. Marco Polo wrote that fires burned less hot up there: the thin air at high altitude." },
-      { at: 5600, name: "Kashgar", fact: "An oasis city where the northern and southern routes around the great desert begin.", trade: true },
-      { at: 6900, name: "The Taklamakan Desert", fact: "A vast sea of sand. Travellers told of strange voices in the dunes leading people astray (probably the sound of shifting sand)." },
-      { at: 7600, name: "Dunhuang", fact: "An oasis town with the Mogao Caves: hundreds of caves full of Buddhist paintings and, later found, thousands of old manuscripts.", trade: true },
-      { at: 9000, name: "Khanbaliq", fact: "The capital of Kublai Khan's empire (today's Beijing). Marco Polo said he served the Khan for seventeen years." },
+      { at: 0, name: "Venice", lat: 45.44, lon: 12.33, fact: "A rich trading city built on islands. Merchants like the Polo family traded glass, wool and silver for silk and spices from the East." },
+      { at: 900, name: "Acre", lat: 32.93, lon: 35.08, fact: "A crusader port on the coast of the Holy Land, where caravans and ships met.", trade: true },
+      { at: 1900, name: "Tabriz", lat: 38.08, lon: 46.29, fact: "A great market city in Persia, where silk, carpets and pearls changed hands.", trade: true },
+      { at: 3100, name: "Merv", lat: 37.66, lon: 62.19, fact: "Once one of the biggest cities in the world, an oasis on the edge of the desert. Mongol armies had sacked it fifty years before." },
+      { at: 3900, name: "Samarkand", lat: 39.65, lon: 66.96, fact: "A blue-domed city on the Silk Road, famous for its paper, made with a method learned from China.", trade: true },
+      { at: 5000, name: "The Pamir Mountains", lat: 38.5, lon: 73.0, fact: "“The Roof of the World”. Marco Polo wrote that fires burned less hot up there: the thin air at high altitude." },
+      { at: 5600, name: "Kashgar", lat: 39.47, lon: 75.99, fact: "An oasis city where the northern and southern routes around the great desert begin.", trade: true },
+      { at: 6900, name: "The Taklamakan Desert", lat: 39.0, lon: 84.0, fact: "A vast sea of sand. Travellers told of strange voices in the dunes leading people astray (probably the sound of shifting sand)." },
+      { at: 7600, name: "Dunhuang", lat: 40.14, lon: 94.66, fact: "An oasis town with the Mogao Caves: hundreds of caves full of Buddhist paintings and, later found, thousands of old manuscripts.", trade: true },
+      { at: 9000, name: "Khanbaliq", lat: 39.9, lon: 116.4, fact: "The capital of Kublai Khan's empire (today's Beijing). Marco Polo said he served the Khan for seventeen years." },
     ],
     events: [
       {
@@ -262,13 +265,13 @@ export const JOURNEYS: Record<JourneyId, Journey> = {
     price: 0,
     money: "",
     landmarks: [
-      { at: 0, name: "Tahiti", fact: "Polynesian navigators set out in double-hulled canoes, carrying pigs, chickens, breadfruit, taro and coconuts to start life on a new island." },
-      { at: 500, name: "The Tuamotu Islands", fact: "Low coral atolls. Navigators could tell an island was near from the clouds over it, before they could see land." },
-      { at: 1500, name: "The Doldrums", fact: "Near the Equator the trade winds die away, and canoes could drift for days in calm, hot weather." },
-      { at: 2300, name: "The Equator", fact: "Heading north, the North Star (Hōkūpaʻa) rises above the horizon. The higher it climbs, the further north you are." },
-      { at: 3300, name: "The north-east trade winds", fact: "Navigators read the long ocean swells under the canoe to keep their heading, even at night." },
-      { at: 4000, name: "Seabirds!", fact: "Birds like the white tern fly out to sea to fish and back to land each evening; following them at dusk leads to an island." },
-      { at: 4400, name: "Hawaiʻi", fact: "Hawaiʻi was settled by Polynesian voyagers. In 1976 the canoe Hōkūleʻa sailed from Hawaiʻi to Tahiti the old way, with no instruments, showing how it was done." },
+      { at: 0, name: "Tahiti", lat: -17.65, lon: -149.43, fact: "Polynesian navigators set out in double-hulled canoes, carrying pigs, chickens, breadfruit, taro and coconuts to start life on a new island." },
+      { at: 500, name: "The Tuamotu Islands", lat: -14.5, lon: -146.5, fact: "Low coral atolls. Navigators could tell an island was near from the clouds over it, before they could see land." },
+      { at: 1500, name: "The Doldrums", lat: -4.0, lon: -148.0, fact: "Near the Equator the trade winds die away, and canoes could drift for days in calm, hot weather." },
+      { at: 2300, name: "The Equator", lat: 0.0, lon: -149.0, fact: "Heading north, the North Star (Hōkūpaʻa) rises above the horizon. The higher it climbs, the further north you are." },
+      { at: 3300, name: "The north-east trade winds", lat: 10.0, lon: -151.0, fact: "Navigators read the long ocean swells under the canoe to keep their heading, even at night." },
+      { at: 4000, name: "Seabirds!", lat: 17.0, lon: -154.0, fact: "Birds like the white tern fly out to sea to fish and back to land each evening; following them at dusk leads to an island." },
+      { at: 4400, name: "Hawaiʻi", lat: 19.72, lon: -155.08, fact: "Hawaiʻi was settled by Polynesian voyagers. In 1976 the canoe Hōkūleʻa sailed from Hawaiʻi to Tahiti the old way, with no instruments, showing how it was done." },
     ],
     events: [
       {
