@@ -222,7 +222,7 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
             }}
           />
         )}
-        {tab === "training" && <Training player={mine} busy={busy} onResult={(game, score, level) => act({ type: "training", game, score, level })} />}
+        {tab === "training" && <Training player={mine} busy={busy} onResult={(game, score, extra) => act({ type: "training", game, score, ...extra })} />}
         {tab === "village" && <Village state={state} me={userId} busy={busy} onAct={act} />}
         {tab === "heroes" && (
           <div className="space-y-6">

@@ -14,6 +14,7 @@ import { isSkillId, skill, whyNot, type SkillId, type SkillRanks } from "./skill
 import { ORDER, START, choiceOpen, choicesFor, isRoadId, outcomeFor, outcomeText, playsIn, scene, type RoadId, type Role, type StoryScene } from "./story";
 import { together } from "./bond";
 import { ARENAS, type ArenaKind } from "./arena";
+import { DECKS, MASTERY, ROUND, deck as wisdomDeck, isDeckId, roundScore, whyLocked, type Deck, type DeckBests, type DeckId } from "./wisdom";
 import { game as trainingGame, gameResources, isGameId, type GameId } from "./games";
 import { PLOTS, RENAMED_BUILDINGS, building, coinBoost, isBuildingId, maxCount, scaledCost, trainingBoost, xpBoost, type BuildingId, type Cost, type Resource } from "./town";
 import {
@@ -83,6 +84,8 @@ export interface PlayerState {
   best: Partial<Record<GameId | "arena" | "jungle", number>>;
   /** The Jungle arena is open to this hero (by winning in the Stone Ring). */
   jungle: boolean;
+  /** Wisdom Cards: the most right in a round, by deck. */
+  decks: DeckBests;
   /** The road the story has set this hero on (a playstyle), once it has. */
   road: RoadId | null;
   /** The level of Dual N-Back to play next (how many steps back). */
@@ -128,7 +131,16 @@ export type Action =
   | { type: "choose-hero"; hero: HeroId }
   | { type: "learn-skill"; skill: SkillId }
   | { type: "story-answer"; scene: string; choice: string }
-  | { type: "training"; game: GameId; score: number; /** Dual N-Back: the level to play next time. */ level?: number }
+  | {
+      type: "training";
+      game: GameId;
+      score: number;
+      /** Dual N-Back: the level to play next time. */
+      level?: number;
+      /** Wisdom Cards: the deck played, and how many of the round were right (the score comes from these). */
+      deck?: DeckId;
+      right?: number;
+    }
   | { type: "arena"; captures: number; place: number; stunnedPartner: number; helpedPartner: number; /** Which arena (the Stone Ring if not given). */ arena?: ArenaKind }
   | { type: "build"; building: BuildingId; plot: number }
   /** Make a field on an empty field plot (with `kind`), or raise one a level. */
@@ -160,7 +172,7 @@ export type Action =
 export class RuleError extends Error {}
 
 function newPlayer(): PlayerState {
-  return { hero: null, level: 1, xp: 0, skillPoints: 1, skills: {}, attributes: flatAttributes(3), training: {}, best: {}, jungle: false, road: null, nback: 2, workouts: {} };
+  return { hero: null, level: 1, xp: 0, skillPoints: 1, skills: {}, attributes: flatAttributes(3), training: {}, best: {}, jungle: false, decks: {}, road: null, nback: 2, workouts: {} };
 }
 
 /** The story at its start: whoever started the adventure (playerIds[0]) plays the first part. */
@@ -258,6 +270,7 @@ export function normalizeState(raw: unknown, playerIds: [string, string]): Adven
       training: { ...(p.training ?? {}) },
       best: { ...(p.best ?? {}) },
       jungle: p.jungle === true,
+      decks: Object.fromEntries(Object.entries(p.decks ?? {}).filter(([id, n]) => isDeckId(id) && typeof n === "number" && n >= 0 && n <= ROUND)) as DeckBests,
       road: isRoadId(p.road) ? p.road : null,
       nback: typeof p.nback === "number" && p.nback >= 1 && p.nback <= 9 ? Math.floor(p.nback) : 2,
       workouts: Object.fromEntries(Object.entries(p.workouts && typeof p.workouts === "object" ? p.workouts : {}).filter(([, t]) => typeof t === "number" && Number.isFinite(t))),
@@ -459,18 +472,37 @@ export function applyAction(
       if (!self.hero) throw new RuleError("Choose your hero first.");
       if (!isGameId(action.game)) throw new RuleError("No such game.");
       const g = trainingGame(action.game);
-      const score = Math.max(0, Math.min(500, Math.floor(action.score)));
+      // Wisdom Cards: a deck that's open, and the score from how many were right.
+      let cards: { deck: Deck; right: number; mastered: boolean } | null = null;
+      if (action.game === "cards") {
+        if (!isDeckId(action.deck)) throw new RuleError("Choose a deck.");
+        const d = wisdomDeck(action.deck);
+        const locked = whyLocked(d, self.decks);
+        if (locked) throw new RuleError(locked);
+        const right = Math.max(0, Math.min(ROUND, Math.floor(action.right ?? 0)));
+        cards = { deck: d, right, mastered: right >= MASTERY && (self.decks[d.id] ?? 0) < MASTERY };
+      }
+      const score = cards ? roundScore(cards.deck, cards.right) : Math.max(0, Math.min(500, Math.floor(action.score)));
       const points = Object.fromEntries(Object.entries(g.trains).map(([id, per]) => [id, (per ?? 0) * score])) as Partial<Record<AttributeId, number>>;
       const trained = trainWithTown(self, points, s);
       const earned = 10 + score * 2;
       const xp = withXp(trained.hero, earned, s);
       const best = Math.max(self.best[action.game] ?? 0, score);
       const nback = action.game === "nback" && typeof action.level === "number" ? Math.max(1, Math.min(9, Math.floor(action.level))) : self.nback;
-      s.players[me] = { ...xp.player, best: { ...self.best, [action.game]: best }, nback };
+      const decks = cards ? { ...self.decks, [cards.deck.id]: Math.max(self.decks[cards.deck.id] ?? 0, cards.right) } : self.decks;
+      s.players[me] = { ...xp.player, best: { ...self.best, [action.game]: best }, nback, decks };
       s.coins += Math.round(Math.floor(score / 3) * coinMultiplier(s));
       const shared = partnerShare(s, partner, earned);
       const village = bring(s, gameResources(action.game, score));
       const raised = trained.raised.length ? `: ${describeChange(Object.fromEntries(trained.raised.map((id) => [id, 1])) as AttributeChange)}` : "";
+      if (cards) {
+        const opened = cards.mastered ? DECKS.filter((d) => d.needs.includes(cards.deck.id) && !whyLocked(d, decks)).map((d) => d.name) : [];
+        const news = cards.mastered ? ` Mastered ${cards.deck.name}!${opened.length ? ` Opened ${opened.join(", ")}.` : ""}` : "";
+        return {
+          state: s,
+          summary: `{me} answered ${cards.right} of ${ROUND} Wisdom Cards on ${cards.deck.name} (score ${score})${xp.note}${raised}.${news}${shared}${village}`,
+        };
+      }
       return { state: s, summary: `{me} trained at ${g.name} (score ${score})${xp.note}${raised}.${shared}${village}` };
     }
 

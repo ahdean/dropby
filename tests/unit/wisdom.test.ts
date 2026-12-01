@@ -1,0 +1,86 @@
+/**
+ * Wisdom Cards (src/lib/adventure/wisdom.ts): the decks and their tree,
+ * dealing a round, and saving a round through the training move.
+ */
+import { describe, expect, it } from "vitest";
+import { randomFrom } from "@/lib/adventure/arena";
+import { applyAction, initialState } from "@/lib/adventure/state";
+import { DECKS, MASTERY, ROUND, choices, dealRound, deck, roundScore, whyLocked } from "@/lib/adventure/wisdom";
+
+const A = "player-a";
+const B = "player-b";
+
+describe("the decks", () => {
+  it("are nine, in a tree from general knowledge out to maths, science and the specialist decks", () => {
+    expect(DECKS.map((d) => d.id)).toEqual(["gk1", "gk2", "gk3", "maths", "science", "stats", "physics", "molbio", "anatomy"]);
+    for (const d of DECKS) {
+      for (const n of d.needs) expect(deck(n).tier, `${d.id} needs ${n}`).toBeLessThan(d.tier);
+      expect(d.cards.length, d.id).toBeGreaterThanOrEqual(20);
+    }
+    expect(deck("physics").needs.sort()).toEqual(["maths", "science"]);
+    // Harder decks are worth more.
+    expect(deck("gk1").worth).toBeLessThan(deck("gk3").worth);
+    expect(deck("gk3").worth).toBeLessThan(deck("molbio").worth);
+  });
+
+  it("has well-formed cards: a question, four different answers, unique ids", () => {
+    const ids = DECKS.flatMap((d) => d.cards.map((c) => c.id));
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const d of DECKS) {
+      for (const c of d.cards) {
+        expect(c.question.trim().length, c.id).toBeGreaterThan(3);
+        const all = [c.answer, ...c.wrong].map((x) => x.trim().toLowerCase());
+        expect(new Set(all).size, `${c.id}: ${all.join(" / ")}`).toBe(4);
+        expect(all.every(Boolean), c.id).toBe(true);
+      }
+      // No two questions the same within a deck.
+      expect(new Set(d.cards.map((c) => c.question)).size, d.id).toBe(d.cards.length);
+    }
+  });
+
+  it("opens a deck once everything it grows from is mastered", () => {
+    expect(whyLocked(deck("gk1"), {})).toBeNull();
+    expect(whyLocked(deck("gk2"), { gk1: MASTERY - 1 })).toBe("Master General Knowledge I first (8 of 10 right).");
+    expect(whyLocked(deck("gk2"), { gk1: MASTERY })).toBeNull();
+    expect(whyLocked(deck("physics"), { maths: 9 })).toBe("Master Science first (8 of 10 right).");
+    expect(whyLocked(deck("physics"), {})).toBe("Master Maths and Science first (8 of 10 right).");
+    expect(roundScore(deck("gk2"), 7)).toBe(11); // 7 × 1.5, rounded
+    expect(roundScore(deck("anatomy"), 99)).toBe(30);
+  });
+});
+
+describe("a round", () => {
+  it("deals ten different cards, bringing back the ones missed last time", () => {
+    const d = deck("science");
+    const missed = [d.cards[3].id, d.cards[17].id];
+    const round = dealRound(d, randomFrom(4), { missed, seen: d.cards.slice(0, 10).map((c) => c.id) });
+    expect(round).toHaveLength(ROUND);
+    expect(new Set(round.map((c) => c.id)).size).toBe(ROUND);
+    for (const id of missed) expect(round.some((c) => c.id === id)).toBe(true);
+    // Unseen cards come before ones seen before.
+    const unseen = round.filter((c) => !missed.includes(c.id) && Number(c.id.split("-")[1]) > 10);
+    expect(unseen.length).toBe(8);
+    const options = choices(d.cards[0], randomFrom(1));
+    expect(options.sort()).toEqual([d.cards[0].answer, ...d.cards[0].wrong].sort());
+  });
+
+  it("is saved through training: the score from the deck, the best kept, and mastering opens the next decks", () => {
+    let s = initialState([A, B]);
+    s = applyAction(s, A, B, { type: "choose-hero", hero: "owl-sage" }).state;
+    s = applyAction(s, B, A, { type: "choose-hero", hero: "fox-tinkerer" }).state;
+    expect(() => applyAction(s, A, B, { type: "training", game: "cards", score: 999, deck: "stats", right: 10 })).toThrow(/Master Maths first/);
+    expect(() => applyAction(s, A, B, { type: "training", game: "cards", score: 5 })).toThrow(/Choose a deck/);
+    const first = applyAction(s, A, B, { type: "training", game: "cards", score: 999, deck: "gk1", right: 6 });
+    expect(first.summary).toMatch(/^\{me\} answered 6 of 10 Wisdom Cards on General Knowledge I \(score 6\)/);
+    s = first.state;
+    expect(s.players[A].decks).toEqual({ gk1: 6 });
+    expect(s.players[A].best.cards).toBe(6);
+    const second = applyAction(s, A, B, { type: "training", game: "cards", score: 0, deck: "gk1", right: 9 });
+    expect(second.summary).toMatch(/Mastered General Knowledge I! Opened General Knowledge II\./);
+    s = second.state;
+    expect(s.players[A].decks.gk1).toBe(9);
+    s = applyAction(s, A, B, { type: "training", game: "cards", score: 0, deck: "gk1", right: 3 }).state;
+    expect(s.players[A].decks.gk1).toBe(9); // the best is kept
+    expect(applyAction(s, A, B, { type: "training", game: "cards", score: 0, deck: "gk2", right: 8 }).summary).toMatch(/Opened General Knowledge III, Maths, Science\./);
+  });
+});

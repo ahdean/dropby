@@ -2,6 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { DefenseGame } from "./DefenseGame";
+import { WisdomCards } from "./WisdomCards";
+import { ATTRIBUTES } from "@/lib/adventure/attributes";
+import { GAMES, type GameId } from "@/lib/adventure/games";
+import { deck as wisdomDeck, roundScore, type DeckId } from "@/lib/adventure/wisdom";
 import { Button, IconButton } from "@/components/ui/Button";
 import {
   NBACK_MATCHES,
@@ -26,13 +30,17 @@ import {
 } from "@/lib/adventure/minigames";
 import type { PlayerState } from "@/lib/adventure/state";
 
-type Game = "snake" | "nback" | "td";
+type Extra = { level?: number; deck?: DeckId; right?: number };
+
+/** The games that can be played so far (the rest of GAMES are on the way). */
+const PLAYABLE: GameId[] = ["snake", "nback", "td", "cards"];
 
 const noSubscribe = () => () => {};
 
 /**
  * Training: games played alone that raise particular attributes. Pick one,
- * play, and the result is added to your hero (and the village's coins).
+ * play, and the result is added to your hero (and the village's coins and
+ * resources).
  */
 export function Training({
   player,
@@ -40,57 +48,79 @@ export function Training({
   busy,
 }: {
   player: PlayerState;
-  onResult: (game: Game, score: number, level?: number) => Promise<string | null>;
+  onResult: (game: GameId, score: number, extra?: Extra) => Promise<string | null>;
   busy: boolean;
 }) {
-  const [game, setGame] = useState<Game | null>(null);
+  const [game, setGame] = useState<GameId | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
-  const finish = async (which: Game, score: number, level?: number) => {
-    const line = await onResult(which, score, level);
+  const finish = async (which: GameId, score: number, extra?: Extra) => {
+    const line = await onResult(which, score, extra);
     setNote(line);
   };
+  const back = () => setGame(null);
 
-  if (game === "snake") return <SnakeGame onDone={(score) => void finish("snake", score)} onBack={() => setGame(null)} note={note} busy={busy} />;
-  if (game === "nback")
-    return <NBackGame level={player.nback} onDone={(score, next) => void finish("nback", score, next)} onBack={() => setGame(null)} note={note} busy={busy} />;
-  if (game === "td") return <DefenseGame onDone={(score) => void finish("td", score)} onBack={() => setGame(null)} note={note} busy={busy} />;
+  if (game === "snake") return <SnakeGame onDone={(score) => void finish("snake", score)} onBack={back} note={note} busy={busy} />;
+  if (game === "nback") return <NBackGame level={player.nback} onDone={(score, next) => void finish("nback", score, { level: next })} onBack={back} note={note} busy={busy} />;
+  if (game === "td") return <DefenseGame onDone={(score) => void finish("td", score)} onBack={back} note={note} busy={busy} />;
+  if (game === "cards")
+    return (
+      <WisdomCards
+        bests={player.decks}
+        onDone={(deck, right) => {
+          setNote(null);
+          void finish("cards", roundScore(wisdomDeck(deck), right), { deck, right });
+        }}
+        onBack={back}
+        note={note}
+        busy={busy}
+      />
+    );
 
+  const kinds = [...new Set(GAMES.map((g) => g.kind))];
   return (
     <div className="space-y-3">
-      <p className="text-ink-dim">Play on your own to train your hero. Each game trains two attributes; training also earns XP and coins.</p>
-      <ul className="grid gap-2 sm:grid-cols-2">
-        <li>
-          <button type="button" className="slot flex w-full items-center gap-3 px-3 py-3 text-left hover:bg-panel-3" onClick={() => { setNote(null); setGame("snake"); }}>
-            <span className="text-[30px]" aria-hidden="true">🐍</span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-ink">Snake</span>
-              <span className="block text-[16px] text-ink-dim">Trains 💨 Fast and ⛏️ Hard-working{player.best.snake ? ` · best ${player.best.snake}` : ""}</span>
-            </span>
-          </button>
-        </li>
-        <li>
-          <button type="button" className="slot flex w-full items-center gap-3 px-3 py-3 text-left hover:bg-panel-3" onClick={() => { setNote(null); setGame("nback"); }}>
-            <span className="text-[30px]" aria-hidden="true">🎧</span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-ink">Dual N-Back</span>
-              <span className="block text-[16px] text-ink-dim">
-                Trains 🧠 Clever and ⚙️ Inventive · {player.nback}-back{player.best.nback ? ` · best ${player.best.nback}` : ""}
-              </span>
-            </span>
-          </button>
-        </li>
-        <li>
-          <button type="button" className="slot flex w-full items-center gap-3 px-3 py-3 text-left hover:bg-panel-3" onClick={() => { setNote(null); setGame("td"); }}>
-            <span className="text-[30px]" aria-hidden="true">🏰</span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-ink">Tower Defense</span>
-              <span className="block text-[16px] text-ink-dim">Trains ⚙️ Inventive and 🛡️ Resilient{player.best.td ? ` · best ${player.best.td}` : ""}</span>
-            </span>
-          </button>
-        </li>
-      </ul>
-      <p className="text-[16px] text-ink-faint">More games are on the way.</p>
+      <p className="text-ink-dim">Play on your own to train your hero. Each game trains two attributes, and earns XP, coins and resources for the village (your partner gets a share of the XP).</p>
+      {kinds.map((kind) => (
+        <section key={kind} aria-label={kind}>
+          <div className="label">{kind}</div>
+          <ul className="grid gap-2 sm:grid-cols-2">
+            {GAMES.filter((g) => g.kind === kind).map((g) => {
+              const ready = PLAYABLE.includes(g.id);
+              const trains = Object.keys(g.trains).map((id) => {
+                const a = ATTRIBUTES.find((x) => x.id === id)!;
+                return `${a.emoji} ${a.name}`;
+              });
+              const best = player.best[g.id];
+              const extra = g.id === "nback" ? ` · ${player.nback}-back` : g.id === "cards" ? ` · ${Object.values(player.decks).filter((n) => (n ?? 0) >= 8).length} decks mastered` : "";
+              return (
+                <li key={g.id}>
+                  <button
+                    type="button"
+                    disabled={!ready}
+                    className={`slot flex w-full items-center gap-3 px-3 py-3 text-left ${ready ? "hover:bg-panel-3" : "opacity-60"}`}
+                    onClick={() => {
+                      setNote(null);
+                      setGame(g.id);
+                    }}
+                  >
+                    <span className="text-[30px]" aria-hidden="true">
+                      {g.emoji}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-ink">{g.name}</span>
+                      <span className="block text-[15px] text-ink-dim">{g.blurb}</span>
+                      <span className="block text-[14px] text-ink-faint">
+                        {ready ? `Trains ${trains.join(" and ")}${extra}${best ? ` · best ${best}` : ""}` : "Coming soon"}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
     </div>
   );
 }
