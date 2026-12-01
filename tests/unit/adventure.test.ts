@@ -7,8 +7,8 @@ import { ARENAS, ARENA_RADIUS, CRITTERS, MATCH_SECONDS, RUNNERS, createArena, in
 import { bondOf, together } from "@/lib/adventure/bond";
 import { HEROES, hero, heroAttributes } from "@/lib/adventure/heroes";
 import { NBACK_LETTERS, NBACK_MATCHES, advance, createNBack, createSnake, nbackResult, nextTurn, press, spokenLetter, turn, SNAKE_SIZE } from "@/lib/adventure/minigames";
-import { gainXp, train, xpToNext, type Growing } from "@/lib/adventure/progression";
-import { BRANCHES, SKILLS, TIER_LEVELS, activeSkills, randomBuild, skill, whyNot, type SkillId } from "@/lib/adventure/skills";
+import { gainXp, prestige, prestigeName, train, xpToNext, type Growing } from "@/lib/adventure/progression";
+import { BRANCHES, SKILLS, TIER_LEVELS, activeSkills, cooldownOf, mastery, power, randomBuild, rank, skill, whyNot, type SkillId } from "@/lib/adventure/skills";
 import { RuleError, applyAction, initialState, normalizeState, ordinal, storyPages, storyStatus, type AdventureState } from "@/lib/adventure/state";
 import { ORDER, SCENES, START, choiceOpen, choicesFor, fillIn, outcomeFor, playsIn, scene, type Role, type StoryChoice, type StoryScene } from "@/lib/adventure/story";
 import { BUILDINGS, PLOTS, coinBoost, trainingBoost, xpBoost } from "@/lib/adventure/town";
@@ -100,6 +100,24 @@ describe("the skill tree", () => {
     }
   });
 
+  it("lets skills grow past their max rank (mastery), with a prestige badge every 20 levels", () => {
+    const sk = { quickFeet: 3 };
+    expect(rank(sk, "quickFeet")).toBe(3);
+    expect(mastery(sk, "quickFeet")).toBe(0);
+    const mastered = { quickFeet: 23, dash: 21 };
+    expect(rank(mastered, "quickFeet")).toBe(3);
+    expect(mastery(mastered, "quickFeet")).toBe(20);
+    expect(power(mastered, "quickFeet")).toBeCloseTo(3 * 1.6); // 60% stronger at most
+    expect(power({ quickFeet: 13 }, "quickFeet")).toBeCloseTo(3 * 1.3);
+    expect(cooldownOf(skill("dash"), mastered)).toBeCloseTo(7 * 0.6); // 40% quicker at most
+    expect(cooldownOf(skill("dash"), { dash: 1 })).toBe(7);
+    expect(prestige(19)).toBe(0);
+    expect(prestige(20)).toBe(1);
+    expect(prestige(45)).toBe(2);
+    expect([1, 2, 5, 6].map(prestigeName)).toEqual(["Bronze", "Silver", "Diamond", "Legend 1"]);
+    expect(prestigeName(0)).toBeNull();
+  });
+
   it("gives computer rivals a sensible path up the tree", () => {
     const random = randomFrom(5);
     for (let i = 0; i < 30; i++) {
@@ -130,13 +148,23 @@ describe("the skill tree", () => {
     expect(whyNot(skill("secondWind"), up)).toBe("Needs Dash or Light Step first.");
     expect(whyNot(skill("secondWind"), { ...up, skills: { lightStep: 1 } })).toBeNull();
     expect(whyNot(skill("secondWind"), { ...up, skills: { dash: 1 } })).toBeNull();
-    expect(whyNot(skill("quickFeet"), { ...hero, skills: { quickFeet: 3 } })).toMatch(/as high as it goes/);
+    // At its max rank, a skill keeps taking points as mastery (up to a hundred more).
+    expect(whyNot(skill("quickFeet"), { ...hero, skills: { quickFeet: 3 } })).toBeNull();
+    expect(whyNot(skill("quickFeet"), { ...hero, skills: { quickFeet: 103 } })).toMatch(/as high as it goes/);
     expect(activeSkills({ quickFeet: 2, dash: 1, shout: 1 }).map((s) => s.id)).toEqual(["dash", "shout"]);
   });
 });
 
 describe("levels and training", () => {
   const start: Growing = { level: 1, xp: 0, skillPoints: 1, attributes: flatAttributes(3), training: {} };
+  it("go on past level 30, with a bonus skill point at each prestige (every 20 levels)", () => {
+    let h: Growing = { ...start, level: 19, xp: 0, skillPoints: 0 };
+    h = gainXp(h, xpToNext(19)).hero;
+    expect(h).toMatchObject({ level: 20, skillPoints: 2 });
+    h = gainXp({ ...h, level: 30, xp: 0 }, xpToNext(30) + xpToNext(31)).hero;
+    expect(h.level).toBe(32);
+  });
+
   it("level up with XP, a skill point each time", () => {
     const { hero, levelsGained } = gainXp(start, xpToNext(1) + xpToNext(2) + 10);
     expect(hero).toMatchObject({ level: 3, xp: 10, skillPoints: 3 });

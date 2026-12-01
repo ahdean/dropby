@@ -9,7 +9,7 @@
  */
 import { changeAttributes, describeChange, flatAttributes, type AttributeChange, type AttributeId, type Attributes } from "./attributes";
 import { hero, heroAttributes, isHeroId, type HeroId } from "./heroes";
-import { gainXp, train } from "./progression";
+import { gainXp, prestige, prestigeName, train } from "./progression";
 import { isSkillId, skill, whyNot, type SkillId, type SkillRanks } from "./skills";
 import { ORDER, START, choiceOpen, choicesFor, isRoadId, outcomeFor, outcomeText, playsIn, scene, type RoadId, type Role, type StoryScene } from "./story";
 import { together } from "./bond";
@@ -324,7 +324,10 @@ export function trainingMultiplier(s: Pick<AdventureState, "town" | "village">, 
 /** XP with the village's bonuses, then any level-ups noted. */
 function withXp(p: PlayerState, amount: number, s: AdventureState): { player: PlayerState; note: string } {
   const { hero: next, levelsGained } = gainXp(p, amount * xpMultiplier(s));
-  return { player: next, note: levelsGained > 0 ? ` and reached level ${next.level}` : "" };
+  const before = prestige(p.level);
+  const now = prestige(next.level);
+  const badge = now > before ? ` (${prestigeName(now)} prestige!)` : "";
+  return { player: next, note: levelsGained > 0 ? ` and reached level ${next.level}${badge}` : "" };
 }
 
 /** What a hero earns, a share of it goes to their partner too. */
@@ -405,8 +408,12 @@ export function applyAction(
       const sk = skill(action.skill);
       const reason = whyNot(sk, self);
       if (reason) throw new RuleError(reason);
-      s.players[me] = { ...self, skillPoints: self.skillPoints - 1, skills: { ...self.skills, [sk.id]: (self.skills[sk.id] ?? 0) + 1 } };
-      return { state: s, summary: `{me}'s ${name(self.hero)} learned ${sk.name}.` };
+      const had = self.skills[sk.id] ?? 0;
+      const now = had + 1;
+      s.players[me] = { ...self, skillPoints: self.skillPoints - 1, skills: { ...self.skills, [sk.id]: now } };
+      const badge = prestige(now) > prestige(had) ? ` (${prestigeName(prestige(now))} prestige!)` : "";
+      const what = had === 0 ? `learned ${sk.name}` : now <= sk.maxRank ? `raised ${sk.name} to rank ${now}` : `mastered ${sk.name} further (level ${now})`;
+      return { state: s, summary: `{me}'s ${name(self.hero)} ${what}${badge}.` };
     }
 
     case "story-answer": {

@@ -6,7 +6,8 @@ import { HeroPortrait } from "./HeroPortrait";
 import { ATTRIBUTES, ATTR_MAX } from "@/lib/adventure/attributes";
 import { hero } from "@/lib/adventure/heroes";
 import { xpToNext } from "@/lib/adventure/progression";
-import { BRANCHES, SKILLS, TIERS, rank, skill, whyNot, type SkillId } from "@/lib/adventure/skills";
+import { BRANCHES, SKILLS, TIERS, cooldownOf, mastery, points, rank, skill, whyNot, type SkillId } from "@/lib/adventure/skills";
+import { prestige, prestigeName } from "@/lib/adventure/progression";
 import type { PlayerState } from "@/lib/adventure/state";
 import { ROADS } from "@/lib/adventure/story";
 
@@ -37,6 +38,7 @@ export function HeroSheet({
           <div className="font-display text-[12px] text-ink">{h ? `${owner}'s ${h.name}` : `${owner} hasn't chosen a hero yet`}</div>
           <div className="text-ink-dim">
             Level {player.level} · {player.xp} / {xpToNext(player.level)} XP
+            {prestige(player.level) > 0 && <PrestigeBadge n={prestige(player.level)} />}
           </div>
           <div className="mt-1 h-2 w-full max-w-xs border-2 border-black bg-panel-2" aria-hidden="true">
             <div className="h-full bg-join" style={{ width: `${Math.min(100, (player.xp / xpToNext(player.level)) * 100)}%` }} />
@@ -159,6 +161,8 @@ function Branch({
         <div className="relative grid grid-cols-3 gap-x-2 gap-y-2" style={{ gridTemplateRows: `repeat(${TIERS}, minmax(0, 1fr))` }}>
           {skills.map((s) => {
             const r = rank(player.skills, s.id);
+            const all = points(player.skills, s.id);
+            const extra = mastery(player.skills, s.id);
             const why = whyNot(s, player);
             const open = mine && why === null;
             return (
@@ -167,9 +171,9 @@ function Branch({
                 type="button"
                 onClick={() => setChosen(chosen === s.id ? null : s.id)}
                 aria-pressed={chosen === s.id}
-                aria-label={`${s.name}, ${r} of ${s.maxRank}. ${s.description}`}
+                aria-label={`${s.name}, ${r} of ${s.maxRank}${extra ? `, mastery ${extra}` : ""}${prestige(all) ? `, ${prestigeName(prestige(all))} prestige` : ""}. ${s.description}`}
                 style={{ gridColumn: s.lane + 1, gridRow: TIERS + 1 - s.tier }}
-                className={`tile flex min-h-[58px] flex-col items-center justify-center gap-0 px-0.5 py-1 text-center ${
+                className={`tile relative flex min-h-[58px] flex-col items-center justify-center gap-0 px-0.5 py-1 text-center ${
                   r > 0 ? "tile-join" : open ? "tile-locked" : "tile-dark opacity-75"
                 } ${chosen === s.id ? "outline outline-2 outline-offset-1 outline-white" : ""}`}
               >
@@ -179,7 +183,13 @@ function Branch({
                 <span className="text-[12px] leading-tight">{s.name}</span>
                 <span className="text-[11px] leading-tight opacity-80">
                   {s.kind === "active" ? "⚡" : "∞"} {r}/{s.maxRank}
+                  {extra > 0 && ` ✦${extra}`}
                 </span>
+                {prestige(all) > 0 && (
+                  <span className="absolute -right-1 -top-1">
+                    <PrestigeBadge n={prestige(all)} small />
+                  </span>
+                )}
               </button>
             );
           })}
@@ -196,11 +206,18 @@ function Branch({
             </span>
           </div>
           <div className="text-[16px] text-ink-dim">{picked.description}</div>
+          {mastery(player.skills, picked.id) > 0 && (
+            <div className="text-[14px] text-ink-dim">
+              ✦ Mastery {mastery(player.skills, picked.id)}:{" "}
+              {picked.kind === "active" ? `recharges in ${Math.round(cooldownOf(picked, player.skills) * 10) / 10}s instead of ${picked.cooldown}s.` : `${Math.round(Math.min(0.6, 0.03 * mastery(player.skills, picked.id)) * 100)}% stronger.`}
+              {prestige(points(player.skills, picked.id)) > 0 && ` ${prestigeName(prestige(points(player.skills, picked.id)))} prestige.`}
+            </div>
+          )}
           {picked.after && <div className="text-[14px] text-ink-faint">Grows from {picked.after.map((id) => skill(id).name).join(" or ")}.</div>}
           {mine &&
             (reason === null ? (
               <Button size="sm" variant="join" disabled={busy} onClick={() => onLearn(picked.id)}>
-                {rank(player.skills, picked.id) > 0 ? "Raise it (1 point)" : "Learn it (1 point)"}
+                {points(player.skills, picked.id) >= picked.maxRank ? "Master it further (1 point)" : rank(player.skills, picked.id) > 0 ? "Raise it (1 point)" : "Learn it (1 point)"}
               </Button>
             ) : (
               <div className="text-[14px] text-locked">{reason}</div>
@@ -208,5 +225,22 @@ function Branch({
         </div>
       )}
     </div>
+  );
+}
+
+const PRESTIGE_COLOURS = ["#c8834a", "#c0c8d0", "#f2c94c", "#9fd8e8", "#d8f0ff"];
+
+/** A prestige badge: a medal in the prestige's colour (and a number past the fifth). */
+export function PrestigeBadge({ n, small = false }: { n: number; small?: boolean }) {
+  const name = prestigeName(n);
+  return (
+    <span
+      title={`${name} prestige`}
+      aria-label={`${name} prestige`}
+      className={`ml-1 inline-flex items-center gap-0.5 border-2 border-black font-display leading-none text-black ${small ? "px-0.5 py-0 text-[7px]" : "px-1 py-0.5 text-[8px]"}`}
+      style={{ background: PRESTIGE_COLOURS[Math.min(n, PRESTIGE_COLOURS.length) - 1] }}
+    >
+      🏅{small ? (n > 1 ? n : "") : ` ${name}`}
+    </span>
   );
 }

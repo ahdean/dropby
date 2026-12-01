@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { ArenaGame } from "./ArenaGame";
+import { PrestigeBadge } from "./HeroSheet";
+import { prestige } from "@/lib/adventure/progression";
 import { HeroPicker } from "./HeroPicker";
 import { HeroPortrait } from "./HeroPortrait";
 import { HeroSheet } from "./HeroSheet";
@@ -272,7 +274,10 @@ function HeroChip({ name, playerHero, level }: { name: string; playerHero: Param
       <HeroPortrait id={playerHero} size={44} />
       <span>
         <span className="block text-ink">{name}</span>
-        <span className="block text-[15px] text-ink-faint">{playerHero ? `${hero(playerHero)?.name} · Lv ${level}` : "choosing a hero"}</span>
+        <span className="block text-[15px] text-ink-faint">
+          {playerHero ? `${hero(playerHero)?.name} · Lv ${level}` : "choosing a hero"}
+          {playerHero && prestige(level) > 0 && <PrestigeBadge n={prestige(level)} small />}
+        </span>
       </span>
     </span>
   );

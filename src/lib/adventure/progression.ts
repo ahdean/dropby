@@ -1,11 +1,25 @@
 /**
  * Levels and training. Experience (XP) raises a hero's level; every level
- * brings a skill point. Training games add progress to particular
- * attributes; each 100 progress raises that attribute by one.
+ * brings a skill point. Levels go on and on: every 20th level is a
+ * prestige (a badge, and a bonus skill point). Training games add progress
+ * to particular attributes; each 100 progress raises that attribute by one.
  */
 import { ATTR_MAX, type AttributeId, type Attributes } from "./attributes";
 
-export const MAX_LEVEL = 30;
+export const MAX_LEVEL = 999;
+/** A prestige every this many levels (of a hero, or of a skill). */
+export const PRESTIGE_EVERY = 20;
+
+const PRESTIGE_NAMES = ["Bronze", "Silver", "Gold", "Platinum", "Diamond"];
+
+/** How many prestiges a level (or a skill's rank) has reached. */
+export const prestige = (level: number) => Math.floor(level / PRESTIGE_EVERY);
+
+/** A prestige's name: Bronze, Silver, Gold, Platinum, Diamond, then Legend 1, 2… (null before the first). */
+export function prestigeName(n: number): string | null {
+  if (n <= 0) return null;
+  return PRESTIGE_NAMES[n - 1] ?? `Legend ${n - PRESTIGE_NAMES.length}`;
+}
 
 /** XP needed to go from this level to the next: 100, 150, 200… */
 export function xpToNext(level: number): number {
@@ -28,7 +42,8 @@ export function gainXp<T extends Growing>(hero: T, amount: number): { hero: T; l
   while (level < MAX_LEVEL && xp >= xpToNext(level)) {
     xp -= xpToNext(level);
     level += 1;
-    skillPoints += 1;
+    // A point every level, and a bonus one at each prestige.
+    skillPoints += level % PRESTIGE_EVERY === 0 ? 2 : 1;
     levelsGained += 1;
   }
   if (level >= MAX_LEVEL) xp = Math.min(xp, xpToNext(level) - 1);

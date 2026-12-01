@@ -20,7 +20,7 @@
  */
 import { changeAttributes, flatAttributes, type AttributeChange, type Attributes } from "./attributes";
 import { HEROES, heroAttributes, type HeroId } from "./heroes";
-import { randomBuild, rank, skill, type SkillId, type SkillRanks } from "./skills";
+import { cooldownOf, power, randomBuild, rank, skill, type SkillId, type SkillRanks } from "./skills";
 
 export type ArenaKind = "stone" | "jungle";
 
@@ -392,22 +392,22 @@ export function inGrass(arena: Arena, c: { x: number; y: number }): boolean {
 
 export function speedOf(r: Runner, arena: Arena): number {
   let speed = 52 + r.attributes.fast * 2.6;
-  speed *= 1 + 0.08 * rank(r.skills, "quickFeet");
+  speed *= 1 + 0.08 * power(r.skills, "quickFeet");
   const partner = partnerOf(arena, r);
-  if (partner && rank(r.skills, "kindred") > 0 && dist(r, partner) < 90) speed *= 1 + 0.06 * rank(r.skills, "kindred");
-  if (partner) speed *= 1 + 0.06 * rank(partner.skills, "tailwind");
+  if (partner && rank(r.skills, "kindred") > 0 && dist(r, partner) < 90) speed *= 1 + 0.06 * power(r.skills, "kindred");
+  if (partner) speed *= 1 + 0.06 * power(partner.skills, "tailwind");
   if (arena.t < r.boostUntil) speed *= 1 + r.boost;
   if (arena.t < r.dashUntil) speed *= 2;
   if (arena.t < r.chargeUntil) speed *= 2.4;
   if (arena.t < r.togetherUntil) speed *= 1.5;
   // Mud and streams (Light Step takes a third off the slowing for each point).
   const ground = terrain(arena, r);
-  if (ground < 1) speed *= 1 - (1 - ground) * (1 - rank(r.skills, "lightStep") / 3);
+  if (ground < 1) speed *= 1 - (1 - ground) * Math.max(0.05, 1 - power(r.skills, "lightStep") / 3);
   // Rivals' webs, Time Slip, and bumping into a Sturdy rival.
   if (arena.webs.some((w) => w.owner !== r.id && dist(w, r) < w.r && !friendsById(arena, w.owner, r))) speed *= 0.3;
   if (arena.slip && arena.t < arena.slip.until && arena.slip.owner !== r.id && !friendsById(arena, arena.slip.owner, r)) speed *= 0.5;
   for (const o of arena.runners) {
-    const sturdy = rank(o.skills, "sturdy");
+    const sturdy = Math.min(4, power(o.skills, "sturdy"));
     if (sturdy > 0 && o.id !== r.id && !friends(o, r) && dist(o, r) < 16) speed *= 1 - 0.2 * sturdy;
   }
   return speed;
@@ -419,7 +419,7 @@ const friendsById = (arena: Arena, id: number, r: Runner) => {
 };
 
 export function catchRadiusOf(r: Runner, arena?: Arena): number {
-  let radius = 9 + 3 * rank(r.skills, "keenEye") + r.attributes.inventive * 0.15;
+  let radius = 9 + 3 * power(r.skills, "keenEye") + r.attributes.inventive * 0.15;
   if (arena) {
     const partner = partnerOf(arena, r);
     if (partner && (rank(r.skills, "teamwork") > 0 || rank(partner.skills, "teamwork") > 0) && dist(r, partner) < 90) radius += 5;
@@ -429,7 +429,7 @@ export function catchRadiusOf(r: Runner, arena?: Arena): number {
 }
 
 export function stunSecondsFor(r: Runner, base: number): number {
-  return base * (1 - 0.2 * rank(r.skills, "ironWill")) * (1 - Math.min(0.3, r.attributes.resilient * 0.015));
+  return base * Math.max(0.15, 1 - 0.2 * power(r.skills, "ironWill")) * (1 - Math.min(0.3, r.attributes.resilient * 0.015));
 }
 
 function say(arena: Arena, at: { x: number; y: number }, text: string, tone: ArenaEvent["tone"]) {
@@ -447,7 +447,7 @@ function stun(arena: Arena, by: Runner, target: Runner, base: number, opts: { tr
   }
   if (rival && arena.t < target.hiddenUntil && !opts.trap) return;
   let seconds = stunSecondsFor(target, base);
-  if (opts.trap) seconds *= 1 - rank(target.skills, "lightStep") / 3;
+  if (opts.trap) seconds *= Math.max(0.05, 1 - power(target.skills, "lightStep") / 3);
   target.stunnedUntil = arena.t + seconds;
   target.wasStunned = true;
   say(arena, target, "Stunned!", target.you ? "bad" : "skill");
@@ -469,7 +469,7 @@ function stun(arena: Arena, by: Runner, target: Runner, base: number, opts: { tr
 /** Push a runner away from a point (Sturdy ones barely move). */
 function push(arena: Arena, r: Runner, from: { x: number; y: number }, amount: number) {
   const d = Math.max(1, dist(r, from));
-  const k = amount * (1 - 0.4 * rank(r.skills, "sturdy"));
+  const k = amount * Math.max(0.05, 1 - 0.4 * power(r.skills, "sturdy"));
   r.x += ((r.x - from.x) / d) * k;
   r.y += ((r.y - from.y) / d) * k;
   keepInside(arena, r);
@@ -496,7 +496,7 @@ export function triggerSkill(arena: Arena, r: Runner, id: SkillId, random: () =>
   if (arena.t < 0 || (arena.t < r.stunnedUntil && id !== "mend") || arena.t < (r.readyAt[id] ?? -Infinity)) return false;
   const partner = partnerOf(arena, r);
   const t = arena.t;
-  const luck = rank(r.skills, "trappersLuck");
+  const luck = Math.round(power(r.skills, "trappersLuck"));
   switch (id) {
     // Swift
     case "dash":
@@ -690,7 +690,7 @@ export function triggerSkill(arena: Arena, r: Runner, id: SkillId, random: () =>
     default:
       return false;
   }
-  r.readyAt[id] = t + (s.cooldown ?? 10);
+  r.readyAt[id] = t + cooldownOf(s, r.skills);
   say(arena, r, s.name, "skill");
   return true;
 }
@@ -699,7 +699,7 @@ function catchCritter(arena: Arena, r: Runner, c: Critter, random: () => number)
   c.caughtBy = r.id;
   let worth = CRITTERS[c.kind].worth;
   // Strong Arms: sometimes a catch counts twice.
-  const arms = rank(r.skills, "strongArms");
+  const arms = Math.min(5, power(r.skills, "strongArms"));
   if (arms > 0 && random() < 0.15 * arms) worth *= 2;
   r.captures += worth;
   r.catchCount += 1;
@@ -718,7 +718,7 @@ function catchCritter(arena: Arena, r: Runner, c: Critter, random: () => number)
     if (r.you) arena.helpedPartner += 1;
   }
   // Cheer: your partner's catches speed you up.
-  const cheer = rank(partner.skills, "cheer");
+  const cheer = power(partner.skills, "cheer");
   if (cheer > 0) {
     partner.boostUntil = Math.max(partner.boostUntil, arena.t + 0.8 * cheer);
     partner.boost = Math.max(partner.boost, 0.3);
@@ -1001,7 +1001,7 @@ export function step(arena: Arena, dt: number, input: ArenaInput = {}): Arena {
       if (tr.owner !== r.id && t >= tr.armedAt && dist(tr, r) < 12) {
         const owner = arena.runners.find((o) => o.id === tr.owner)!;
         if (!owner.you && friends(owner, r)) continue;
-        stun(arena, owner, r, 2 + rank(owner.skills, "trappersLuck"), { trap: true });
+        stun(arena, owner, r, 2 + power(owner.skills, "trappersLuck"), { trap: true });
         tr.until = t;
       }
     }

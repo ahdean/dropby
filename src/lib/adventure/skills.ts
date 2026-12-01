@@ -173,9 +173,28 @@ export function isSkillId(value: unknown): value is SkillId {
   return SKILLS.some((s) => s.id === value);
 }
 
+/** Points put into a skill, all of them (past its max rank too). */
+export const points = (skills: SkillRanks, id: SkillId): number => skills[id] ?? 0;
+
+/** A skill's rank as far as its effect goes: up to its max rank. */
 export function rank(skills: SkillRanks, id: SkillId): number {
-  return skills[id] ?? 0;
+  return Math.min(points(skills, id), skill(id).maxRank);
 }
+
+/** Points past a skill's max rank: mastery. */
+export const mastery = (skills: SkillRanks, id: SkillId) => Math.max(0, points(skills, id) - skill(id).maxRank);
+
+/** How many points a skill can take in all (its max rank, then up to a hundred more of mastery). */
+export const MASTERY_MAX = 100;
+
+/**
+ * A passive skill's strength: its rank, made stronger by mastery (3% more for
+ * each mastery point, up to 60% more).
+ */
+export const power = (skills: SkillRanks, id: SkillId) => rank(skills, id) * (1 + Math.min(0.6, 0.03 * mastery(skills, id)));
+
+/** An active skill's wait between uses: mastery makes it shorter (2% for each point, up to 40%). */
+export const cooldownOf = (s: Skill, skills: SkillRanks) => (s.cooldown ?? 10) * (1 - Math.min(0.4, 0.02 * mastery(skills, s.id)));
 
 const attributeName = (id: AttributeId) => (id === "hardWorking" ? "Hard-working" : id[0].toUpperCase() + id.slice(1));
 
@@ -184,7 +203,7 @@ const either = (ids: SkillId[]) => ids.map((id) => skill(id).name).join(" or ");
 
 /** Why a skill can't take another point now, or null if it can. */
 export function whyNot(s: Skill, hero: { level: number; skillPoints: number; skills: SkillRanks; attributes: Attributes }): string | null {
-  if (rank(hero.skills, s.id) >= s.maxRank) return "Already as high as it goes.";
+  if (points(hero.skills, s.id) >= s.maxRank + MASTERY_MAX) return "Already as high as it goes.";
   if (hero.skillPoints < 1) return "No skill points left: level up for more.";
   if (hero.level < s.level) return `Needs level ${s.level}.`;
   if (s.after && !s.after.some((id) => rank(hero.skills, id) > 0)) return `Needs ${either(s.after)} first.`;
@@ -205,15 +224,16 @@ export function randomBuild(random: () => number, level: number, attributes: Att
   const skills: SkillRanks = {};
   const branches = [BRANCHES[Math.floor(random() * 4)].id];
   if (level >= 6) branches.push(BRANCHES[Math.floor(random() * 4)].id);
-  let points = Math.max(1, Math.min(level, 1 + Math.floor(random() * level)));
-  const hero = { level, skillPoints: points, skills, attributes };
-  while (points > 0) {
-    const open = SKILLS.filter((s) => branches.includes(s.branch) && whyNot(s, { ...hero, skillPoints: points }) === null);
+  let spend = Math.max(1, Math.min(level, 1 + Math.floor(random() * level)));
+  const hero = { level, skillPoints: spend, skills, attributes };
+  while (spend > 0) {
+    // (Rivals don't spend points on mastery.)
+    const open = SKILLS.filter((s) => branches.includes(s.branch) && points(skills, s.id) < s.maxRank && whyNot(s, { ...hero, skillPoints: spend }) === null);
     if (open.length === 0) break;
     // Higher skills are a little more tempting than raising a passive again.
     const pick = open.sort((a, b) => b.tier - a.tier + (random() - 0.5) * 3)[0];
-    skills[pick.id] = rank(skills, pick.id) + 1;
-    points--;
+    skills[pick.id] = points(skills, pick.id) + 1;
+    spend--;
   }
   return skills;
 }
