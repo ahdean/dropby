@@ -160,3 +160,82 @@ describe("The Long Road", () => {
     expect(after.food).toBeGreaterThan(half.food - 5);
   });
 });
+
+import { GROUND_Y, SLING, THEMES, WORLD_W, buildLevel, clearBonus, flightAt } from "@/lib/adventure/siege";
+
+describe("Siege Smash", () => {
+  it("builds towers on the ground, inside the world, a new theme every level, with critters in them", () => {
+    const random = randomFrom(4);
+    const themes = new Set<string>();
+    for (let level = 1; level <= 10; level++) {
+      const l = buildLevel(level, random);
+      themes.add(l.theme.id);
+      expect(l.targets.length, `level ${level}`).toBeGreaterThanOrEqual(1);
+      expect(l.rocks).toBeGreaterThanOrEqual(3);
+      for (const b of [...l.blocks, ...l.targets.map((t) => ({ x: t.x, y: t.y, w: t.r * 2, h: t.r * 2 }))]) {
+        expect(b.x - b.w / 2).toBeGreaterThan(SLING.x + 150);
+        expect(b.x + b.w / 2).toBeLessThan(WORLD_W);
+        expect(b.y + b.h / 2).toBeLessThanOrEqual(GROUND_Y + 0.01);
+        expect(b.y - b.h / 2).toBeGreaterThan(0);
+      }
+      // The lowest blocks stand on the ground.
+      expect(Math.max(...l.blocks.map((b) => b.y + b.h / 2))).toBeCloseTo(GROUND_Y);
+    }
+    expect(themes.size).toBe(THEMES.length);
+    // Later levels have more towers.
+    expect(buildLevel(5, random).blocks.length).toBeGreaterThan(buildLevel(1, random).blocks.length);
+    expect(clearBonus(3, 2)).toBe(7);
+  });
+
+  it("can reach every tower with a full pull", () => {
+    // Flat out at 45°, the rock comes back down to the ground beyond the furthest tower.
+    const pull = { x: 120 / Math.SQRT2, y: -120 / Math.SQRT2 };
+    let steps = 1;
+    while (flightAt(pull, steps).y < GROUND_Y) steps++;
+    expect(flightAt(pull, steps).x).toBeGreaterThan(WORLD_W - 60);
+  });
+});
+
+import { SEASON, capacity, colonyScore, count, createColony, markPile, setSplit, stepColony, wanted, type Colony } from "@/lib/adventure/ants";
+
+describe("Ant Hill", () => {
+  const run = (c: Colony, seconds: number, random: () => number) => {
+    for (let t = 0; t < seconds * 10 && !c.over; t++) c = stepColony(c, 0.1, random);
+    return c;
+  };
+
+  it("splits the work as asked", () => {
+    let c = createColony();
+    expect(Object.values(wanted(c)).reduce((a, b) => a + b, 0)).toBe(c.ants.length);
+    c = setSplit(setSplit(setSplit(c, "dig", 0), "nurse", 0), "guard", 0);
+    expect(wanted(c)).toEqual({ forage: c.ants.length, dig: 0, nurse: 0, guard: 0 });
+    c = stepColony(c, 0.1, randomFrom(1));
+    expect(count(c, "forage")).toBe(c.ants.length);
+    expect(setSplit(c, "dig", 99).split.dig).toBe(10);
+  });
+
+  it("grows over a season: foragers bring food, the queen lays, diggers make room, soldiers fight raids", () => {
+    const random = randomFrom(12);
+    let c = createColony();
+    c = run(c, 40, random);
+    expect(c.food + c.ants.length + c.eggs.length).toBeGreaterThan(18); // food came in and became ants
+    c = run(c, SEASON, random);
+    expect(c.over).toBe(true);
+    expect(c.chambers.length).toBeGreaterThan(2);
+    expect(c.ants.length).toBeGreaterThan(8);
+    expect(capacity(c)).toBeGreaterThanOrEqual(c.ants.length);
+    expect(c.raids).toBeGreaterThanOrEqual(3);
+    expect(c.defeated).toBeGreaterThan(0);
+    expect(colonyScore(c)).toBeGreaterThan(15);
+  });
+
+  it("sends foragers to a marked pile first", () => {
+    const random = randomFrom(3);
+    let c = run(createColony(), 20, random);
+    const far = [...c.piles].sort((a, b) => b.x - a.x)[0];
+    c = markPile(c, far.id);
+    c = run(c, 8, random);
+    expect(c.ants.some((a) => a.pile === far.id)).toBe(true);
+    expect(markPile(markPile(c, 5), 5).marked).toBeNull();
+  });
+});

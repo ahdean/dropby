@@ -6,6 +6,8 @@ import { WisdomCards } from "./WisdomCards";
 import { CrunchGame } from "./CrunchGame";
 import { LakeGame } from "./LakeGame";
 import { TrailGame } from "./TrailGame";
+import { SiegeGame } from "./SiegeGame";
+import { AntGame } from "./AntGame";
 import { ATTRIBUTES } from "@/lib/adventure/attributes";
 import { GAMES, type GameId } from "@/lib/adventure/games";
 import { deck as wisdomDeck, roundScore, type DeckId } from "@/lib/adventure/wisdom";
@@ -36,7 +38,7 @@ import type { PlayerState } from "@/lib/adventure/state";
 type Extra = { level?: number; deck?: DeckId; right?: number };
 
 /** The games that can be played so far (the rest of GAMES are on the way). */
-const PLAYABLE: GameId[] = ["snake", "nback", "td", "cards", "crunch", "lake", "trail"];
+const PLAYABLE: GameId[] = ["snake", "nback", "td", "cards", "crunch", "lake", "trail", "siege", "ants"];
 
 const noSubscribe = () => () => {};
 
@@ -69,6 +71,8 @@ export function Training({
   if (game === "crunch") return <CrunchGame hero={player.hero} onDone={(score) => void finish("crunch", score)} onBack={back} note={note} busy={busy} />;
   if (game === "lake") return <LakeGame onDone={(score) => void finish("lake", score)} onBack={back} note={note} busy={busy} />;
   if (game === "trail") return <TrailGame onDone={(score) => void finish("trail", score)} onBack={back} note={note} busy={busy} />;
+  if (game === "siege") return <SiegeGame onDone={(score) => void finish("siege", score)} onBack={back} note={note} busy={busy} />;
+  if (game === "ants") return <AntGame onDone={(score) => void finish("ants", score)} onBack={back} note={note} busy={busy} />;
   if (game === "cards")
     return (
       <WisdomCards

@@ -21,6 +21,7 @@
     "@supabase/supabase-js": "^2.119.0",
     "@tanstack/react-query": "^5.107.1",
     "luxon": "^3.7.2",
+    "matter-js": "^0.20.0",
     "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0"
@@ -29,6 +30,7 @@
     "@electric-sql/pglite": "^0.5.16",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/luxon": "^3.7.6",
+    "@types/matter-js": "^0.19.8",
     "@types/node": "^22.20.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",
