@@ -7,7 +7,7 @@ import { BUILDING_ART, EMPTY_FIELD, EMPTY_PLOT, WILD, fieldArt } from "./village
 import { TilePicture, VillageMap, type MapCell, type MapTile } from "./VillageMap";
 import { Button } from "@/components/ui/Button";
 import type { Action, AdventureState } from "@/lib/adventure/state";
-import { BUILDINGS, building, maxCount, scaledCost, type Cost } from "@/lib/adventure/town";
+import { BUILDINGS, building, maxCount, scaledCost, type BuildingId, type Cost } from "@/lib/adventure/town";
 import {
   FIELDS,
   FIELD_CELLS,
@@ -44,29 +44,88 @@ const PLACE = new Map<string, Exclude<MapTile, { kind: "wild" }>>([
   ...FIELD_CELLS.map(([r, c], index) => [`${r},${c}`, { kind: "field" as const, index }] as const),
 ]);
 
-/** The map's tiles: the village as it is, and the land it can grow into next (wild, for now). */
+/** The colour groups on the map, so it's easy to tell what's what (shown in a key under it). */
+export const GROUPS = {
+  homes: { name: "Homes", color: "#e0584a" },
+  workshops: { name: "Workshops", color: "#ee9a3a" },
+  training: { name: "Training", color: "#4a78c2" },
+  learning: { name: "Learning", color: "#2fb0a8" },
+  community: { name: "Community", color: "#c86ad0" },
+  parks: { name: "Parks", color: "#7ac84a" },
+  timber: { name: "Timber", color: "#2f7a2a" },
+  wool: { name: "Wool", color: "#f4f0e0" },
+  honey: { name: "Honey", color: "#f2c94c" },
+  crystal: { name: "Crystals", color: "#8a5ae0" },
+  helpers: { name: "Meadows & ponds", color: "#5ab4ec" },
+} as const;
+export type Group = keyof typeof GROUPS;
+
+const BUILDING_GROUP: Record<BuildingId, Group> = {
+  house: "homes",
+  cottage: "homes",
+  warehouse: "workshops",
+  sawmill: "workshops",
+  weaver: "workshops",
+  apiary: "workshops",
+  gemcutter: "workshops",
+  bakery: "workshops",
+  harbor: "workshops",
+  yard: "training",
+  forge: "training",
+  tower: "training",
+  stables: "training",
+  colosseum: "training",
+  castle: "training",
+  library: "learning",
+  school: "learning",
+  university: "learning",
+  observatory: "learning",
+  museum: "learning",
+  well: "community",
+  garden: "community",
+  shrine: "community",
+  market: "community",
+  bathhouse: "community",
+  townhall: "community",
+  park: "parks",
+  fountain: "parks",
+  statue: "parks",
+  oldoak: "parks",
+};
+const FIELD_GROUP: Record<FieldKind, Group> = { grove: "timber", pasture: "wool", beehive: "honey", cave: "crystal", meadow: "helpers", pond: "helpers" };
+
+/**
+ * The map's tiles: the village as it is, and all the land it can grow into
+ * (wild for now, in the dark: the next stage's land a little lit, the
+ * stage after that darker still).
+ */
 function mapCells(state: AdventureState, now: number): { cells: MapCell[]; rows: number; cols: number } {
   const v = state.village;
   const open = STAGES[v.stage];
-  const shown = STAGES[Math.min(MAX_STAGE, v.stage + 1)];
+  const all = STAGES[MAX_STAGE];
   const cells: MapCell[] = [];
-  for (let r = 0; r < shown.rows; r++) {
-    for (let c = 0; c < shown.cols; c++) {
+  /** Which stage first opens a plot or field. */
+  const stageOf = (place: Exclude<MapTile, { kind: "wild" }>) => STAGES.findIndex((st) => (place.kind === "plot" ? place.index < st.plots : place.index < st.fields));
+  for (let r = 0; r < all.rows; r++) {
+    for (let c = 0; c < all.cols; c++) {
       const place = PLACE.get(`${r},${c}`)!;
-      const locked = place.kind === "plot" ? place.index >= open.plots : place.index >= open.fields;
-      if (locked) {
-        cells.push({ r, c, tile: { kind: "wild", row: r, col: c }, src: WILD[(r * 7 + c * 3) % WILD.length], label: `Wild land: the ${open.name.toLowerCase()} can grow here`, locked: true });
+      const opens = stageOf(place);
+      if (opens > v.stage) {
+        const st = STAGES[opens];
+        cells.push({ r, c, tile: { kind: "wild", row: r, col: c }, src: WILD[(r * 7 + c * 3) % WILD.length], label: `Wild land: opens when you grow into a ${st.name.toLowerCase()}`, locked: true, dark: opens - v.stage });
       } else if (place.kind === "plot") {
         const id = state.town[place.index];
         const b = id ? building(id) : null;
         const level = id && b?.maxLevel ? (v.levels[id] ?? 1) : undefined;
-        cells.push({ r, c, tile: place, src: id ? BUILDING_ART[id] : EMPTY_PLOT, label: b ? `${b.name}${level ? `, level ${level}` : ""}` : `Empty plot ${place.index + 1}: build here` });
+        const group = id ? BUILDING_GROUP[id] : undefined;
+        cells.push({ r, c, tile: place, src: id ? BUILDING_ART[id] : EMPTY_PLOT, label: b ? `${b.name}${level ? `, level ${level}` : ""} (${GROUPS[group!].name})` : `Empty plot ${place.index + 1}: build here`, group, color: group && GROUPS[group].color });
       } else {
         const f = v.fields[place.index];
         const def = f ? FIELDS[f.kind] : null;
         const cap = f && def?.makes ? fieldRate(v, state.town, place.index) * FILL_HOURS : 0;
         const full = cap ? ready(v, state.town, place.index, now) / cap : 0;
         const emoji = def?.makes ? RESOURCES.find((x) => x.id === def.makes)!.emoji : undefined;
+        const group = f ? FIELD_GROUP[f.kind] : undefined;
         cells.push({
           r,
           c,
@@ -75,11 +134,14 @@ function mapCells(state: AdventureState, now: number): { cells: MapCell[]; rows:
           label: f && def ? `${def.name}${def.rate ? `, level ${f.level}` : ""}${full >= 0.5 ? `, ${Math.round(Math.min(1, full) * 100)}% ready` : ""}` : `Empty field ${place.index + 1}`,
           bubble: full >= 0.5 ? emoji : undefined,
           full: full >= 1,
+          group,
+          color: group && GROUPS[group].color,
         });
       }
     }
   }
-  return { cells, rows: shown.rows, cols: shown.cols };
+  void open;
+  return { cells, rows: all.rows, cols: all.cols };
 }
 
 /**
@@ -92,6 +154,7 @@ export function Village({ state, me, onAct, busy }: { state: AdventureState; me:
   const now = useNow();
   const [selected, setSelected] = useState<Tile | null>(null);
   const [inside, setInside] = useState<number | null>(null);
+  const [focus, setFocus] = useState<Group | null>(null);
   const v = state.village;
   const cap = capacity(v, state.town);
   const waiting = readyAll(v, state.town, now);
@@ -122,7 +185,8 @@ export function Village({ state, me, onAct, busy }: { state: AdventureState; me:
         </span>
       </div>
 
-      <VillageMap cells={map.cells} rows={map.rows} cols={map.cols} selected={selected} onSelect={setSelected} />
+      <VillageMap cells={map.cells} rows={map.rows} cols={map.cols} selected={selected} onSelect={setSelected} focus={focus} />
+      <MapKey cells={map.cells} focus={focus} onFocus={setFocus} />
 
       {selected ? (
         <TileSheet tile={selected} state={state} now={now} busy={busy} onAct={onAct} onEnter={(plot) => setInside(plot)} />
@@ -379,5 +443,36 @@ function Growing({ state, busy, onAct, compact = false }: { state: AdventureStat
         </CostButton>
       )}
     </div>
+  );
+}
+
+/** The map's key: each colour and what it means, with how many there are. Tap one to pick those out on the map. */
+function MapKey({ cells, focus, onFocus }: { cells: MapCell[]; focus: Group | null; onFocus: (g: Group | null) => void }) {
+  const counts = new Map<Group, number>();
+  for (const c of cells) if (c.group) counts.set(c.group as Group, (counts.get(c.group as Group) ?? 0) + 1);
+  return (
+    <ul className="flex flex-wrap justify-center gap-1" aria-label="Map key">
+      {(Object.keys(GROUPS) as Group[]).map((g) => {
+        const n = counts.get(g) ?? 0;
+        return (
+          <li key={g}>
+            <button
+              type="button"
+              aria-pressed={focus === g}
+              onClick={() => onFocus(focus === g ? null : g)}
+              className={`flex items-center gap-1 border-2 px-1.5 py-0.5 text-[14px] ${focus === g ? "border-black bg-panel-3 text-ink" : "border-transparent text-ink-dim"} ${n === 0 ? "opacity-50" : ""}`}
+            >
+              <span className="inline-block h-3 w-3 border border-black" style={{ background: GROUPS[g].color }} aria-hidden="true" />
+              {GROUPS[g].name}
+              {n > 0 && <span className="text-ink-faint">{n}</span>}
+            </button>
+          </li>
+        );
+      })}
+      <li className="flex items-center gap-1 px-1.5 text-[14px] text-ink-faint">
+        <span className="inline-block h-3 w-3 border border-black bg-[#2a3a22]" aria-hidden="true" />
+        Not yet yours
+      </li>
+    </ul>
   );
 }

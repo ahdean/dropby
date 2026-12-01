@@ -14,8 +14,13 @@ export interface MapCell {
   src: string;
   /** What a screen reader says for it. */
   label: string;
-  /** Land the village hasn't grown into yet. */
+  /** Land the village hasn't grown into yet… */
   locked?: boolean;
+  /** …and how many stages away it is (1: next; 2: after that, darker). */
+  dark?: number;
+  /** Its colour group, and the group's colour (an outline on the map). */
+  group?: string;
+  color?: string;
   /** An emoji in a little bubble above it (a field with a harvest waiting). */
   bubble?: string;
   /** The bubble is full. */
@@ -30,6 +35,12 @@ const sameTile = (a: MapTile | null, b: MapTile) =>
   a !== null && a.kind === b.kind && (a.kind === "wild" ? b.kind === "wild" && a.row === b.row && a.col === b.col : a.index === (b as { index: number }).index);
 
 const GROUND = { plot: "#d9c9a3", field: "#8fc46a", wild: "#5f8a45" };
+/** Two colours mixed (k of the second). */
+function mix(a: string, b: string, k: number): string {
+  const p = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [x, y] = [p(a), p(b)];
+  return `#${x.map((v, i) => Math.round(v + (y[i] - v) * k).toString(16).padStart(2, "0")).join("")}`;
+}
 const hash = (r: number, c: number) => Math.abs((r * 73856093) ^ (c * 19349663)) % 1000;
 
 type Ctx = CanvasRenderingContext2D;
@@ -88,7 +99,7 @@ function bounds(rows: number, cols: number, top: number) {
   return { x0: -rows * T * 16 - 4, x1: cols * T * 16 + 4, y0: -top * 2 - 6, y1: (rows + cols) * T * 8 + SLAB * 2 + 4 };
 }
 
-function drawMap(ctx: Ctx, cells: MapCell[], rows: number, cols: number, selected: MapTile | null, hover: MapTile | null, scale: number) {
+function drawMap(ctx: Ctx, cells: MapCell[], rows: number, cols: number, selected: MapTile | null, hover: MapTile | null, scale: number, focus: string | null) {
   const R = rows * T;
   const Cn = cols * T;
   // The land's earth edges, then the ground of every tile.
@@ -105,9 +116,9 @@ function drawMap(ctx: Ctx, cells: MapCell[], rows: number, cols: number, selecte
   face([project(0, R, -SLAB * 0.45), project(Cn, R, -SLAB * 0.45), project(Cn, R, -SLAB * 0.55), project(0, R, -SLAB * 0.55)], "#86643f");
   face([project(Cn, 0, -SLAB * 0.45), project(Cn, R, -SLAB * 0.45), project(Cn, R, -SLAB * 0.55), project(Cn, 0, -SLAB * 0.55)], "#694a2f");
   for (const cell of cells) {
-    const base = GROUND[cell.tile.kind];
+    const base = cell.tile.kind === "plot" && cell.color ? mix(GROUND.plot, cell.color, 0.35) : GROUND[cell.tile.kind];
     diamond(ctx, cell.c * T, cell.r * T, T);
-    ctx.fillStyle = shade(base, (hash(cell.r, cell.c) % 7) / 100 - 0.03);
+    ctx.fillStyle = shade(base, (hash(cell.r, cell.c) % 7) / 100 - 0.03 - (cell.dark ?? 0) * 0.12);
     ctx.fill();
     ctx.strokeStyle = "rgba(40,30,20,0.18)";
     ctx.lineWidth = 0.6;
@@ -120,13 +131,29 @@ function drawMap(ctx: Ctx, cells: MapCell[], rows: number, cols: number, selecte
       ctx.fillRect(sx, sy, 1.4, 0.8);
     }
   }
-  // What stands on each tile, back to front.
+  // Each tile's colour, as a band round its edge (dimmed when another group is picked out).
+  for (const cell of cells) {
+    if (!cell.color) continue;
+    diamond(ctx, cell.c * T + 0.1, cell.r * T + 0.1, T - 0.2);
+    ctx.strokeStyle = cell.color;
+    ctx.globalAlpha = focus && cell.group !== focus ? 0.25 : 0.95;
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  // What stands on each tile, back to front; land not yet yours in the dark.
   const order = [...cells].sort((a, b) => a.r + a.c - (b.r + b.c) || a.c - b.c);
   for (const cell of order) {
-    ctx.globalAlpha = cell.locked ? 0.5 : 1;
+    ctx.globalAlpha = cell.locked ? (cell.dark === 1 ? 0.55 : 0.35) : focus && cell.group !== focus ? 0.35 : 1;
     drawModel(ctx, cell.src, cell.c * T, cell.r * T);
+    ctx.globalAlpha = 1;
+    if (cell.locked) {
+      // A veil of dark over land not yet open (darker the further off it is).
+      diamond(ctx, cell.c * T, cell.r * T, T);
+      ctx.fillStyle = cell.dark === 1 ? "rgba(10,20,10,0.32)" : "rgba(5,10,15,0.55)";
+      ctx.fill();
+    }
   }
-  ctx.globalAlpha = 1;
   // Hovered and chosen tiles, outlined on the ground.
   for (const [tile, color, width] of [
     [hover, "rgba(255,255,255,0.55)", 1.5],
@@ -183,7 +210,22 @@ function drawMap(ctx: Ctx, cells: MapCell[], rows: number, cols: number, selecte
  * picture on its tile, the land's earth edge below. Tap (or click) a tile to
  * choose it; screen readers and keyboards get a list of buttons instead.
  */
-export function VillageMap({ cells, rows, cols, selected, onSelect }: { cells: MapCell[]; rows: number; cols: number; selected: MapTile | null; onSelect: (tile: MapTile | null) => void }) {
+export function VillageMap({
+  cells,
+  rows,
+  cols,
+  selected,
+  onSelect,
+  focus = null,
+}: {
+  cells: MapCell[];
+  rows: number;
+  cols: number;
+  selected: MapTile | null;
+  onSelect: (tile: MapTile | null) => void;
+  /** A colour group to pick out (the rest are dimmed). */
+  focus?: string | null;
+}) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [width, setWidth] = useState(0);
@@ -221,8 +263,8 @@ export function VillageMap({ cells, rows, cols, selected, onSelect }: { cells: M
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, el.width, el.height);
     ctx.setTransform(scale, 0, 0, scale, -b.x0 * scale, -b.y0 * scale);
-    drawMap(ctx, cells, rows, cols, selected, hover, scale / dpr);
-  }, [cells, rows, cols, selected, hover, drawW, height, bw, b.x0, b.y0]);
+    drawMap(ctx, cells, rows, cols, selected, hover, scale / dpr, focus);
+  }, [cells, rows, cols, selected, hover, drawW, height, bw, b.x0, b.y0, focus]);
 
   /** The tile under a point on the canvas (the front-most whose picture is there). */
   const tileAt = (clientX: number, clientY: number): MapTile | null => {

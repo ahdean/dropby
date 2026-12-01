@@ -7,6 +7,8 @@ import { GROUND_Y, LAUNCH, MAX_PULL, ROCK_R, SLING, TARGET_POINTS, WORLD_H, WORL
 
 type Matter = typeof MatterNS;
 const STEP = 1000 / 60;
+/** A critter that drops further than this (about two thirds of a floor) is knocked out by the fall. */
+const FALL_MAX = 45;
 type Body = MatterNS.Body;
 
 interface Hud {
@@ -180,7 +182,8 @@ export function SiegeGame({ onDone, onBack, note, busy }: { onDone: (score: numb
       const th = level.theme;
       const ground = M.Bodies.rectangle(WORLD_W / 2, GROUND_Y + 40, WORLD_W * 3, 80, { isStatic: true, friction: 0.9, label: "ground" });
       const blocks = level.blocks.map((b) => Object.assign(M.Bodies.rectangle(b.x, b.y, b.w, b.h, { friction: th.friction, density: th.density, label: "block" }), { w: b.w, h: b.h }));
-      const targets = level.targets.map((t) => M.Bodies.circle(t.x, t.y, t.r, { friction: 0.6, density: 0.0012, label: "target" }));
+      // Each critter remembers how high it started, so a fall can knock it out.
+      const targets = level.targets.map((t) => Object.assign(M.Bodies.circle(t.x, t.y, t.r, { friction: 0.6, density: 0.0012, label: "target" }), { startY: t.y }));
       M.Composite.add(engine.world, [ground, ...blocks, ...targets]);
       const w: World = { M, engine, level, blocks, targets, rock: null, rocks: level.rocks, score, pull: null, launchedAt: 0, stillSince: 0, puffs: [], phase: "aim", message: `${th.name}: knock out the ${th.targets}!`, messageUntil: performance.now() + 2500 };
       // Knocked out by a hard enough bump; blocks break when hit hard (sand crumbles, metal never does).
@@ -192,11 +195,13 @@ export function SiegeGame({ onDone, onBack, note, busy }: { onDone: (score: numb
             [bodyA, bodyB],
             [bodyB, bodyA],
           ] as const) {
-            if (body.label === "target" && speed > 3.2 && w.targets.includes(body)) knockOut(w, body);
-            if (body.label === "block" && other.label !== "ground" && speed > th.breaks && w.blocks.includes(body)) {
+            if (body.label === "target" && speed > 2.6 && w.targets.includes(body)) knockOut(w, body);
+            // Blocks break when hit hard, or when they come crashing down onto the ground.
+            if (body.label === "block" && speed > (other.label === "ground" ? th.breaks * 1.15 : th.breaks) && w.blocks.includes(body)) {
               M.Composite.remove(engine.world, body);
               w.blocks = w.blocks.filter((b) => b !== body);
               w.puffs.push({ x: body.position.x, y: body.position.y, t: performance.now(), text: "" });
+              wakeAll(w);
             }
           }
         }
@@ -204,9 +209,14 @@ export function SiegeGame({ onDone, onBack, note, busy }: { onDone: (score: numb
       world.current = w;
       sync(w);
     };
+    /** Something's gone: wake everything, so what it held up falls (sleeping bodies don't notice on their own). */
+    const wakeAll = (w: World) => {
+      for (const b of [...w.blocks, ...w.targets]) w.M.Sleeping.set(b, false);
+    };
     const knockOut = (w: World, body: Body) => {
       w.M.Composite.remove(w.engine.world, body);
       w.targets = w.targets.filter((t) => t !== body);
+      wakeAll(w);
       w.score += TARGET_POINTS;
       w.puffs.push({ x: body.position.x, y: body.position.y, t: performance.now(), text: `+${TARGET_POINTS}` });
     };
@@ -228,6 +238,8 @@ export function SiegeGame({ onDone, onBack, note, busy }: { onDone: (score: numb
         w.M.Engine.update(w.engine, STEP);
         acc -= STEP;
       }
+      // Critters that fall (a floor or more) are knocked out by the drop.
+      for (const t of [...w.targets]) if (t.position.y - (t as Body & { startY: number }).startY > FALL_MAX) knockOut(w, t);
       // Critters pushed out of the world are knocked out too.
       for (const t of [...w.targets]) if (t.position.x < -40 || t.position.x > WORLD_W + 40) knockOut(w, t);
       // A flying rock: when everything has settled (or it's gone), the turn is over.
