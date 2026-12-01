@@ -9,9 +9,63 @@
  * The questions are in wisdom-decks.ts. Adding a deck: add its cards there
  * and its place in the tree here.
  */
-import { ANATOMY, GK1, GK2, GK3, MATHS, MOLBIO, PHYSICS, SCIENCE, STATS, type RawCard } from "./wisdom-decks";
+import {
+  ALGEBRA,
+  ANATOMY,
+  BIOCHEM,
+  CALCULUS,
+  CELLS,
+  CHEMISTRY,
+  ELECTRO,
+  GENETICS,
+  GEOGRAPHY,
+  GEOMETRY,
+  GK1,
+  GK2,
+  GK3,
+  HISTORY,
+  INFERENCE,
+  MATHS,
+  MODERN,
+  MOLBIO,
+  NEURO,
+  ORGANIC,
+  PHYSICS,
+  PHYSIOLOGY,
+  PROBABILITY,
+  SCIENCE,
+  SPACE,
+  STATS,
+  type RawCard,
+} from "./wisdom-decks";
 
-export type DeckId = "gk1" | "gk2" | "gk3" | "maths" | "science" | "stats" | "physics" | "molbio" | "anatomy";
+export type DeckId =
+  | "gk1"
+  | "gk2"
+  | "gk3"
+  | "maths"
+  | "science"
+  | "stats"
+  | "physics"
+  | "molbio"
+  | "anatomy"
+  | "geography"
+  | "history"
+  | "algebra"
+  | "geometry"
+  | "chemistry"
+  | "space"
+  | "calculus"
+  | "probability"
+  | "organic"
+  | "electro"
+  | "genetics"
+  | "cells"
+  | "physiology"
+  | "inference"
+  | "modern"
+  | "biochem"
+  | "neuro";
 
 export interface Card {
   id: string;
@@ -52,6 +106,23 @@ export const DECKS: readonly Deck[] = [
   { id: "physics", name: "Physics", emoji: "⚛️", blurb: "Forces, energy, waves and light.", tier: 4, needs: ["maths", "science"], worth: 3, cards: cards("physics", PHYSICS) },
   { id: "molbio", name: "Molecular Biology", emoji: "🧬", blurb: "DNA, RNA, proteins and how cells read their genes.", tier: 4, needs: ["science"], worth: 3, cards: cards("molbio", MOLBIO) },
   { id: "anatomy", name: "Anatomy", emoji: "🫀", blurb: "Bones, muscles, organs and how the body fits together.", tier: 4, needs: ["science"], worth: 3, cards: cards("anatomy", ANATOMY) },
+  { id: "geography", name: "Geography", emoji: "🗺️", blurb: "Rivers, mountains, deserts, capitals and the lines on the globe.", tier: 4, needs: ["gk3"], worth: 3, cards: cards("geography", GEOGRAPHY) },
+  { id: "history", name: "World History", emoji: "🏛️", blurb: "From the first writing to the fall of the Berlin Wall.", tier: 4, needs: ["gk3"], worth: 3, cards: cards("history", HISTORY) },
+  { id: "algebra", name: "Algebra", emoji: "🔣", blurb: "Equations, factoring, slopes and functions.", tier: 4, needs: ["maths"], worth: 3, cards: cards("algebra", ALGEBRA) },
+  { id: "geometry", name: "Geometry", emoji: "📐", blurb: "Angles, areas, volumes and Pythagoras.", tier: 4, needs: ["maths"], worth: 3, cards: cards("geometry", GEOMETRY) },
+  { id: "chemistry", name: "Chemistry", emoji: "⚗️", blurb: "Elements, bonds, acids and reactions.", tier: 4, needs: ["science"], worth: 3, cards: cards("chemistry", CHEMISTRY) },
+  { id: "space", name: "Earth & Space", emoji: "🔭", blurb: "Planets, stars, galaxies and the age of everything.", tier: 4, needs: ["science"], worth: 3, cards: cards("space", SPACE) },
+  { id: "calculus", name: "Calculus", emoji: "∫", blurb: "Derivatives, integrals and limits.", tier: 5, needs: ["algebra"], worth: 4, cards: cards("calculus", CALCULUS) },
+  { id: "probability", name: "Probability", emoji: "🎲", blurb: "Dice, cards, counting and Bayes.", tier: 5, needs: ["stats"], worth: 4, cards: cards("probability", PROBABILITY) },
+  { id: "organic", name: "Organic Chemistry", emoji: "🧪", blurb: "Carbon's chains and rings: alcohols, acids, polymers.", tier: 5, needs: ["chemistry"], worth: 4, cards: cards("organic", ORGANIC) },
+  { id: "electro", name: "Electricity & Magnetism", emoji: "⚡", blurb: "Circuits, magnets, motors and induction.", tier: 5, needs: ["physics"], worth: 4, cards: cards("electro", ELECTRO) },
+  { id: "genetics", name: "Genetics", emoji: "🧬", blurb: "Genes, alleles, inheritance and mutation.", tier: 5, needs: ["molbio"], worth: 4, cards: cards("genetics", GENETICS) },
+  { id: "cells", name: "Cell Biology", emoji: "🦠", blurb: "Organelles, membranes and how cells live and die.", tier: 5, needs: ["molbio"], worth: 4, cards: cards("cells", CELLS) },
+  { id: "physiology", name: "Physiology", emoji: "❤️", blurb: "How the body works: blood, hormones, breathing and digestion.", tier: 5, needs: ["anatomy"], worth: 4, cards: cards("physiology", PHYSIOLOGY) },
+  { id: "inference", name: "Statistical Inference", emoji: "📈", blurb: "Confidence intervals, tests, errors and experiments.", tier: 6, needs: ["probability"], worth: 5, cards: cards("inference", INFERENCE) },
+  { id: "modern", name: "Modern Physics", emoji: "⚛️", blurb: "Relativity, quanta and the nucleus.", tier: 6, needs: ["electro"], worth: 5, cards: cards("modern", MODERN) },
+  { id: "biochem", name: "Biochemistry", emoji: "🧫", blurb: "Enzymes, energy and the molecules of life.", tier: 6, needs: ["organic", "cells"], worth: 5, cards: cards("biochem", BIOCHEM) },
+  { id: "neuro", name: "Neuroscience", emoji: "🧠", blurb: "Neurons, synapses and the brain.", tier: 6, needs: ["physiology"], worth: 5, cards: cards("neuro", NEURO) },
 ];
 
 export const isDeckId = (v: unknown): v is DeckId => typeof v === "string" && DECKS.some((d) => d.id === v);

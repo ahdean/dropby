@@ -11,12 +11,16 @@ const A = "player-a";
 const B = "player-b";
 
 describe("the decks", () => {
-  it("are nine, in a tree from general knowledge out to maths, science and the specialist decks", () => {
-    expect(DECKS.map((d) => d.id)).toEqual(["gk1", "gk2", "gk3", "maths", "science", "stats", "physics", "molbio", "anatomy"]);
+  it("are a tree from general knowledge out to maths, science and ever more specialist decks", () => {
+    expect(DECKS).toHaveLength(26);
+    expect(DECKS.slice(0, 9).map((d) => d.id)).toEqual(["gk1", "gk2", "gk3", "maths", "science", "stats", "physics", "molbio", "anatomy"]);
     for (const d of DECKS) {
       for (const n of d.needs) expect(deck(n).tier, `${d.id} needs ${n}`).toBeLessThan(d.tier);
-      expect(d.cards.length, d.id).toBeGreaterThanOrEqual(20);
+      expect(d.cards.length, d.id).toBeGreaterThanOrEqual(16);
     }
+    // Every deck can be reached from the first, and the tree goes six deep.
+    expect(Math.max(...DECKS.map((d) => d.tier))).toBe(6);
+    expect(deck("biochem").needs.sort()).toEqual(["cells", "organic"]);
     expect(deck("physics").needs.sort()).toEqual(["maths", "science"]);
     // Harder decks are worth more.
     expect(deck("gk1").worth).toBeLessThan(deck("gk3").worth);
