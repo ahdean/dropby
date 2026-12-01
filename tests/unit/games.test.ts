@@ -61,53 +61,81 @@ describe("Number Crunch", () => {
   });
 });
 
-import { ENCOUNTERS, FISH, LAKE_LIVES, THINGS, createLake, decide, nextThing, rightChoice, swimOn, type FishId, type ThingId } from "@/lib/adventure/lake";
+import { ENCOUNTERS, HABITATS, WILD_LIVES, createWild, decide, moveOn as carryOn, nextThing, rightChoice, type HabitatId } from "@/lib/adventure/wild";
 
-describe("Lake Life", () => {
-  it("knows who eats whom", () => {
-    expect(rightChoice("minnow", "plankton")).toBe("eat");
-    expect(rightChoice("minnow", "pike")).toBe("flee");
-    expect(rightChoice("minnow", "dragonfly")).toBe("flee"); // dragonfly nymphs eat tiny fish
-    expect(rightChoice("bass", "dragonfly")).toBe("eat");
-    expect(rightChoice("pike", "bass")).toBe("eat");
-    expect(rightChoice("pike", "heron")).toBe("ignore"); // too big for a heron
-    expect(rightChoice("pike", "osprey")).toBe("flee");
-    for (const f of Object.keys(FISH) as FishId[]) {
-      expect(rightChoice(f, "hook")).toBe("ignore");
-      expect(rightChoice(f, f as ThingId)).toBe("ignore");
-      // Every fish has food and hunters.
-      const ids = Object.keys(THINGS) as ThingId[];
-      expect(ids.filter((t) => rightChoice(f, t) === "eat").length, f).toBeGreaterThanOrEqual(4);
-      expect(ids.filter((t) => rightChoice(f, t) === "flee").length, f).toBeGreaterThanOrEqual(2);
+describe("Wild Life", () => {
+  const habitats = Object.keys(HABITATS) as HabitatId[];
+
+  it("has six habitats, each with four animals that have food and dangers", () => {
+    expect(habitats).toEqual(["lake", "jungle", "mountains", "plains", "ice", "desert"]);
+    for (const h of habitats) {
+      const hab = HABITATS[h];
+      expect(hab.animals, h).toHaveLength(4);
+      const ids = Object.keys(hab.things);
+      expect(ids.length, h).toBeGreaterThanOrEqual(17);
+      for (const a of hab.animals) {
+        expect(ids.filter((t) => t !== a.id && rightChoice(h, a.id, t) === "eat").length, `${h} ${a.id} food`).toBeGreaterThanOrEqual(4);
+        expect(ids.filter((t) => t !== a.id && rightChoice(h, a.id, t) === "flee").length, `${h} ${a.id} dangers`).toBeGreaterThanOrEqual(1);
+      }
+      // Everything named in a food chain is one of the habitat's animals.
+      for (const [id, th] of Object.entries(hab.things)) {
+        for (const a of [...th.food, ...(th.hunts === "all" ? [] : th.hunts)]) expect(hab.animals.some((x) => x.id === a), `${h}: ${id} → ${a}`).toBe(true);
+        expect(th.fact.length, `${h}: ${id}`).toBeGreaterThan(30);
+      }
     }
   });
 
-  it("feeds you for eating food, costs a life for meeting a hunter or biting a hook, and ends after twenty", () => {
+  it("follows real food chains", () => {
+    expect(rightChoice("lake", "minnow", "dragonfly")).toBe("flee"); // dragonfly nymphs eat tiny fish
+    expect(rightChoice("lake", "pike", "heron")).toBe("ignore"); // too big for a heron
+    expect(rightChoice("jungle", "capuchin", "dartfrog")).toBe("ignore"); // poisonous
+    expect(rightChoice("jungle", "dartfrog", "firesnake")).toBe("flee"); // resistant to the poison
+    expect(rightChoice("jungle", "jaguar", "caiman")).toBe("eat");
+    expect(rightChoice("mountains", "cougar", "wolves")).toBe("flee");
+    expect(rightChoice("mountains", "goat", "lichen")).toBe("eat");
+    expect(rightChoice("plains", "meerkat", "scorpion")).toBe("eat");
+    expect(rightChoice("plains", "cheetah", "zebra")).toBe("ignore"); // too big
+    expect(rightChoice("plains", "cheetah", "lion")).toBe("flee");
+    expect(rightChoice("ice", "fox", "leftovers")).toBe("eat"); // foxes follow polar bears
+    expect(rightChoice("ice", "seal", "orca")).toBe("flee");
+    expect(rightChoice("desert", "roadrunner", "rattlesnake")).toBe("eat");
+    expect(rightChoice("desert", "kangaroorat", "rattlesnake")).toBe("flee");
+    for (const h of habitats) for (const a of HABITATS[h].animals) for (const fire of ["fire", "flood", "rockslide"]) if (HABITATS[h].things[fire]) expect(rightChoice(h, a.id, fire)).toBe("flee");
+  });
+
+  it("feeds you for eating food, costs a life for meeting a hunter or eating poison, and ends after twenty", () => {
     const random = randomFrom(8);
-    let lake = { ...createLake("bluegill", random), thing: "snail" as ThingId };
-    lake = decide(lake, "eat");
-    expect(lake.last).toMatchObject({ right: true, lost: false });
-    expect(lake.energy).toBe(9); // 6, −1 for the time, +4 for the snail
-    expect(lake.score).toBe(1);
-    expect(decide(lake, "flee")).toBe(lake); // one choice per encounter
-    lake = { ...swimOn(lake, random), thing: "bass" };
-    lake = decide(lake, "ignore");
-    expect(lake.lives).toBe(LAKE_LIVES - 1);
-    expect(lake.last?.text).toMatch(/^A bass caught you!/);
-    lake = { ...swimOn(lake, random), thing: "hook" };
-    lake = decide(lake, "eat");
-    expect(lake.last?.text).toMatch(/^Caught on a hook!/);
-    expect(lake.lives).toBe(1);
+    let w = { ...createWild("lake", "bluegill", random), thing: "snail" };
+    w = decide(w, "eat");
+    expect(w.last).toMatchObject({ right: true, lost: false });
+    expect(w.energy).toBe(9); // 6, −1 for the time, +4 for the snail
+    expect(w.score).toBe(1);
+    expect(decide(w, "flee")).toBe(w); // one choice per encounter
+    w = { ...carryOn(w, random), thing: "bass" };
+    w = decide(w, "ignore");
+    expect(w.lives).toBe(WILD_LIVES - 1);
+    expect(w.last?.text).toMatch(/^A bass caught you!/);
+    let j = { ...createWild("jungle", "capuchin", random), thing: "dartfrog" };
+    j = decide(j, "eat");
+    expect(j.last?.text).toMatch(/^Poisoned!/);
+    expect(j.lives).toBe(WILD_LIVES - 1);
+    let d = { ...createWild("desert", "tortoise", random), thing: "flood" };
+    d = decide(d, "flee");
+    expect(d.last?.text).toMatch(/^Out of the way!/);
     // Twenty encounters survived: a bonus.
-    let safe = createLake("pike", random);
-    for (let i = 0; i < ENCOUNTERS; i++) {
-      safe = decide({ ...safe, energy: 10 }, rightChoice("pike", safe.thing));
-      safe = swimOn(safe, random);
+    for (const h of habitats) {
+      const animal = HABITATS[h].animals[3].id;
+      let safe = createWild(h, animal, random);
+      for (let i = 0; i < ENCOUNTERS; i++) {
+        expect(safe.thing).not.toBe(animal); // nobody meets itself
+        safe = decide({ ...safe, energy: 10 }, rightChoice(h, animal, safe.thing));
+        safe = carryOn(safe, random);
+      }
+      expect(safe.over && safe.survived, h).toBe(true);
+      expect(safe.score).toBeGreaterThanOrEqual(ENCOUNTERS + 5);
     }
-    expect(safe.over && safe.survived).toBe(true);
-    expect(safe.score).toBeGreaterThanOrEqual(ENCOUNTERS + 5);
     // Encounters mix food, danger and the rest.
-    const seen = new Set(Array.from({ length: 200 }, () => rightChoice("minnow", nextThing("minnow", random))));
+    const seen = new Set(Array.from({ length: 200 }, () => rightChoice("plains", "meerkat", nextThing("plains", "meerkat", random))));
     expect([...seen].sort()).toEqual(["eat", "flee", "ignore"]);
   });
 });

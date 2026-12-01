@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Po
 import { DefenseGame } from "./DefenseGame";
 import { WisdomCards } from "./WisdomCards";
 import { CrunchGame } from "./CrunchGame";
-import { LakeGame } from "./LakeGame";
+import { WildGame } from "./WildGame";
 import { TrailGame } from "./TrailGame";
 import { SiegeGame } from "./SiegeGame";
 import { AntGame } from "./AntGame";
@@ -69,7 +69,7 @@ export function Training({
   if (game === "nback") return <NBackGame level={player.nback} onDone={(score, next) => void finish("nback", score, { level: next })} onBack={back} note={note} busy={busy} />;
   if (game === "td") return <DefenseGame onDone={(score) => void finish("td", score)} onBack={back} note={note} busy={busy} />;
   if (game === "crunch") return <CrunchGame hero={player.hero} onDone={(score) => void finish("crunch", score)} onBack={back} note={note} busy={busy} />;
-  if (game === "lake") return <LakeGame onDone={(score) => void finish("lake", score)} onBack={back} note={note} busy={busy} />;
+  if (game === "lake") return <WildGame onDone={(score) => void finish("lake", score)} onBack={back} note={note} busy={busy} />;
   if (game === "trail") return <TrailGame onDone={(score) => void finish("trail", score)} onBack={back} note={note} busy={busy} />;
   if (game === "siege") return <SiegeGame onDone={(score) => void finish("siege", score)} onBack={back} note={note} busy={busy} />;
   if (game === "ants") return <AntGame onDone={(score) => void finish("ants", score)} onBack={back} note={note} busy={busy} />;
