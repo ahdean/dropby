@@ -374,9 +374,10 @@ describe("playing: the rules for every move", () => {
     // A: +1 Honesty for telling, +1 Compassion and +1 Honesty from the outcome; B: +1 Compassion for asking, and the outcome's.
     expect(s.players[A].attributes.honesty - before[A].attributes.honesty).toBe(2);
     expect(s.players[B].attributes.compassion - before[B].attributes.compassion).toBe(2);
-    // XP: 7 scenes × 10, then 40 for Breakfast: level 2, 10 over. B: 3 × 10 + 40.
-    expect(s.players[A]).toMatchObject({ level: 2, xp: 10 });
-    expect(s.players[B].xp).toBe(70);
+    // XP: 7 scenes × 10, a quarter of B's 3 scenes (3 each), then 40 for Breakfast: level 2, 19 over.
+    // B: 3 × 10, a quarter of A's 7 (3 each), then 40.
+    expect(s.players[A]).toMatchObject({ level: 2, xp: 19 });
+    expect(s.players[B].xp).toBe(30 + 21 + 40);
   });
 
   it("sets each hero on a road by forgiving Rook or not, and remembers what happened to Rook", () => {
@@ -428,11 +429,18 @@ describe("playing: the rules for every move", () => {
   it("trains attributes, adds XP and coins, and keeps the best score", () => {
     let s = ready();
     const coins = s.coins;
-    s = play(s, A, { type: "training", game: "snake", score: 20 });
+    const timber = s.village.resources.timber;
+    const partnerXp = s.players[B].xp;
+    const r = applyAction(s, A, B, { type: "training", game: "snake", score: 20 }, Date.now());
+    s = r.state;
     expect(s.players[A].attributes.fast).toBe(8); // 7 + 120 training → one point
     expect(s.players[A].best.snake).toBe(20);
     expect(s.players[A].xp).toBe(50);
     expect(s.coins).toBe(coins + 6);
+    // The partner gets a quarter of the XP, and the village half a timber a point.
+    expect(s.players[B].xp).toBe(partnerXp + 13);
+    expect(s.village.resources.timber).toBe(timber + 10);
+    expect(r.summary).toMatch(/\{partner\} gets 13 XP too\. The village gets 🪵 10\.$/);
     s = play(s, A, { type: "training", game: "snake", score: 4 });
     expect(s.players[A].best.snake).toBe(20);
     s = play(s, A, { type: "training", game: "nback", score: 24, level: 3 });
@@ -450,9 +458,11 @@ describe("playing: the rules for every move", () => {
     expect(s.players[A].attributes.ambition).toBe(4); // +1 for winning
     expect(s.players[A].attributes.noble).toBe(nobleBefore - 1);
     expect(s.players[B].training.resilient).toBe(50);
-    expect(s.players[B].xp).toBe(15);
+    // 15 for being helped, and a quarter of A's 110.
+    expect(s.players[B].xp).toBe(15 + 28);
     expect(s.players[A].best.arena).toBe(10);
     expect(r.summary).toMatch(/caught 10 critters in the arena, finishing 1st/);
+    expect(r.summary).toMatch(/\{partner\} gets 28 XP too\. The village gets 🧶 5 · 🍯 3\.$/);
   });
 
   it("builds in the village with shared coins, each building once, changing both heroes", () => {

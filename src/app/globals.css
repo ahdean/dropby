@@ -2127,6 +2127,8 @@ dialog::backdrop {
 @keyframes visitor-in { from { transform: translate(40px, 120%); opacity: 0; } to { transform: none; opacity: 1; } }
 .visitor-bob { animation: visitor-bob 1.6s steps(2) infinite; }
 @keyframes visitor-bob { 50% { transform: translateY(-3px); } }
+.visitor-say { animation: visitor-say 0.3s ease-out both; }
+@keyframes visitor-say { from { opacity: 0; transform: translateY(4px); } }
 @media (prefers-reduced-motion: reduce) {
-  .visitor-in, .visitor-bob { animation: none; }
+  .visitor-in, .visitor-bob, .visitor-say { animation: none; }
 }

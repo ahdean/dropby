@@ -13,11 +13,13 @@ import { gainXp, train } from "./progression";
 import { isSkillId, skill, whyNot, type SkillId, type SkillRanks } from "./skills";
 import { ORDER, START, choiceOpen, choicesFor, isRoadId, outcomeFor, outcomeText, playsIn, scene, type RoadId, type Role, type StoryScene } from "./story";
 import { together } from "./bond";
-import { PLOTS, RENAMED_BUILDINGS, building, coinBoost, isBuildingId, scaledCost, trainingBoost, xpBoost, type BuildingId, type Cost } from "./town";
+import { game as trainingGame, gameResources, isGameId, type GameId } from "./games";
+import { PLOTS, RENAMED_BUILDINGS, building, coinBoost, isBuildingId, scaledCost, trainingBoost, xpBoost, type BuildingId, type Cost, type Resource } from "./town";
 import {
   FIELDS,
   FIELD_MAX_LEVEL,
   FIELD_PLOTS,
+  capacity,
   describeCost,
   fieldCost,
   homeBoost,
@@ -75,7 +77,7 @@ export interface PlayerState {
   attributes: Attributes;
   /** Training progress toward the next point of each attribute (0–99). */
   training: Partial<Record<AttributeId, number>>;
-  best: { snake?: number; nback?: number; td?: number; arena?: number };
+  best: Partial<Record<GameId | "arena", number>>;
   /** The road the story has set this hero on (a playstyle), once it has. */
   road: RoadId | null;
   /** The level of Dual N-Back to play next (how many steps back). */
@@ -121,7 +123,7 @@ export type Action =
   | { type: "choose-hero"; hero: HeroId }
   | { type: "learn-skill"; skill: SkillId }
   | { type: "story-answer"; scene: string; choice: string }
-  | { type: "training"; game: "snake" | "nback" | "td"; score: number; /** Dual N-Back: the level to play next time. */ level?: number }
+  | { type: "training"; game: GameId; score: number; /** Dual N-Back: the level to play next time. */ level?: number }
   | { type: "arena"; captures: number; place: number; stunnedPartner: number; helpedPartner: number }
   | { type: "build"; building: BuildingId; plot: number }
   /** Make a field on an empty field plot (with `kind`), or raise one a level. */
@@ -304,6 +306,34 @@ function withXp(p: PlayerState, amount: number, s: AdventureState): { player: Pl
   return { player: next, note: levelsGained > 0 ? ` and reached level ${next.level}` : "" };
 }
 
+/** What a hero earns, a share of it goes to their partner too. */
+export const PARTNER_SHARE = 0.25;
+
+/** Give the partner their share of XP a hero just earned (if they have a hero). Returns the words for the log. */
+function partnerShare(s: AdventureState, partner: string, xp: number): string {
+  const p = s.players[partner];
+  const share = Math.round(xp * PARTNER_SHARE);
+  if (!p?.hero || share <= 0) return "";
+  s.players[partner] = withXp(p, share, s).player;
+  return ` {partner} gets ${share} XP too.`;
+}
+
+/** Add resources to the village, as much as the storehouse holds. Returns the words for the log. */
+function bring(s: AdventureState, got: Partial<Record<Resource, number>>): string {
+  const cap = capacity(s.village, s.town);
+  const words: string[] = [];
+  const resources = { ...s.village.resources };
+  for (const r of RESOURCES) {
+    const add = Math.min(got[r.id] ?? 0, Math.max(0, cap - resources[r.id]));
+    if (add > 0) {
+      resources[r.id] += add;
+      words.push(`${r.emoji} ${add}`);
+    }
+  }
+  s.village = { ...s.village, resources };
+  return words.length ? ` The village gets ${words.join(" · ")}.` : "";
+}
+
 function trainWithTown(p: PlayerState, points: Partial<Record<AttributeId, number>>, s: AdventureState) {
   const boosted = Object.fromEntries(Object.entries(points).map(([id, v]) => [id, (v ?? 0) * trainingMultiplier(s, id as AttributeId)]));
   return train(p, boosted);
@@ -372,6 +402,7 @@ export function applyAction(
         const changed: PlayerState = { ...self, attributes: changeAttributes(self.attributes, choice.effects), road: choice.road ?? self.road };
         const gained = withXp(changed, current.xp ?? 10, s);
         s.players[me] = gained.player;
+        partnerShare(s, partner, current.xp ?? 10);
         s.story.at = { ...s.story.at, [me]: choice.next !== undefined ? choice.next : (current.next ?? null) };
         s.story.history = [...s.story.history, { scene: current.id, players: [me], answers: { [me]: choice.id }, outcome: choice.result ?? "" }];
         return { state: s, summary: `{me} chose "${choice.label}" in "${current.title}"${gained.note}.` };
@@ -418,22 +449,21 @@ export function applyAction(
 
     case "training": {
       if (!self.hero) throw new RuleError("Choose your hero first.");
+      if (!isGameId(action.game)) throw new RuleError("No such game.");
+      const g = trainingGame(action.game);
       const score = Math.max(0, Math.min(500, Math.floor(action.score)));
-      const points: Partial<Record<AttributeId, number>> =
-        action.game === "snake"
-          ? { fast: score * 6, hardWorking: score * 3 }
-          : action.game === "td"
-            ? { inventive: score * 6, resilient: score * 4 }
-            : { clever: score * 6, inventive: score * 3 };
+      const points = Object.fromEntries(Object.entries(g.trains).map(([id, per]) => [id, (per ?? 0) * score])) as Partial<Record<AttributeId, number>>;
       const trained = trainWithTown(self, points, s);
-      const xp = withXp(trained.hero, 10 + score * 2, s);
+      const earned = 10 + score * 2;
+      const xp = withXp(trained.hero, earned, s);
       const best = Math.max(self.best[action.game] ?? 0, score);
       const nback = action.game === "nback" && typeof action.level === "number" ? Math.max(1, Math.min(9, Math.floor(action.level))) : self.nback;
       s.players[me] = { ...xp.player, best: { ...self.best, [action.game]: best }, nback };
       s.coins += Math.round(Math.floor(score / 3) * coinMultiplier(s));
+      const shared = partnerShare(s, partner, earned);
+      const village = bring(s, gameResources(action.game, score));
       const raised = trained.raised.length ? `: ${describeChange(Object.fromEntries(trained.raised.map((id) => [id, 1])) as AttributeChange)}` : "";
-      const game = action.game === "snake" ? "Snake" : action.game === "td" ? "Tower Defense" : "Dual N-Back";
-      return { state: s, summary: `{me} trained at ${game} (score ${score})${xp.note}${raised}.` };
+      return { state: s, summary: `{me} trained at ${g.name} (score ${score})${xp.note}${raised}.${shared}${village}` };
     }
 
     case "arena": {
@@ -441,7 +471,8 @@ export function applyAction(
       const captures = Math.max(0, Math.min(200, Math.floor(action.captures)));
       const place = Math.max(1, Math.min(20, Math.floor(action.place)));
       const won = place === 1;
-      const gained = withXp(self, 20 + captures * 5 + (won ? 40 : place <= 3 ? 20 : 0), s);
+      const earned = 20 + captures * 5 + (won ? 40 : place <= 3 ? 20 : 0);
+      const gained = withXp(self, earned, s);
       let mine: PlayerState = { ...gained.player, best: { ...self.best, arena: Math.max(self.best.arena ?? 0, captures) } };
       let theirs = other;
       const notes: string[] = [];
@@ -466,8 +497,10 @@ export function applyAction(
       s.players[me] = mine;
       s.players[partner] = theirs;
       s.coins += Math.round(captures * 2 * coinMultiplier(s));
+      const shared = partnerShare(s, partner, earned);
+      const village = bring(s, { wool: Math.floor(captures / 2), honey: Math.floor(captures / 3) });
       const extra = notes.length ? ` (${notes.join("; ")})` : "";
-      return { state: s, summary: `{me}'s ${name(self.hero)} caught ${captures} critter${captures === 1 ? "" : "s"} in the arena, finishing ${ordinal(place)}${gained.note}${extra}.` };
+      return { state: s, summary: `{me}'s ${name(self.hero)} caught ${captures} critter${captures === 1 ? "" : "s"} in the arena, finishing ${ordinal(place)}${gained.note}${extra}.${shared}${village}` };
     }
 
     case "build": {
@@ -651,6 +684,7 @@ export function applyAction(
       if (wait > 0) throw new RuleError(`Have a rest first: the ${thing} is yours again in ${formatWait(wait)}.`);
       const trained = trainWithTown(self, { [def.workout.attribute]: def.workout.points }, s);
       const gained = withXp(trained.hero, 5, s);
+      partnerShare(s, partner, 5);
       const workouts = Object.fromEntries(Object.entries(self.workouts ?? {}).filter(([, t]) => now - t < WORKOUT_HOURS * 3_600_000));
       workouts[workoutKey(action.plot, placed.uid)] = now;
       s.players[me] = { ...gained.player, workouts };
