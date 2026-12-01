@@ -14,11 +14,12 @@ import { isSkillId, skill, whyNot, type SkillId, type SkillRanks } from "./skill
 import { ORDER, START, choiceOpen, choicesFor, isRoadId, outcomeFor, outcomeText, playsIn, scene, type RoadId, type Role, type StoryScene } from "./story";
 import { together } from "./bond";
 import { game as trainingGame, gameResources, isGameId, type GameId } from "./games";
-import { PLOTS, RENAMED_BUILDINGS, building, coinBoost, isBuildingId, scaledCost, trainingBoost, xpBoost, type BuildingId, type Cost, type Resource } from "./town";
+import { PLOTS, RENAMED_BUILDINGS, building, coinBoost, isBuildingId, maxCount, scaledCost, trainingBoost, xpBoost, type BuildingId, type Cost, type Resource } from "./town";
 import {
   FIELDS,
   FIELD_MAX_LEVEL,
-  FIELD_PLOTS,
+  MAX_STAGE,
+  STAGES,
   capacity,
   describeCost,
   fieldCost,
@@ -32,6 +33,7 @@ import {
   wake,
   RESOURCES,
   shortfall,
+  whyNotExpand,
   type FieldKind,
   type Village,
 } from "./village";
@@ -132,6 +134,8 @@ export type Action =
   | { type: "harvest" }
   /** Raise a building a level (the warehouse). */
   | { type: "upgrade"; building: BuildingId }
+  /** Grow the village: more land, with new plots and fields, and new buildings to build. */
+  | { type: "expand" }
   /**
    * On one level of the lot of the building on `plot`: lay floor on tiles
    * (`style`: the two-character floor), take floor away, build or repaint
@@ -506,9 +510,12 @@ export function applyAction(
     case "build": {
       if (!isBuildingId(action.building)) throw new RuleError("No such building.");
       const b = building(action.building);
+      const stage = s.village.stage;
+      if ((b.stage ?? 0) > stage) throw new RuleError(`A ${b.name} needs a bigger place: grow into a ${STAGES[b.stage!].name.toLowerCase()} first.`);
       const count = s.town.filter((t) => t === b.id).length;
-      if (count >= (b.max ?? 1)) throw new RuleError(b.max ? `The village has room for ${b.max} ${b.name.toLowerCase()}s.` : `The village already has a ${b.name}.`);
-      if (!Number.isInteger(action.plot) || action.plot < 0 || action.plot >= PLOTS || s.town[action.plot] !== null) throw new RuleError("That plot isn't free.");
+      const most = maxCount(b, stage);
+      if (count >= most) throw new RuleError(most > 1 ? `The ${STAGES[stage].name.toLowerCase()} has room for ${most} ${b.name.toLowerCase()}s.` : `The ${STAGES[stage].name.toLowerCase()} already has a ${b.name}.`);
+      if (!Number.isInteger(action.plot) || action.plot < 0 || action.plot >= STAGES[stage].plots || s.town[action.plot] !== null) throw new RuleError("That plot isn't free.");
       buy(s, b.cost, `a ${b.name}`);
       s.town[action.plot] = b.id;
       if (b.maxLevel) s.village.levels = { ...s.village.levels, [b.id]: 1 };
@@ -534,8 +541,22 @@ export function applyAction(
       return { state: s, summary: `{me} raised the ${b.name} to level ${level + 1}.` };
     }
 
+    case "expand": {
+      const why = whyNotExpand(s.village, s.town);
+      if (why) throw new RuleError(why);
+      const from = STAGES[s.village.stage];
+      const to = STAGES[s.village.stage + 1];
+      buy(s, to.cost, `growing into a ${to.name.toLowerCase()}`);
+      s.village = { ...s.village, stage: s.village.stage + 1 };
+      const more = s.village.stage < MAX_STAGE ? "" : " It's as big as it gets now.";
+      return {
+        state: s,
+        summary: `{me} grew the ${from.name.toLowerCase()} into a ${to.name.toLowerCase()}: ${to.plots - from.plots} new plots and ${to.fields - from.fields} new fields, and new buildings to build.${more}`,
+      };
+    }
+
     case "field": {
-      if (!Number.isInteger(action.plot) || action.plot < 0 || action.plot >= FIELD_PLOTS) throw new RuleError("No such field.");
+      if (!Number.isInteger(action.plot) || action.plot < 0 || action.plot >= STAGES[s.village.stage].fields) throw new RuleError("No such field.");
       const field = s.village.fields[action.plot];
       if (!field) {
         if (!isFieldKind(action.kind)) throw new RuleError("Choose what to make here.");

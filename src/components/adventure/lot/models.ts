@@ -308,6 +308,21 @@ export const MODELS: Record<string, string> = {
   bell: join("b 0.8 3.4 0 0.8 1.2 13 W", "b 6.4 3.4 0 0.8 1.2 13 W", "b 0.6 3.2 13 6.8 1.6 1 #8a3a2a", "c 4 4 11 0.15 1.4 k", "c 4 4 7 2.2 3.4 #c9a24a", "s 4 4 10.4 1.6 #c9a24a", "s 4 4 7 0.5 #8a6a2a"),
   stall: join("b 0.5 3 0 15 4.5 6 w", "f 0.5 7.51 0 15 6 #8a5a2b", "f 1 7.52 2 14 0.6 #6a4428", legs4(0.5, 0.5, 15.5, 4, 14, "W"), awning, "s 3 4.5 6.9 1 r", "s 5.2 5.2 6.9 1 y", "s 7.4 4.6 6.9 1 H", "b 10 4 6 4 2.6 1.2 #e8d49a", "s 11 5 7.6 0.7 #e8823a", "s 12.6 4.8 7.6 0.7 #e8823a"),
   scales: join("b 2.4 2.4 0 3.2 3.2 1 #c9a24a", "c 4 4 1 0.3 8 #c9a24a", "b 0.6 3.8 9 6.8 0.4 0.4 #c9a24a", "l 1.2 4 9 1.2 4 6 #c9a24a 0.2", "l 6.8 4 9 6.8 4 6 #c9a24a 0.2", "e 1.2 4 6 1.4 1.4 #c9a24a", "e 6.8 4 6 1.4 1.4 #c9a24a", "s 6.8 4 6.6 0.6 r"),
+  breadOven: join("b 1 1 0 14 6.5 5 #b5563f", "s 8 4.2 7 5.6 #c06a3a", "fe 5.6 7.51 1.2 4.8 4.6 k", "fe 6.2 7.52 1.6 3.6 3.2 #f0a050", "* 8 7 3 8", "c 3 3 9 0.9 4 #8a4a3a", "b 11 2 5 3 4 0.6 W", "e 12.5 4 5.62 1.2 0.6 #d89a4a"),
+  schoolDesks: join(legs4(0.5, 1, 7.5, 5, 6, "W", 0.6), "b 0.3 0.8 6 7.4 4.4 0.6 #c89a62", legs4(8.5, 1, 15.5, 5, 6, "W", 0.6), "b 8.3 0.8 6 7.4 4.4 0.6 #c89a62", "b 2 1.6 6.6 3 2.2 0.4 i", "b 10 1.6 6.6 2 2.6 1.2 r", "b 2.5 5.4 0 3 2.2 3.6 W", "b 2.5 7 3.6 3 0.6 4 W", "b 10.5 5.4 0 3 2.2 3.6 W", "b 10.5 7 3.6 3 0.6 4 W"),
+  hayRack: join("b 0.5 1 0 15 6 1 W", "b 1 1.6 1 14 5 5 #e8c45a", "s 4 4 6.6 2 #f2d070", "s 9 4.4 6.4 2.2 #f2d070", "s 13 3.6 6.4 1.8 #e8c45a", "l 0.5 7 0 0.5 7 9 W 0.6", "l 15.5 7 0 15.5 7 9 W 0.6", "l 0.5 7 9 15.5 7 9 W 0.6", "l 0.5 7 4 15.5 7 4 W 0.4"),
+  hotTub: join("c 8 8 0 7 4 #8a5a3a", "c 8 8 1 7.1 0.6 #6a4428", "c 8 8 3 7.1 0.6 #6a4428", "e 8 8 4.02 6.2 6.2 #6ad0d8", "e 8 8 4.03 4 4 #9ae6ee", "s 6 7 6 1.4 #ffffff70", "s 9 9 8 1.8 #ffffff55", "s 7.5 8.5 10.5 2 #ffffff38", "b 13 13 0 2.6 2.6 1.6 #b4b0a6"),
+  councilTable: join(legs4(1, 2, 23, 14, 6, "W", 0.9), "b 0.6 1.6 6 22.8 12.8 1 #8a5a2b", "b 2 3 7 20 10 0.05 #2f6a4a", "b 4 5 7.05 3 4 0.2 i", "b 15 7 7.05 3 4 0.2 i", "c 11 8 7.05 0.6 2.6 #c9a24a", "b 3 0 0 3 1.6 9 r", "b 10.5 0 0 3 1.6 9 r", "b 18 0 0 3 1.6 9 r", "b 3 14.4 0 3 1.6 9 r", "b 10.5 14.4 0 3 1.6 9 r", "b 18 14.4 0 3 1.6 9 r"),
+  starGlobe: join("c 4 4 0 2.2 0.8 #c9a24a", "c 4 4 0.8 0.4 6 #c9a24a", "s 4 4 10.4 2 #2a3a6a", "l 1.2 4 10.4 6.8 4 10.4 #c9a24a 0.3", "l 4 1.2 10.4 4 6.8 10.4 #c9a24a 0.3", "l 2 2 8.4 6 6 12.4 #c9a24a 0.3", "s 3.4 3.4 11.2 0.35 y", "s 4.8 4.4 9.6 0.3 y", "* 4 4 10.4 6"),
+  flowerArch: join("l 1 4 0 1 4 12 G 0.8", "l 15 4 0 15 4 12 G 0.8", "q 1,4,12 4,4,15 4,4,15 1,4,12 G", "l 1 4 12 4 4 15 G 0.8", "l 4 4 15 12 4 15 G 0.8", "l 12 4 15 15 4 12 G 0.8", "s 1 4 6 1 p", "s 1 4 10 1 y", "s 15 4 8 1 p", "s 15 4 4 1 #e06a6a", "s 5 4 15 1.1 #e06a6a", "s 8 4 15.4 1 y", "s 11 4 15 1.1 p", "s 2.5 4 13.6 0.9 i", "s 13.5 4 13.6 0.9 i"),
+  coinJar: join("c 4 4 0 2.4 0.6 W", "c 4 4 0.6 2.2 6 #bfe6ffa0", "c 4 4 0.6 2 3.6 #f2c94c", "s 3.4 3.6 4.6 0.7 #f2c94c", "s 4.8 4.4 4.4 0.7 #f2c94c", "c 4 4 6.6 1.6 1 W"),
+  memorial: join("b 0.8 2 0 6.4 4 1 #86827a", "b 1.6 2.6 1 4.8 2.8 8 #b4b0a6", "s 4 4 9 2.4 #b4b0a6", "f 2.4 5.41 4 3.2 2.4 #c9a24a", "f 2.8 5.42 4.6 2.4 0.3 W", "f 2.8 5.42 5.4 2.4 0.3 W", "s 1 6.8 0.6 0.7 p", "s 7 6.8 0.6 0.7 y"),
+  throne: join("b 1 1 0 14 14 1.6 #c9a24a", "b 3 3 1.6 10 10 6 #8a2a2a", "b 3 2 1.6 10 2.4 20 #8a2a2a", "b 3.6 4.4 7.6 8.8 8 0.8 #c9453b", "b 2 4 7.6 2 9 5 #8a2a2a", "b 12 4 7.6 2 9 5 #8a2a2a", "k 4 3.2 21.6 1 3 #c9a24a", "k 8 3.2 21.6 1 4 #c9a24a", "k 12 3.2 21.6 1 3 #c9a24a", "f 5 4.41 12 6 6 #c9a24a", "fe 6.5 4.42 13.5 3 3 #c9453b"),
+  lectern: join("b 2.6 2.6 0 2.8 2.8 1 W", "c 4 4 1 0.6 9 W", "q 0.8,1.6,10 7.2,1.6,10 7.2,6.4,8.4 0.8,6.4,8.4 #8a5a2b", "q 1.6,2.2,10.2 6.4,2.2,10.2 6.4,5.8,8.8 1.6,5.8,8.8 i", "l 4 2.2 10.3 4 5.8 8.9 e 0.2"),
+  shipWheel: join("b 3 3 0 2 2 9 W", "fe 0.4 5.01 4.6 7.2 7.2 #8a5a2b", "fe 1.2 5.02 5.4 5.6 5.6 #c89a62", "fe 2.6 5.03 6.8 2.8 2.8 #8a5a2b", "fe 3.4 5.04 7.6 1.2 1.2 #c9a24a", "l 4 5.05 4.2 4 5.05 12.2 #6a4428 0.5", "l 0 5.05 8.2 8 5.05 8.2 #6a4428 0.5", "l 1.2 5.05 5.4 6.8 5.05 11 #6a4428 0.5", "l 1.2 5.05 11 6.8 5.05 5.4 #6a4428 0.5"),
+  weaponRack: join("b 0.5 2 0 15 3 1 W", "b 1 2.4 0 0.8 0.8 12 W", "b 14.2 2.4 0 0.8 0.8 12 W", "b 1 2.4 10 14 0.8 0.8 W", "b 1 2.4 5 14 0.8 0.6 W", "l 3 3 1 3 3 14 #a3a3ab 0.5", "k 3 3 14 0.6 2 #d0d0d8", "l 5.5 3 1 5.5 3 12 #a3a3ab 0.6", "b 4.8 2.6 3 1.4 0.6 0.4 #c9a24a", "l 8 3 1 8 3 14 #a3a3ab 0.5", "k 8 3 14 0.6 2 #d0d0d8", "fe 10 5.01 2 4.6 5.6 #c9453b", "fe 11 5.02 3.2 2.6 3.2 #c9a24a"),
+  acornBasket: join("c 4 4 0 2.8 3.6 #a8743f", "c 4 4 1.2 2.9 0.4 #6a4428", "c 4 4 2.6 2.9 0.4 #6a4428", "s 3 3.4 4.4 1 #8a5a2b", "s 5 3.6 4.4 1 #8a5a2b", "s 4 5 4.6 1 #a8743f", "s 3.6 4.4 5.6 0.9 #8a5a2b", "s 3 3.4 5.2 0.6 #5a3a1a", "s 5 3.6 5.2 0.6 #5a3a1a", "l 1.2 4 3.6 4 4 7 W 0.4", "l 4 4 7 6.8 4 3.6 W 0.4"),
+  displayCase: join("b 1 1 0 14 6 6 #8a5a2b", "b 1.4 1.4 6 13.2 5.2 0.3 #c9a24a", "s 5 4 8.6 2 #c06a3a", "c 5 4 6.3 0.8 1 #c06a3a", "c 5 4 10.2 1 1.4 #c06a3a", "b 10 3 6.3 3 2 0.6 #f2c94c", "s 11.5 4 7.6 0.9 #8cc6f2", "b 1 1 6.3 14 6 6 #bfe6ff50", "f 1.5 7.01 1.5 13 3 #6a4428"),
 };
 
 /** Things on walls, drawn flat on the wall's face: u across (8 a tile), v down from the wall's top (20 high). */
@@ -347,11 +362,13 @@ export type Prim =
 
 const parsedModels = new Map<string, Prim[]>();
 
-/** A model's shapes (parsed once). */
-export function prims(id: ItemId): Prim[] {
-  const cached = parsedModels.get(id);
+/** A thing's model's shapes (parsed once). */
+export const prims = (id: ItemId): Prim[] => parseModel(MODELS[id] ?? "", id);
+
+/** A model's shapes, from its source (parsed once). */
+export function parseModel(src: string, name = "a model"): Prim[] {
+  const cached = parsedModels.get(src);
   if (cached) return cached;
-  const src = MODELS[id] ?? "";
   const out: Prim[] = src
     .split("|")
     .map((s) => s.trim())
@@ -384,10 +401,10 @@ export function prims(id: ItemId): Prim[] {
         case "*":
           return { k, x: n[0], y: n[1], z: n[2], r: n[3] };
         default:
-          throw new Error(`Unknown shape "${k}" in the model for ${id}`);
+          throw new Error(`Unknown shape "${k}" in ${name}`);
       }
     });
-  parsedModels.set(id, out);
+  parsedModels.set(src, out);
   return out;
 }
 

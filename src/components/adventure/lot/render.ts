@@ -31,7 +31,7 @@ import {
   type WallId,
 } from "@/lib/adventure/home";
 import { CUT_H, TH, TW, WALL_H, fromView, levelZ, project, toView, turnVector, viewSize, type Rot } from "./iso";
-import { INK, WALL_ART, prims, type Prim } from "./models";
+import { INK, WALL_ART, parseModel, prims, type Prim } from "./models";
 
 export type WallsMode = "up" | "cut" | "down";
 
@@ -242,11 +242,30 @@ export function placedShapes(p: Pick<PlacedItem, "item" | "x" | "y" | "r" | "lv"
 
 /** How tall a thing's model is (height units). */
 const heights = new Map<string, number>();
-export function modelHeight(id: PlacedItem["item"]): number {
-  let h = heights.get(id);
+export const modelHeight = (id: PlacedItem["item"]): number => primsHeight(id, prims(id));
+
+/** How tall a model is (height units), from its source. */
+export const modelTop = (src: string): number => primsHeight(src, parseModel(src));
+
+/**
+ * A model from its source, standing with its back corner at a view point
+ * (8 units a view tile), unturned, and drawn in the order it's written:
+ * for pictures that never turn, such as the village map's (village-art.ts),
+ * whose models are written back to front.
+ */
+export function drawModel(ctx: Ctx, src: string, vx: number, vy: number, tint = "#c89a62") {
+  const at = (ux: number, uy: number): V => [vx + ux / 8, vy + uy / 8];
+  for (const prim of parseModel(src)) {
+    const shape = placeShape(prim, at, 0, 0);
+    if (shape) drawShape(ctx, shape, tint);
+  }
+}
+
+function primsHeight(key: string, list: Prim[]): number {
+  let h = heights.get(key);
   if (h === undefined) {
     h = 1;
-    for (const s of prims(id)) {
+    for (const s of list) {
       if (s.k === "b") h = Math.max(h, s.z + s.h);
       else if (s.k === "c" || s.k === "k") h = Math.max(h, s.z + s.h);
       else if (s.k === "s") h = Math.max(h, s.z + s.r);
@@ -254,7 +273,7 @@ export function modelHeight(id: PlacedItem["item"]): number {
       else if (s.k === "l") h = Math.max(h, s.a[2], s.b[2]);
       else if (s.k === "f" || s.k === "fe" || s.k === "g") h = Math.max(h, s.z + s.h);
     }
-    heights.set(id, h);
+    heights.set(key, h);
   }
   return h;
 }

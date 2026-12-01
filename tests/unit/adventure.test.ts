@@ -13,7 +13,12 @@ import { RuleError, applyAction, initialState, normalizeState, ordinal, storyPag
 import { ORDER, SCENES, START, choiceOpen, choicesFor, fillIn, outcomeFor, playsIn, scene, type Role, type StoryChoice, type StoryScene } from "@/lib/adventure/story";
 import { BUILDINGS, PLOTS, coinBoost, trainingBoost, xpBoost } from "@/lib/adventure/town";
 import {
+  FIELDS,
+  FIELD_CELLS,
+  FIELD_PLOTS,
   FILL_HOURS,
+  PLOT_CELLS,
+  STAGES,
   capacity,
   harvest,
   neighbourBoost,
@@ -29,6 +34,8 @@ import { heroSprite } from "@/components/adventure/hero-art";
 import { hasStoryArt } from "@/components/adventure/StoryArt";
 import { sample } from "@/components/adventure/film/engine";
 import { FILMS } from "@/components/adventure/film/films";
+import { BUILDING_ART, EMPTY_FIELD, EMPTY_PLOT, WILD, fieldArt } from "@/components/adventure/village-art";
+import { parseModel } from "@/components/adventure/lot/models";
 
 const A = "player-a";
 const B = "player-b";
@@ -290,6 +297,38 @@ describe("fields, resources and homes", () => {
   });
 });
 
+describe("growing the village", () => {
+  it("adds land to the east, then the south, keeping every plot and field where it was", () => {
+    expect(STAGES.map((x) => [x.name, x.rows, x.cols, x.plots, x.fields])).toEqual([
+      ["Hamlet", 6, 6, 16, 20],
+      ["Village", 6, 10, 28, 32],
+      ["Town", 10, 10, 52, 48],
+    ]);
+    expect(PLOT_CELLS).toHaveLength(PLOTS);
+    expect(FIELD_CELLS).toHaveLength(FIELD_PLOTS);
+    // The hamlet's plots and its ring of fields are where they always were.
+    PLOT_CELLS.slice(0, 16).forEach(([r, c], i) => expect((r - 1) * 4 + (c - 1)).toBe(i));
+    expect(FIELD_CELLS.slice(0, 8)).toEqual([[0, 0], [0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [1, 5], [2, 5]]);
+    expect(FIELD_CELLS[19]).toEqual([1, 0]);
+    // Every tile of the town is a plot or a field, just once.
+    expect(new Set([...PLOT_CELLS, ...FIELD_CELLS].map(([r, c]) => r * 10 + c)).size).toBe(100);
+    // A field on the hamlet's east side now has the village's plots beside it, not fields.
+    expect(neighbours(7).sort((a, b) => a - b)).toEqual([6, 8]);
+    // A stored village keeps its stage, within what there is.
+    expect(normalizeVillage({ stage: 9 }, []).stage).toBe(2);
+    expect(normalizeVillage({}, []).stage).toBe(0);
+    expect(newVillage().fields).toHaveLength(FIELD_PLOTS);
+  });
+
+  it("has a picture for every building and field, and every picture draws", () => {
+    for (const b of BUILDINGS) expect(BUILDING_ART[b.id], b.id).toBeTruthy();
+    const all = [...Object.values(BUILDING_ART), ...Object.keys(FIELDS).flatMap((k) => [1, 2, 3].map((lv) => fieldArt(k as keyof typeof FIELDS, lv))), EMPTY_FIELD, EMPTY_PLOT, ...WILD];
+    for (const src of all) expect(parseModel(src).length).toBeGreaterThan(2);
+    // Fields look fuller as they go up a level.
+    expect(fieldArt("grove", 3).length).toBeGreaterThan(fieldArt("grove", 1).length);
+  });
+});
+
 describe("playing: the rules for every move", () => {
   const play = (state: AdventureState, who: string, action: Parameters<typeof applyAction>[3]) =>
     applyAction(state, who, who === A ? B : A, action).state;
@@ -505,6 +544,39 @@ describe("playing: the rules for every move", () => {
     expect(() => play(s, A, { type: "build", building: "house", plot: 9 })).toThrow(/room for 4 houses/);
     // Lots are only stored once changed.
     expect(s.village.lots).toEqual({});
+  });
+
+  it("grows the hamlet into a village and then a town, opening plots, fields and new buildings", () => {
+    let s = ready();
+    s = { ...s, coins: 5000, village: { ...s.village, resources: { timber: 5000, wool: 5000, honey: 5000, crystal: 5000 } } };
+    expect(() => play(s, A, { type: "expand" })).toThrow(/Build 12 more buildings first \(0 of 12\)/);
+    expect(() => play(s, A, { type: "build", building: "bakery", plot: 0 })).toThrow(/grow into a village first/);
+    expect(() => play(s, A, { type: "build", building: "house", plot: 16 })).toThrow(/isn't free/);
+    expect(() => play(s, A, { type: "field", plot: 20, kind: "grove" })).toThrow(/No such field/);
+    const hamlet = ["house", "house", "house", "house", "warehouse", "sawmill", "weaver", "apiary", "gemcutter", "cottage", "well", "garden"] as const;
+    hamlet.forEach((building, plot) => (s = play(s, A, { type: "build", building, plot })));
+    expect(() => play(s, A, { type: "build", building: "house", plot: 12 })).toThrow(/hamlet has room for 4 houses/);
+    const coins = s.coins;
+    const r = applyAction(s, A, B, { type: "expand" });
+    expect(r.summary).toBe("{me} grew the hamlet into a village: 12 new plots and 12 new fields, and new buildings to build.");
+    s = r.state;
+    expect(s.village.stage).toBe(1);
+    expect(s.coins).toBe(coins - 150);
+    // New plots and fields, new kinds of building, and room for more of some.
+    s = play(s, A, { type: "build", building: "bakery", plot: 16 });
+    s = play(s, A, { type: "build", building: "house", plot: 17 });
+    s = play(s, A, { type: "build", building: "sawmill", plot: 18 });
+    s = play(s, A, { type: "field", plot: 20, kind: "grove" });
+    expect(s.village.fields[20]).toMatchObject({ kind: "grove", level: 1 });
+    expect(() => play(s, A, { type: "build", building: "castle", plot: 19 })).toThrow(/grow into a town first/);
+    expect(() => play(s, A, { type: "expand" })).toThrow(/Build 9 more buildings first \(15 of 24\)/);
+    const village = ["library", "yard", "forge", "tower", "shrine", "market", "school", "stables", "park"] as const;
+    village.forEach((building, i) => (s = play(s, A, { type: "build", building, plot: 19 + i })));
+    s = play(s, B, { type: "expand" });
+    expect(s.village.stage).toBe(2);
+    s = play(s, A, { type: "build", building: "castle", plot: 51 });
+    expect(s.town[51]).toBe("castle");
+    expect(() => play(s, A, { type: "expand" })).toThrow(/as big as it gets/);
   });
 
   it("fills in anything missing from a stored state", () => {

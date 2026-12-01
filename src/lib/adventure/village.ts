@@ -27,25 +27,93 @@ export const RESOURCES: { id: Resource; name: string; emoji: string }[] = [
 // --- The map ----------------------------------------------------------------------
 
 /**
- * The map is 6 × 6 tiles: the outer ring is the fields (numbered round from
- * the top left, clockwise), the middle 4 × 4 the village's building plots.
+ * The map starts 6 × 6 tiles: the outer ring is the fields (numbered round
+ * from the top left, clockwise), the middle 4 × 4 the village's building
+ * plots. Growing adds land to the east (4 columns), then to the south (4
+ * rows), each with plots in the middle and fields round the edge. Plots and
+ * fields keep their numbers as the village grows: new ones come after.
  */
-export const FIELD_CELLS: [number, number][] = (() => {
-  const ring: [number, number][] = [];
-  for (let c = 0; c < 6; c++) ring.push([0, c]);
-  for (let r = 1; r < 5; r++) ring.push([r, 5]);
-  for (let c = 5; c >= 0; c--) ring.push([5, c]);
-  for (let r = 4; r >= 1; r--) ring.push([r, 0]);
-  return ring;
-})();
+interface Area {
+  /** The land's rows and columns (inclusive)… */
+  rows: [number, number];
+  cols: [number, number];
+  /** …and the plots in it (the rest is fields). */
+  plotRows: [number, number];
+  plotCols: [number, number];
+}
 
-/** How many field plots ring the village. */
+const AREAS: Area[] = [
+  { rows: [0, 5], cols: [0, 5], plotRows: [1, 4], plotCols: [1, 4] },
+  { rows: [0, 5], cols: [6, 9], plotRows: [1, 4], plotCols: [6, 8] },
+  { rows: [6, 9], cols: [0, 9], plotRows: [6, 8], plotCols: [1, 8] },
+];
+
+export interface Stage {
+  name: string;
+  /** The map's size. */
+  rows: number;
+  cols: number;
+  /** How many plots and fields are open. */
+  plots: number;
+  fields: number;
+  /** Buildings standing before it can grow to this stage, and what growing costs. */
+  needs: number;
+  cost: Cost;
+}
+
+const within = (v: number, [a, b]: [number, number]) => v >= a && v <= b;
+
+/** Every plot's place on the map ([row, column]), in order. */
+export const PLOT_CELLS: [number, number][] = [];
+/** Every field's place on the map, in order (the first 20 round the hamlet, clockwise). */
+export const FIELD_CELLS: [number, number][] = [];
+export const STAGES: Stage[] = [];
+
+AREAS.forEach((area, stage) => {
+  for (let r = area.plotRows[0]; r <= area.plotRows[1]; r++) for (let c = area.plotCols[0]; c <= area.plotCols[1]; c++) PLOT_CELLS.push([r, c]);
+  if (stage === 0) {
+    const [r0, r1] = area.rows;
+    const [c0, c1] = area.cols;
+    for (let c = c0; c <= c1; c++) FIELD_CELLS.push([r0, c]);
+    for (let r = r0 + 1; r < r1; r++) FIELD_CELLS.push([r, c1]);
+    for (let c = c1; c >= c0; c--) FIELD_CELLS.push([r1, c]);
+    for (let r = r1 - 1; r > r0; r--) FIELD_CELLS.push([r, c0]);
+  } else {
+    for (let r = area.rows[0]; r <= area.rows[1]; r++)
+      for (let c = area.cols[0]; c <= area.cols[1]; c++) if (!(within(r, area.plotRows) && within(c, area.plotCols))) FIELD_CELLS.push([r, c]);
+  }
+  const all = AREAS.slice(0, stage + 1);
+  STAGES.push({
+    name: ["Hamlet", "Village", "Town"][stage],
+    rows: Math.max(...all.map((a) => a.rows[1])) + 1,
+    cols: Math.max(...all.map((a) => a.cols[1])) + 1,
+    plots: PLOT_CELLS.length,
+    fields: FIELD_CELLS.length,
+    needs: [0, 12, 24][stage],
+    cost: [{}, { coins: 150, timber: 300, wool: 150, honey: 120, crystal: 40 }, { coins: 300, timber: 600, wool: 300, honey: 250, crystal: 100 }][stage] as Cost,
+  });
+});
+
+export const MAX_STAGE = STAGES.length - 1;
+
+/** How many field plots there can ever be (the fields list always has room for all of them). */
 export const FIELD_PLOTS = FIELD_CELLS.length;
 
 /** The fields next to a field (sharing a side on the map). */
 export function neighbours(index: number): number[] {
   const [r, c] = FIELD_CELLS[index];
   return FIELD_CELLS.map(([rr, cc], i) => (Math.abs(rr - r) + Math.abs(cc - c) === 1 ? i : -1)).filter((i) => i >= 0);
+}
+
+/** How many buildings stand in the village. */
+export const buildingCount = (town: readonly (BuildingId | null)[]) => town.filter((t) => t !== null).length;
+
+/** Why the village can't grow yet (null when it can, cost aside), or that it's as big as it gets. */
+export function whyNotExpand(village: Pick<Village, "stage">, town: readonly (BuildingId | null)[]): string | null {
+  if (village.stage >= MAX_STAGE) return "The town is as big as it gets.";
+  const next = STAGES[village.stage + 1];
+  const have = buildingCount(town);
+  return have < next.needs ? `Build ${next.needs - have} more building${next.needs - have === 1 ? "" : "s"} first (${have} of ${next.needs}).` : null;
 }
 
 // --- Fields -----------------------------------------------------------------------
@@ -189,6 +257,8 @@ export function homeBoost(village: Pick<Village, "lots">, town: readonly (Buildi
 // --- The village as a whole -------------------------------------------------------
 
 export interface Village {
+  /** How far it has grown (STAGES): 0 a hamlet, 1 a village, 2 a town. */
+  stage: number;
   resources: Record<Resource, number>;
   fields: (Field | null)[];
   /** Levels of the buildings that have them (the storehouse). */
@@ -205,7 +275,7 @@ export function newVillage(): Village {
   fields[10] = { kind: "beehive", level: 1, since: 0 };
   fields[11] = { kind: "meadow", level: 1, since: 0 };
   fields[15] = { kind: "cave", level: 1, since: 0 };
-  return { resources: { timber: 150, wool: 100, honey: 80, crystal: 30 }, fields, levels: {}, lots: {} };
+  return { stage: 0, resources: { timber: 150, wool: 100, honey: 80, crystal: 30 }, fields, levels: {}, lots: {} };
 }
 
 /** What's missing to pay for something ("12 timber, 5 coins"), or null when it can be paid. */
@@ -286,5 +356,6 @@ export function normalizeVillage(raw: unknown, town: readonly (BuildingId | null
     const max = building(id as BuildingId)?.maxLevel;
     if (max) levels[id as BuildingId] = Math.max(1, Math.min(max, Math.floor(num(level, 1))));
   }
-  return { resources, fields, levels, lots };
+  const stage = Math.max(0, Math.min(MAX_STAGE, Math.floor(num(v.stage, 0))));
+  return { stage, resources, fields, levels, lots };
 }

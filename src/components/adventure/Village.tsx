@@ -1,15 +1,22 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useNow } from "./useNow";
 import { LotView } from "./lot/LotView";
+import { BUILDING_ART, EMPTY_FIELD, EMPTY_PLOT, WILD, fieldArt } from "./village-art";
+import { TilePicture, VillageMap, type MapCell, type MapTile } from "./VillageMap";
 import { Button } from "@/components/ui/Button";
 import type { Action, AdventureState } from "@/lib/adventure/state";
-import { BUILDINGS, building, scaledCost, type Cost } from "@/lib/adventure/town";
+import { BUILDINGS, building, maxCount, scaledCost, type Cost } from "@/lib/adventure/town";
 import {
   FIELDS,
   FIELD_CELLS,
   FIELD_MAX_LEVEL,
+  MAX_STAGE,
+  PLOT_CELLS,
+  STAGES,
+  buildingCount,
+  whyNotExpand,
   FILL_HOURS,
   RESOURCES,
   capacity,
@@ -29,16 +36,51 @@ import {
 } from "@/lib/adventure/village";
 
 
-type Tile = { kind: "field"; index: number } | { kind: "plot"; index: number };
-/** The 6 × 6 map: the ring of fields round the village's 4 × 4 plots. */
-const MAP: Tile[] = Array.from({ length: 36 }, (_, i) => {
-  const r = Math.floor(i / 6);
-  const c = i % 6;
-  const f = FIELD_CELLS.findIndex(([rr, cc]) => rr === r && cc === c);
-  return f >= 0 ? { kind: "field", index: f } : { kind: "plot", index: (r - 1) * 4 + (c - 1) };
-});
+type Tile = MapTile;
 
-const FIELD_TINT: Record<FieldKind, string> = { grove: "#5f9a4a", pasture: "#a8d07a", beehive: "#e8c45a", cave: "#8a8ea8", meadow: "#e8a8c8", pond: "#6fb0e0" };
+/** Where each plot and field is on the map. */
+const PLACE = new Map<string, Exclude<MapTile, { kind: "wild" }>>([
+  ...PLOT_CELLS.map(([r, c], index) => [`${r},${c}`, { kind: "plot" as const, index }] as const),
+  ...FIELD_CELLS.map(([r, c], index) => [`${r},${c}`, { kind: "field" as const, index }] as const),
+]);
+
+/** The map's tiles: the village as it is, and the land it can grow into next (wild, for now). */
+function mapCells(state: AdventureState, now: number): { cells: MapCell[]; rows: number; cols: number } {
+  const v = state.village;
+  const open = STAGES[v.stage];
+  const shown = STAGES[Math.min(MAX_STAGE, v.stage + 1)];
+  const cells: MapCell[] = [];
+  for (let r = 0; r < shown.rows; r++) {
+    for (let c = 0; c < shown.cols; c++) {
+      const place = PLACE.get(`${r},${c}`)!;
+      const locked = place.kind === "plot" ? place.index >= open.plots : place.index >= open.fields;
+      if (locked) {
+        cells.push({ r, c, tile: { kind: "wild", row: r, col: c }, src: WILD[(r * 7 + c * 3) % WILD.length], label: `Wild land: the ${open.name.toLowerCase()} can grow here`, locked: true });
+      } else if (place.kind === "plot") {
+        const id = state.town[place.index];
+        const b = id ? building(id) : null;
+        const level = id && b?.maxLevel ? (v.levels[id] ?? 1) : undefined;
+        cells.push({ r, c, tile: place, src: id ? BUILDING_ART[id] : EMPTY_PLOT, label: b ? `${b.name}${level ? `, level ${level}` : ""}` : `Empty plot ${place.index + 1}: build here` });
+      } else {
+        const f = v.fields[place.index];
+        const def = f ? FIELDS[f.kind] : null;
+        const cap = f && def?.makes ? fieldRate(v, state.town, place.index) * FILL_HOURS : 0;
+        const full = cap ? ready(v, state.town, place.index, now) / cap : 0;
+        const emoji = def?.makes ? RESOURCES.find((x) => x.id === def.makes)!.emoji : undefined;
+        cells.push({
+          r,
+          c,
+          tile: place,
+          src: f ? fieldArt(f.kind, f.level) : EMPTY_FIELD,
+          label: f && def ? `${def.name}${def.rate ? `, level ${f.level}` : ""}${full >= 0.5 ? `, ${Math.round(Math.min(1, full) * 100)}% ready` : ""}` : `Empty field ${place.index + 1}`,
+          bubble: full >= 0.5 ? emoji : undefined,
+          full: full >= 1,
+        });
+      }
+    }
+  }
+  return { cells, rows: shown.rows, cols: shown.cols };
+}
 
 /**
  * The village you build together. Fields all around grow timber, wool, honey
@@ -54,6 +96,9 @@ export function Village({ state, me, onAct, busy }: { state: AdventureState; me:
   const cap = capacity(v, state.town);
   const waiting = readyAll(v, state.town, now);
   const anyReady = RESOURCES.some((r) => Math.floor(waiting[r.id]) > 0);
+  // The fields' bubbles change slowly: redraw the map once a minute at most.
+  const minute = Math.floor(now / 60_000);
+  const map = useMemo(() => mapCells(state, minute * 60_000), [state, minute]);
 
   if (inside !== null && state.town[inside]) {
     return <LotView state={state} me={me} plot={inside} onAct={onAct} busy={busy} onBack={() => setInside(null)} />;
@@ -77,71 +122,7 @@ export function Village({ state, me, onAct, busy }: { state: AdventureState; me:
         </span>
       </div>
 
-      <ul className="mx-auto grid w-full max-w-[520px] grid-cols-6 gap-1 border-2 border-black p-1" style={{ background: "#7fb35a" }} aria-label="Fields and village">
-        {MAP.map((tile) => {
-          const isSelected = selected?.kind === tile.kind && selected.index === tile.index;
-          const toggle = () => setSelected(isSelected ? null : tile);
-          if (tile.kind === "field") {
-            const f = v.fields[tile.index];
-            const def = f ? FIELDS[f.kind] : null;
-            const full = f && def?.makes ? ready(v, state.town, tile.index, now) / (fieldRate(v, state.town, tile.index) * FILL_HOURS || 1) : 0;
-            return (
-              <li key={`f${tile.index}`}>
-                <button
-                  type="button"
-                  onClick={toggle}
-                  aria-pressed={isSelected}
-                  aria-label={f && def ? `${def.name}${def.rate ? `, level ${f.level}` : ""}` : `Empty field ${tile.index + 1}`}
-                  className={`relative flex aspect-square w-full items-center justify-center border-2 ${isSelected ? "border-white" : f ? "border-black/40" : "border-dashed border-black/30"}`}
-                  style={{ background: f ? FIELD_TINT[f.kind] : "#8fc46a" }}
-                >
-                  {f && def ? (
-                    <>
-                      <span className="text-[22px] leading-none" aria-hidden="true">
-                        {def.emoji}
-                      </span>
-                      {def.rate && <span className="absolute right-0 top-0 bg-black/60 px-0.5 text-[11px] leading-tight text-white">{f.level}</span>}
-                      {def.makes && (
-                        <span className="absolute inset-x-0.5 bottom-0.5 h-1.5 border border-black/50 bg-black/20" aria-hidden="true">
-                          <span className={`block h-full ${full >= 1 ? "bg-locked" : "bg-white"}`} style={{ width: `${Math.round(Math.min(1, full) * 100)}%` }} />
-                        </span>
-                      )}
-                    </>
-                  ) : (
-                    <span className="text-[14px] text-black/40">+</span>
-                  )}
-                </button>
-              </li>
-            );
-          }
-          const id = state.town[tile.index];
-          const b = id ? building(id) : null;
-          const level = id && b?.maxLevel ? (v.levels[id] ?? 1) : undefined;
-          return (
-            <li key={`p${tile.index}`}>
-              <button
-                type="button"
-                onClick={toggle}
-                aria-pressed={isSelected}
-                aria-label={b ? `${b.name}${level ? `, level ${level}` : ""}` : `Empty plot ${tile.index + 1}: build here`}
-                className={`relative flex aspect-square w-full items-center justify-center border-2 ${isSelected ? "border-white" : b ? "border-black/50" : "border-dashed border-black/30"}`}
-                style={{ background: b ? "#e8d9b0" : "#d9c08a" }}
-              >
-                {b ? (
-                  <>
-                    <span className="text-[24px] leading-none" aria-hidden="true">
-                      {b.emoji}
-                    </span>
-                    {level && <span className="absolute right-0 top-0 bg-black/60 px-0.5 text-[11px] leading-tight text-white">{level}</span>}
-                  </>
-                ) : (
-                  <span className="text-[14px] text-black/40">+</span>
-                )}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      <VillageMap cells={map.cells} rows={map.rows} cols={map.cols} selected={selected} onSelect={setSelected} />
 
       {selected ? (
         <TileSheet tile={selected} state={state} now={now} busy={busy} onAct={onAct} onEnter={(plot) => setInside(plot)} />
@@ -150,6 +131,8 @@ export function Village({ state, me, onAct, busy }: { state: AdventureState; me:
           Tap a field to make or raise it, or a plot in the village to build. Fields fill up over {FILL_HOURS} hours while you&apos;re away; a flower meadow or a pond helps the fields beside it.
         </p>
       )}
+
+      <Growing state={state} busy={busy} onAct={onAct} />
 
       <p className="text-[16px] text-ink-dim">
         🏠 Comfort {homes}
@@ -206,6 +189,20 @@ function TileSheet({
   onEnter: (plot: number) => void;
 }) {
   const village = state.village;
+  if (tile.kind === "wild") {
+    return (
+      <div className="slot space-y-2 px-3 py-2">
+        <div className="flex items-center gap-2">
+          <TilePicture src={WILD[(tile.row * 7 + tile.col * 3) % WILD.length]} size={72} ground="#5f8a45" />
+          <div className="text-[16px] text-ink-dim">
+            <div className="text-ink">Wild land</div>
+            Woods and rocks for now. When the {STAGES[village.stage].name.toLowerCase()} grows, this becomes new plots to build on and fields to make.
+          </div>
+        </div>
+        <Growing state={state} busy={busy} onAct={onAct} compact />
+      </div>
+    );
+  }
   if (tile.kind === "field") {
     const f = village.fields[tile.index];
     if (!f) {
@@ -215,17 +212,17 @@ function TileSheet({
           {(Object.keys(FIELDS) as FieldKind[]).map((kind) => {
             const def = FIELDS[kind];
             return (
-              <div key={kind} className="space-y-1">
-                <div className="text-[16px] text-ink-dim">
-                  <span className="text-ink">
-                    {def.emoji} {def.name}
-                  </span>
-                  : {def.blurb}
-                  {def.makes && def.rate ? ` About ${def.rate[1]} ${def.makes} an hour.` : ""}
+              <div key={kind} className="flex items-start gap-2">
+                <TilePicture src={fieldArt(kind, 1)} size={64} />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="text-[16px] text-ink-dim">
+                    <span className="text-ink">{def.name}</span>: {def.blurb}
+                    {def.makes && def.rate ? ` About ${def.rate[1]} ${def.makes} an hour.` : ""}
+                  </div>
+                  <CostButton cost={fieldCost(kind, 1)} village={village} coins={state.coins} busy={busy} onClick={() => void onAct({ type: "field", plot: tile.index, kind })}>
+                    Make a {def.name.toLowerCase()}
+                  </CostButton>
                 </div>
-                <CostButton cost={fieldCost(kind, 1)} village={village} coins={state.coins} busy={busy} onClick={() => void onAct({ type: "field", plot: tile.index, kind })}>
-                  Make a {def.name.toLowerCase()}
-                </CostButton>
               </div>
             );
           })}
@@ -248,11 +245,16 @@ function TileSheet({
     const rate = fieldRate(village, state.town, tile.index);
     return (
       <div className="slot space-y-2 px-3 py-2">
-        <div className="text-ink">
-          {def.emoji} {def.name}
-          {def.rate ? ` · level ${f.level}` : ""}
+        <div className="flex items-center gap-3">
+          <TilePicture src={fieldArt(f.kind, f.level)} size={96} />
+          <div className="min-w-0">
+            <div className="text-ink">
+              {def.name}
+              {def.rate ? ` · level ${f.level}` : ""}
+            </div>
+            <div className="text-[16px] text-ink-dim">{def.blurb}</div>
+          </div>
         </div>
-        <div className="text-[16px] text-ink-dim">{def.blurb}</div>
         {def.makes && (
           <div className="text-[16px] text-ink-dim">
             Grows {Math.round(rate * 10) / 10} {def.makes} an hour, up to {Math.round(rate * FILL_HOURS)}; {Math.floor(ready(village, state.town, tile.index, now))} ready now.
@@ -275,24 +277,43 @@ function TileSheet({
   if (!id) {
     const counts = new Map<string, number>();
     for (const t of state.town) if (t) counts.set(t, (counts.get(t) ?? 0) + 1);
-    const options = BUILDINGS.filter((b) => (counts.get(b.id) ?? 0) < (b.max ?? 1));
+    const stage = village.stage;
+    const options = BUILDINGS.filter((b) => (b.stage ?? 0) <= stage && (counts.get(b.id) ?? 0) < maxCount(b, stage));
+    const later = BUILDINGS.filter((b) => (b.stage ?? 0) === stage + 1);
     return (
       <div className="slot space-y-3 px-3 py-2">
         <div className="text-ink">Build on plot {tile.index + 1}</div>
         {options.length === 0 && <p className="text-ink-dim">Everything&apos;s built!</p>}
-        {options.map((b) => (
-          <div key={b.id} className="space-y-1">
-            <div className="text-[16px] text-ink-dim">
-              <span className="text-ink">
-                {b.emoji} {b.name}
-              </span>
-              {b.max ? ` (${counts.get(b.id) ?? 0} of ${b.max})` : ""}: {b.blurb}
+        {options.map((b) => {
+          const most = maxCount(b, stage);
+          return (
+            <div key={b.id} className="flex items-start gap-2">
+              <TilePicture src={BUILDING_ART[b.id]} size={64} ground="#d9c9a3" />
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="text-[16px] text-ink-dim">
+                  <span className="text-ink">{b.name}</span>
+                  {most > 1 ? ` (${counts.get(b.id) ?? 0} of ${most})` : ""}: {b.blurb}
+                </div>
+                <CostButton cost={b.cost} village={village} coins={state.coins} busy={busy} onClick={() => void onAct({ type: "build", building: b.id, plot: tile.index })}>
+                  Build
+                </CostButton>
+              </div>
             </div>
-            <CostButton cost={b.cost} village={village} coins={state.coins} busy={busy} onClick={() => void onAct({ type: "build", building: b.id, plot: tile.index })}>
-              Build
-            </CostButton>
+          );
+        })}
+        {later.length > 0 && (
+          <div className="space-y-1 border-t-2 border-black/20 pt-2">
+            <div className="text-[15px] text-ink-faint">When the {STAGES[stage].name.toLowerCase()} grows into a {STAGES[stage + 1].name.toLowerCase()}:</div>
+            <div className="flex flex-wrap gap-1">
+              {later.map((b) => (
+                <span key={b.id} className="flex items-center gap-1 text-[14px] text-ink-faint" title={b.blurb}>
+                  <TilePicture src={BUILDING_ART[b.id]} size={36} ground="#d9c9a3" />
+                  {b.name}
+                </span>
+              ))}
+            </div>
           </div>
-        ))}
+        )}
       </div>
     );
   }
@@ -301,11 +322,16 @@ function TileSheet({
   const level = village.levels[id] ?? 1;
   return (
     <div className="slot space-y-2 px-3 py-2">
-      <div className="text-ink">
-        {b.emoji} {b.name}
-        {b.maxLevel ? ` · level ${level}` : ""}
+      <div className="flex items-center gap-3">
+        <TilePicture src={BUILDING_ART[b.id]} size={112} ground="#d9c9a3" />
+        <div className="min-w-0">
+          <div className="text-ink">
+            {b.name}
+            {b.maxLevel ? ` · level ${level}` : ""}
+          </div>
+          <div className="text-[16px] text-ink-dim">{b.blurb}</div>
+        </div>
       </div>
-      <div className="text-[16px] text-ink-dim">{b.blurb}</div>
       {b.id === "warehouse" && <div className="text-[16px] text-ink-dim">Keeps {capacity(village, state.town)} of each.</div>}
       {b.maxLevel && level < b.maxLevel && (
         <CostButton cost={scaledCost(b.cost, level + 1)} village={village} coins={state.coins} busy={busy} onClick={() => void onAct({ type: "upgrade", building: b.id })}>
@@ -315,6 +341,43 @@ function TileSheet({
       <Button variant="join" icon="door" onClick={() => onEnter(tile.index)}>
         {b.house ? "Go inside: furnish, build and garden" : "Go inside: improve and decorate"}
       </Button>
+    </div>
+  );
+}
+
+/** How far the village has grown, and growing it into the next stage. */
+function Growing({ state, busy, onAct, compact = false }: { state: AdventureState; busy: boolean; onAct: (action: Action) => Promise<string | null>; compact?: boolean }) {
+  const v = state.village;
+  const now = STAGES[v.stage];
+  if (v.stage >= MAX_STAGE) {
+    return compact ? null : <p className="text-[16px] text-ink-dim">🏰 A {now.name.toLowerCase()} of {now.plots} plots and {now.fields} fields: as big as it gets.</p>;
+  }
+  const next = STAGES[v.stage + 1];
+  const have = buildingCount(state.town);
+  const why = whyNotExpand(v, state.town);
+  const newOnes = BUILDINGS.filter((b) => b.stage === v.stage + 1);
+  return (
+    <div className={compact ? "space-y-1" : "slot space-y-2 px-3 py-2"}>
+      <div className="text-ink">
+        Grow into a {next.name.toLowerCase()}
+        <span className="text-[15px] text-ink-dim">
+          {" "}
+          · {next.plots - now.plots} more plots, {next.fields - now.fields} more fields, {newOnes.length} new kinds of building and room for more houses
+        </span>
+      </div>
+      <div className="flex items-center gap-2 text-[15px] text-ink-dim">
+        <span className="relative h-3 w-40 overflow-hidden border-2 border-black bg-panel-2" aria-hidden="true">
+          <span className="absolute inset-y-0 left-0 bg-locked" style={{ width: `${Math.min(100, (have / next.needs) * 100)}%` }} />
+        </span>
+        {have} of {next.needs} buildings
+      </div>
+      {why ? (
+        <p className="text-[15px] text-ink-faint">{why}</p>
+      ) : (
+        <CostButton cost={next.cost} village={v} coins={state.coins} busy={busy} onClick={() => void onAct({ type: "expand" })}>
+          Grow into a {next.name.toLowerCase()}
+        </CostButton>
+      )}
     </div>
   );
 }

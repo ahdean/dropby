@@ -372,6 +372,21 @@ export const ITEMS = {
   bell: floor("Temple bell", "improve", 1, 1, { coins: 8, timber: 10, crystal: 8 }, better("shrine", 3, { trains: "selflessness", by: 0.1 }, "Selflessness trains a tenth faster.")),
   stall: floor("Market stall", "improve", 2, 1, { coins: 10, timber: 20, wool: 10 }, better("market", 3, { coins: 0.04 }, "4% more coins from everything.")),
   scales: floor("Scales", "improve", 1, 1, { coins: 8, timber: 8, crystal: 6 }, better("market", 3, { trains: "ambition", by: 0.1 }, "Ambition trains a tenth faster.")),
+  breadOven: floor("Bread oven", "improve", 2, 1, { coins: 8, timber: 15, crystal: 6 }, better("bakery", 3, { xp: 0.02 }, "2% more XP from everything.")),
+  schoolDesks: floor("School desks", "improve", 2, 1, { coins: 6, timber: 15, wool: 4 }, better("school", 3, { trains: "honesty", by: 0.1 }, "Honesty trains a tenth faster.")),
+  hayRack: floor("Hay rack", "improve", 2, 1, { coins: 5, timber: 12, wool: 6 }, better("stables", 3, { trains: "fast", by: 0.1 }, "Fast trains a tenth faster.")),
+  hotTub: floor("Hot spring tub", "improve", 2, 2, { coins: 10, timber: 10, crystal: 10 }, better("bathhouse", 3, { trains: "resilient", by: 0.1 }, "Resilient trains a tenth faster.")),
+  councilTable: floor("Council table", "improve", 3, 2, { coins: 12, timber: 20, wool: 10 }, better("townhall", 3, { coins: 0.04 }, "4% more coins from everything.")),
+  starGlobe: floor("Star globe", "improve", 1, 1, { coins: 10, timber: 5, crystal: 12 }, better("observatory", 3, { boost: { crystal: 0.1 } }, "The cave gives a tenth more crystals.")),
+  flowerArch: floor("Flower arch", "improve", 2, 1, { coins: 4, timber: 6, honey: 10 }, better("park", 3, { xp: 0.01 }, "1% more XP from everything.")),
+  coinJar: floor("Lucky coin jar", "improve", 1, 1, { coins: 6, crystal: 6 }, better("fountain", 3, { coins: 0.02 }, "2% more coins from everything.")),
+  memorial: floor("Memorial stone", "improve", 1, 1, { coins: 5, crystal: 8 }, better("statue", 3, { trains: "noble", by: 0.1 }, "Noble trains a tenth faster.")),
+  throne: floor("Throne", "improve", 2, 2, { coins: 20, timber: 20, wool: 10, crystal: 15 }, better("castle", 2, { xp: 0.03 }, "3% more XP from everything.")),
+  lectern: floor("Lectern", "improve", 1, 1, { coins: 10, timber: 12, crystal: 8 }, better("university", 3, { trains: "clever", by: 0.1 }, "Clever trains a tenth faster.")),
+  shipWheel: floor("Ship's wheel", "improve", 1, 1, { coins: 8, timber: 15, wool: 5 }, better("harbor", 3, { boost: { wool: 0.05, honey: 0.05 } }, "Pastures and beehives give a twentieth more.")),
+  weaponRack: floor("Weapon rack", "improve", 2, 1, { coins: 8, timber: 15, crystal: 6 }, better("colosseum", 3, { trains: "strong", by: 0.1 }, "Strong trains a tenth faster.")),
+  acornBasket: floor("Acorn basket", "improve", 1, 1, { coins: 4, wool: 4, honey: 8 }, better("oldoak", 3, { boost: { timber: 0.05 } }, "Groves give a twentieth more timber.")),
+  displayCase: floor("Display case", "improve", 2, 1, { coins: 10, timber: 10, crystal: 12 }, better("museum", 3, { trains: "ambition", by: 0.1 }, "Ambition trains a tenth faster.")),
 } satisfies Record<string, ItemDef>;
 
 export type ItemId = keyof typeof ITEMS;
@@ -850,6 +865,21 @@ const LOOKS: Partial<Record<BuildingId, { floor: [GroundId, number]; wall: [Wall
   tower: { floor: ["stone", 15], wall: ["stone", 15] },
   shrine: { floor: ["marble", 1], wall: ["plain", 1] },
   market: { floor: ["checks", 5], wall: ["stripes", 7] },
+  bakery: { floor: ["tiles", 9], wall: ["brick", 9] },
+  school: { floor: ["planks", 16], wall: ["panels", 2] },
+  stables: { floor: ["planks", 7], wall: ["logs", 16] },
+  bathhouse: { floor: ["tiles", 13], wall: ["stone", 15] },
+  townhall: { floor: ["marble", 1], wall: ["panels", 17] },
+  observatory: { floor: ["stone", 15], wall: ["plain", 13] },
+  park: { floor: ["paving", 0], wall: ["fence", 1] },
+  fountain: { floor: ["marble", 1], wall: ["stone", 15] },
+  statue: { floor: ["paving", 0], wall: ["stone", 15] },
+  castle: { floor: ["stone", 15], wall: ["stone", 18] },
+  university: { floor: ["parquet", 17], wall: ["panels", 17] },
+  harbor: { floor: ["planks", 16], wall: ["logs", 17] },
+  colosseum: { floor: ["sand", 0], wall: ["stone", 15] },
+  oldoak: { floor: ["paving", 0], wall: ["fence", 1] },
+  museum: { floor: ["marble", 1], wall: ["plain", 1] },
 };
 
 /** A new house's rooms (and where old furniture moves to). */
