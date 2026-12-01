@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { DefenseGame } from "./DefenseGame";
 import { WisdomCards } from "./WisdomCards";
+import { CrunchGame } from "./CrunchGame";
+import { LakeGame } from "./LakeGame";
+import { TrailGame } from "./TrailGame";
 import { ATTRIBUTES } from "@/lib/adventure/attributes";
 import { GAMES, type GameId } from "@/lib/adventure/games";
 import { deck as wisdomDeck, roundScore, type DeckId } from "@/lib/adventure/wisdom";
@@ -33,7 +36,7 @@ import type { PlayerState } from "@/lib/adventure/state";
 type Extra = { level?: number; deck?: DeckId; right?: number };
 
 /** The games that can be played so far (the rest of GAMES are on the way). */
-const PLAYABLE: GameId[] = ["snake", "nback", "td", "cards"];
+const PLAYABLE: GameId[] = ["snake", "nback", "td", "cards", "crunch", "lake", "trail"];
 
 const noSubscribe = () => () => {};
 
@@ -63,6 +66,9 @@ export function Training({
   if (game === "snake") return <SnakeGame onDone={(score) => void finish("snake", score)} onBack={back} note={note} busy={busy} />;
   if (game === "nback") return <NBackGame level={player.nback} onDone={(score, next) => void finish("nback", score, { level: next })} onBack={back} note={note} busy={busy} />;
   if (game === "td") return <DefenseGame onDone={(score) => void finish("td", score)} onBack={back} note={note} busy={busy} />;
+  if (game === "crunch") return <CrunchGame hero={player.hero} onDone={(score) => void finish("crunch", score)} onBack={back} note={note} busy={busy} />;
+  if (game === "lake") return <LakeGame onDone={(score) => void finish("lake", score)} onBack={back} note={note} busy={busy} />;
+  if (game === "trail") return <TrailGame onDone={(score) => void finish("trail", score)} onBack={back} note={note} busy={busy} />;
   if (game === "cards")
     return (
       <WisdomCards
