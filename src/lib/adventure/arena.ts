@@ -1,26 +1,54 @@
 /**
- * The arena: twenty heroes start on stone platforms in a ring. At "Go!" they
- * all run for the critters wandering about the middle; touching one catches
- * it. Skills help: running faster, catching from further, luring, trapping
- * and stunning rivals. After a minute, whoever caught the most wins.
+ * The arena: heroes start on stone platforms in a ring. At "Go!" they all run
+ * for the critters wandering about the middle; touching one catches it.
+ * Skills help: running faster, catching from further, luring, trapping,
+ * digging pits, stunning and pushing rivals, helping your partner. After a
+ * minute, whoever caught the most wins.
  *
- * You steer your own hero; the other nineteen are run by the computer,
- * including your partner's hero using their own skills. This file is the
- * whole game without any drawing: the screen (components/adventure/Arena)
- * calls `step` many times a second with what the player is pressing, and
- * draws the result. Randomness comes from a seed, so a match can be replayed.
+ * There are two arenas. The Stone Ring: twenty heroes on sand. The Jungle
+ * (opened by winning in the Stone Ring): twenty-five heroes in an arena half
+ * as wide again, with trees and boulders in the way, mud and a stream that
+ * slow you down, tall grass that hides critters, and jungle creatures worth
+ * more: frogs that hop, beetles, parrots and monkeys (two each) and the rare
+ * golden lizard (three).
+ *
+ * You steer your own hero; the others are run by the computer, including
+ * your partner's hero using their own skills. This file is the whole game
+ * without any drawing: the screen (components/adventure/ArenaGame) calls
+ * `step` many times a second with what the player is pressing, and draws the
+ * result. Randomness comes from a seed, so a match can be replayed.
  */
 import { changeAttributes, flatAttributes, type AttributeChange, type Attributes } from "./attributes";
 import { HEROES, heroAttributes, type HeroId } from "./heroes";
-import { SKILLS, rank, skill, type SkillId, type SkillRanks } from "./skills";
+import { randomBuild, rank, skill, type SkillId, type SkillRanks } from "./skills";
 
-export const ARENA_RADIUS = 170;
-export const PLATFORM_RADIUS = 150;
-export const RUNNERS = 20;
+export type ArenaKind = "stone" | "jungle";
+
+export interface ArenaSpec {
+  kind: ArenaKind;
+  name: string;
+  emoji: string;
+  radius: number;
+  /** How far out the platforms stand. */
+  platform: number;
+  runners: number;
+  maxCritters: number;
+  spawnEvery: number;
+  /** Rivals are this many levels above you. */
+  rivalLevels: number;
+}
+
+export const ARENAS: Record<ArenaKind, ArenaSpec> = {
+  stone: { kind: "stone", name: "Stone Ring", emoji: "🏟️", radius: 170, platform: 150, runners: 20, maxCritters: 12, spawnEvery: 0.45, rivalLevels: 0 },
+  jungle: { kind: "jungle", name: "Jungle", emoji: "🌴", radius: 255, platform: 228, runners: 25, maxCritters: 18, spawnEvery: 0.34, rivalLevels: 3 },
+};
+
+/** The Stone Ring's size and number of heroes. */
+export const ARENA_RADIUS = ARENAS.stone.radius;
+export const PLATFORM_RADIUS = ARENAS.stone.platform;
+export const RUNNERS = ARENAS.stone.runners;
 export const MATCH_SECONDS = 60;
 export const COUNTDOWN = 3;
-const MAX_CRITTERS = 12;
-const SPAWN_EVERY = 0.45;
 
 export interface ArenaHero {
   name: string;
@@ -43,11 +71,26 @@ export interface Runner {
   facing: 1 | -1;
   captures: number;
   stunnedUntil: number;
+  /** It was stunned, and hasn't had its Second Wind yet. */
+  wasStunned: boolean;
   shieldUntil: number;
   dashUntil: number;
-  /** A burst of speed (Slipstream, Rally) until this time, and how much. */
+  /** A burst of speed (Slipstream, Rally, Cheer, Second Wind) until this time, and how much. */
   boostUntil: number;
   boost: number;
+  /** Sidestep: the next stun misses until this time. */
+  dodgeUntil: number;
+  /** Camouflage: hidden until this time. */
+  hiddenUntil: number;
+  /** Charge: rushing until this time, in this direction, and who it has knocked aside. */
+  chargeUntil: number;
+  chargeDir: { x: number; y: number };
+  chargeHit: number[];
+  titanUntil: number;
+  togetherUntil: number;
+  doubleUntil: number;
+  /** A computer runner chasing a decoy until this time. */
+  chaseUntil: number;
   /** When each active skill is ready again. */
   readyAt: Partial<Record<SkillId, number>>;
   skills: SkillRanks;
@@ -58,16 +101,40 @@ export interface Runner {
   catchCount: number;
 }
 
+export type CritterKind = "blob" | "beetle" | "frog" | "parrot" | "monkey" | "lizard";
+
+export const CRITTERS: Record<CritterKind, { name: string; worth: number; speed: number; flee: number; flies?: boolean; hops?: boolean }> = {
+  blob: { name: "Critter", worth: 1, speed: 30, flee: 48 },
+  beetle: { name: "Beetle", worth: 1, speed: 20, flee: 34 },
+  frog: { name: "Frog", worth: 1, speed: 0, flee: 95, hops: true },
+  parrot: { name: "Parrot", worth: 2, speed: 52, flee: 70, flies: true },
+  monkey: { name: "Monkey", worth: 2, speed: 40, flee: 78 },
+  lizard: { name: "Golden lizard", worth: 3, speed: 62, flee: 100 },
+};
+
+/** Which creatures come out in the jungle, and how often (out of 100). */
+const JUNGLE_MIX: [CritterKind, number][] = [
+  ["beetle", 30],
+  ["frog", 28],
+  ["parrot", 15],
+  ["monkey", 19],
+  ["lizard", 8],
+];
+
 export interface Critter {
   id: number;
+  kind: CritterKind;
   x: number;
   y: number;
   vx: number;
   vy: number;
   turnAt: number;
-  /** Drawn toward a runner (Lure) until this time. */
+  /** Drawn toward a runner (Lure, Shepherd) or a place (a bait cage) until this time. */
   lureTo: number | null;
+  lurePoint: { x: number; y: number } | null;
   lureUntil: number;
+  /** Frozen in fright (Roar) until this time. */
+  frozenUntil: number;
   caughtBy: number | null;
   /** A little variety in looks (0–2). */
   look: number;
@@ -81,6 +148,27 @@ export interface Trap {
   until: number;
 }
 
+/** A pit (Pitfall) or a baited cage: critters that wander in are caught for its owner. */
+export interface Pit {
+  x: number;
+  y: number;
+  r: number;
+  owner: number;
+  until: number;
+  /** How many more it can hold. */
+  left: number;
+  bait: boolean;
+}
+
+export type ObstacleKind = "tree" | "rock" | "mud" | "stream" | "grass";
+export interface Obstacle {
+  kind: ObstacleKind;
+  x: number;
+  y: number;
+  r: number;
+}
+const SOLID: ObstacleKind[] = ["tree", "rock"];
+
 /** Something to show briefly: "+1", "Stunned!", a skill's name. */
 export interface ArenaEvent {
   t: number;
@@ -91,15 +179,27 @@ export interface ArenaEvent {
 }
 
 export interface Arena {
+  kind: ArenaKind;
+  radius: number;
   /** Seconds since "Go!" (negative during the countdown). */
   t: number;
   runners: Runner[];
   critters: Critter[];
   traps: Trap[];
+  pits: Pit[];
+  /** Afterimages: they catch the critters they touch. */
+  ghosts: { x: number; y: number; owner: number; heroId: HeroId; until: number }[];
+  /** Decoys (rivals chase them) and spider webs (rivals crawl through them). */
+  decoys: { x: number; y: number; owner: number; until: number }[];
+  webs: { x: number; y: number; r: number; owner: number; until: number }[];
+  /** Time Slip: everyone but its owner (and their partner) runs at half speed until then. */
+  slip: { owner: number; until: number } | null;
+  obstacles: Obstacle[];
   events: ArenaEvent[];
   over: boolean;
-  /** Effects, ripples and so on to draw: a ring at a place, until a time. */
-  rings: { x: number; y: number; r: number; until: number; tone: "stun" | "net" | "lure" }[];
+  /** Effects to draw: a ring at a place, until a time; a line (a thrown boulder). */
+  rings: { x: number; y: number; r: number; until: number; tone: "stun" | "net" | "lure" | "push" }[];
+  bolts: { x1: number; y1: number; x2: number; y2: number; until: number }[];
   nextCritterId: number;
   spawnAt: number;
   seed: number;
@@ -132,23 +232,21 @@ export function randomFrom(seed: number): () => number {
 const RIVAL_NAMES = [
   "Bramble", "Juniper", "Moss", "Cinder", "Pip", "Thistle", "Clover", "Nettle", "Ember", "Willow",
   "Pebble", "Hazel", "Rook", "Sorrel", "Tansy", "Flint", "Fennel", "Marigold", "Burdock", "Wren",
+  "Kestrel", "Saffron", "Bracken", "Lichen", "Yarrow",
 ];
 
-/** A computer rival: a random hero, a few random skills from one branch. */
+/** A computer rival: a random hero, with skills along a random path up the tree. */
 function rivalHero(random: () => number, index: number, level: number): ArenaHero {
   const h = HEROES[Math.floor(random() * HEROES.length)];
   const jitter: AttributeChange = {};
   for (const id of Object.keys(flatAttributes(0)) as (keyof Attributes)[]) jitter[id] = Math.floor(random() * 3) - 1 + Math.floor(level / 4);
-  const branchSkills = SKILLS.filter((s) => s.branch === (["swift", "cunning", "might", "heart"] as const)[Math.floor(random() * 4)]);
-  const depth = 1 + Math.floor(random() * Math.min(4, 1 + Math.floor(level / 2)));
-  const skills: SkillRanks = {};
-  branchSkills.slice(0, depth).forEach((s) => (skills[s.id] = 1));
-  return { name: `${RIVAL_NAMES[index % RIVAL_NAMES.length]} the ${h.animal}`, heroId: h.id, attributes: changeAttributes(heroAttributes(h), jitter), skills };
+  const attributes = changeAttributes(heroAttributes(h), jitter);
+  return { name: `${RIVAL_NAMES[index % RIVAL_NAMES.length]} the ${h.animal}`, heroId: h.id, attributes, skills: randomBuild(random, level, attributes) };
 }
 
-function makeRunner(id: number, hero: ArenaHero, angle: number, flags: { you?: boolean; partner?: boolean }): Runner {
-  const homeX = Math.cos(angle) * PLATFORM_RADIUS;
-  const homeY = Math.sin(angle) * PLATFORM_RADIUS;
+function makeRunner(id: number, hero: ArenaHero, angle: number, platform: number, flags: { you?: boolean; partner?: boolean }): Runner {
+  const homeX = Math.cos(angle) * platform;
+  const homeY = Math.sin(angle) * platform;
   return {
     id,
     name: hero.name,
@@ -162,10 +260,20 @@ function makeRunner(id: number, hero: ArenaHero, angle: number, flags: { you?: b
     facing: homeX > 0 ? -1 : 1,
     captures: 0,
     stunnedUntil: -Infinity,
+    wasStunned: false,
     shieldUntil: -Infinity,
     dashUntil: -Infinity,
     boostUntil: -Infinity,
     boost: 0,
+    dodgeUntil: -Infinity,
+    hiddenUntil: -Infinity,
+    chargeUntil: -Infinity,
+    chargeDir: { x: 0, y: 0 },
+    chargeHit: [],
+    titanUntil: -Infinity,
+    togetherUntil: -Infinity,
+    doubleUntil: -Infinity,
+    chaseUntil: -Infinity,
     readyAt: {},
     skills: hero.skills,
     attributes: hero.attributes,
@@ -175,32 +283,77 @@ function makeRunner(id: number, hero: ArenaHero, angle: number, flags: { you?: b
   };
 }
 
+/** The jungle's trees, boulders, mud, stream and tall grass (the same for the same seed). */
+function jungleObstacles(random: () => number, spec: ArenaSpec): Obstacle[] {
+  const out: Obstacle[] = [];
+  const fits = (x: number, y: number, r: number, gap: number) => {
+    const d = Math.hypot(x, y);
+    if (d + r > spec.platform - 26 || d - r < 28) return false;
+    return out.every((o) => (SOLID.includes(o.kind) ? Math.hypot(o.x - x, o.y - y) > o.r + r + gap : true));
+  };
+  const place = (kind: ObstacleKind, count: number, rMin: number, rMax: number, gap: number) => {
+    for (let n = 0, tries = 0; n < count && tries < 400; tries++) {
+      const a = random() * Math.PI * 2;
+      const d = 40 + random() * (spec.platform - 80);
+      const r = rMin + random() * (rMax - rMin);
+      const x = Math.cos(a) * d;
+      const y = Math.sin(a) * d;
+      if (SOLID.includes(kind) ? fits(x, y, r, gap) : Math.hypot(x, y) + r < spec.platform - 20) {
+        out.push({ kind, x, y, r });
+        n++;
+      }
+    }
+  };
+  // A stream winding across, as a chain of round pools.
+  const a = random() * Math.PI;
+  const [cx, cy] = [Math.cos(a), Math.sin(a)];
+  for (let s = -spec.platform + 30; s <= spec.platform - 30; s += 13) {
+    const wobble = Math.sin(s / 38) * 34;
+    out.push({ kind: "stream", x: cx * s - cy * wobble, y: cy * s + cx * wobble, r: 12 });
+  }
+  place("mud", 4, 22, 32, 0);
+  place("grass", 6, 24, 36, 0);
+  place("tree", 11, 11, 16, 26);
+  place("rock", 6, 8, 12, 24);
+  return out;
+}
+
 /**
  * A new match. `partner` is your partner's hero (null if they haven't chosen
  * one); `borrow` is what each hero borrows from the other through their bond.
  */
-export function createArena(opts: { you: ArenaHero; partner: ArenaHero | null; seed: number; level: number; borrow?: { you?: AttributeChange; partner?: AttributeChange } }): Arena {
+export function createArena(opts: { you: ArenaHero; partner: ArenaHero | null; seed: number; level: number; kind?: ArenaKind; borrow?: { you?: AttributeChange; partner?: AttributeChange } }): Arena {
+  const spec = ARENAS[opts.kind ?? "stone"];
   const random = randomFrom(opts.seed);
   const runners: Runner[] = [];
   // You at the bottom of the ring, your partner beside you, rivals all around.
-  const angleFor = (i: number) => Math.PI / 2 + (i * 2 * Math.PI) / RUNNERS;
+  const angleFor = (i: number) => Math.PI / 2 + (i * 2 * Math.PI) / spec.runners;
   const you = { ...opts.you, attributes: changeAttributes(opts.you.attributes, opts.borrow?.you) };
-  runners.push(makeRunner(0, you, angleFor(0), { you: true }));
+  runners.push(makeRunner(0, you, angleFor(0), spec.platform, { you: true }));
   let next = 1;
   if (opts.partner) {
     const partner = { ...opts.partner, attributes: changeAttributes(opts.partner.attributes, opts.borrow?.partner) };
-    runners.push(makeRunner(next, partner, angleFor(next), { partner: true }));
+    runners.push(makeRunner(next, partner, angleFor(next), spec.platform, { partner: true }));
     next++;
   }
-  for (; next < RUNNERS; next++) runners.push(makeRunner(next, rivalHero(random, next, opts.level), angleFor(next), {}));
+  for (; next < spec.runners; next++) runners.push(makeRunner(next, rivalHero(random, next, opts.level + spec.rivalLevels), angleFor(next), spec.platform, {}));
   return {
+    kind: spec.kind,
+    radius: spec.radius,
     t: -COUNTDOWN,
     runners,
     critters: [],
     traps: [],
+    pits: [],
+    ghosts: [],
+    decoys: [],
+    webs: [],
+    slip: null,
+    obstacles: spec.kind === "jungle" ? jungleObstacles(random, spec) : [],
     events: [],
     over: false,
     rings: [],
+    bolts: [],
     nextCritterId: 1,
     spawnAt: 0,
     seed: Math.floor(random() * 2 ** 31),
@@ -211,24 +364,6 @@ export function createArena(opts: { you: ArenaHero; partner: ArenaHero | null; s
 
 // --- what a runner's attributes and skills come to ---------------------------
 
-export function speedOf(r: Runner, arena: Arena): number {
-  let speed = 52 + r.attributes.fast * 2.6;
-  speed *= 1 + 0.08 * rank(r.skills, "quickFeet");
-  const partner = arena.runners.find((o) => o.id !== r.id && ((r.you && o.partner) || (r.partner && o.you)));
-  if (partner && rank(r.skills, "kindred") > 0 && dist(r, partner) < 90) speed *= 1 + 0.06 * rank(r.skills, "kindred");
-  if (arena.t < r.boostUntil) speed *= 1 + r.boost;
-  if (arena.t < r.dashUntil) speed *= 2;
-  return speed;
-}
-
-export function catchRadiusOf(r: Runner): number {
-  return 9 + 3 * rank(r.skills, "keenEye") + r.attributes.inventive * 0.15;
-}
-
-export function stunSecondsFor(r: Runner, base: number): number {
-  return base * (1 - 0.2 * rank(r.skills, "ironWill")) * (1 - Math.min(0.3, r.attributes.resilient * 0.015));
-}
-
 function dist(a: { x: number; y: number }, b: { x: number; y: number }): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
@@ -238,57 +373,226 @@ function friends(a: Runner, b: Runner): boolean {
   return (a.you && b.partner) || (a.partner && b.you);
 }
 
+const partnerOf = (arena: Arena, r: Runner) => arena.runners.find((o) => friends(r, o));
+
+/** The ground under a point slows by this much (1 = not at all). */
+function terrain(arena: Arena, p: { x: number; y: number }): number {
+  let f = 1;
+  for (const o of arena.obstacles) {
+    if (o.kind === "mud" && dist(o, p) < o.r) f = Math.min(f, 0.5);
+    else if (o.kind === "stream" && dist(o, p) < o.r) f = Math.min(f, 0.62);
+  }
+  return f;
+}
+
+/** Is a critter hidden in tall grass? */
+export function inGrass(arena: Arena, c: { x: number; y: number }): boolean {
+  return arena.obstacles.some((o) => o.kind === "grass" && dist(o, c) < o.r);
+}
+
+export function speedOf(r: Runner, arena: Arena): number {
+  let speed = 52 + r.attributes.fast * 2.6;
+  speed *= 1 + 0.08 * rank(r.skills, "quickFeet");
+  const partner = partnerOf(arena, r);
+  if (partner && rank(r.skills, "kindred") > 0 && dist(r, partner) < 90) speed *= 1 + 0.06 * rank(r.skills, "kindred");
+  if (partner) speed *= 1 + 0.06 * rank(partner.skills, "tailwind");
+  if (arena.t < r.boostUntil) speed *= 1 + r.boost;
+  if (arena.t < r.dashUntil) speed *= 2;
+  if (arena.t < r.chargeUntil) speed *= 2.4;
+  if (arena.t < r.togetherUntil) speed *= 1.5;
+  // Mud and streams (Light Step takes a third off the slowing for each point).
+  const ground = terrain(arena, r);
+  if (ground < 1) speed *= 1 - (1 - ground) * (1 - rank(r.skills, "lightStep") / 3);
+  // Rivals' webs, Time Slip, and bumping into a Sturdy rival.
+  if (arena.webs.some((w) => w.owner !== r.id && dist(w, r) < w.r && !friendsById(arena, w.owner, r))) speed *= 0.3;
+  if (arena.slip && arena.t < arena.slip.until && arena.slip.owner !== r.id && !friendsById(arena, arena.slip.owner, r)) speed *= 0.5;
+  for (const o of arena.runners) {
+    const sturdy = rank(o.skills, "sturdy");
+    if (sturdy > 0 && o.id !== r.id && !friends(o, r) && dist(o, r) < 16) speed *= 1 - 0.2 * sturdy;
+  }
+  return speed;
+}
+
+const friendsById = (arena: Arena, id: number, r: Runner) => {
+  const o = arena.runners.find((x) => x.id === id);
+  return o ? friends(o, r) : false;
+};
+
+export function catchRadiusOf(r: Runner, arena?: Arena): number {
+  let radius = 9 + 3 * rank(r.skills, "keenEye") + r.attributes.inventive * 0.15;
+  if (arena) {
+    const partner = partnerOf(arena, r);
+    if (partner && (rank(r.skills, "teamwork") > 0 || rank(partner.skills, "teamwork") > 0) && dist(r, partner) < 90) radius += 5;
+    if (arena.t < r.titanUntil || arena.t < r.togetherUntil) radius *= 2;
+  }
+  return radius;
+}
+
+export function stunSecondsFor(r: Runner, base: number): number {
+  return base * (1 - 0.2 * rank(r.skills, "ironWill")) * (1 - Math.min(0.3, r.attributes.resilient * 0.015));
+}
+
 function say(arena: Arena, at: { x: number; y: number }, text: string, tone: ArenaEvent["tone"]) {
   arena.events.push({ t: arena.t, x: at.x, y: at.y - 14, text, tone });
 }
 
-function stun(arena: Arena, by: Runner, target: Runner, base: number) {
+/** Stun a runner (unless shielded, already stunned, dodging or hidden from a rival). */
+function stun(arena: Arena, by: Runner, target: Runner, base: number, opts: { trap?: boolean; back?: boolean } = {}) {
   if (arena.t < target.shieldUntil || arena.t < target.stunnedUntil) return;
-  target.stunnedUntil = arena.t + stunSecondsFor(target, base);
+  const rival = !friends(by, target) && by.id !== target.id;
+  if (arena.t < target.dodgeUntil) {
+    target.dodgeUntil = -Infinity;
+    say(arena, target, "Dodged!", "skill");
+    return;
+  }
+  if (rival && arena.t < target.hiddenUntil && !opts.trap) return;
+  let seconds = stunSecondsFor(target, base);
+  if (opts.trap) seconds *= 1 - rank(target.skills, "lightStep") / 3;
+  target.stunnedUntil = arena.t + seconds;
+  target.wasStunned = true;
   say(arena, target, "Stunned!", target.you ? "bad" : "skill");
   if (by.you && target.partner) arena.stunnedPartner += 1;
+  // Pickpocket: take one of their catches.
+  if (rival && rank(by.skills, "pickpocket") > 0 && target.captures > 0) {
+    target.captures -= 1;
+    by.captures += 1;
+    say(arena, by, "+1 pinched", by.you ? "good" : "skill");
+  }
+  // Guardian: whoever stuns your partner gets stunned back.
+  const guard = partnerOf(arena, target);
+  if (rival && !opts.back && guard && rank(guard.skills, "guardian") > 0 && by.id !== guard.id) {
+    stun(arena, guard, by, 1.2, { back: true });
+    if (guard.you) arena.helpedPartner += 1;
+  }
+}
+
+/** Push a runner away from a point (Sturdy ones barely move). */
+function push(arena: Arena, r: Runner, from: { x: number; y: number }, amount: number) {
+  const d = Math.max(1, dist(r, from));
+  const k = amount * (1 - 0.4 * rank(r.skills, "sturdy"));
+  r.x += ((r.x - from.x) / d) * k;
+  r.y += ((r.y - from.y) / d) * k;
+  keepInside(arena, r);
+}
+
+const freeCritters = (arena: Arena) => arena.critters.filter((c) => c.caughtBy === null);
+
+/** Which way a runner is heading (where it's aiming, or the way it faces). */
+function heading(r: Runner): { x: number; y: number } {
+  if (r.aim) {
+    const d = dist(r, r.aim);
+    if (d > 2) return { x: (r.aim.x - r.x) / d, y: (r.aim.y - r.y) / d };
+  }
+  return { x: r.facing, y: 0 };
 }
 
 // --- skills -----------------------------------------------------------------
 
-/** Use an active skill now, if the runner has it and it's ready. True if it was used. */
-export function triggerSkill(arena: Arena, r: Runner, id: SkillId): boolean {
+/** Use an active skill now, if the runner has it and it's ready (and it would do something). True if it was used. */
+export function triggerSkill(arena: Arena, r: Runner, id: SkillId, random: () => number = Math.random): boolean {
   const s = skill(id);
   if (s.kind !== "active" || rank(r.skills, id) < 1) return false;
-  if (arena.t < 0 || arena.t < r.stunnedUntil || arena.t < (r.readyAt[id] ?? -Infinity)) return false;
-  r.readyAt[id] = arena.t + (s.cooldown ?? 10);
-  const partner = arena.runners.find((o) => friends(r, o));
+  // Mend is the one skill that works while stunned.
+  if (arena.t < 0 || (arena.t < r.stunnedUntil && id !== "mend") || arena.t < (r.readyAt[id] ?? -Infinity)) return false;
+  const partner = partnerOf(arena, r);
+  const t = arena.t;
+  const luck = rank(r.skills, "trappersLuck");
   switch (id) {
+    // Swift
     case "dash":
-      r.dashUntil = arena.t + 1.5;
+      r.dashUntil = t + 1.5;
+      break;
+    case "sidestep":
+      r.dodgeUntil = t + 3;
       break;
     case "blink": {
-      const aim = r.aim ?? { x: r.x + r.facing * 10, y: r.y };
-      const d = Math.max(1, dist(r, aim));
-      const jump = Math.min(60, d);
-      r.x += ((aim.x - r.x) / d) * jump;
-      r.y += ((aim.y - r.y) / d) * jump;
-      keepInside(r);
+      const h = heading(r);
+      const jump = r.aim ? Math.min(60, Math.max(1, dist(r, r.aim))) : 40;
+      r.x += h.x * jump;
+      r.y += h.y * jump;
+      keepInside(arena, r);
       break;
     }
-    case "lure":
-      for (const c of arena.critters) {
-        if (c.caughtBy === null && dist(c, r) < 130) {
+    case "pounce": {
+      const target = freeCritters(arena)
+        .filter((c) => dist(c, r) < 85)
+        .sort((a, b) => dist(a, r) - dist(b, r))[0];
+      if (!target) return false;
+      r.x = target.x;
+      r.y = target.y;
+      catchCritter(arena, r, target, random);
+      break;
+    }
+    case "afterimage":
+      arena.ghosts.push({ x: r.x, y: r.y, owner: r.id, heroId: r.heroId, until: t + 4 });
+      break;
+    case "whirlwind":
+      for (const c of freeCritters(arena)) {
+        if (dist(c, r) < 75) {
           c.lureTo = r.id;
-          c.lureUntil = arena.t + 3;
+          c.lurePoint = null;
+          c.lureUntil = t + 1.6;
         }
       }
-      arena.rings.push({ x: r.x, y: r.y, r: 130, until: arena.t + 0.6, tone: "lure" });
+      for (const o of arena.runners) if (o.id !== r.id && !friends(r, o) && dist(o, r) < 55) push(arena, o, r, 38);
+      arena.rings.push({ x: r.x, y: r.y, r: 75, until: t + 0.6, tone: "push" });
+      break;
+    case "timeSlip":
+      arena.slip = { owner: r.id, until: t + 3 };
+      break;
+    // Cunning
+    case "lure":
+      for (const c of freeCritters(arena)) {
+        if (dist(c, r) < 130) {
+          c.lureTo = r.id;
+          c.lurePoint = null;
+          c.lureUntil = t + 3;
+        }
+      }
+      arena.rings.push({ x: r.x, y: r.y, r: 130, until: t + 0.6, tone: "lure" });
+      break;
+    case "camouflage":
+      r.hiddenUntil = t + 4;
       break;
     case "snare":
-      arena.traps.push({ x: r.x, y: r.y, owner: r.id, armedAt: arena.t + 0.6, until: arena.t + 15 });
+      arena.traps.push({ x: r.x, y: r.y, owner: r.id, armedAt: t + 0.6, until: t + 15 });
       break;
-    case "net": {
-      const radius = 50;
-      for (const c of arena.critters) if (c.caughtBy === null && dist(c, r) < radius) catchCritter(arena, r, c);
-      arena.rings.push({ x: r.x, y: r.y, r: radius, until: arena.t + 0.5, tone: "net" });
+    case "pitfall":
+      arena.pits.push({ x: r.x, y: r.y, r: 14, owner: r.id, until: t + 12, left: 3 + luck, bait: false });
+      break;
+    case "decoy": {
+      const h = heading(r);
+      const decoy = { x: r.x + h.x * 30, y: r.y + h.y * 30, owner: r.id, until: t + 3 };
+      keepInside(arena, decoy);
+      arena.decoys.push(decoy);
+      for (const o of arena.runners) {
+        if (o.you || o.id === r.id || friends(r, o) || dist(o, r) > 150) continue;
+        o.chaseUntil = t + 3;
+        o.aim = { x: decoy.x, y: decoy.y };
+      }
       break;
     }
+    case "net": {
+      const radius = 50;
+      for (const c of freeCritters(arena)) if (dist(c, r) < radius) catchCritter(arena, r, c, random);
+      arena.rings.push({ x: r.x, y: r.y, r: radius, until: t + 0.5, tone: "net" });
+      break;
+    }
+    case "cage":
+      arena.pits.push({ x: r.x, y: r.y, r: 15, owner: r.id, until: t + 10, left: 4 + luck, bait: true });
+      break;
+    case "web":
+      arena.webs.push({ x: r.x, y: r.y, r: 45, owner: r.id, until: t + 6 });
+      break;
+    case "grandLure":
+      for (const c of freeCritters(arena)) {
+        c.lureTo = r.id;
+        c.lurePoint = null;
+        c.lureUntil = t + 3;
+      }
+      arena.rings.push({ x: r.x, y: r.y, r: arena.radius, until: t + 0.8, tone: "lure" });
+      break;
+    // Might
     case "shout":
     case "quake": {
       const radius = id === "shout" ? 45 + r.attributes.strong : 95;
@@ -298,58 +602,146 @@ export function triggerSkill(arena: Arena, r: Runner, id: SkillId): boolean {
         if (!r.you && friends(r, o)) continue;
         stun(arena, r, o, id === "shout" ? 1.3 : 1.9);
       }
-      arena.rings.push({ x: r.x, y: r.y, r: radius, until: arena.t + 0.5, tone: "stun" });
+      arena.rings.push({ x: r.x, y: r.y, r: radius, until: t + 0.5, tone: "stun" });
       break;
     }
     case "shield":
-      r.shieldUntil = arena.t + 4;
+      r.shieldUntil = t + 4;
       break;
+    case "charge":
+      r.chargeUntil = t + 1;
+      r.chargeDir = heading(r);
+      r.chargeHit = [];
+      break;
+    case "bulwark":
+      r.shieldUntil = t + 3;
+      if (partner) {
+        partner.shieldUntil = Math.max(partner.shieldUntil, t + 3);
+        if (r.you) arena.helpedPartner += 1;
+      }
+      break;
+    case "roar":
+      for (const o of arena.runners) if (o.id !== r.id && !friends(r, o) && dist(o, r) < 70) push(arena, o, r, 45);
+      for (const c of freeCritters(arena)) if (dist(c, r) < 70) c.frozenUntil = t + 1.5;
+      arena.rings.push({ x: r.x, y: r.y, r: 70, until: t + 0.5, tone: "push" });
+      break;
+    case "boulder": {
+      const h = heading(r);
+      const rivals = arena.runners.filter((o) => o.id !== r.id && !friends(r, o) && arena.t >= o.stunnedUntil && dist(o, r) < 170);
+      const ahead = rivals.filter((o) => ((o.x - r.x) * h.x + (o.y - r.y) * h.y) / Math.max(1, dist(o, r)) > 0.5);
+      const target = (ahead.length ? ahead : rivals.filter((o) => dist(o, r) < 110)).sort((a, b) => dist(a, r) - dist(b, r))[0];
+      if (!target) return false;
+      arena.bolts.push({ x1: r.x, y1: r.y, x2: target.x, y2: target.y, until: t + 0.35 });
+      stun(arena, r, target, 2.4);
+      break;
+    }
+    case "titan":
+      r.titanUntil = t + 5;
+      break;
+    // Heart
     case "rally":
       for (const who of [r, partner]) {
         if (!who) continue;
-        who.boostUntil = arena.t + 3;
+        who.boostUntil = t + 3;
         who.boost = Math.max(who.boost, 0.4);
       }
       if (r.you && partner) arena.helpedPartner += 1;
       break;
+    case "tether": {
+      if (!partner) return false;
+      [r.x, r.y, partner.x, partner.y] = [partner.x, partner.y, r.x, r.y];
+      break;
+    }
+    case "mend": {
+      const stunned = [r, partner].filter((w): w is Runner => Boolean(w) && t < w!.stunnedUntil);
+      if (stunned.length === 0) return false;
+      if (partner && t < partner.stunnedUntil && r.you) arena.helpedPartner += 1;
+      for (const w of stunned) w.stunnedUntil = t;
+      break;
+    }
     case "inspire":
+      if (!partner) return false;
+      partner.readyAt = {};
+      if (r.you) arena.helpedPartner += 1;
+      break;
+    case "doubleTeam":
+      if (!partner) return false;
+      r.doubleUntil = t + 5;
+      break;
+    case "shepherd":
+      if (!partner) return false;
+      for (const c of freeCritters(arena)) {
+        if (dist(c, r) < 95) {
+          c.lureTo = partner.id;
+          c.lurePoint = null;
+          c.lureUntil = t + 3;
+        }
+      }
+      if (r.you) arena.helpedPartner += 1;
+      arena.rings.push({ x: r.x, y: r.y, r: 95, until: t + 0.6, tone: "lure" });
+      break;
+    case "together":
+      r.togetherUntil = t + 6;
       if (partner) {
-        partner.readyAt = {};
+        partner.togetherUntil = t + 6;
         if (r.you) arena.helpedPartner += 1;
       }
       break;
     default:
       return false;
   }
+  r.readyAt[id] = t + (s.cooldown ?? 10);
   say(arena, r, s.name, "skill");
   return true;
 }
 
-function catchCritter(arena: Arena, r: Runner, c: Critter) {
+function catchCritter(arena: Arena, r: Runner, c: Critter, random: () => number) {
   c.caughtBy = r.id;
-  r.captures += 1;
+  let worth = CRITTERS[c.kind].worth;
+  // Strong Arms: sometimes a catch counts twice.
+  const arms = rank(r.skills, "strongArms");
+  if (arms > 0 && random() < 0.15 * arms) worth *= 2;
+  r.captures += worth;
   r.catchCount += 1;
-  say(arena, c, "+1", r.you ? "good" : "skill");
+  say(arena, c, `+${worth}`, r.you ? "good" : "skill");
   if (rank(r.skills, "slipstream") > 0) {
     r.boostUntil = arena.t + 1.5;
     r.boost = Math.max(arena.t < r.boostUntil ? r.boost : 0, 0.3);
   }
-  // Share: every fourth catch also counts for your partner.
-  if (rank(r.skills, "share") > 0 && r.catchCount % 4 === 0) {
-    const partner = arena.runners.find((o) => friends(r, o));
-    if (partner) {
-      partner.captures += 1;
-      say(arena, partner, "+1 shared", "good");
-      if (r.you) arena.helpedPartner += 1;
-    }
+  const partner = partnerOf(arena, r);
+  if (!partner) return;
+  // Share: every fourth catch also counts for your partner. Double Team: every catch does, for a while.
+  const shared = (rank(r.skills, "share") > 0 && r.catchCount % 4 === 0) || arena.t < r.doubleUntil;
+  if (shared) {
+    partner.captures += worth;
+    say(arena, partner, `+${worth} shared`, "good");
+    if (r.you) arena.helpedPartner += 1;
+  }
+  // Cheer: your partner's catches speed you up.
+  const cheer = rank(partner.skills, "cheer");
+  if (cheer > 0) {
+    partner.boostUntil = Math.max(partner.boostUntil, arena.t + 0.8 * cheer);
+    partner.boost = Math.max(partner.boost, 0.3);
   }
 }
 
-function keepInside(p: { x: number; y: number }, radius = ARENA_RADIUS - 8) {
+/** Keep something inside the arena (and out of trees and boulders). */
+function keepInside(arena: Arena, p: { x: number; y: number }, radius = arena.radius - 8, solid = true) {
   const d = Math.hypot(p.x, p.y);
   if (d > radius) {
     p.x = (p.x / d) * radius;
     p.y = (p.y / d) * radius;
+  }
+  if (!solid) return;
+  for (const o of arena.obstacles) {
+    if (!SOLID.includes(o.kind)) continue;
+    const gap = o.r + 7;
+    const e = dist(p, o);
+    if (e < gap) {
+      const k = e < 0.01 ? 1 : gap / e;
+      p.x = o.x + (e < 0.01 ? gap : (p.x - o.x) * k);
+      p.y = o.y + (e < 0.01 ? 0 : (p.y - o.y) * k);
+    }
   }
 }
 
@@ -358,11 +750,15 @@ function keepInside(p: { x: number; y: number }, radius = ARENA_RADIUS - 8) {
 function think(arena: Arena, r: Runner, random: () => number) {
   // Clever runners think more often, and pick better targets.
   r.thinkAt = arena.t + 0.45 - Math.min(0.3, r.attributes.clever * 0.015) + random() * 0.15;
-  const free = arena.critters.filter((c) => c.caughtBy === null);
+  // Chasing a decoy: keep at it until it's gone.
+  if (arena.t < r.chaseUntil && r.aim) return;
+  const sharp = rank(r.skills, "keenEye") > 0;
+  const free = freeCritters(arena).filter((c) => sharp || !inGrass(arena, c) || dist(c, r) < 40);
   if (free.length === 0) {
     r.aim = { x: r.x * 0.6, y: r.y * 0.6 };
   } else {
-    const nearest = [...free].sort((a, b) => dist(a, r) - dist(b, r)).slice(0, 3);
+    // Worth more counts for more, near counts for more.
+    const nearest = [...free].sort((a, b) => dist(a, r) / CRITTERS[a.kind].worth - dist(b, r) / CRITTERS[b.kind].worth).slice(0, 3);
     const pick = nearest[random() < 0.5 + r.attributes.clever * 0.02 ? 0 : Math.floor(random() * nearest.length)];
     // Aim a little ahead of where it's going.
     r.aim = { x: pick.x + pick.vx * 0.3, y: pick.y + pick.vy * 0.3 };
@@ -370,22 +766,125 @@ function think(arena: Arena, r: Runner, random: () => number) {
   // Skills, when they make sense.
   const rivalsNear = (radius: number) => arena.runners.filter((o) => o.id !== r.id && !friends(r, o) && dist(o, r) < radius && arena.t >= o.stunnedUntil).length;
   const crittersNear = (radius: number) => free.filter((c) => dist(c, r) < radius).length;
-  const target = r.aim;
+  const partner = partnerOf(arena, r);
+  const far = Boolean(r.aim) && dist(r, r.aim!) > 60;
   const tries: [SkillId, boolean][] = [
+    ["timeSlip", rivalsNear(160) >= 4],
+    ["grandLure", free.length >= 6 && random() < 0.4],
+    ["titan", rivalsNear(60) >= 2 || crittersNear(60) >= 2],
+    ["together", Boolean(partner) && random() < 0.3],
     ["quake", rivalsNear(95) >= 2],
+    ["boulder", rivalsNear(170) >= 1 && random() < 0.35],
     ["shout", rivalsNear(45 + r.attributes.strong) >= 1 && random() < 0.6],
+    ["charge", rivalsNear(45) >= 1 && random() < 0.4],
+    ["roar", rivalsNear(70) >= 2 || crittersNear(70) >= 3],
     ["net", crittersNear(50) >= 2],
+    ["whirlwind", crittersNear(75) >= 3],
+    ["cage", crittersNear(90) >= 3 && random() < 0.5],
+    ["pitfall", crittersNear(60) >= 2 && random() < 0.4],
+    ["web", rivalsNear(45) >= 2],
     ["lure", crittersNear(130) >= 3 && random() < 0.5],
-    ["dash", Boolean(target) && dist(r, target!) > 60],
-    ["blink", Boolean(target) && dist(r, target!) > 70],
+    ["pounce", crittersNear(85) >= 1 && random() < 0.6],
+    ["afterimage", crittersNear(40) >= 2],
+    ["dash", far],
+    ["blink", Boolean(r.aim) && dist(r, r.aim!) > 70],
     ["snare", rivalsNear(60) >= 1 && random() < 0.3],
+    ["decoy", rivalsNear(110) >= 2 && random() < 0.3],
+    ["camouflage", rivalsNear(50) >= 2 && random() < 0.3],
+    ["sidestep", rivalsNear(45) >= 1 && random() < 0.3],
     ["shield", arena.t - r.stunnedUntil < 2 && random() < 0.5],
-    ["rally", r.partner && random() < 0.3],
-    ["inspire", r.partner && random() < 0.1],
+    ["bulwark", Boolean(partner) && rivalsNear(50) >= 2],
+    ["mend", Boolean(partner) && arena.t < partner!.stunnedUntil],
+    ["doubleTeam", Boolean(partner) && crittersNear(60) >= 2],
+    ["shepherd", Boolean(partner) && crittersNear(95) >= 3 && dist(r, partner!) > 60],
+    ["tether", Boolean(partner) && random() < 0.04],
+    ["rally", Boolean(partner) && random() < 0.3],
+    ["inspire", Boolean(partner) && random() < 0.1],
   ];
   for (const [id, sensible] of tries) {
-    if (sensible && triggerSkill(arena, r, id)) break;
+    if (sensible && rank(r.skills, id) > 0 && triggerSkill(arena, r, id, random)) break;
   }
+}
+
+// --- critters -----------------------------------------------------------------
+
+function spawn(arena: Arena, random: () => number) {
+  const spec = ARENAS[arena.kind];
+  let kind: CritterKind = "blob";
+  if (arena.kind === "jungle") {
+    let roll = random() * 100;
+    for (const [k, n] of JUNGLE_MIX) {
+      if (roll < n) {
+        kind = k;
+        break;
+      }
+      roll -= n;
+    }
+  }
+  for (let tries = 0; tries < 12; tries++) {
+    const angle = random() * Math.PI * 2;
+    const at = random() * (spec.platform * 0.6);
+    const p = { x: Math.cos(angle) * at, y: Math.sin(angle) * at };
+    if (arena.obstacles.some((o) => SOLID.includes(o.kind) && dist(o, p) < o.r + 6)) continue;
+    arena.critters.push({ id: arena.nextCritterId++, kind, ...p, vx: 0, vy: 0, turnAt: arena.t, lureTo: null, lurePoint: null, lureUntil: 0, frozenUntil: 0, caughtBy: null, look: Math.floor(random() * 3) });
+    return;
+  }
+}
+
+function moveCritter(arena: Arena, c: Critter, dt: number, random: () => number) {
+  const kind = CRITTERS[c.kind];
+  const spec = ARENAS[arena.kind];
+  if (arena.t < c.frozenUntil) return;
+  const lurer = c.lureTo !== null && arena.t < c.lureUntil ? arena.runners.find((r) => r.id === c.lureTo) : undefined;
+  const bait = !lurer ? arena.pits.find((p) => p.bait && p.left > 0 && dist(p, c) < 95) : undefined;
+  const toward = lurer ?? bait;
+  if (toward) {
+    const d = Math.max(1, dist(c, toward));
+    c.vx = ((toward.x - c.x) / d) * 45;
+    c.vy = ((toward.y - c.y) / d) * 45;
+  } else {
+    // Shy of anyone close who isn't hidden; Heavy Step freezes them instead.
+    const near = arena.runners.find((r) => dist(r, c) < 38 && arena.t >= r.hiddenUntil);
+    if (near && rank(near.skills, "heavyStep") > 0 && dist(near, c) < 32) {
+      c.vx = 0;
+      c.vy = 0;
+      return;
+    }
+    if (near) {
+      const d = Math.max(1, dist(c, near));
+      const speed = kind.hops ? (arena.t >= c.turnAt ? kind.flee : 0) : kind.flee;
+      if (kind.hops && arena.t >= c.turnAt) c.turnAt = arena.t + 0.55;
+      if (!kind.hops || speed > 0) {
+        c.vx = ((c.x - near.x) / d) * speed;
+        c.vy = ((c.y - near.y) / d) * speed;
+      }
+    } else if (arena.t >= c.turnAt) {
+      const a = random() * Math.PI * 2;
+      if (kind.hops) {
+        // A frog sits, then hops.
+        const hop = random() < 0.5;
+        c.vx = hop ? Math.cos(a) * 80 : 0;
+        c.vy = hop ? Math.sin(a) * 80 : 0;
+        c.turnAt = arena.t + (hop ? 0.3 : 0.7 + random() * 0.6);
+      } else {
+        c.vx = Math.cos(a) * kind.speed;
+        c.vy = Math.sin(a) * kind.speed;
+        c.turnAt = arena.t + 0.6 + random() * (c.kind === "monkey" ? 0.5 : 1);
+      }
+    } else if (kind.hops && arena.t >= c.turnAt - 0.4 && Math.hypot(c.vx, c.vy) > 60) {
+      // The end of a hop.
+      c.vx *= 0.5;
+      c.vy *= 0.5;
+    }
+  }
+  const slow = kind.flies ? 1 : terrain(arena, c);
+  c.x += c.vx * dt * slow;
+  c.y += c.vy * dt * slow;
+  if (Math.hypot(c.x, c.y) > spec.platform - 20) {
+    keepInside(arena, c, spec.platform - 20, !kind.flies);
+    c.vx = -c.vx;
+    c.vy = -c.vy;
+  } else if (!kind.flies) keepInside(arena, c, arena.radius, true);
 }
 
 // --- one tick ---------------------------------------------------------------
@@ -393,6 +892,7 @@ function think(arena: Arena, r: Runner, random: () => number) {
 /** Move the match on by `dt` seconds, with what the player is pressing. */
 export function step(arena: Arena, dt: number, input: ArenaInput = {}): Arena {
   if (arena.over) return arena;
+  const spec = ARENAS[arena.kind];
   const random = randomFrom(arena.seed + Math.floor((arena.t + COUNTDOWN) * 1000));
   arena.t += dt;
   if (arena.t >= MATCH_SECONDS) {
@@ -400,69 +900,61 @@ export function step(arena: Arena, dt: number, input: ArenaInput = {}): Arena {
     arena.over = true;
     return arena;
   }
+  const t = arena.t;
   // Old effects and messages fade.
-  arena.events = arena.events.filter((e) => arena.t - e.t < 1.2);
-  arena.rings = arena.rings.filter((g) => g.until > arena.t);
-  arena.traps = arena.traps.filter((tr) => tr.until > arena.t);
-  if (arena.t < 0) return arena; // still counting down
+  arena.events = arena.events.filter((e) => t - e.t < 1.2);
+  arena.rings = arena.rings.filter((g) => g.until > t);
+  arena.bolts = arena.bolts.filter((b) => b.until > t);
+  arena.traps = arena.traps.filter((tr) => tr.until > t);
+  arena.pits = arena.pits.filter((p) => p.until > t && p.left > 0);
+  arena.ghosts = arena.ghosts.filter((g) => g.until > t);
+  arena.decoys = arena.decoys.filter((d) => d.until > t);
+  arena.webs = arena.webs.filter((w) => w.until > t);
+  if (arena.slip && arena.slip.until <= t) arena.slip = null;
+  if (t < 0) return arena; // still counting down
 
   // New critters come out from the middle.
-  if (arena.t >= arena.spawnAt && arena.critters.filter((c) => c.caughtBy === null).length < MAX_CRITTERS) {
-    const angle = random() * Math.PI * 2;
-    const at = random() * 90;
-    arena.critters.push({
-      id: arena.nextCritterId++,
-      x: Math.cos(angle) * at,
-      y: Math.sin(angle) * at,
-      vx: 0,
-      vy: 0,
-      turnAt: arena.t,
-      lureTo: null,
-      lureUntil: 0,
-      caughtBy: null,
-      look: Math.floor(random() * 3),
-    });
-    arena.spawnAt = arena.t + SPAWN_EVERY;
+  if (t >= arena.spawnAt && freeCritters(arena).length < spec.maxCritters) {
+    spawn(arena, random);
+    arena.spawnAt = t + spec.spawnEvery;
   }
 
-  // Critters wander, shy away from anyone close, or follow a lure.
+  // Critters wander, shy away from anyone close, follow a lure, or fall in a pit.
   for (const c of arena.critters) {
     if (c.caughtBy !== null) continue;
-    const lurer = c.lureTo !== null && arena.t < c.lureUntil ? arena.runners.find((r) => r.id === c.lureTo) : undefined;
-    if (lurer) {
-      const d = Math.max(1, dist(c, lurer));
-      c.vx = ((lurer.x - c.x) / d) * 45;
-      c.vy = ((lurer.y - c.y) / d) * 45;
-    } else {
-      const near = arena.runners.find((r) => dist(r, c) < 38);
-      if (near) {
-        const d = Math.max(1, dist(c, near));
-        c.vx = ((c.x - near.x) / d) * 48;
-        c.vy = ((c.y - near.y) / d) * 48;
-      } else if (arena.t >= c.turnAt) {
-        const a = random() * Math.PI * 2;
-        c.vx = Math.cos(a) * 30;
-        c.vy = Math.sin(a) * 30;
-        c.turnAt = arena.t + 0.6 + random();
-      }
+    moveCritter(arena, c, dt, random);
+    const pit = arena.pits.find((p) => p.left > 0 && dist(p, c) < p.r);
+    const owner = pit && arena.runners.find((r) => r.id === pit.owner);
+    if (pit && owner) {
+      pit.left -= 1;
+      catchCritter(arena, owner, c, random);
+      continue;
     }
-    c.x += c.vx * dt;
-    c.y += c.vy * dt;
-    if (Math.hypot(c.x, c.y) > PLATFORM_RADIUS - 20) {
-      keepInside(c, PLATFORM_RADIUS - 20);
-      c.vx = -c.vx;
-      c.vy = -c.vy;
-    }
+    const ghost = arena.ghosts.find((g) => dist(g, c) < 13);
+    const ghostOwner = ghost && arena.runners.find((r) => r.id === ghost.owner);
+    if (ghostOwner) catchCritter(arena, ghostOwner, c, random);
   }
 
   // Runners: the player's from the input, the rest from the computer.
   for (const r of arena.runners) {
-    if (r.you && input.use) triggerSkill(arena, r, input.use);
-    if (!r.you && arena.t >= r.thinkAt) think(arena, r, random);
-    if (arena.t < r.stunnedUntil) continue;
+    if (r.you && input.use) triggerSkill(arena, r, input.use, random);
+    if (!r.you && t >= r.thinkAt) think(arena, r, random);
+    if (t < r.stunnedUntil) continue;
+    // Second Wind: back on your feet with a burst of speed.
+    if (r.wasStunned) {
+      r.wasStunned = false;
+      if (rank(r.skills, "secondWind") > 0) {
+        r.boostUntil = t + 2;
+        r.boost = Math.max(r.boost, 0.5);
+        say(arena, r, "Second Wind", "skill");
+      }
+    }
     let dx = 0;
     let dy = 0;
-    if (r.you) {
+    if (t < r.chargeUntil) {
+      dx = r.chargeDir.x;
+      dy = r.chargeDir.y;
+    } else if (r.you) {
       if (input.dir && (input.dir.x || input.dir.y)) {
         dx = input.dir.x;
         dy = input.dir.y;
@@ -488,17 +980,29 @@ export function step(arena: Arena, dt: number, input: ArenaInput = {}): Arena {
       r.x += (dx / len) * speed * dt;
       r.y += (dy / len) * speed * dt;
       if (Math.abs(dx) > 0.2) r.facing = dx > 0 ? 1 : -1;
-      keepInside(r);
+      keepInside(arena, r);
+    }
+    // Charging or a Titan: knock aside (and stun) rivals in the way.
+    if (t < r.chargeUntil || t < r.titanUntil) {
+      for (const o of arena.runners) {
+        if (o.id === r.id || friends(r, o) || dist(o, r) > (t < r.titanUntil ? 22 : 16) || (t < r.chargeUntil && r.chargeHit.includes(o.id))) continue;
+        if (t < r.chargeUntil) {
+          r.chargeHit.push(o.id);
+          push(arena, o, r, 30);
+        }
+        stun(arena, r, o, t < r.chargeUntil ? 0.8 : 1);
+      }
     }
     // Catch any critter within reach.
-    for (const c of arena.critters) if (c.caughtBy === null && dist(c, r) < catchRadiusOf(r)) catchCritter(arena, r, c);
+    const reach = catchRadiusOf(r, arena);
+    for (const c of arena.critters) if (c.caughtBy === null && dist(c, r) < reach) catchCritter(arena, r, c, random);
     // Step into someone else's trap: stunned.
     for (const tr of arena.traps) {
-      if (tr.owner !== r.id && arena.t >= tr.armedAt && dist(tr, r) < 12) {
+      if (tr.owner !== r.id && t >= tr.armedAt && dist(tr, r) < 12) {
         const owner = arena.runners.find((o) => o.id === tr.owner)!;
         if (!owner.you && friends(owner, r)) continue;
-        stun(arena, owner, r, 2);
-        tr.until = arena.t;
+        stun(arena, owner, r, 2 + rank(owner.skills, "trappersLuck"), { trap: true });
+        tr.until = t;
       }
     }
   }
@@ -506,6 +1010,7 @@ export function step(arena: Arena, dt: number, input: ArenaInput = {}): Arena {
 }
 
 export interface ArenaResult {
+  kind: ArenaKind;
   /** Everyone, most catches first. */
   standings: { name: string; heroId: HeroId; captures: number; you: boolean; partner: boolean }[];
   place: number;
@@ -521,6 +1026,7 @@ export function results(arena: Arena): ArenaResult {
     .map((r) => ({ name: r.name, heroId: r.heroId, captures: r.captures, you: r.you, partner: r.partner }));
   const you = arena.runners.find((r) => r.you)!;
   return {
+    kind: arena.kind,
     standings,
     place: standings.findIndex((s) => s.you) + 1,
     captures: you.captures,

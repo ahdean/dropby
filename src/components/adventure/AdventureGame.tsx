@@ -204,6 +204,7 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
             you={{ name: "You", heroId: myHero.id, attributes: mine.attributes, skills: mine.skills }}
             partner={theirHero ? { name: `${partnerName} the ${theirHero.animal}`, heroId: theirHero.id, attributes: theirs.attributes, skills: theirs.skills } : null}
             level={mine.level}
+            jungle={mine.jungle}
             borrow={bond && theirHero ? { you: bond.borrow(myHero, theirHero), partner: bond.borrow(theirHero, myHero) } : {}}
             busy={busy}
             note={note}
@@ -215,6 +216,7 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
                 place: result.place,
                 stunnedPartner: result.stunnedPartner,
                 helpedPartner: result.helpedPartner,
+                arena: result.kind,
               });
               setNote(line);
             }}

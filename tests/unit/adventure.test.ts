@@ -3,12 +3,12 @@
  */
 import { describe, expect, it } from "vitest";
 import { ATTRIBUTE_IDS, changeAttributes, describeChange, flatAttributes, topAttributes } from "@/lib/adventure/attributes";
-import { ARENA_RADIUS, MATCH_SECONDS, RUNNERS, createArena, randomFrom, results, step, triggerSkill } from "@/lib/adventure/arena";
+import { ARENAS, ARENA_RADIUS, CRITTERS, MATCH_SECONDS, RUNNERS, createArena, inGrass, randomFrom, results, speedOf as speedOfRunner, step, triggerSkill, type Arena } from "@/lib/adventure/arena";
 import { bondOf, together } from "@/lib/adventure/bond";
 import { HEROES, hero, heroAttributes } from "@/lib/adventure/heroes";
 import { NBACK_LETTERS, NBACK_MATCHES, advance, createNBack, createSnake, nbackResult, nextTurn, press, spokenLetter, turn, SNAKE_SIZE } from "@/lib/adventure/minigames";
 import { gainXp, train, xpToNext, type Growing } from "@/lib/adventure/progression";
-import { SKILLS, activeSkills, skill, whyNot } from "@/lib/adventure/skills";
+import { BRANCHES, SKILLS, TIER_LEVELS, activeSkills, randomBuild, skill, whyNot, type SkillId } from "@/lib/adventure/skills";
 import { RuleError, applyAction, initialState, normalizeState, ordinal, storyPages, storyStatus, type AdventureState } from "@/lib/adventure/state";
 import { ORDER, SCENES, START, choiceOpen, choicesFor, fillIn, outcomeFor, playsIn, scene, type Role, type StoryChoice, type StoryScene } from "@/lib/adventure/story";
 import { BUILDINGS, PLOTS, coinBoost, trainingBoost, xpBoost } from "@/lib/adventure/town";
@@ -67,16 +67,53 @@ describe("heroes", () => {
 });
 
 describe("the skill tree", () => {
-  it("has four branches of four, each skill after the one below it", () => {
-    expect(SKILLS).toHaveLength(16);
-    for (const s of SKILLS) {
-      if (s.tier === 1) expect(s.after).toBeUndefined();
+  it("has four branches of twelve, six tiers high and three wide, branching as it grows", () => {
+    expect(SKILLS).toHaveLength(48);
+    expect(new Set(SKILLS.map((x) => x.id)).size).toBe(48);
+    for (const b of BRANCHES) {
+      const mine = SKILLS.filter((x) => x.branch === b.id);
+      expect(mine, b.id).toHaveLength(12);
+      // One place each in the grid of tiers and lanes.
+      expect(new Set(mine.map((x) => `${x.tier}-${x.lane}`)).size, b.id).toBe(12);
+      // Several ways up: skills that grow from either of two.
+      expect(mine.filter((x) => (x.after?.length ?? 0) >= 2).length, b.id).toBeGreaterThanOrEqual(5);
+      // Each branch has a top skill at tier 6, and both kinds.
+      expect(mine.some((x) => x.tier === 6)).toBe(true);
+      expect(mine.filter((x) => x.kind === "passive").length).toBeGreaterThanOrEqual(3);
+    }
+    for (const x of SKILLS) {
+      expect(x.lane).toBeGreaterThanOrEqual(0);
+      expect(x.lane).toBeLessThanOrEqual(2);
+      if (x.tier === 1) expect(x.after).toBeUndefined();
       else {
-        const before = skill(s.after!);
-        expect(before.branch).toBe(s.branch);
-        expect(before.tier).toBe(s.tier - 1);
+        expect(x.after?.length, x.id).toBeGreaterThanOrEqual(1);
+        for (const id of x.after!) {
+          const before = skill(id);
+          expect(before.branch, x.id).toBe(x.branch);
+          expect(before.tier, x.id).toBe(x.tier - 1);
+          // Lines in the tree only go to a lane next to it.
+          expect(Math.abs(before.lane - x.lane), x.id).toBeLessThanOrEqual(1);
+        }
       }
-      if (s.kind === "active") expect(s.cooldown).toBeGreaterThan(0);
+      expect(x.level).toBe(TIER_LEVELS[x.tier]);
+      if (x.kind === "active") expect(x.cooldown, x.id).toBeGreaterThan(0);
+    }
+  });
+
+  it("gives computer rivals a sensible path up the tree", () => {
+    const random = randomFrom(5);
+    for (let i = 0; i < 30; i++) {
+      const level = 1 + (i % 10);
+      const build = randomBuild(random, level, flatAttributes(12));
+      const points = Object.values(build).reduce((a, b) => a + (b ?? 0), 0);
+      expect(points).toBeGreaterThanOrEqual(1);
+      expect(points).toBeLessThanOrEqual(level);
+      // Everything learned had something to grow from.
+      for (const id of Object.keys(build) as SkillId[]) {
+        const x = skill(id);
+        if (x.after) expect(x.after.some((b) => (build[b] ?? 0) > 0), id).toBe(true);
+        expect(x.level).toBeLessThanOrEqual(level);
+      }
     }
   });
 
@@ -88,6 +125,11 @@ describe("the skill tree", () => {
     expect(whyNot(skill("dash"), { ...hero, level: 2, skills: { quickFeet: 1 } })).toBe("Needs Fast 5.");
     expect(whyNot(skill("dash"), { ...hero, level: 2, skills: { quickFeet: 1 }, attributes: { ...flatAttributes(3), fast: 5 } })).toBeNull();
     expect(whyNot(skill("quickFeet"), { ...hero, skillPoints: 0 })).toMatch(/No skill points/);
+    // Either of two skills opens one that grows from both.
+    const up = { ...hero, level: 4, attributes: flatAttributes(9) };
+    expect(whyNot(skill("secondWind"), up)).toBe("Needs Dash or Light Step first.");
+    expect(whyNot(skill("secondWind"), { ...up, skills: { lightStep: 1 } })).toBeNull();
+    expect(whyNot(skill("secondWind"), { ...up, skills: { dash: 1 } })).toBeNull();
     expect(whyNot(skill("quickFeet"), { ...hero, skills: { quickFeet: 3 } })).toMatch(/as high as it goes/);
     expect(activeSkills({ quickFeet: 2, dash: 1, shout: 1 }).map((s) => s.id)).toEqual(["dash", "shout"]);
   });
@@ -504,6 +546,24 @@ describe("playing: the rules for every move", () => {
     expect(r.summary).toMatch(/\{partner\} gets 28 XP too\. The village gets 🧶 5 · 🍯 3\.$/);
   });
 
+  it("opens the Jungle to a hero who wins in the Stone Ring, and pays more there", () => {
+    let s = ready();
+    expect(() => play(s, A, { type: "arena", captures: 5, place: 1, stunnedPartner: 0, helpedPartner: 0, arena: "jungle" })).toThrow(/Win a match in the Stone Ring/);
+    const lost = applyAction(s, A, B, { type: "arena", captures: 5, place: 2, stunnedPartner: 0, helpedPartner: 0 });
+    expect(lost.state.players[A].jungle).toBe(false);
+    const won = applyAction(s, A, B, { type: "arena", captures: 8, place: 1, stunnedPartner: 0, helpedPartner: 0 });
+    expect(won.summary).toMatch(/the Jungle arena is open/);
+    s = won.state;
+    expect(s.players[A].jungle).toBe(true);
+    expect(s.players[B].jungle).toBe(false);
+    const xp = s.players[A].xp + s.players[A].level * 1000;
+    const j = applyAction(s, A, B, { type: "arena", captures: 10, place: 25, stunnedPartner: 0, helpedPartner: 0, arena: "jungle" });
+    expect(j.summary).toMatch(/caught 10 critters in the Jungle, finishing 25th/);
+    expect(j.state.players[A].best.jungle).toBe(10);
+    expect(j.state.players[A].xp + j.state.players[A].level * 1000).toBeGreaterThan(xp);
+    expect(j.summary).toMatch(/The village gets 🪵 5 · 🧶 5 · 🍯 5 · 💎 1\.$/);
+  });
+
   it("builds in the village with shared coins, each building once, changing both heroes", () => {
     let s = ready();
     s = { ...s, coins: 100 };
@@ -635,6 +695,145 @@ describe("the arena", () => {
     expect(rival.stunnedUntil).toBeGreaterThan(arena.t);
     expect(triggerSkill(arena, you, "shout")).toBe(false); // not ready again yet
     expect(triggerSkill(arena, you, "dash")).toBe(false); // not learned
+  });
+
+  const started = (skills: Record<string, number>, partnerSkills: Record<string, number> = { keenEye: 1 }, kind: "stone" | "jungle" = "stone") => {
+    const arena = createArena({ you: { ...me, skills }, partner: { ...partner, skills: partnerSkills }, seed: 3, level: 1, kind });
+    while (arena.t < 0.1) step(arena, 0.05);
+    arena.critters = [];
+    arena.spawnAt = 99;
+    // You near the middle (critters keep away from the platforms), your partner off to one side.
+    Object.assign(arena.runners[0], { x: 0, y: 40, aim: null });
+    Object.assign(arena.runners[1], { x: 0, y: -70, aim: null, thinkAt: 99 });
+    // Rivals stay on their platforms unless a test moves them.
+    for (const r of arena.runners.slice(2)) Object.assign(r, { aim: null, thinkAt: 99 });
+    return arena;
+  };
+  const critterAt = (arena: Arena, x: number, y: number, kind: keyof typeof CRITTERS = "blob") => {
+    const c = { id: arena.nextCritterId++, kind, x, y, vx: 0, vy: 0, turnAt: 99, lureTo: null, lurePoint: null, lureUntil: 0, frozenUntil: 0, caughtBy: null, look: 0 };
+    arena.critters.push(c);
+    return c;
+  };
+
+  it("digs pits that catch critters for you, and baited cages that draw them in", () => {
+    const arena = started({ pitfall: 1, cage: 1, trappersLuck: 1 });
+    const you = arena.runners[0];
+    expect(triggerSkill(arena, you, "pitfall")).toBe(true);
+    expect(arena.pits[0]).toMatchObject({ left: 4, bait: false });
+    you.x += 80; // walk away; a critter wanders into the pit
+    const c = critterAt(arena, arena.pits[0].x + 3, arena.pits[0].y);
+    step(arena, 0.05);
+    expect(c.caughtBy).toBe(you.id);
+    expect(you.captures).toBe(1);
+    expect(arena.pits[0].left).toBe(3);
+    // The cage draws critters from around it.
+    expect(triggerSkill(arena, you, "cage")).toBe(true);
+    const cage = arena.pits.find((p) => p.bait)!;
+    const far = critterAt(arena, cage.x + 60, cage.y);
+    you.y -= 70;
+    for (let i = 0; i < 40 && far.caughtBy === null; i++) step(arena, 0.05);
+    expect(far.caughtBy).toBe(you.id);
+  });
+
+  it("pounces, leaves an afterimage that catches, and pushes rivals with a whirlwind", () => {
+    const arena = started({ pounce: 1, afterimage: 1, whirlwind: 1 });
+    const you = arena.runners[0];
+    expect(triggerSkill(arena, you, "pounce")).toBe(false); // nothing near: not used, not waiting
+    const c = critterAt(arena, you.x + 60, you.y - 20);
+    expect(triggerSkill(arena, you, "pounce")).toBe(true);
+    expect(c.caughtBy).toBe(you.id);
+    expect(triggerSkill(arena, you, "afterimage")).toBe(true);
+    const ghostAt = { x: you.x, y: you.y };
+    you.x -= 90;
+    const d = critterAt(arena, ghostAt.x + 5, ghostAt.y);
+    step(arena, 0.05);
+    expect(d.caughtBy).toBe(you.id);
+    const rival = arena.runners[6];
+    rival.x = you.x + 20;
+    rival.y = you.y;
+    triggerSkill(arena, you, "whirlwind");
+    expect(Math.hypot(rival.x - you.x, rival.y - you.y)).toBeGreaterThan(40);
+  });
+
+  it("pickpockets a catch with a stun, and a guardian stuns back whoever stuns its partner", () => {
+    const arena = started({ shout: 1, pickpocket: 1 }, { guardian: 1 });
+    const [you, mika] = arena.runners;
+    const rival = arena.runners[7];
+    rival.captures = 3;
+    rival.x = you.x + 10;
+    rival.y = you.y;
+    triggerSkill(arena, you, "shout");
+    expect(rival.captures).toBe(2);
+    expect(you.captures).toBe(1);
+    // A rival stuns you; Mika the guardian stuns it right back.
+    const bully = arena.runners[8];
+    bully.skills = { shout: 1 };
+    bully.x = you.x + 5;
+    bully.y = you.y + 30;
+    you.y += 30;
+    arena.t += 5;
+    expect(triggerSkill(arena, bully, "shout")).toBe(true);
+    expect(you.stunnedUntil).toBeGreaterThan(arena.t);
+    expect(bully.stunnedUntil).toBeGreaterThan(arena.t);
+    expect(mika.id).toBe(1);
+  });
+
+  it("dodges a stun with Sidestep, swaps places with Tether, and Mend shakes off stuns even while stunned", () => {
+    const arena = started({ sidestep: 1, tether: 1, mend: 1 });
+    const [you, mika] = arena.runners;
+    const rival = arena.runners[9];
+    rival.skills = { shout: 1 };
+    rival.x = you.x + 8;
+    rival.y = you.y;
+    triggerSkill(arena, you, "sidestep");
+    triggerSkill(arena, rival, "shout");
+    expect(you.stunnedUntil).toBeLessThan(arena.t); // dodged
+    const before = { you: [you.x, you.y], mika: [mika.x, mika.y] };
+    triggerSkill(arena, you, "tether");
+    expect([you.x, you.y]).toEqual(before.mika);
+    expect([mika.x, mika.y]).toEqual(before.you);
+    you.stunnedUntil = arena.t + 3;
+    expect(triggerSkill(arena, you, "mend")).toBe(true);
+    expect(you.stunnedUntil).toBe(arena.t);
+  });
+
+  it("makes catches count twice with Double Team, and slows everyone else with Time Slip", () => {
+    const arena = started({ doubleTeam: 1, timeSlip: 1 });
+    const [you, mika] = arena.runners;
+    triggerSkill(arena, you, "doubleTeam");
+    critterAt(arena, you.x + 2, you.y);
+    step(arena, 0.05);
+    expect(you.captures).toBe(1);
+    expect(mika.captures).toBe(1);
+    const rival = arena.runners[4];
+    const normal = speedOfRunner(rival, arena);
+    triggerSkill(arena, you, "timeSlip");
+    expect(speedOfRunner(rival, arena)).toBeCloseTo(normal / 2);
+    expect(speedOfRunner(mika, arena)).toBeGreaterThan(0);
+  });
+
+  it("opens a jungle: twenty-five heroes, half as wide again, with trees, mud, a stream, tall grass and creatures worth more", () => {
+    const arena = createArena({ you: me, partner, seed: 11, level: 2, kind: "jungle" });
+    expect(arena.runners).toHaveLength(25);
+    expect(arena.radius).toBe(ARENA_RADIUS * 1.5);
+    const kinds = new Set(arena.obstacles.map((o) => o.kind));
+    for (const k of ["tree", "rock", "mud", "stream", "grass"]) expect(kinds.has(k as never), k).toBe(true);
+    // Nobody starts inside a tree or boulder, and nobody can walk into one.
+    for (const o of arena.obstacles.filter((x) => x.kind === "tree" || x.kind === "rock")) {
+      for (const r of arena.runners) expect(Math.hypot(r.x - o.x, r.y - o.y)).toBeGreaterThan(o.r);
+    }
+    const random = randomFrom(2);
+    while (!arena.over) step(arena, 1 / 20, { dir: { x: random() - 0.5, y: random() - 0.5 } });
+    const seen = new Set(arena.critters.map((c) => c.kind));
+    expect(seen.has("blob")).toBe(false);
+    expect([...seen].filter((k) => CRITTERS[k].worth >= 2).length).toBeGreaterThanOrEqual(1);
+    const r = results(arena);
+    expect(r.kind).toBe("jungle");
+    expect(r.standings).toHaveLength(25);
+    // Tall grass hides what's in it.
+    const grass = arena.obstacles.find((o) => o.kind === "grass")!;
+    expect(inGrass(arena, grass)).toBe(true);
+    expect(ARENAS.jungle.runners - ARENAS.stone.runners).toBe(5);
   });
 
   it("counts it when you stun your own partner", () => {

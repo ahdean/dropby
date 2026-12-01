@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { Button } from "@/components/ui/Button";
 import { spriteRuns } from "@/components/mara/sprites";
 import {
-  ARENA_RADIUS,
+  ARENAS,
   COUNTDOWN,
   MATCH_SECONDS,
   createArena,
@@ -13,16 +13,17 @@ import {
   type Arena,
   type ArenaHero,
   type ArenaInput,
+  type ArenaKind,
   type ArenaResult,
+  type CritterKind,
 } from "@/lib/adventure/arena";
 import { HEROES, type HeroId } from "@/lib/adventure/heroes";
 import { activeSkills, type SkillId } from "@/lib/adventure/skills";
 import { HERO_PALETTES, heroSprite } from "./hero-art";
 import { HeroPortrait } from "./HeroPortrait";
 
-/** The canvas draws the world (−170…170) at this many pixels per unit. */
-const SCALE = 2;
-const SIZE = ARENA_RADIUS * 2 * SCALE;
+/** The canvas is this many pixels across, whichever arena. */
+const SIZE = 680;
 
 /** Each hero's picture drawn once onto a small canvas, to stamp into the arena. */
 function heroStamps(): Record<HeroId, HTMLCanvasElement> {
@@ -42,111 +43,363 @@ function heroStamps(): Record<HeroId, HTMLCanvasElement> {
 }
 
 const CRITTER_COLOURS = ["#6bbf59", "#e9b949", "#7fb3e0"];
+type Ctx = CanvasRenderingContext2D;
 
-function draw(ctx: CanvasRenderingContext2D, arena: Arena, stamps: Record<HeroId, HTMLCanvasElement>) {
-  const px = (v: number) => (v + ARENA_RADIUS) * SCALE;
+/** A critter of each kind, as chunky pixels round (x, y); `s` is the size of a pixel. */
+function drawCritter(ctx: Ctx, kind: CritterKind, look: number, x: number, y: number, s: number, t: number) {
+  const px = (dx: number, dy: number, w: number, h: number, c: string) => {
+    ctx.fillStyle = c;
+    ctx.fillRect(x + dx * s, y + dy * s, w * s, h * s);
+  };
+  const eyes = (dx: number, dy: number, gap: number) => {
+    px(dx, dy, 2, 2, "#ffffff");
+    px(dx + gap, dy, 2, 2, "#ffffff");
+    px(dx + 1, dy + 1, 1, 1, "#2b2321");
+    px(dx + gap + 1, dy + 1, 1, 1, "#2b2321");
+  };
+  const k = "#2b2321";
+  switch (kind) {
+    case "blob":
+      px(-4.5, -3.5, 9, 7, k);
+      px(-4, -5.5, 2.5, 2.5, k);
+      px(1.5, -5.5, 2.5, 2.5, k);
+      px(-3.5, -2.5, 7, 5, CRITTER_COLOURS[look]);
+      px(-3.5, -4.5, 1.5, 2, CRITTER_COLOURS[look]);
+      px(2, -4.5, 1.5, 2, CRITTER_COLOURS[look]);
+      eyes(-2.5, -1.5, 3);
+      px(-3, 3.5, 2, 1, k);
+      px(1, 3.5, 2, 1, k);
+      return;
+    case "beetle":
+      px(-3.5, -4, 7, 8, k);
+      px(-2.5, -3, 5, 6, ["#3a6ab0", "#3a8a4a", "#8a3a8a"][look]);
+      px(-0.25, -3, 0.5, 6, k);
+      px(-1.5, -5, 3, 1.5, k);
+      px(-4.5, -1, 1, 1, k);
+      px(3.5, -1, 1, 1, k);
+      px(-4.5, 2, 1, 1, k);
+      px(3.5, 2, 1, 1, k);
+      px(-1.5, -2, 1, 1, "#ffffff88");
+      return;
+    case "frog": {
+      const up = Math.sin(t * 9 + look) > 0.6 ? -1 : 0;
+      px(-4.5, -3 + up, 9, 6, k);
+      px(-3.5, -2 + up, 7, 4, ["#5ab84a", "#7ac83a", "#3aa86a"][look]);
+      px(-4, -4.5 + up, 3, 2.5, k);
+      px(1, -4.5 + up, 3, 2.5, k);
+      eyes(-3.5, -4 + up, 4.5);
+      px(-5, 2 + up, 2.5, 1.5, k);
+      px(2.5, 2 + up, 2.5, 1.5, k);
+      return;
+    }
+    case "parrot": {
+      const flap = Math.sin(t * 20 + look) > 0 ? -2 : 0;
+      px(-2.5, -4.5, 5, 9, k);
+      px(-1.5, -3.5, 3, 7, look === 1 ? "#3a8ae0" : "#e04a3a");
+      px(-5, -1 + flap, 3, 3, look === 1 ? "#f2c94c" : "#3a8ae0");
+      px(2, -1 + flap, 3, 3, look === 1 ? "#f2c94c" : "#3a8ae0");
+      px(-1, -3, 1, 1, "#ffffff");
+      px(0.5, -2.5, 1.5, 1, "#f2c94c");
+      px(-1, 3.5, 2, 2, "#6bbf59");
+      return;
+    }
+    case "monkey":
+      px(-4, -4, 8, 8, k);
+      px(-3, -3, 6, 6, "#8a5a3a");
+      px(-2, -1, 4, 3, "#d8b08a");
+      px(-5, -3, 1.5, 2, "#8a5a3a");
+      px(3.5, -3, 1.5, 2, "#8a5a3a");
+      eyes(-2, -2.5, 2.5);
+      px(4, 1, 1, 1, k);
+      px(5, 0, 1, 1, k);
+      px(6, -1, 1, 1, k);
+      return;
+    case "lizard":
+      px(-5, -2, 10, 4, k);
+      px(-4, -1, 8, 2, "#f2c94c");
+      px(4, -1.5, 2.5, 3, "#f2c94c");
+      px(-7, -0.5, 2, 1, "#e0a83a");
+      px(-3, -3, 1, 1, k);
+      px(-3, 2, 1, 1, k);
+      px(2, -3, 1, 1, k);
+      px(2, 2, 1, 1, k);
+      px(5, -1, 1, 1, "#2b2321");
+      px(-2, -1, 1, 1, "#fff4b0");
+      return;
+  }
+}
+
+function drawGround(ctx: Ctx, arena: Arena, W: (v: number) => number, scale: number) {
+  const R = arena.radius;
+  if (arena.kind === "stone") {
+    // Sand in a stone ring.
+    ctx.fillStyle = "#6b5a3e";
+    ctx.beginPath();
+    ctx.arc(SIZE / 2, SIZE / 2, R * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#d8c49a";
+    ctx.beginPath();
+    ctx.arc(SIZE / 2, SIZE / 2, (R - 6) * scale, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+  // The jungle floor: a ring of vines, dark earth and leaves.
+  ctx.fillStyle = "#2f4a22";
+  ctx.beginPath();
+  ctx.arc(SIZE / 2, SIZE / 2, R * scale, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#5a7a3a";
+  ctx.beginPath();
+  ctx.arc(SIZE / 2, SIZE / 2, (R - 7) * scale, 0, Math.PI * 2);
+  ctx.fill();
+  for (let i = 0; i < 160; i++) {
+    const a = (i * 137.5 * Math.PI) / 180;
+    const d = Math.sqrt(i / 160) * (R - 12);
+    ctx.fillStyle = i % 3 ? "#4f6e32" : "#6b8a44";
+    ctx.fillRect(W(Math.cos(a) * d) - 2, W(Math.sin(a) * d) - 1, 4, 2);
+  }
+  // Mud, then the stream.
+  for (const o of arena.obstacles) {
+    if (o.kind !== "mud") continue;
+    ctx.fillStyle = "#6a4a2a";
+    ctx.beginPath();
+    ctx.ellipse(W(o.x), W(o.y), o.r * scale, o.r * scale * 0.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#7d5a36";
+    ctx.beginPath();
+    ctx.ellipse(W(o.x) - 4, W(o.y) - 3, o.r * scale * 0.5, o.r * scale * 0.35, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (const [fill, grow] of [
+    ["#3a7ab0", 2],
+    ["#5aa6dc", 0],
+  ] as const) {
+    ctx.fillStyle = fill;
+    for (const o of arena.obstacles) {
+      if (o.kind !== "stream") continue;
+      ctx.beginPath();
+      ctx.arc(W(o.x), W(o.y), (o.r + grow) * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.fillStyle = "#9fd2f2";
+  for (const o of arena.obstacles) if (o.kind === "stream") ctx.fillRect(W(o.x) - 3, W(o.y) - 1, 6, 2);
+}
+
+/** Trees, boulders, and the tall grass that hides critters (drawn over them). */
+function drawCover(ctx: Ctx, arena: Arena, W: (v: number) => number, scale: number, layer: "low" | "high") {
+  for (const o of arena.obstacles) {
+    const x = W(o.x);
+    const y = W(o.y);
+    const r = o.r * scale;
+    if (layer === "high" && o.kind === "grass") {
+      ctx.fillStyle = "rgba(70,120,40,0.78)";
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#8ab84a";
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 14; i++) {
+        const a = i * 2.4;
+        const gx = x + Math.cos(a) * r * 0.75 * ((i % 4) / 4 + 0.25);
+        const gy = y + Math.sin(a) * r * 0.75 * ((i % 4) / 4 + 0.25);
+        ctx.beginPath();
+        ctx.moveTo(gx, gy + 5);
+        ctx.lineTo(gx + (i % 2 ? 3 : -3), gy - 6);
+        ctx.stroke();
+      }
+    }
+    if (layer === "low" && o.kind === "rock") {
+      ctx.fillStyle = "#5a5a62";
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#8a8a94";
+      ctx.beginPath();
+      ctx.arc(x - r * 0.2, y - r * 0.25, r * 0.7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#b4b4bc";
+      ctx.fillRect(x - r * 0.45, y - r * 0.5, r * 0.4, r * 0.25);
+    }
+    if (layer === "high" && o.kind === "tree") {
+      ctx.fillStyle = "rgba(0,0,0,0.25)";
+      ctx.beginPath();
+      ctx.ellipse(x + 4, y + 5, r * 1.15, r * 0.9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#5a3a22";
+      ctx.fillRect(x - 3, y - 2, 6, 10);
+      for (const [dx, dy, k, c] of [
+        [0, 0, 1.15, "#2f6a2a"],
+        [-0.45, 0.1, 0.75, "#3f8a32"],
+        [0.45, 0.15, 0.7, "#3f8a32"],
+        [0.05, -0.45, 0.6, "#5aa64a"],
+      ] as const) {
+        ctx.fillStyle = c;
+        ctx.beginPath();
+        ctx.arc(x + dx * r, y - 4 + dy * r, r * k, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+}
+
+function draw(ctx: Ctx, arena: Arena, stamps: Record<HeroId, HTMLCanvasElement>) {
+  const scale = SIZE / (arena.radius * 2);
+  const W = (v: number) => (v + arena.radius) * scale;
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, SIZE, SIZE);
-  // The floor: sand in a stone ring.
-  ctx.fillStyle = "#6b5a3e";
-  ctx.beginPath();
-  ctx.arc(SIZE / 2, SIZE / 2, ARENA_RADIUS * SCALE, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#d8c49a";
-  ctx.beginPath();
-  ctx.arc(SIZE / 2, SIZE / 2, (ARENA_RADIUS - 6) * SCALE, 0, Math.PI * 2);
-  ctx.fill();
+  drawGround(ctx, arena, W, scale);
   // The platforms where everyone started.
+  const pw = Math.round(13 * Math.min(1, scale / 2) * 2);
   for (const r of arena.runners) {
     ctx.fillStyle = "#3a3a42";
-    ctx.fillRect(px(r.homeX) - 13, px(r.homeY) - 9, 26, 18);
-    ctx.fillStyle = "#9a9aa6";
-    ctx.fillRect(px(r.homeX) - 11, px(r.homeY) - 7, 22, 14);
+    ctx.fillRect(W(r.homeX) - pw, W(r.homeY) - pw * 0.7, pw * 2, pw * 1.4);
+    ctx.fillStyle = arena.kind === "jungle" ? "#8a8a74" : "#9a9aa6";
+    ctx.fillRect(W(r.homeX) - pw + 2, W(r.homeY) - pw * 0.7 + 2, pw * 2 - 4, pw * 1.4 - 4);
   }
-  // Effects.
-  for (const g of arena.rings) {
-    ctx.strokeStyle = g.tone === "stun" ? "#f2c94c" : g.tone === "net" ? "#ffffff" : "#e89a9a";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(px(g.x), px(g.y), g.r * SCALE, 0, Math.PI * 2);
-    ctx.stroke();
+  // Webs, pits and cages, snares.
+  for (const w of arena.webs) {
+    const x = W(w.x);
+    const y = W(w.y);
+    ctx.strokeStyle = "rgba(240,240,255,0.75)";
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + Math.cos(a) * w.r * scale, y + Math.sin(a) * w.r * scale);
+      ctx.stroke();
+    }
+    for (const k of [0.35, 0.65, 0.95]) {
+      ctx.beginPath();
+      ctx.arc(x, y, w.r * scale * k, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  for (const p of arena.pits) {
+    const x = W(p.x);
+    const y = W(p.y);
+    const r = p.r * scale;
+    if (p.bait) {
+      ctx.fillStyle = "#8a5a2b";
+      ctx.fillRect(x - r, y - r * 0.8, r * 2, r * 1.6);
+      ctx.fillStyle = "#c89a62";
+      for (let i = 0; i < 5; i++) ctx.fillRect(x - r + 2 + i * ((r * 2 - 6) / 4), y - r * 0.8, 2, r * 1.6);
+      ctx.fillStyle = "#f2c94c";
+      ctx.fillRect(x - 3, y - 2, 6, 4);
+    } else {
+      ctx.fillStyle = "#3a2a1a";
+      ctx.beginPath();
+      ctx.ellipse(x, y, r, r * 0.75, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#1a120a";
+      ctx.beginPath();
+      ctx.ellipse(x, y + 2, r * 0.7, r * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 11px monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(String(p.left), x, y - r - 3);
   }
   for (const tr of arena.traps) {
     ctx.strokeStyle = arena.t >= tr.armedAt ? "#5a3a22" : "#a98a62";
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(px(tr.x) - 7, px(tr.y) - 7);
-    ctx.lineTo(px(tr.x) + 7, px(tr.y) + 7);
-    ctx.moveTo(px(tr.x) + 7, px(tr.y) - 7);
-    ctx.lineTo(px(tr.x) - 7, px(tr.y) + 7);
+    ctx.moveTo(W(tr.x) - 7, W(tr.y) - 7);
+    ctx.lineTo(W(tr.x) + 7, W(tr.y) + 7);
+    ctx.moveTo(W(tr.x) + 7, W(tr.y) - 7);
+    ctx.lineTo(W(tr.x) - 7, W(tr.y) + 7);
     ctx.stroke();
   }
-  // Critters: little round things with eyes.
-  for (const c of arena.critters) {
-    if (c.caughtBy !== null) continue;
-    const x = Math.round(px(c.x));
-    const y = Math.round(px(c.y));
-    // outline, two ears and a body, then eyes and feet
-    ctx.fillStyle = "#2b2321";
-    ctx.fillRect(x - 9, y - 7, 18, 14);
-    ctx.fillRect(x - 8, y - 11, 5, 5);
-    ctx.fillRect(x + 3, y - 11, 5, 5);
-    ctx.fillStyle = CRITTER_COLOURS[c.look];
-    ctx.fillRect(x - 7, y - 5, 14, 10);
-    ctx.fillRect(x - 7, y - 9, 3, 4);
-    ctx.fillRect(x + 4, y - 9, 3, 4);
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(x - 5, y - 3, 4, 4);
-    ctx.fillRect(x + 1, y - 3, 4, 4);
-    ctx.fillStyle = "#2b2321";
-    ctx.fillRect(x - 4, y - 2, 2, 2);
-    ctx.fillRect(x + 2, y - 2, 2, 2);
-    ctx.fillRect(x - 6, y + 7, 4, 2);
-    ctx.fillRect(x + 2, y + 7, 4, 2);
+  drawCover(ctx, arena, W, scale, "low");
+  // Effects.
+  for (const g of arena.rings) {
+    ctx.strokeStyle = g.tone === "stun" ? "#f2c94c" : g.tone === "net" ? "#ffffff" : g.tone === "push" ? "#bfe6ff" : "#e89a9a";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(W(g.x), W(g.y), g.r * scale, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  // Critters, and decoys (which look like critters).
+  const pixel = arena.kind === "jungle" ? 1.6 : 2;
+  for (const c of arena.critters) if (c.caughtBy === null) drawCritter(ctx, c.kind, c.look, Math.round(W(c.x)), Math.round(W(c.y)), pixel, arena.t);
+  for (const d of arena.decoys) {
+    ctx.globalAlpha = 0.85;
+    drawCritter(ctx, arena.kind === "jungle" ? "monkey" : "blob", 1, Math.round(W(d.x)), Math.round(W(d.y)), pixel, arena.t);
+    ctx.globalAlpha = 1;
+  }
+  // Afterimages: faint copies that catch.
+  for (const g of arena.ghosts) {
+    ctx.globalAlpha = 0.4;
+    ctx.drawImage(stamps[g.heroId], W(g.x) - 16, W(g.y) - 16, 32, 32);
+    ctx.globalAlpha = 1;
   }
   // Runners: their hero's picture, you and your partner ringed.
   for (const r of [...arena.runners].sort((a, b) => a.y - b.y)) {
-    const x = Math.round(px(r.x));
-    const y = Math.round(px(r.y));
+    const x = Math.round(W(r.x));
+    const y = Math.round(W(r.y));
+    const big = arena.t < r.titanUntil ? 2 : 1;
     if (r.you || r.partner) {
       ctx.strokeStyle = r.you ? "#f2c94c" : "#4caf50";
       ctx.lineWidth = 3;
-      ctx.strokeRect(x - 18, y - 18, 36, 36);
+      ctx.strokeRect(x - 18 * big, y - 18 * big, 36 * big, 36 * big);
     }
-    if (arena.t < r.shieldUntil) {
-      ctx.strokeStyle = "#7fb3e0";
+    if (arena.t < r.shieldUntil || arena.t < r.dodgeUntil) {
+      ctx.strokeStyle = arena.t < r.shieldUntil ? "#7fb3e0" : "#ffffff";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(x, y, 22, 0, Math.PI * 2);
+      ctx.arc(x, y, 22 * big, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (arena.t < r.togetherUntil) {
+      ctx.strokeStyle = "#f2a8c0";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, 26, 0, Math.PI * 2);
       ctx.stroke();
     }
     ctx.save();
     ctx.translate(x, y);
     if (r.facing < 0) ctx.scale(-1, 1);
-    ctx.globalAlpha = arena.t < r.stunnedUntil ? 0.55 : 1;
-    ctx.drawImage(stamps[r.heroId], -16, -16, 32, 32);
+    ctx.globalAlpha = arena.t < r.stunnedUntil ? 0.55 : arena.t < r.hiddenUntil ? (r.you || r.partner ? 0.45 : 0.15) : 1;
+    ctx.drawImage(stamps[r.heroId], -16 * big, -16 * big, 32 * big, 32 * big);
     ctx.restore();
     if (arena.t < r.stunnedUntil) {
       ctx.fillStyle = "#f2c94c";
       ctx.font = "bold 14px monospace";
       ctx.textAlign = "center";
-      ctx.fillText("✦ ✦", x, y - 20);
+      ctx.fillText("✦ ✦", x, y - 20 * big);
     }
     if (r.you || r.partner) {
       ctx.font = "bold 13px monospace";
       ctx.textAlign = "center";
-      ctx.fillStyle = "#2b2321";
-      ctx.fillText(r.you ? "You" : r.name.split(" ")[0], x, y + 31);
+      ctx.fillStyle = arena.kind === "jungle" ? "#ffffff" : "#2b2321";
+      ctx.fillText(r.you ? "You" : r.name.split(" ")[0], x, y + 31 * big);
     }
+  }
+  drawCover(ctx, arena, W, scale, "high");
+  // Thrown boulders.
+  for (const b of arena.bolts) {
+    const k = 1 - (b.until - arena.t) / 0.35;
+    ctx.fillStyle = "#7a7a82";
+    ctx.beginPath();
+    ctx.arc(W(b.x1 + (b.x2 - b.x1) * k), W(b.y1 + (b.y2 - b.y1) * k), 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Time Slip: the world goes blue and slow.
+  if (arena.slip && arena.t < arena.slip.until) {
+    ctx.fillStyle = "rgba(90,110,220,0.14)";
+    ctx.fillRect(0, 0, SIZE, SIZE);
   }
   // Pop-up words: +1, Stunned!, skill names.
   for (const e of arena.events) {
     const age = arena.t - e.t;
     ctx.globalAlpha = Math.max(0, 1 - age / 1.2);
-    ctx.fillStyle = e.tone === "good" ? "#2e7d32" : e.tone === "bad" ? "#c62828" : "#5d4037";
+    ctx.fillStyle = e.tone === "good" ? (arena.kind === "jungle" ? "#b8ffb0" : "#2e7d32") : e.tone === "bad" ? "#ff6a5a" : arena.kind === "jungle" ? "#fff0c0" : "#5d4037";
     ctx.font = "bold 14px monospace";
     ctx.textAlign = "center";
-    ctx.fillText(e.text, px(e.x), px(e.y) - age * 20);
+    ctx.fillText(e.text, W(e.x), W(e.y) - age * 20);
     ctx.globalAlpha = 1;
   }
   // The countdown.
@@ -187,6 +440,7 @@ export function ArenaGame({
   you,
   partner,
   level,
+  jungle,
   borrow,
   onFinish,
   busy,
@@ -195,6 +449,8 @@ export function ArenaGame({
   you: ArenaHero;
   partner: ArenaHero | null;
   level: number;
+  /** The Jungle is open to this hero. */
+  jungle: boolean;
   borrow: { you?: Record<string, number>; partner?: Record<string, number> };
   onFinish: (result: ArenaResult) => void;
   busy: boolean;
@@ -203,6 +459,8 @@ export function ArenaGame({
   const [phase, setPhase] = useState<"intro" | "play" | "done">("intro");
   const [hud, setHud] = useState<Hud>({ t: -COUNTDOWN, captures: 0, place: 1, ready: {} });
   const [result, setResult] = useState<ArenaResult | null>(null);
+  const [kind, setKind] = useState<ArenaKind>(jungle ? "jungle" : "stone");
+  const spec = ARENAS[kind];
   const canvas = useRef<HTMLCanvasElement>(null);
   const arena = useRef<Arena | null>(null);
   const keys = useRef(new Set<string>());
@@ -215,7 +473,7 @@ export function ArenaGame({
     const ctx = canvas.current?.getContext("2d");
     if (!ctx) return;
     const stamps = heroStamps();
-    arena.current = createArena({ you, partner, level, seed: Math.floor(Math.random() * 2 ** 31), borrow });
+    arena.current = createArena({ you, partner, level, kind, seed: Math.floor(Math.random() * 2 ** 31), borrow });
     let last = performance.now();
     let lastHud = 0;
     let frame = 0;
@@ -278,8 +536,8 @@ export function ArenaGame({
   const toWorld = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     return {
-      x: ((e.clientX - rect.left) / rect.width) * ARENA_RADIUS * 2 - ARENA_RADIUS,
-      y: ((e.clientY - rect.top) / rect.height) * ARENA_RADIUS * 2 - ARENA_RADIUS,
+      x: ((e.clientX - rect.left) / rect.width) * spec.radius * 2 - spec.radius,
+      y: ((e.clientY - rect.top) / rect.height) * spec.radius * 2 - spec.radius,
     };
   };
 
@@ -289,9 +547,32 @@ export function ArenaGame({
         <div className="slot flex items-center gap-3 px-3 py-3">
           <HeroPortrait id={you.heroId} size={48} />
           <div className="min-w-0 flex-1 text-ink-dim">
-            Twenty heroes on stone platforms in a ring. At &ldquo;Go!&rdquo;, catch as many critters as you can in a minute. Your partner&apos;s hero
-            is in there too, playing by their skills; the other eighteen are rivals.
+            {kind === "jungle"
+              ? "Twenty-five heroes in the Jungle, half as wide again: trees and boulders in the way, mud and a stream to slow you, tall grass that hides critters. Frogs, beetles, parrots and monkeys (2 each) and the rare golden lizard (3). Rivals are tougher; rewards are half as much again."
+              : "Twenty heroes on stone platforms in a ring. At “Go!”, catch as many critters as you can in a minute."}{" "}
+            Your partner&apos;s hero is in there too, playing by their skills; the rest are rivals.
           </div>
+        </div>
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Which arena">
+          {(Object.keys(ARENAS) as ArenaKind[]).map((k) => {
+            const locked = k === "jungle" && !jungle;
+            return (
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={kind === k}
+                disabled={locked}
+                onClick={() => setKind(k)}
+                className={`tile px-3 py-2 text-left ${kind === k ? "tile-locked" : "tile-dark"} ${locked ? "opacity-60" : ""}`}
+              >
+                <span className="text-ink">
+                  {ARENAS[k].emoji} {ARENAS[k].name}
+                </span>
+                <span className="block text-[14px] text-ink-dim">{locked ? "🔒 Win a match in the Stone Ring to open it" : `${ARENAS[k].runners} heroes`}</span>
+              </button>
+            );
+          })}
         </div>
         <p className="text-[16px] text-ink-faint">
           Steer with the arrow keys or WASD, or press where you want to run (touch and drag on a phone). Skills: the buttons under the arena, or keys 1–
@@ -310,7 +591,9 @@ export function ArenaGame({
       <div className="flex flex-wrap items-center gap-x-4 text-ink">
         <span>⏱ {Math.max(0, Math.ceil(hud.t < 0 ? MATCH_SECONDS : MATCH_SECONDS - hud.t))}s</span>
         <span>Caught {hud.captures}</span>
-        <span className="text-ink-dim">Place {hud.place} of 20</span>
+        <span className="text-ink-dim">
+          Place {hud.place} of {spec.runners}
+        </span>
       </div>
       <div className="relative mx-auto w-full max-w-[560px]">
         <canvas
@@ -332,7 +615,7 @@ export function ArenaGame({
         {phase === "done" && result && (
           <div className="absolute inset-0 overflow-y-auto bg-black/70 p-3 text-white">
             <p className="text-center font-display text-[12px]">
-              {result.place === 1 ? "You won!" : `You finished ${result.place} of 20`} · {result.captures} caught
+              {result.place === 1 ? (kind === "stone" && !jungle ? "You won! The Jungle is open." : "You won!") : `You finished ${result.place} of ${spec.runners}`} · {result.captures} caught
             </p>
             <p className="mt-1 text-center text-[16px]">{busy ? "Saving…" : (note ?? "")}</p>
             <ol className="mx-auto mt-2 max-w-xs space-y-[2px] text-[15px]">

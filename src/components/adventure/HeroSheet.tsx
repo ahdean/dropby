@@ -1,17 +1,19 @@
 "use client";
 
+import { useState } from "react";
+import { Button } from "@/components/ui/Button";
 import { HeroPortrait } from "./HeroPortrait";
 import { ATTRIBUTES, ATTR_MAX } from "@/lib/adventure/attributes";
 import { hero } from "@/lib/adventure/heroes";
 import { xpToNext } from "@/lib/adventure/progression";
-import { BRANCHES, SKILLS, rank, whyNot, type SkillId } from "@/lib/adventure/skills";
+import { BRANCHES, SKILLS, TIERS, rank, skill, whyNot, type SkillId } from "@/lib/adventure/skills";
 import type { PlayerState } from "@/lib/adventure/state";
 import { ROADS } from "@/lib/adventure/story";
 
 /**
  * A hero's page: level and XP, the twelve attributes (with training
- * progress), and the skill tree. On your own hero, tapping a skill you can
- * learn spends a point on it.
+ * progress), and the skill tree. Tap a skill to read what it does; on your
+ * own hero, the Learn button there spends a point on it.
  */
 export function HeroSheet({
   player,
@@ -81,51 +83,130 @@ export function HeroSheet({
             </span>
           )}
         </div>
-        <p className="mb-2 text-[16px] text-ink-faint">One point each level. Each skill needs the one below it; some need a level or an attribute.</p>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <p className="mb-2 text-[16px] text-ink-faint">
+          One point each level. Each skill grows from one of the skills below it joined by a line (any one will do), so there are several ways up each branch;
+          higher skills need higher levels, and some an attribute. Tap a skill to see what it does.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
           {BRANCHES.map((branch) => (
-            <div key={branch.id} className="slot flex flex-col-reverse gap-1 p-1">
-              {/* tier 1 at the bottom, growing upward like a tree */}
-              {SKILLS.filter((s) => s.branch === branch.id).map((s, i) => {
-                const r = rank(player.skills, s.id);
-                const reason = whyNot(s, player);
-                const learnable = mine && reason === null && !busy;
-                return (
-                  <div key={s.id} className="flex flex-col items-center">
-                    {i > 0 && <span className={`h-2 w-[3px] ${r > 0 ? "bg-join" : "bg-ink-faint opacity-40"}`} aria-hidden="true" />}
-                    <button
-                      type="button"
-                      disabled={!learnable}
-                      onClick={() => onLearn(s.id)}
-                      title={`${s.name}: ${s.description}${s.cooldown ? ` (every ${s.cooldown}s)` : ""}${reason && mine ? `\n${reason}` : ""}`}
-                      aria-label={`${s.name}, ${r} of ${s.maxRank}. ${s.description}${reason && mine ? ` ${reason}` : ""}`}
-                      className={`tile flex w-full flex-col items-center gap-0 px-1 py-1 text-center ${
-                        r > 0 ? "tile-join" : learnable ? "tile-locked" : "tile-dark opacity-70"
-                      }`}
-                    >
-                      <span className="text-[18px] leading-none" aria-hidden="true">
-                        {s.emoji}
-                      </span>
-                      <span className="text-[14px] leading-tight">{s.name}</span>
-                      <span className="text-[12px] leading-tight opacity-80">
-                        {s.kind === "active" ? "button" : "always on"} · {r}/{s.maxRank}
-                      </span>
-                    </button>
-                  </div>
-                );
-              })}
-              <div className="pb-1 text-center font-display text-[8px] uppercase text-ink-dim">
-                {branch.name}
-                {player.road && ROADS[player.road].branch === branch.id && (
-                  <span className="block normal-case text-locked" title={`${ROADS[player.road].name} leans this way`}>
-                    {ROADS[player.road].emoji} your road
-                  </span>
-                )}
-              </div>
-            </div>
+            <Branch key={branch.id} branch={branch} player={player} mine={mine} busy={busy} onLearn={onLearn} />
           ))}
         </div>
       </section>
+    </div>
+  );
+}
+
+/** Where a skill's tile sits in its branch's picture (out of 300 × 600). */
+const cx = (lane: number) => 50 + lane * 100;
+const cy = (tier: number) => (TIERS - tier) * 100 + 50;
+
+function Branch({
+  branch,
+  player,
+  mine,
+  busy,
+  onLearn,
+}: {
+  branch: (typeof BRANCHES)[number];
+  player: PlayerState;
+  mine: boolean;
+  busy: boolean;
+  onLearn: (id: SkillId) => void;
+}) {
+  const [chosen, setChosen] = useState<SkillId | null>(null);
+  const skills = SKILLS.filter((s) => s.branch === branch.id);
+  const learned = skills.reduce((n, s) => n + rank(player.skills, s.id), 0);
+  const picked = chosen ? skill(chosen) : null;
+  const reason = picked ? whyNot(picked, player) : null;
+  return (
+    <div className="slot p-2">
+      <div className="mb-1 flex items-baseline justify-between gap-2">
+        <span className="font-display text-[9px] uppercase text-ink">{branch.name}</span>
+        <span className="truncate text-[14px] text-ink-faint">
+          {branch.blurb}
+          {learned > 0 ? ` · ${learned} point${learned === 1 ? "" : "s"}` : ""}
+        </span>
+      </div>
+      {player.road && ROADS[player.road].branch === branch.id && (
+        <div className="mb-1 text-[14px] text-locked" title={`${ROADS[player.road].name} leans this way`}>
+          {ROADS[player.road].emoji} your road leans this way
+        </div>
+      )}
+      <div className="relative">
+        {/* The lines between skills: lit once the lower one is learned. */}
+        <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 300 600" preserveAspectRatio="none" aria-hidden="true">
+          {skills.flatMap((s) =>
+            (s.after ?? []).map((from) => {
+              const f = skill(from);
+              const lit = rank(player.skills, from) > 0;
+              return (
+                <line
+                  key={`${from}-${s.id}`}
+                  x1={cx(f.lane)}
+                  y1={cy(f.tier)}
+                  x2={cx(s.lane)}
+                  y2={cy(s.tier)}
+                  stroke={lit ? "var(--color-join)" : "var(--color-ink-faint)"}
+                  strokeOpacity={lit ? 1 : 0.45}
+                  strokeWidth={lit ? 4 : 2}
+                  vectorEffect="non-scaling-stroke"
+                />
+              );
+            }),
+          )}
+        </svg>
+        <div className="relative grid grid-cols-3 gap-x-2 gap-y-2" style={{ gridTemplateRows: `repeat(${TIERS}, minmax(0, 1fr))` }}>
+          {skills.map((s) => {
+            const r = rank(player.skills, s.id);
+            const why = whyNot(s, player);
+            const open = mine && why === null;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setChosen(chosen === s.id ? null : s.id)}
+                aria-pressed={chosen === s.id}
+                aria-label={`${s.name}, ${r} of ${s.maxRank}. ${s.description}`}
+                style={{ gridColumn: s.lane + 1, gridRow: TIERS + 1 - s.tier }}
+                className={`tile flex min-h-[58px] flex-col items-center justify-center gap-0 px-0.5 py-1 text-center ${
+                  r > 0 ? "tile-join" : open ? "tile-locked" : "tile-dark opacity-75"
+                } ${chosen === s.id ? "outline outline-2 outline-offset-1 outline-white" : ""}`}
+              >
+                <span className="text-[17px] leading-none" aria-hidden="true">
+                  {s.emoji}
+                </span>
+                <span className="text-[12px] leading-tight">{s.name}</span>
+                <span className="text-[11px] leading-tight opacity-80">
+                  {s.kind === "active" ? "⚡" : "∞"} {r}/{s.maxRank}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      {picked && (
+        <div className="mt-2 space-y-1 border-t-2 border-black/30 pt-2" aria-live="polite">
+          <div className="text-ink">
+            {picked.emoji} {picked.name}{" "}
+            <span className="text-[14px] text-ink-dim">
+              · {picked.kind === "active" ? `a button in the arena, every ${picked.cooldown}s` : "always on"} · level {picked.level}
+              {picked.needs ? ` · ${picked.needs.attribute === "hardWorking" ? "Hard-working" : picked.needs.attribute[0].toUpperCase() + picked.needs.attribute.slice(1)} ${picked.needs.min}` : ""}
+              {picked.maxRank > 1 ? ` · up to ${picked.maxRank} points` : ""}
+            </span>
+          </div>
+          <div className="text-[16px] text-ink-dim">{picked.description}</div>
+          {picked.after && <div className="text-[14px] text-ink-faint">Grows from {picked.after.map((id) => skill(id).name).join(" or ")}.</div>}
+          {mine &&
+            (reason === null ? (
+              <Button size="sm" variant="join" disabled={busy} onClick={() => onLearn(picked.id)}>
+                {rank(player.skills, picked.id) > 0 ? "Raise it (1 point)" : "Learn it (1 point)"}
+              </Button>
+            ) : (
+              <div className="text-[14px] text-locked">{reason}</div>
+            ))}
+        </div>
+      )}
     </div>
   );
 }
