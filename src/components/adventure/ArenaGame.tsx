@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/Button";
 import { spriteRuns } from "@/components/mara/sprites";
 import {
   ARENAS,
+  ARENA_LADDER,
   COUNTDOWN,
+  erupting,
   MATCH_SECONDS,
   createArena,
   results,
@@ -126,6 +128,82 @@ function drawCritter(ctx: Ctx, kind: CritterKind, look: number, x: number, y: nu
       px(5, -1, 1, 1, "#2b2321");
       px(-2, -1, 1, 1, "#fff4b0");
       return;
+    case "penguin":
+      px(-3, -5, 6, 10, k);
+      px(-2, -4, 4, 8, "#1f2a3a");
+      px(-1.5, -2, 3, 6, "#f4f4f8");
+      px(-1, -4, 0.8, 0.8, "#ffffff");
+      px(0.5, -3, 1.5, 1, "#f2a43a");
+      px(-2.5, 4.5, 2, 1, "#f2a43a");
+      px(0.5, 4.5, 2, 1, "#f2a43a");
+      return;
+    case "snowhare": {
+      const up = Math.sin(t * 10 + look) > 0.5 ? -1 : 0;
+      px(-4, -2 + up, 8, 5, k);
+      px(-3, -1 + up, 6, 3, "#f4f8fc");
+      px(1, -6 + up, 1.5, 4, k);
+      px(2.5, -6 + up, 1.5, 4, k);
+      px(1.3, -5.5 + up, 0.9, 3, "#f4f8fc");
+      px(2.8, -5.5 + up, 0.9, 3, "#f4f8fc");
+      px(2.5, -0.5 + up, 1, 1, "#2b2321");
+      return;
+    }
+    case "crystalbat": {
+      const flap = Math.sin(t * 22 + look) > 0 ? -2 : 1;
+      px(-1.5, -2, 3, 4, k);
+      px(-1, -1.5, 2, 3, "#7ae0f0");
+      px(-6, -1 + flap, 4.5, 2, "#4ab0d0");
+      px(1.5, -1 + flap, 4.5, 2, "#4ab0d0");
+      px(-0.5, -1, 1, 1, "#ffffff");
+      return;
+    }
+    case "firebeetle":
+      px(-3.5, -3, 7, 6, k);
+      px(-2.5, -2, 5, 4, "#e0582a");
+      px(-0.25, -2, 0.5, 4, "#f2c94c");
+      px(-1.5, -4, 3, 1, k);
+      return;
+    case "salamander":
+      px(-5, -1.5, 10, 3, k);
+      px(-4, -1, 8, 2, "#f2702a");
+      px(-3, -1, 1, 1, "#2b2321");
+      px(1, -1, 1, 1, "#2b2321");
+      px(4, -1.5, 2, 3, "#f2702a");
+      px(-7, -0.5, 2, 1, "#c8481a");
+      return;
+    case "phoenix": {
+      const flap = Math.sin(t * 18 + look) > 0 ? -2 : 0;
+      px(-2, -3, 4, 6, k);
+      px(-1.5, -2.5, 3, 5, "#f2a43a");
+      px(-6, -1 + flap, 4, 2, "#e0402a");
+      px(2, -1 + flap, 4, 2, "#e0402a");
+      px(-1, 3, 2, 3, "#f2c94c");
+      px(0, -2, 1, 1, "#ffffff");
+      return;
+    }
+    case "cloudsheep":
+      px(-4.5, -3, 9, 6, "#c8d8e8");
+      px(-4, -2.5, 8, 5, "#ffffff");
+      px(3, -1.5, 2.5, 2.5, "#5a5a6a");
+      px(3.8, -1, 0.8, 0.8, "#ffffff");
+      return;
+    case "stormbird": {
+      const flap = Math.sin(t * 20 + look) > 0 ? -2 : 1;
+      px(-2, -1.5, 5, 3, k);
+      px(-1.5, -1, 4, 2, "#3a4a7a");
+      px(-6, -0.5 + flap, 4.5, 1.5, "#5a6aa0");
+      px(2, -0.5 + flap, 4.5, 1.5, "#5a6aa0");
+      px(2.5, -1, 1, 1, "#f2c94c");
+      return;
+    }
+    case "skywhale":
+      px(-9, -4, 18, 8, k);
+      px(-8, -3, 16, 6, "#7a9ac8");
+      px(-8, 0, 16, 3, "#c8d8f0");
+      px(5, -2, 1.2, 1.2, "#ffffff");
+      px(-12, -3, 3, 2, "#7a9ac8");
+      px(-12, 1, 3, 2, "#7a9ac8");
+      return;
   }
 }
 
@@ -141,6 +219,99 @@ function drawGround(ctx: Ctx, arena: Arena, W: (v: number) => number, scale: num
     ctx.beginPath();
     ctx.arc(SIZE / 2, SIZE / 2, (R - 6) * scale, 0, Math.PI * 2);
     ctx.fill();
+    return;
+  }
+  const floors: Partial<Record<Arena["kind"], { rim: string; floor: string; specks: [string, string] }>> = {
+    caves: { rim: "#2a3442", floor: "#5a6e82", specks: ["#4a5c70", "#6e849a"] },
+    volcano: { rim: "#1e1414", floor: "#3e2a26", specks: ["#2e1e1a", "#5a3a2e"] },
+    sky: { rim: "#c8d8e8", floor: "#e8f2fa", specks: ["#d8e6f2", "#ffffff"] },
+  };
+  const look = floors[arena.kind];
+  if (look) {
+    if (arena.kind === "sky") {
+      // The isles float in open sky.
+      ctx.fillStyle = "#7ab0e0";
+      ctx.fillRect(0, 0, SIZE, SIZE);
+    }
+    ctx.fillStyle = look.rim;
+    ctx.beginPath();
+    ctx.arc(SIZE / 2, SIZE / 2, R * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = look.floor;
+    ctx.beginPath();
+    ctx.arc(SIZE / 2, SIZE / 2, (R - 7) * scale, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = 0; i < 200; i++) {
+      const a = (i * 137.5 * Math.PI) / 180;
+      const d = Math.sqrt(i / 200) * (R - 12);
+      ctx.fillStyle = look.specks[i % 2];
+      ctx.fillRect(W(Math.cos(a) * d) - 2, W(Math.sin(a) * d) - 1, 4, 2);
+    }
+    for (const o of arena.obstacles) {
+      const x = W(o.x);
+      const y = W(o.y);
+      const r = o.r * scale;
+      if (o.kind === "ice") {
+        ctx.fillStyle = "rgba(190,236,255,0.8)";
+        ctx.beginPath();
+        ctx.ellipse(x, y, r, r * 0.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(255,255,255,0.7)";
+        ctx.fillRect(x - r * 0.4, y - r * 0.3, r * 0.5, 2);
+        ctx.fillRect(x - r * 0.1, y + r * 0.1, r * 0.4, 2);
+      } else if (o.kind === "lava") {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, "#fff0a0");
+        g.addColorStop(0.4, "#f2902a");
+        g.addColorStop(1, "#c0301a");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (o.kind === "geyser") {
+        ctx.fillStyle = "#1a1010";
+        ctx.beginPath();
+        ctx.arc(x, y, r * 0.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#7a4a2a";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        if (erupting(o, arena.t)) {
+          ctx.fillStyle = "rgba(255,240,200,0.75)";
+          ctx.beginPath();
+          ctx.arc(x, y, (o.r + 18) * scale, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (erupting(o, arena.t + 0.8)) {
+          // About to blow: a warning glow.
+          ctx.strokeStyle = "#f2902a";
+          ctx.beginPath();
+          ctx.arc(x, y, (o.r + 18) * scale, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      } else if (o.kind === "gap") {
+        ctx.fillStyle = "#4a7ab0";
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#2a4a80";
+        ctx.beginPath();
+        ctx.arc(x, y, r * 0.6, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (o.kind === "wind") {
+        ctx.strokeStyle = "rgba(120,160,200,0.6)";
+        ctx.lineWidth = 2;
+        const [cx, cy] = [Math.cos(o.angle ?? 0), Math.sin(o.angle ?? 0)];
+        for (let i = -2; i <= 2; i++) {
+          const off = ((arena.t * 40 + i * 13) % (o.r * 1.6)) - o.r * 0.8;
+          const sx = x + (-cy * i * r) / 3 + cx * off * scale;
+          const sy = y + (cx * i * r) / 3 + cy * off * scale;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx + cx * 14, sy + cy * 14);
+          ctx.stroke();
+        }
+      }
+    }
     return;
   }
   // The jungle floor: a ring of vines, dark earth and leaves.
@@ -192,6 +363,32 @@ function drawCover(ctx: Ctx, arena: Arena, W: (v: number) => number, scale: numb
     const x = W(o.x);
     const y = W(o.y);
     const r = o.r * scale;
+    if (layer === "high" && o.kind === "grass" && arena.kind === "sky") {
+      for (const [dx, dy, k] of [
+        [0, 0, 1],
+        [-0.5, 0.2, 0.7],
+        [0.5, 0.25, 0.7],
+      ] as const) {
+        ctx.fillStyle = "rgba(255,255,255,0.88)";
+        ctx.beginPath();
+        ctx.arc(x + dx * r, y + dy * r, r * k, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      continue;
+    }
+    if (layer === "low" && o.kind === "icicle") {
+      ctx.fillStyle = "#bfe6ff";
+      ctx.beginPath();
+      ctx.moveTo(x, y - r * 1.4);
+      ctx.lineTo(x + r, y + r * 0.6);
+      ctx.lineTo(x - r, y + r * 0.6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "#7ab0d0";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      continue;
+    }
     if (layer === "high" && o.kind === "grass") {
       ctx.fillStyle = "rgba(70,120,40,0.78)";
       ctx.beginPath();
@@ -210,7 +407,7 @@ function drawCover(ctx: Ctx, arena: Arena, W: (v: number) => number, scale: numb
       }
     }
     if (layer === "low" && o.kind === "rock") {
-      ctx.fillStyle = "#5a5a62";
+      ctx.fillStyle = arena.kind === "volcano" ? "#2a1a16" : "#5a5a62";
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
@@ -254,7 +451,7 @@ function draw(ctx: Ctx, arena: Arena, stamps: Record<HeroId, HTMLCanvasElement>)
   for (const r of arena.runners) {
     ctx.fillStyle = "#3a3a42";
     ctx.fillRect(W(r.homeX) - pw, W(r.homeY) - pw * 0.7, pw * 2, pw * 1.4);
-    ctx.fillStyle = arena.kind === "jungle" ? "#8a8a74" : "#9a9aa6";
+    ctx.fillStyle = arena.kind === "stone" ? "#9a9aa6" : "#8a8a74";
     ctx.fillRect(W(r.homeX) - pw + 2, W(r.homeY) - pw * 0.7 + 2, pw * 2 - 4, pw * 1.4 - 4);
   }
   // Webs, pits and cages, snares.
@@ -322,11 +519,11 @@ function draw(ctx: Ctx, arena: Arena, stamps: Record<HeroId, HTMLCanvasElement>)
     ctx.stroke();
   }
   // Critters, and decoys (which look like critters).
-  const pixel = arena.kind === "jungle" ? 1.6 : 2;
+  const pixel = arena.kind === "stone" ? 2 : 1.6;
   for (const c of arena.critters) if (c.caughtBy === null) drawCritter(ctx, c.kind, c.look, Math.round(W(c.x)), Math.round(W(c.y)), pixel, arena.t);
   for (const d of arena.decoys) {
     ctx.globalAlpha = 0.85;
-    drawCritter(ctx, arena.kind === "jungle" ? "monkey" : "blob", 1, Math.round(W(d.x)), Math.round(W(d.y)), pixel, arena.t);
+    drawCritter(ctx, ARENAS[arena.kind].mix[0][0], 1, Math.round(W(d.x)), Math.round(W(d.y)), pixel, arena.t);
     ctx.globalAlpha = 1;
   }
   // Afterimages: faint copies that catch.
@@ -374,7 +571,7 @@ function draw(ctx: Ctx, arena: Arena, stamps: Record<HeroId, HTMLCanvasElement>)
     if (r.you || r.partner) {
       ctx.font = "bold 13px monospace";
       ctx.textAlign = "center";
-      ctx.fillStyle = arena.kind === "jungle" ? "#ffffff" : "#2b2321";
+      ctx.fillStyle = arena.kind === "stone" || arena.kind === "sky" ? "#2b2321" : "#ffffff";
       ctx.fillText(r.you ? "You" : r.name.split(" ")[0], x, y + 31 * big);
     }
   }
@@ -396,7 +593,8 @@ function draw(ctx: Ctx, arena: Arena, stamps: Record<HeroId, HTMLCanvasElement>)
   for (const e of arena.events) {
     const age = arena.t - e.t;
     ctx.globalAlpha = Math.max(0, 1 - age / 1.2);
-    ctx.fillStyle = e.tone === "good" ? (arena.kind === "jungle" ? "#b8ffb0" : "#2e7d32") : e.tone === "bad" ? "#ff6a5a" : arena.kind === "jungle" ? "#fff0c0" : "#5d4037";
+    const dark = arena.kind === "jungle" || arena.kind === "caves" || arena.kind === "volcano";
+    ctx.fillStyle = e.tone === "good" ? (dark ? "#b8ffb0" : "#2e7d32") : e.tone === "bad" ? "#ff6a5a" : dark ? "#fff0c0" : "#5d4037";
     ctx.font = "bold 14px monospace";
     ctx.textAlign = "center";
     ctx.fillText(e.text, W(e.x), W(e.y) - age * 20);
@@ -440,7 +638,7 @@ export function ArenaGame({
   you,
   partner,
   level,
-  jungle,
+  opened,
   borrow,
   onFinish,
   busy,
@@ -449,8 +647,8 @@ export function ArenaGame({
   you: ArenaHero;
   partner: ArenaHero | null;
   level: number;
-  /** The Jungle is open to this hero. */
-  jungle: boolean;
+  /** How far up the ladder of arenas this hero has opened (0: the Stone Ring only). */
+  opened: number;
   borrow: { you?: Record<string, number>; partner?: Record<string, number> };
   onFinish: (result: ArenaResult) => void;
   busy: boolean;
@@ -459,7 +657,7 @@ export function ArenaGame({
   const [phase, setPhase] = useState<"intro" | "play" | "done">("intro");
   const [hud, setHud] = useState<Hud>({ t: -COUNTDOWN, captures: 0, place: 1, ready: {} });
   const [result, setResult] = useState<ArenaResult | null>(null);
-  const [kind, setKind] = useState<ArenaKind>(jungle ? "jungle" : "stone");
+  const [kind, setKind] = useState<ArenaKind>(ARENA_LADDER[Math.min(opened, ARENA_LADDER.length - 1)]);
   const spec = ARENAS[kind];
   const canvas = useRef<HTMLCanvasElement>(null);
   const arena = useRef<Arena | null>(null);
@@ -547,15 +745,14 @@ export function ArenaGame({
         <div className="slot flex items-center gap-3 px-3 py-3">
           <HeroPortrait id={you.heroId} size={48} />
           <div className="min-w-0 flex-1 text-ink-dim">
-            {kind === "jungle"
-              ? "Twenty-five heroes in the Jungle, half as wide again: trees and boulders in the way, mud and a stream to slow you, tall grass that hides critters. Frogs, beetles, parrots and monkeys (2 each) and the rare golden lizard (3). Rivals are tougher; rewards are half as much again."
-              : "Twenty heroes on stone platforms in a ring. At “Go!”, catch as many critters as you can in a minute."}{" "}
+            {spec.runners} heroes in the {spec.name}. {spec.blurb} At &ldquo;Go!&rdquo;, catch as many critters as you can in a minute.
+            {spec.tier > 0 && ` Rivals are tougher here, and everything pays ${1 + spec.tier / 2}× as much.`}{" "}
             Your partner&apos;s hero is in there too, playing by their skills; the rest are rivals.
           </div>
         </div>
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Which arena">
-          {(Object.keys(ARENAS) as ArenaKind[]).map((k) => {
-            const locked = k === "jungle" && !jungle;
+          {ARENA_LADDER.map((k) => {
+            const locked = ARENAS[k].tier > opened;
             return (
               <button
                 key={k}
@@ -569,7 +766,7 @@ export function ArenaGame({
                 <span className="text-ink">
                   {ARENAS[k].emoji} {ARENAS[k].name}
                 </span>
-                <span className="block text-[14px] text-ink-dim">{locked ? "🔒 Win a match in the Stone Ring to open it" : `${ARENAS[k].runners} heroes`}</span>
+                <span className="block text-[14px] text-ink-dim">{locked ? `🔒 Win in the ${ARENAS[ARENA_LADDER[ARENAS[k].tier - 1]].name} to open it` : `${ARENAS[k].runners} heroes`}</span>
               </button>
             );
           })}
@@ -615,7 +812,7 @@ export function ArenaGame({
         {phase === "done" && result && (
           <div className="absolute inset-0 overflow-y-auto bg-black/70 p-3 text-white">
             <p className="text-center font-display text-[12px]">
-              {result.place === 1 ? (kind === "stone" && !jungle ? "You won! The Jungle is open." : "You won!") : `You finished ${result.place} of ${spec.runners}`} · {result.captures} caught
+              {result.place === 1 ? (spec.tier === opened && ARENA_LADDER[spec.tier + 1] ? `You won! The ${ARENAS[ARENA_LADDER[spec.tier + 1]].name} is open.` : "You won!") : `You finished ${result.place} of ${spec.runners}`} · {result.captures} caught
             </p>
             <p className="mt-1 text-center text-[16px]">{busy ? "Saving…" : (note ?? "")}</p>
             <ol className="mx-auto mt-2 max-w-xs space-y-[2px] text-[15px]">

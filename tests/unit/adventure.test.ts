@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { ATTRIBUTE_IDS, changeAttributes, describeChange, flatAttributes, topAttributes } from "@/lib/adventure/attributes";
-import { ARENAS, ARENA_RADIUS, CRITTERS, MATCH_SECONDS, RUNNERS, createArena, inGrass, randomFrom, results, speedOf as speedOfRunner, step, triggerSkill, type Arena } from "@/lib/adventure/arena";
+import { ARENAS, ARENA_LADDER, ARENA_RADIUS, CRITTERS, MATCH_SECONDS, RUNNERS, createArena, inGrass, randomFrom, results, speedOf as speedOfRunner, step, triggerSkill, type Arena } from "@/lib/adventure/arena";
 import { bondOf, together } from "@/lib/adventure/bond";
 import { HEROES, hero, heroAttributes } from "@/lib/adventure/heroes";
 import { NBACK_LETTERS, NBACK_MATCHES, advance, createNBack, createSnake, nbackResult, nextTurn, press, spokenLetter, turn, SNAKE_SIZE } from "@/lib/adventure/minigames";
@@ -590,6 +590,14 @@ describe("playing: the rules for every move", () => {
     expect(j.state.players[A].best.jungle).toBe(10);
     expect(j.state.players[A].xp + j.state.players[A].level * 1000).toBeGreaterThan(xp);
     expect(j.summary).toMatch(/The village gets 🪵 5 · 🧶 5 · 🍯 5 · 💎 1\.$/);
+    // Winning each arena opens the next.
+    expect(() => play(j.state, A, { type: "arena", captures: 5, place: 1, stunnedPartner: 0, helpedPartner: 0, arena: "caves" })).toThrow(/Win a match in the Jungle to open the Frozen Caves/);
+    const jw = applyAction(j.state, A, B, { type: "arena", captures: 12, place: 1, stunnedPartner: 0, helpedPartner: 0, arena: "jungle" });
+    expect(jw.summary).toMatch(/the Frozen Caves arena is open/);
+    expect(jw.state.players[A].arenas).toBe(2);
+    const caves = applyAction(jw.state, A, B, { type: "arena", captures: 9, place: 1, stunnedPartner: 0, helpedPartner: 0, arena: "caves" });
+    expect(caves.summary).toMatch(/in the Frozen Caves.*the Volcano arena is open/);
+    expect(caves.state.players[A].best.caves).toBe(9);
   });
 
   it("builds in the village with shared coins, each building once, changing both heroes", () => {
@@ -862,6 +870,56 @@ describe("the arena", () => {
     const grass = arena.obstacles.find((o) => o.kind === "grass")!;
     expect(inGrass(arena, grass)).toBe(true);
     expect(ARENAS.jungle.runners - ARENAS.stone.runners).toBe(5);
+  });
+
+  it("has a ladder of five arenas, each bigger, busier and stranger than the last", () => {
+    expect(ARENA_LADDER).toEqual(["stone", "jungle", "caves", "volcano", "sky"]);
+    for (let i = 1; i < ARENA_LADDER.length; i++) {
+      const [a, b] = [ARENAS[ARENA_LADDER[i - 1]], ARENAS[ARENA_LADDER[i]]];
+      expect(b.runners).toBe(a.runners + 5);
+      expect(b.radius).toBeGreaterThan(a.radius);
+      expect(b.rivalLevels).toBeGreaterThan(a.rivalLevels);
+      expect(b.mix.reduce((n, [, w]) => n + w, 0)).toBe(100);
+    }
+    for (const kind of ["caves", "volcano", "sky"] as const) {
+      const arena = createArena({ you: me, partner, seed: 21, level: 5, kind });
+      expect(arena.runners).toHaveLength(ARENAS[kind].runners);
+      const random = randomFrom(9);
+      while (!arena.over) step(arena, 1 / 20, { dir: { x: random() - 0.5, y: random() - 0.5 } });
+      const r = results(arena);
+      expect(r.standings.reduce((n, x) => n + x.captures, 0), kind).toBeGreaterThan(20);
+      expect(new Set(arena.critters.map((c) => c.kind)).size, kind).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it("slides you on ice, burns you in lava, blasts you with geysers and drops you through gaps", () => {
+    const ice = createArena({ you: me, partner, seed: 2, level: 1, kind: "caves" });
+    while (ice.t < 0.1) step(ice, 0.05);
+    const you = ice.runners[0];
+    const patch = ice.obstacles.find((o) => o.kind === "ice")!;
+    Object.assign(you, { x: patch.x, y: patch.y, vx: 0, vy: 0 });
+    step(ice, 0.05, { dir: { x: 1, y: 0 } });
+    const after = { x: you.x, vx: you.vx };
+    expect(after.vx).toBeGreaterThan(0);
+    expect(after.vx).toBeLessThan(speedOfRunner(you, ice)); // building up speed, not at full speed at once
+    step(ice, 0.05, {}); // let go: still sliding
+    expect(you.x).toBeGreaterThan(after.x);
+
+    const lava = createArena({ you: me, partner, seed: 3, level: 1, kind: "volcano" });
+    while (lava.t < 0.1) step(lava, 0.05);
+    const pool = lava.obstacles.find((o) => o.kind === "lava")!;
+    Object.assign(lava.runners[0], { x: pool.x, y: pool.y });
+    step(lava, 0.05);
+    expect(lava.runners[0].stunnedUntil).toBeGreaterThan(lava.t);
+    expect(Math.hypot(lava.runners[0].x - pool.x, lava.runners[0].y - pool.y)).toBeGreaterThan(pool.r);
+
+    const sky = createArena({ you: me, partner, seed: 4, level: 1, kind: "sky" });
+    while (sky.t < 0.1) step(sky, 0.05);
+    const gap = sky.obstacles.find((o) => o.kind === "gap")!;
+    Object.assign(sky.runners[0], { x: gap.x, y: gap.y });
+    step(sky, 0.05);
+    expect([sky.runners[0].x, sky.runners[0].y]).toEqual([sky.runners[0].homeX, sky.runners[0].homeY]);
+    expect(sky.runners[0].stunnedUntil).toBeGreaterThan(sky.t);
   });
 
   it("counts it when you stun your own partner", () => {

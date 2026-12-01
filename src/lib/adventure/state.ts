@@ -13,7 +13,7 @@ import { gainXp, prestige, prestigeName, train } from "./progression";
 import { isSkillId, skill, whyNot, type SkillId, type SkillRanks } from "./skills";
 import { ORDER, START, choiceOpen, choicesFor, isRoadId, outcomeFor, outcomeText, playsIn, scene, type RoadId, type Role, type StoryScene } from "./story";
 import { together } from "./bond";
-import { ARENAS, type ArenaKind } from "./arena";
+import { ARENAS, ARENA_LADDER, type ArenaKind } from "./arena";
 import { DECKS, MASTERY, ROUND, deck as wisdomDeck, isDeckId, roundScore, whyLocked, type Deck, type DeckBests, type DeckId } from "./wisdom";
 import { game as trainingGame, gameResources, isGameId, type GameId } from "./games";
 import { PLOTS, RENAMED_BUILDINGS, building, coinBoost, isBuildingId, maxCount, scaledCost, trainingBoost, xpBoost, type BuildingId, type Cost, type Resource } from "./town";
@@ -81,9 +81,11 @@ export interface PlayerState {
   attributes: Attributes;
   /** Training progress toward the next point of each attribute (0–99). */
   training: Partial<Record<AttributeId, number>>;
-  best: Partial<Record<GameId | "arena" | "jungle", number>>;
+  best: Partial<Record<GameId | "arena" | ArenaKind, number>>;
   /** The Jungle arena is open to this hero (by winning in the Stone Ring). */
   jungle: boolean;
+  /** How far up the ladder of arenas this hero has opened (0: just the Stone Ring; winning in the highest opens the next). */
+  arenas: number;
   /** Wisdom Cards: the most right in a round, by deck. */
   decks: DeckBests;
   /** The road the story has set this hero on (a playstyle), once it has. */
@@ -172,7 +174,7 @@ export type Action =
 export class RuleError extends Error {}
 
 function newPlayer(): PlayerState {
-  return { hero: null, level: 1, xp: 0, skillPoints: 1, skills: {}, attributes: flatAttributes(3), training: {}, best: {}, jungle: false, decks: {}, road: null, nback: 2, workouts: {} };
+  return { hero: null, level: 1, xp: 0, skillPoints: 1, skills: {}, attributes: flatAttributes(3), training: {}, best: {}, jungle: false, arenas: 0, decks: {}, road: null, nback: 2, workouts: {} };
 }
 
 /** The story at its start: whoever started the adventure (playerIds[0]) plays the first part. */
@@ -269,7 +271,8 @@ export function normalizeState(raw: unknown, playerIds: [string, string]): Adven
       skills: { ...(p.skills ?? {}) },
       training: { ...(p.training ?? {}) },
       best: { ...(p.best ?? {}) },
-      jungle: p.jungle === true,
+      jungle: p.jungle === true || (typeof p.arenas === "number" && p.arenas >= 1),
+      arenas: Math.max(p.jungle === true ? 1 : 0, Math.min(ARENA_LADDER.length - 1, Math.floor(typeof p.arenas === "number" && Number.isFinite(p.arenas) ? p.arenas : 0))),
       decks: Object.fromEntries(Object.entries(p.decks ?? {}).filter(([id, n]) => isDeckId(id) && typeof n === "number" && n >= 0 && n <= ROUND)) as DeckBests,
       road: isRoadId(p.road) ? p.road : null,
       nback: typeof p.nback === "number" && p.nback >= 1 && p.nback <= 9 ? Math.floor(p.nback) : 2,
@@ -515,25 +518,29 @@ export function applyAction(
 
     case "arena": {
       if (!self.hero) throw new RuleError("Choose your hero first.");
-      const kind: ArenaKind = action.arena === "jungle" ? "jungle" : "stone";
-      if (kind === "jungle" && !self.jungle) throw new RuleError("Win a match in the Stone Ring to open the Jungle.");
-      const jungle = kind === "jungle";
-      const captures = Math.max(0, Math.min(300, Math.floor(action.captures)));
-      const place = Math.max(1, Math.min(ARENAS[kind].runners, Math.floor(action.place)));
+      const kind: ArenaKind = action.arena && action.arena in ARENAS ? action.arena : "stone";
+      const spec = ARENAS[kind];
+      const opened = Math.max(self.arenas ?? 0, self.jungle ? 1 : 0);
+      if (spec.tier > opened) throw new RuleError(`Win a match in the ${ARENAS[ARENA_LADDER[spec.tier - 1]].name} to open the ${spec.name}.`);
+      const jungle = spec.tier > 0;
+      const captures = Math.max(0, Math.min(400, Math.floor(action.captures)));
+      const place = Math.max(1, Math.min(spec.runners, Math.floor(action.place)));
       const won = place === 1;
-      // The Jungle is harder, and pays half as much again.
-      const earned = Math.round((20 + captures * 5 + (won ? 40 : place <= 3 ? 20 : 0)) * (jungle ? 1.5 : 1));
+      // Higher arenas are harder, and pay more: half as much again for each step up.
+      const pays = 1 + 0.5 * spec.tier;
+      const earned = Math.round((20 + captures * 5 + (won ? 40 : place <= 3 ? 20 : 0)) * pays);
       const gained = withXp(self, earned, s);
-      const bestKey = jungle ? "jungle" : "arena";
+      const bestKey = spec.tier === 0 ? "arena" : kind;
       let mine: PlayerState = { ...gained.player, best: { ...self.best, [bestKey]: Math.max(self.best[bestKey] ?? 0, captures) } };
       let theirs = other;
       const notes: string[] = [];
       if (won) {
         mine = { ...mine, attributes: changeAttributes(mine.attributes, { ambition: 1 }) };
         notes.push("+1 Ambition for winning");
-        if (!self.jungle) {
-          mine = { ...mine, jungle: true };
-          notes.push("the Jungle arena is open");
+        const next = ARENA_LADDER[spec.tier + 1];
+        if (next && spec.tier === opened) {
+          mine = { ...mine, arenas: spec.tier + 1, jungle: true };
+          notes.push(`the ${ARENAS[next].name} arena is open`);
         }
       }
       // Stunning your own partner costs you a little nobility, and toughens them up.
@@ -552,11 +559,11 @@ export function applyAction(
       }
       s.players[me] = mine;
       s.players[partner] = theirs;
-      s.coins += Math.round(captures * 2 * coinMultiplier(s) * (jungle ? 1.5 : 1));
+      s.coins += Math.round(captures * 2 * coinMultiplier(s) * pays);
       const shared = partnerShare(s, partner, earned);
-      const village = bring(s, jungle ? { wool: Math.floor(captures / 2), honey: Math.floor(captures / 2), timber: Math.floor(captures / 2), crystal: Math.floor(captures / 6) } : { wool: Math.floor(captures / 2), honey: Math.floor(captures / 3) });
+      const village = bring(s, jungle ? { wool: Math.floor((captures * spec.tier) / 2), honey: Math.floor((captures * spec.tier) / 2), timber: Math.floor((captures * spec.tier) / 2), crystal: Math.floor((captures * spec.tier) / 6) } : { wool: Math.floor(captures / 2), honey: Math.floor(captures / 3) });
       const extra = notes.length ? ` (${notes.join("; ")})` : "";
-      const where = jungle ? "in the Jungle" : "in the arena";
+      const where = jungle ? `in the ${spec.name}` : "in the arena";
       return { state: s, summary: `{me}'s ${name(self.hero)} caught ${captures} critter${captures === 1 ? "" : "s"} ${where}, finishing ${ordinal(place)}${gained.note}${extra}.${shared}${village}` };
     }
 

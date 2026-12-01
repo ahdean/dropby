@@ -22,7 +22,7 @@ import { changeAttributes, flatAttributes, type AttributeChange, type Attributes
 import { HEROES, heroAttributes, type HeroId } from "./heroes";
 import { cooldownOf, power, randomBuild, rank, skill, type SkillId, type SkillRanks } from "./skills";
 
-export type ArenaKind = "stone" | "jungle";
+export type ArenaKind = "stone" | "jungle" | "caves" | "volcano" | "sky";
 
 export interface ArenaSpec {
   kind: ArenaKind;
@@ -36,12 +36,93 @@ export interface ArenaSpec {
   spawnEvery: number;
   /** Rivals are this many levels above you. */
   rivalLevels: number;
+  /** How far up the ladder of arenas (0: the Stone Ring); winning one opens the next. */
+  tier: number;
+  /** The creatures that come out, and how often (out of 100). */
+  mix: [CritterKind, number][];
+  blurb: string;
 }
 
 export const ARENAS: Record<ArenaKind, ArenaSpec> = {
-  stone: { kind: "stone", name: "Stone Ring", emoji: "🏟️", radius: 170, platform: 150, runners: 20, maxCritters: 12, spawnEvery: 0.45, rivalLevels: 0 },
-  jungle: { kind: "jungle", name: "Jungle", emoji: "🌴", radius: 255, platform: 228, runners: 25, maxCritters: 18, spawnEvery: 0.34, rivalLevels: 3 },
+  stone: { kind: "stone", tier: 0, name: "Stone Ring", emoji: "🏟️", radius: 170, platform: 150, runners: 20, maxCritters: 12, spawnEvery: 0.45, rivalLevels: 0, mix: [["blob", 100]], blurb: "Twenty heroes on sand in a stone ring." },
+  jungle: {
+    kind: "jungle",
+    tier: 1,
+    name: "Jungle",
+    emoji: "🌴",
+    radius: 255,
+    platform: 228,
+    runners: 25,
+    maxCritters: 18,
+    spawnEvery: 0.34,
+    rivalLevels: 3,
+    mix: [
+      ["beetle", 30],
+      ["frog", 28],
+      ["parrot", 15],
+      ["monkey", 19],
+      ["lizard", 8],
+    ],
+    blurb: "Trees and boulders in the way, mud and a stream to slow you, tall grass that hides critters.",
+  },
+  caves: {
+    kind: "caves",
+    tier: 2,
+    name: "Frozen Caves",
+    emoji: "🧊",
+    radius: 300,
+    platform: 268,
+    runners: 30,
+    maxCritters: 22,
+    spawnEvery: 0.3,
+    rivalLevels: 6,
+    mix: [
+      ["penguin", 40],
+      ["snowhare", 38],
+      ["crystalbat", 22],
+    ],
+    blurb: "Slippery ice you slide on (hard to stop and turn), icicles in the way, penguins, snow hares and crystal bats.",
+  },
+  volcano: {
+    kind: "volcano",
+    tier: 3,
+    name: "Volcano",
+    emoji: "🌋",
+    radius: 340,
+    platform: 304,
+    runners: 35,
+    maxCritters: 26,
+    spawnEvery: 0.27,
+    rivalLevels: 9,
+    mix: [
+      ["firebeetle", 45],
+      ["salamander", 45],
+      ["phoenix", 10],
+    ],
+    blurb: "Lava that burns and throws you back, geysers that erupt and stun, fire beetles, salamanders and the rare phoenix chick.",
+  },
+  sky: {
+    kind: "sky",
+    tier: 4,
+    name: "Sky Isles",
+    emoji: "☁️",
+    radius: 380,
+    platform: 340,
+    runners: 40,
+    maxCritters: 30,
+    spawnEvery: 0.25,
+    rivalLevels: 12,
+    mix: [
+      ["cloudsheep", 50],
+      ["stormbird", 44],
+      ["skywhale", 6],
+    ],
+    blurb: "Islands in the clouds: gaps to fall through, gusts of wind that push you, cloud sheep, storm birds and the rare sky whale.",
+  },
 };
+
+/** The arenas in order, from the Stone Ring up. */
+export const ARENA_LADDER = (Object.values(ARENAS) as ArenaSpec[]).sort((a, b) => a.tier - b.tier).map((a) => a.kind);
 
 /** The Stone Ring's size and number of heroes. */
 export const ARENA_RADIUS = ARENAS.stone.radius;
@@ -91,6 +172,10 @@ export interface Runner {
   doubleUntil: number;
   /** A computer runner chasing a decoy until this time. */
   chaseUntil: number;
+  /** How it's moving (it slides on ice), and when lava, a geyser or a fall last got it. */
+  vx: number;
+  vy: number;
+  hurtAt: number;
   /** When each active skill is ready again. */
   readyAt: Partial<Record<SkillId, number>>;
   skills: SkillRanks;
@@ -101,7 +186,22 @@ export interface Runner {
   catchCount: number;
 }
 
-export type CritterKind = "blob" | "beetle" | "frog" | "parrot" | "monkey" | "lizard";
+export type CritterKind =
+  | "blob"
+  | "beetle"
+  | "frog"
+  | "parrot"
+  | "monkey"
+  | "lizard"
+  | "penguin"
+  | "snowhare"
+  | "crystalbat"
+  | "firebeetle"
+  | "salamander"
+  | "phoenix"
+  | "cloudsheep"
+  | "stormbird"
+  | "skywhale";
 
 export const CRITTERS: Record<CritterKind, { name: string; worth: number; speed: number; flee: number; flies?: boolean; hops?: boolean }> = {
   blob: { name: "Critter", worth: 1, speed: 30, flee: 48 },
@@ -110,16 +210,16 @@ export const CRITTERS: Record<CritterKind, { name: string; worth: number; speed:
   parrot: { name: "Parrot", worth: 2, speed: 52, flee: 70, flies: true },
   monkey: { name: "Monkey", worth: 2, speed: 40, flee: 78 },
   lizard: { name: "Golden lizard", worth: 3, speed: 62, flee: 100 },
+  penguin: { name: "Penguin", worth: 1, speed: 18, flee: 30 },
+  snowhare: { name: "Snow hare", worth: 2, speed: 50, flee: 92, hops: true },
+  crystalbat: { name: "Crystal bat", worth: 3, speed: 70, flee: 90, flies: true },
+  firebeetle: { name: "Fire beetle", worth: 1, speed: 26, flee: 40 },
+  salamander: { name: "Salamander", worth: 2, speed: 44, flee: 70 },
+  phoenix: { name: "Phoenix chick", worth: 4, speed: 80, flee: 110, flies: true },
+  cloudsheep: { name: "Cloud sheep", worth: 1, speed: 16, flee: 34, flies: true },
+  stormbird: { name: "Storm bird", worth: 2, speed: 66, flee: 95, flies: true },
+  skywhale: { name: "Sky whale", worth: 6, speed: 14, flee: 22, flies: true },
 };
-
-/** Which creatures come out in the jungle, and how often (out of 100). */
-const JUNGLE_MIX: [CritterKind, number][] = [
-  ["beetle", 30],
-  ["frog", 28],
-  ["parrot", 15],
-  ["monkey", 19],
-  ["lizard", 8],
-];
 
 export interface Critter {
   id: number;
@@ -160,14 +260,21 @@ export interface Pit {
   bait: boolean;
 }
 
-export type ObstacleKind = "tree" | "rock" | "mud" | "stream" | "grass";
+export type ObstacleKind = "tree" | "rock" | "mud" | "stream" | "grass" | "ice" | "icicle" | "lava" | "geyser" | "gap" | "wind";
 export interface Obstacle {
   kind: ObstacleKind;
   x: number;
   y: number;
   r: number;
+  /** A geyser's timing (seconds into its cycle at the start); wind's direction (radians). */
+  phase?: number;
+  angle?: number;
 }
-const SOLID: ObstacleKind[] = ["tree", "rock"];
+const SOLID: ObstacleKind[] = ["tree", "rock", "icicle"];
+/** A geyser erupts for this long, every this many seconds. */
+export const GEYSER_EVERY = 6;
+export const GEYSER_BURST = 0.8;
+export const erupting = (o: Obstacle, t: number) => o.kind === "geyser" && (((t + (o.phase ?? 0)) % GEYSER_EVERY) + GEYSER_EVERY) % GEYSER_EVERY < GEYSER_BURST;
 
 /** Something to show briefly: "+1", "Stunned!", a skill's name. */
 export interface ArenaEvent {
@@ -274,6 +381,9 @@ function makeRunner(id: number, hero: ArenaHero, angle: number, platform: number
     togetherUntil: -Infinity,
     doubleUntil: -Infinity,
     chaseUntil: -Infinity,
+    vx: 0,
+    vy: 0,
+    hurtAt: -Infinity,
     readyAt: {},
     skills: hero.skills,
     attributes: hero.attributes,
@@ -283,38 +393,58 @@ function makeRunner(id: number, hero: ArenaHero, angle: number, platform: number
   };
 }
 
-/** The jungle's trees, boulders, mud, stream and tall grass (the same for the same seed). */
-function jungleObstacles(random: () => number, spec: ArenaSpec): Obstacle[] {
+/** An arena's ground: trees and boulders, mud and streams, ice, lava, gaps… (the same for the same seed). */
+function arenaObstacles(random: () => number, spec: ArenaSpec): Obstacle[] {
   const out: Obstacle[] = [];
+  if (spec.kind === "stone") return out;
   const fits = (x: number, y: number, r: number, gap: number) => {
     const d = Math.hypot(x, y);
     if (d + r > spec.platform - 26 || d - r < 28) return false;
-    return out.every((o) => (SOLID.includes(o.kind) ? Math.hypot(o.x - x, o.y - y) > o.r + r + gap : true));
+    return out.every((o) => (SOLID.includes(o.kind) || o.kind === "gap" || o.kind === "lava" ? Math.hypot(o.x - x, o.y - y) > o.r + r + gap : true));
   };
-  const place = (kind: ObstacleKind, count: number, rMin: number, rMax: number, gap: number) => {
-    for (let n = 0, tries = 0; n < count && tries < 400; tries++) {
+  const place = (kind: ObstacleKind, count: number, rMin: number, rMax: number, gap: number, extra: () => Partial<Obstacle> = () => ({})) => {
+    for (let n = 0, tries = 0; n < count && tries < 600; tries++) {
       const a = random() * Math.PI * 2;
       const d = 40 + random() * (spec.platform - 80);
       const r = rMin + random() * (rMax - rMin);
       const x = Math.cos(a) * d;
       const y = Math.sin(a) * d;
-      if (SOLID.includes(kind) ? fits(x, y, r, gap) : Math.hypot(x, y) + r < spec.platform - 20) {
-        out.push({ kind, x, y, r });
+      const blocking = SOLID.includes(kind) || kind === "gap" || kind === "lava" || kind === "geyser";
+      if (blocking ? fits(x, y, r, gap) : Math.hypot(x, y) + r < spec.platform - 20) {
+        out.push({ kind, x, y, r, ...extra() });
         n++;
       }
     }
   };
-  // A stream winding across, as a chain of round pools.
-  const a = random() * Math.PI;
-  const [cx, cy] = [Math.cos(a), Math.sin(a)];
-  for (let s = -spec.platform + 30; s <= spec.platform - 30; s += 13) {
-    const wobble = Math.sin(s / 38) * 34;
-    out.push({ kind: "stream", x: cx * s - cy * wobble, y: cy * s + cx * wobble, r: 12 });
+  /** A winding chain of round pools across the arena (a stream, or a river of lava). */
+  const river = (kind: ObstacleKind, r: number) => {
+    const a = random() * Math.PI;
+    const [cx, cy] = [Math.cos(a), Math.sin(a)];
+    for (let s = -spec.platform + 40; s <= spec.platform - 40; s += r * 1.1) {
+      const wobble = Math.sin(s / 38) * 34;
+      out.push({ kind, x: cx * s - cy * wobble, y: cy * s + cx * wobble, r });
+    }
+  };
+  const scale = spec.radius / 255;
+  if (spec.kind === "jungle") {
+    river("stream", 12);
+    place("mud", 4, 22, 32, 0);
+    place("grass", 6, 24, 36, 0);
+    place("tree", 11, 11, 16, 26);
+    place("rock", 6, 8, 12, 24);
+  } else if (spec.kind === "caves") {
+    place("ice", 8, 34 * scale, 52 * scale, 0);
+    place("icicle", 16, 9, 15, 26);
+    place("rock", 6, 9, 13, 24);
+  } else if (spec.kind === "volcano") {
+    place("lava", 7, 18, 30, 30);
+    place("geyser", 6, 14, 18, 30, () => ({ phase: random() * GEYSER_EVERY }));
+    place("rock", 12, 9, 15, 26);
+  } else if (spec.kind === "sky") {
+    place("gap", 9, 20, 34, 34);
+    place("wind", 6, 40, 60, 0, () => ({ angle: random() * Math.PI * 2 }));
+    place("grass", 5, 22, 30, 0);
   }
-  place("mud", 4, 22, 32, 0);
-  place("grass", 6, 24, 36, 0);
-  place("tree", 11, 11, 16, 26);
-  place("rock", 6, 8, 12, 24);
   return out;
 }
 
@@ -349,7 +479,7 @@ export function createArena(opts: { you: ArenaHero; partner: ArenaHero | null; s
     decoys: [],
     webs: [],
     slip: null,
-    obstacles: spec.kind === "jungle" ? jungleObstacles(random, spec) : [],
+    obstacles: arenaObstacles(random, spec),
     events: [],
     over: false,
     rings: [],
@@ -810,22 +940,20 @@ function think(arena: Arena, r: Runner, random: () => number) {
 
 function spawn(arena: Arena, random: () => number) {
   const spec = ARENAS[arena.kind];
-  let kind: CritterKind = "blob";
-  if (arena.kind === "jungle") {
-    let roll = random() * 100;
-    for (const [k, n] of JUNGLE_MIX) {
-      if (roll < n) {
-        kind = k;
-        break;
-      }
-      roll -= n;
+  let kind: CritterKind = spec.mix[0][0];
+  let roll = random() * 100;
+  for (const [k, n] of spec.mix) {
+    if (roll < n) {
+      kind = k;
+      break;
     }
+    roll -= n;
   }
   for (let tries = 0; tries < 12; tries++) {
     const angle = random() * Math.PI * 2;
     const at = random() * (spec.platform * 0.6);
     const p = { x: Math.cos(angle) * at, y: Math.sin(angle) * at };
-    if (arena.obstacles.some((o) => SOLID.includes(o.kind) && dist(o, p) < o.r + 6)) continue;
+    if (arena.obstacles.some((o) => (SOLID.includes(o.kind) || o.kind === "gap" || o.kind === "lava") && dist(o, p) < o.r + 6)) continue;
     arena.critters.push({ id: arena.nextCritterId++, kind, ...p, vx: 0, vy: 0, turnAt: arena.t, lureTo: null, lurePoint: null, lureUntil: 0, frozenUntil: 0, caughtBy: null, look: Math.floor(random() * 3) });
     return;
   }
@@ -877,6 +1005,19 @@ function moveCritter(arena: Arena, c: Critter, dt: number, random: () => number)
       c.vy *= 0.5;
     }
   }
+  if (!kind.flies) {
+    for (const o of arena.obstacles) {
+      if (o.kind !== "lava" && o.kind !== "gap") continue;
+      const d = dist(o, c);
+      if (d < o.r + 5) {
+        const away = Math.max(1, d);
+        c.x = o.x + ((c.x - o.x) / away) * (o.r + 5);
+        c.y = o.y + ((c.y - o.y) / away) * (o.r + 5);
+        c.vx = -c.vx;
+        c.vy = -c.vy;
+      }
+    }
+  }
   const slow = kind.flies ? 1 : terrain(arena, c);
   c.x += c.vx * dt * slow;
   c.y += c.vy * dt * slow;
@@ -888,6 +1029,49 @@ function moveCritter(arena: Arena, c: Critter, dt: number, random: () => number)
 }
 
 // --- one tick ---------------------------------------------------------------
+
+/** Lava burns (a stun, and thrown back out), an erupting geyser blasts you away, and a gap drops you back to your platform. */
+function hazards(arena: Arena, r: Runner) {
+  const t = arena.t;
+  for (const o of arena.obstacles) {
+    const d = dist(o, r);
+    if (o.kind === "gap" && d < o.r * 0.85) {
+      r.x = r.homeX;
+      r.y = r.homeY;
+      r.vx = 0;
+      r.vy = 0;
+      r.stunnedUntil = t + 1.5;
+      r.wasStunned = true;
+      say(arena, r, "Fell!", r.you ? "bad" : "skill");
+      return;
+    }
+    if (t - r.hurtAt < 1.2) continue;
+    const blast = o.kind === "lava" ? d < o.r : erupting(o, t) && d < o.r + 18;
+    if (!blast) continue;
+    r.hurtAt = t;
+    const out = o.r + (o.kind === "geyser" ? 34 : 10);
+    // Thrown out the way it came in (or toward its platform, from the very middle).
+    const [ux, uy] = d > 0.5 ? [(r.x - o.x) / d, (r.y - o.y) / d] : [(r.homeX - o.x) / Math.max(1, dist(o, { x: r.homeX, y: r.homeY })), (r.homeY - o.y) / Math.max(1, dist(o, { x: r.homeX, y: r.homeY }))];
+    r.x = o.x + ux * out;
+    r.y = o.y + uy * out;
+    r.vx = 0;
+    r.vy = 0;
+    keepInside(arena, r);
+    say(arena, r, o.kind === "lava" ? "Burned!" : "Blasted!", r.you ? "bad" : "skill");
+    stun(arena, r, r, o.kind === "lava" ? 1 : 1.2, { trap: true });
+  }
+}
+
+/** A computer runner's way, turned aside if it's about to walk into lava, a gap or an erupting geyser. */
+function steerClear(arena: Arena, r: Runner, dx: number, dy: number): [number, number] {
+  const len = Math.hypot(dx, dy) || 1;
+  const ahead = { x: r.x + (dx / len) * 22, y: r.y + (dy / len) * 22 };
+  const danger = arena.obstacles.find((o) => (o.kind === "lava" || o.kind === "gap" || (o.kind === "geyser" && erupting(o, arena.t + 0.4))) && dist(o, ahead) < o.r + 8);
+  if (!danger) return [dx, dy];
+  // Go round it, on whichever side the way already leans.
+  const side = (ahead.x - danger.x) * dy - (ahead.y - danger.y) * dx >= 0 ? 1 : -1;
+  return [-dy * side, dx * side];
+}
 
 /** Move the match on by `dt` seconds, with what the player is pressing. */
 export function step(arena: Arena, dt: number, input: ArenaInput = {}): Arena {
@@ -974,14 +1158,36 @@ export function step(arena: Arena, dt: number, input: ArenaInput = {}): Arena {
         dy = (r.aim.y - r.y) / d;
       }
     }
+    // The computer steers round lava, gaps and erupting geysers.
+    if (!r.you && (dx || dy)) [dx, dy] = steerClear(arena, r, dx, dy);
     const len = Math.hypot(dx, dy);
+    let mvx = 0;
+    let mvy = 0;
     if (len > 0) {
       const speed = speedOf(r, arena) * Math.min(1, len);
-      r.x += (dx / len) * speed * dt;
-      r.y += (dy / len) * speed * dt;
+      mvx = (dx / len) * speed;
+      mvy = (dy / len) * speed;
       if (Math.abs(dx) > 0.2) r.facing = dx > 0 ? 1 : -1;
-      keepInside(arena, r);
     }
+    // On ice you slide: speed builds up and dies away slowly, and turning is hard.
+    if (arena.obstacles.some((o) => o.kind === "ice" && dist(o, r) < o.r)) {
+      const k = Math.min(1, dt * 2.2);
+      r.vx += (mvx * 1.25 - r.vx) * k;
+      r.vy += (mvy * 1.25 - r.vy) * k;
+    } else {
+      r.vx = mvx;
+      r.vy = mvy;
+    }
+    // Wind pushes everyone caught in it.
+    for (const o of arena.obstacles) {
+      if (o.kind !== "wind" || dist(o, r) > o.r) continue;
+      r.x += Math.cos(o.angle ?? 0) * 45 * dt;
+      r.y += Math.sin(o.angle ?? 0) * 45 * dt;
+    }
+    r.x += r.vx * dt;
+    r.y += r.vy * dt;
+    keepInside(arena, r);
+    hazards(arena, r);
     // Charging or a Titan: knock aside (and stun) rivals in the way.
     if (t < r.chargeUntil || t < r.titanUntil) {
       for (const o of arena.runners) {
