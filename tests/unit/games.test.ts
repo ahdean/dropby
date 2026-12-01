@@ -224,47 +224,177 @@ describe("Siege Smash", () => {
   });
 });
 
-import { SEASON, capacity, colonyScore, count, createColony, markPile, setSplit, stepColony, wanted, type Colony } from "@/lib/adventure/ants";
+import {
+  ANT_LEVELS,
+  FORAGE_RANGE,
+  LOG,
+  NEST_COST,
+  ROCK,
+  ROOM,
+  WATER,
+  capacity,
+  colonyScore,
+  count,
+  createWorld,
+  foundNest,
+  heightAt,
+  inReach,
+  markFood,
+  passable,
+  reachable,
+  sendHero,
+  setSplit,
+  spawnEnemy,
+  step as stepAnts,
+  wanted,
+  whyNotNest,
+  type World,
+} from "@/lib/adventure/ants";
 
 describe("Ant Hill", () => {
-  const run = (c: Colony, seconds: number, random: () => number) => {
-    for (let t = 0; t < seconds * 10 && !c.over; t++) c = stepColony(c, 0.1, random);
-    return c;
+  const run = (w: World, seconds: number) => {
+    for (let t = 0; t < seconds * 10 && !w.over; t++) stepAnts(w, 0.1);
+    return w;
+  };
+  const far = (w: World, from: { x: number; y: number }, min: number) => {
+    for (let r = min; r < w.size; r++)
+      for (let k = 0; k < 64; k++) {
+        const a = (k / 64) * Math.PI * 2;
+        const x = Math.floor(from.x + Math.cos(a) * r);
+        const y = Math.floor(from.y + Math.sin(a) * r);
+        if (passable(w, x, y) && reachable(w, x, y)) return { x: x + 0.5, y: y + 0.5 };
+      }
+    throw new Error("nowhere");
   };
 
+  it("makes a big 3D ground for each level, with water, rocks and logs, and everything reachable", () => {
+    expect(ANT_LEVELS.map((l) => l.size)).toEqual([48, 64, 80, 96]);
+    for (const [i, l] of ANT_LEVELS.entries()) {
+      const w = createWorld(i, 7);
+      expect(w.tiles).toHaveLength(l.size * l.size);
+      expect(w.heights).toHaveLength((l.size + 1) ** 2);
+      const kinds = new Set(w.tiles);
+      expect(kinds.has(WATER) && kinds.has(ROCK)).toBe(true);
+      if (l.logs) expect(kinds.has(LOG)).toBe(true);
+      // Hills: the ground isn't flat.
+      expect(Math.max(...w.heights) - Math.min(...w.heights)).toBeGreaterThan(1);
+      const home = w.nests[0];
+      expect(heightAt(w, home.x, home.y)).toBeGreaterThanOrEqual(0);
+      for (const p of [...w.spawns, ...w.foods]) expect(reachable(w, p.x, p.y)).toBe(true);
+      // Some food close by, plenty more out of reach.
+      expect(w.foods.filter((f) => inReach(w, f)).length).toBeGreaterThanOrEqual(5);
+      expect(w.foods.filter((f) => !inReach(w, f)).length).toBeGreaterThan(5);
+    }
+  });
+
   it("splits the work as asked", () => {
-    let c = createColony();
-    expect(Object.values(wanted(c)).reduce((a, b) => a + b, 0)).toBe(c.ants.length);
-    c = setSplit(setSplit(setSplit(c, "dig", 0), "nurse", 0), "guard", 0);
-    expect(wanted(c)).toEqual({ forage: c.ants.length, dig: 0, nurse: 0, guard: 0 });
-    c = stepColony(c, 0.1, randomFrom(1));
-    expect(count(c, "forage")).toBe(c.ants.length);
-    expect(setSplit(c, "dig", 99).split.dig).toBe(10);
+    const w = createWorld(0, 1);
+    expect(Object.values(wanted(w)).reduce((a, b) => a + b, 0)).toBe(w.ants.length);
+    setSplit(w, "dig", 0);
+    setSplit(w, "nurse", 0);
+    setSplit(w, "guard", 0);
+    expect(wanted(w)).toEqual({ forage: w.ants.length, dig: 0, nurse: 0, guard: 0 });
+    stepAnts(w, 0.1);
+    expect(count(w, "forage")).toBe(w.ants.length);
+    setSplit(w, "dig", 99);
+    expect(w.split.dig).toBe(10);
   });
 
-  it("grows over a season: foragers bring food, the queen lays, diggers make room, soldiers fight raids", () => {
-    const random = randomFrom(12);
-    let c = createColony();
-    c = run(c, 40, random);
-    expect(c.food + c.ants.length + c.eggs.length).toBeGreaterThan(18); // food came in and became ants
-    c = run(c, SEASON, random);
-    expect(c.over).toBe(true);
-    expect(c.chambers.length).toBeGreaterThan(2);
-    expect(c.ants.length).toBeGreaterThan(8);
-    expect(capacity(c)).toBeGreaterThanOrEqual(c.ants.length);
-    expect(c.raids).toBeGreaterThanOrEqual(3);
-    expect(c.defeated).toBeGreaterThan(0);
-    expect(colonyScore(c)).toBeGreaterThan(15);
+  it("grows over a season: food comes in, the queen lays, diggers make room, soldiers fight raids", () => {
+    const w = createWorld(0, 12);
+    run(w, 40);
+    expect(w.gathered).toBeGreaterThan(0);
+    expect(w.ants.length + w.eggs.length).toBeGreaterThan(6);
+    run(w, ANT_LEVELS[0].season);
+    expect(w.over).toBe(true);
+    expect(w.nests[0].chambers).toBeGreaterThan(2);
+    expect(capacity(w)).toBeGreaterThanOrEqual(w.ants.length);
+    expect(w.raids).toBeGreaterThanOrEqual(3);
+    expect(w.defeated).toBeGreaterThan(0);
+    expect(w.won).toBe(w.ants.length >= ANT_LEVELS[0].goal);
+    expect(colonyScore(w)).toBe(w.ants.length + Math.floor(w.store / 3) + w.defeated * 2);
   });
 
-  it("sends foragers to a marked pile first", () => {
-    const random = randomFrom(3);
-    let c = run(createColony(), 20, random);
-    const far = [...c.piles].sort((a, b) => b.x - a.x)[0];
-    c = markPile(c, far.id);
-    c = run(c, 8, random);
-    expect(c.ants.some((a) => a.pile === far.id)).toBe(true);
-    expect(markPile(markPile(c, 5), 5).marked).toBeNull();
+  it("forages only near a nest; a new nest brings food further out in reach", () => {
+    const w = createWorld(1, 5);
+    const home = w.nests[0];
+    const food = w.foods.filter((f) => !inReach(w, f) && Math.hypot(f.x - home.x, f.y - home.y) < FORAGE_RANGE + 12)[0];
+    expect(food).toBeTruthy();
+    // Where a nest can't go.
+    expect(whyNotNest(w, home.x + 2, home.y)).toMatch(/Too close/);
+    const spot = [...Array(200)].map((_, i) => ({ x: food.x + ((i % 15) - 7), y: food.y + (Math.floor(i / 15) - 7) })).find((p) => {
+      w.store = 99;
+      w.ants.push(...w.ants.slice(0, 3).map((a) => ({ ...a, id: w.nextId++ })));
+      return !whyNotNest(w, p.x, p.y) && Math.hypot(p.x - food.x, p.y - food.y) <= FORAGE_RANGE;
+    })!;
+    expect(spot).toBeTruthy();
+    w.store = NEST_COST - 1;
+    expect(whyNotNest(w, spot.x, spot.y)).toMatch(/costs/);
+    w.store = 40;
+    const room = capacity(w);
+    expect(foundNest(w, spot.x, spot.y)).toBe(true);
+    expect(w.store).toBe(40 - NEST_COST);
+    expect(capacity(w)).toBe(room + ROOM);
+    expect(inReach(w, food)).toBe(true);
+    // Foragers go for marked food first.
+    markFood(w, food.id);
+    run(w, 6);
+    expect(w.ants.some((a) => a.food === food.id || a.carrying)).toBe(true);
+  });
+
+  it("sends the hero where you tap, and it beats raiders it finds", () => {
+    const w = createWorld(0, 3);
+    const home = w.nests[0];
+    const there = far(w, home, 6);
+    expect(sendHero(w, there.x, there.y)).toBe(true);
+    run(w, 6);
+    expect(Math.hypot(w.hero.x - there.x, w.hero.y - there.y)).toBeLessThan(0.5);
+    const rock = w.tiles.findIndex((t) => t === ROCK);
+    expect(sendHero(w, (rock % w.size) + 0.5, Math.floor(rock / w.size) + 0.5)).toBe(false);
+    spawnEnemy(w, "fire", { x: w.hero.x + 0.4, y: w.hero.y }, w.spawns[0], home.id);
+    run(w, 3);
+    expect(w.defeated).toBe(1);
+  });
+
+  it("raiders steal food (dropped again if beaten); amazon ants steal eggs", () => {
+    const w = createWorld(2, 4);
+    const home = w.nests[0];
+    w.store = 10;
+    const raider = spawnEnemy(w, "fire", { x: home.x, y: home.y }, w.spawns[0], home.id);
+    stepAnts(w, 0.05);
+    expect(raider.loot).toBe(3);
+    expect(w.store).toBe(7);
+    expect(raider.state).toBe("leaving");
+    raider.hp = 0;
+    stepAnts(w, 0.05);
+    expect(w.store).toBe(10);
+    expect(w.defeated).toBe(1);
+    w.eggs = [999, 999, 999];
+    const amazon = spawnEnemy(w, "amazon", { x: home.x, y: home.y }, w.spawns[0], home.id);
+    stepAnts(w, 0.05);
+    expect(amazon.loot).toBe(2);
+    expect(w.eggs).toHaveLength(1);
+  });
+
+  it("wasps carry off workers left alone, and wolf spiders pounce", () => {
+    const w = createWorld(1, 6);
+    const lone = far(w, w.nests[0], 12);
+    const ant = w.ants.find((a) => a.role === "forage")!;
+    Object.assign(ant, { inside: null, x: lone.x, y: lone.y });
+    spawnEnemy(w, "wasp", { x: lone.x, y: lone.y }, { x: 0.5, y: 0.5 }, null);
+    stepAnts(w, 0.05);
+    expect(ant.held).toBe(true);
+    run(w, 2);
+    expect(w.ants.includes(ant)).toBe(false);
+    expect(w.losses.wasps).toBe(1);
+
+    const v = createWorld(2, 6);
+    const spot = far(v, v.nests[0], 12);
+    const prey = v.ants.find((a) => a.role === "forage")!;
+    Object.assign(prey, { inside: null, x: spot.x, y: spot.y });
+    spawnEnemy(v, "spider", { x: spot.x + 0.3, y: spot.y }, v.spawns[0], null);
+    stepAnts(v, 0.05);
+    expect(v.losses.spiders).toBe(1);
   });
 });
 

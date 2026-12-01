@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { DefenseGame } from "./DefenseGame";
 import { MAPS as TD_MAPS } from "@/lib/adventure/defense";
+import { ANT_LEVELS } from "@/lib/adventure/ants";
 import { WisdomCards } from "./WisdomCards";
 import { CrunchGame } from "./CrunchGame";
 import { WildGame } from "./WildGame";
@@ -73,7 +74,7 @@ export function Training({
   if (game === "lake") return <WildGame onDone={(score) => void finish("lake", score)} onBack={back} note={note} busy={busy} />;
   if (game === "trail") return <TrailGame onDone={(score) => void finish("trail", score)} onBack={back} note={note} busy={busy} />;
   if (game === "siege") return <SiegeGame onDone={(score) => void finish("siege", score)} onBack={back} note={note} busy={busy} />;
-  if (game === "ants") return <AntGame onDone={(score) => void finish("ants", score)} onBack={back} note={note} busy={busy} />;
+  if (game === "ants") return <AntGame opened={player.antLevels ?? 0} onDone={(score, level, won) => void finish("ants", score, { map: level, won })} onBack={back} note={note} busy={busy} />;
   if (game === "cards")
     return (
       <WisdomCards
@@ -103,7 +104,7 @@ export function Training({
                 return `${a.emoji} ${a.name}`;
               });
               const best = player.best[g.id];
-              const extra = g.id === "nback" ? ` · ${player.nback}-back` : g.id === "cards" ? ` · ${Object.values(player.decks).filter((n) => (n ?? 0) >= 8).length} decks mastered` : g.id === "td" ? ` · ${(player.tdMaps ?? 0) + 1} of ${TD_MAPS.length} maps open` : "";
+              const extra = g.id === "nback" ? ` · ${player.nback}-back` : g.id === "cards" ? ` · ${Object.values(player.decks).filter((n) => (n ?? 0) >= 8).length} decks mastered` : g.id === "td" ? ` · ${(player.tdMaps ?? 0) + 1} of ${TD_MAPS.length} maps open` : g.id === "ants" ? ` · ${(player.antLevels ?? 0) + 1} of ${ANT_LEVELS.length} levels open` : "";
               return (
                 <li key={g.id}>
                   <button

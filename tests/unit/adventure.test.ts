@@ -579,6 +579,20 @@ describe("playing: the rules for every move", () => {
     expect(() => play(s, A, { type: "training", game: "td", score: 1, map: 9 })).toThrow(/No such map/);
   });
 
+  it("opens Ant Hill levels by ending a season with the goal's worth of ants", () => {
+    let s = ready();
+    expect(s.players[A].antLevels).toBe(0);
+    expect(() => play(s, A, { type: "training", game: "ants", score: 10, map: 1 })).toThrow(/Win in the Back Garden to open the Wildflower Meadow/);
+    s = play(s, A, { type: "training", game: "ants", score: 20, map: 0, won: true });
+    expect(s.players[A].antLevels).toBe(0);
+    const r = applyAction(s, A, B, { type: "training", game: "ants", score: 45, map: 0, won: true });
+    expect(r.state.players[A].antLevels).toBe(1);
+    expect(r.summary).toMatch(/The Wildflower Meadow level is open!/);
+    // Ant Hill and Tower Defense open separately.
+    expect(r.state.players[A].tdMaps).toBe(0);
+    expect(() => play(s, A, { type: "training", game: "ants", score: 1, map: 7 })).toThrow(/No such level/);
+  });
+
   it("rewards the arena, and stunning or helping your partner changes both heroes", () => {
     let s = ready();
     const nobleBefore = s.players[A].attributes.noble;
