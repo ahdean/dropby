@@ -559,6 +559,26 @@ describe("playing: the rules for every move", () => {
     expect(play(s, A, { type: "training", game: "nback", score: 0, level: 40 }).players[A].nback).toBe(9);
   });
 
+  it("opens tower defense maps one by one, by winning on the highest", () => {
+    let s = ready();
+    expect(s.players[A].tdMaps).toBe(0);
+    expect(() => play(s, A, { type: "training", game: "td", score: 10, map: 1 })).toThrow(/Win on the Meadow to open the River Crossing/);
+    // A loss, or a "win" that didn't hold every wave, opens nothing.
+    s = play(s, A, { type: "training", game: "td", score: 12, map: 0, won: false });
+    s = play(s, A, { type: "training", game: "td", score: 12, map: 0, won: true });
+    expect(s.players[A].tdMaps).toBe(0);
+    const r = applyAction(s, A, B, { type: "training", game: "td", score: 22, map: 0, won: true });
+    expect(r.state.players[A].tdMaps).toBe(1);
+    expect(r.summary).toMatch(/The River Crossing map is open!/);
+    s = r.state;
+    const river = applyAction(s, A, B, { type: "training", game: "td", score: 40, map: 1, won: true });
+    expect(river.summary).toMatch(/Tower Defense on the River Crossing \(score 40\)/);
+    expect(river.state.players[A].tdMaps).toBe(2);
+    // Winning an easier map again doesn't skip ahead.
+    expect(play(river.state, A, { type: "training", game: "td", score: 22, map: 0, won: true }).players[A].tdMaps).toBe(2);
+    expect(() => play(s, A, { type: "training", game: "td", score: 1, map: 9 })).toThrow(/No such map/);
+  });
+
   it("rewards the arena, and stunning or helping your partner changes both heroes", () => {
     let s = ready();
     const nobleBefore = s.players[A].attributes.noble;

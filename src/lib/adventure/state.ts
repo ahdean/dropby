@@ -14,6 +14,7 @@ import { isSkillId, skill, whyNot, type SkillId, type SkillRanks } from "./skill
 import { ORDER, START, choiceOpen, choicesFor, isRoadId, outcomeFor, outcomeText, playsIn, scene, type RoadId, type Role, type StoryScene } from "./story";
 import { together } from "./bond";
 import { ARENAS, ARENA_LADDER, type ArenaKind } from "./arena";
+import { MAPS as TD_MAPS } from "./defense";
 import { DECKS, MASTERY, ROUND, deck as wisdomDeck, isDeckId, roundScore, whyLocked, type Deck, type DeckBests, type DeckId } from "./wisdom";
 import { game as trainingGame, gameResources, isGameId, type GameId } from "./games";
 import { PLOTS, RENAMED_BUILDINGS, building, coinBoost, isBuildingId, maxCount, scaledCost, trainingBoost, xpBoost, type BuildingId, type Cost, type Resource } from "./town";
@@ -86,6 +87,8 @@ export interface PlayerState {
   jungle: boolean;
   /** How far up the ladder of arenas this hero has opened (0: just the Stone Ring; winning in the highest opens the next). */
   arenas: number;
+  /** How many Tower Defense maps past the first are open (winning on the highest opens the next). */
+  tdMaps: number;
   /** Wisdom Cards: the most right in a round, by deck. */
   decks: DeckBests;
   /** The road the story has set this hero on (a playstyle), once it has. */
@@ -142,6 +145,9 @@ export type Action =
       /** Wisdom Cards: the deck played, and how many of the round were right (the score comes from these). */
       deck?: DeckId;
       right?: number;
+      /** Tower Defense: which map (0 = the Meadow), and whether the gate held to the end. */
+      map?: number;
+      won?: boolean;
     }
   | { type: "arena"; captures: number; place: number; stunnedPartner: number; helpedPartner: number; /** Which arena (the Stone Ring if not given). */ arena?: ArenaKind }
   | { type: "build"; building: BuildingId; plot: number }
@@ -174,7 +180,7 @@ export type Action =
 export class RuleError extends Error {}
 
 function newPlayer(): PlayerState {
-  return { hero: null, level: 1, xp: 0, skillPoints: 1, skills: {}, attributes: flatAttributes(3), training: {}, best: {}, jungle: false, arenas: 0, decks: {}, road: null, nback: 2, workouts: {} };
+  return { hero: null, level: 1, xp: 0, skillPoints: 1, skills: {}, attributes: flatAttributes(3), training: {}, best: {}, jungle: false, arenas: 0, tdMaps: 0, decks: {}, road: null, nback: 2, workouts: {} };
 }
 
 /** The story at its start: whoever started the adventure (playerIds[0]) plays the first part. */
@@ -273,6 +279,7 @@ export function normalizeState(raw: unknown, playerIds: [string, string]): Adven
       best: { ...(p.best ?? {}) },
       jungle: p.jungle === true || (typeof p.arenas === "number" && p.arenas >= 1),
       arenas: Math.max(p.jungle === true ? 1 : 0, Math.min(ARENA_LADDER.length - 1, Math.floor(typeof p.arenas === "number" && Number.isFinite(p.arenas) ? p.arenas : 0))),
+      tdMaps: Math.max(0, Math.min(TD_MAPS.length - 1, Math.floor(typeof p.tdMaps === "number" && Number.isFinite(p.tdMaps) ? p.tdMaps : 0))),
       decks: Object.fromEntries(Object.entries(p.decks ?? {}).filter(([id, n]) => isDeckId(id) && typeof n === "number" && n >= 0 && n <= ROUND)) as DeckBests,
       road: isRoadId(p.road) ? p.road : null,
       nback: typeof p.nback === "number" && p.nback >= 1 && p.nback <= 9 ? Math.floor(p.nback) : 2,
@@ -492,7 +499,21 @@ export function applyAction(
         const right = Math.max(0, Math.min(ROUND, Math.floor(action.right ?? 0)));
         cards = { deck: d, right, mastered: right >= MASTERY && (self.decks[d.id] ?? 0) < MASTERY };
       }
+      // Tower Defense: a map that's open; winning on the highest opens the next.
+      let td: { index: number; opens: number | null } | null = null;
+      if (action.game === "td") {
+        const index = Math.floor(action.map ?? 0);
+        if (!(index >= 0 && index < TD_MAPS.length)) throw new RuleError("No such map.");
+        if (index > self.tdMaps) throw new RuleError(`Win on the ${TD_MAPS[index - 1].name} to open the ${TD_MAPS[index].name}.`);
+        td = { index, opens: null };
+      }
       const score = cards ? roundScore(cards.deck, cards.right) : Math.max(0, Math.min(500, Math.floor(action.score)));
+      if (td) {
+        const m = TD_MAPS[td.index];
+        // A win holds every wave, so it scores at least the waves times the map's worth.
+        const won = action.won === true && score >= Math.round(m.waves * m.worth);
+        if (won && td.index === self.tdMaps && td.index < TD_MAPS.length - 1) td.opens = td.index + 1;
+      }
       const points = Object.fromEntries(Object.entries(g.trains).map(([id, per]) => [id, (per ?? 0) * score])) as Partial<Record<AttributeId, number>>;
       const trained = trainWithTown(self, points, s);
       const earned = 10 + score * 2;
@@ -500,7 +521,7 @@ export function applyAction(
       const best = Math.max(self.best[action.game] ?? 0, score);
       const nback = action.game === "nback" && typeof action.level === "number" ? Math.max(1, Math.min(9, Math.floor(action.level))) : self.nback;
       const decks = cards ? { ...self.decks, [cards.deck.id]: Math.max(self.decks[cards.deck.id] ?? 0, cards.right) } : self.decks;
-      s.players[me] = { ...xp.player, best: { ...self.best, [action.game]: best }, nback, decks };
+      s.players[me] = { ...xp.player, best: { ...self.best, [action.game]: best }, nback, decks, tdMaps: td?.opens ?? self.tdMaps };
       s.coins += Math.round(Math.floor(score / 3) * coinMultiplier(s));
       const shared = partnerShare(s, partner, earned);
       const village = bring(s, gameResources(action.game, score));
@@ -513,7 +534,9 @@ export function applyAction(
           summary: `{me} answered ${cards.right} of ${ROUND} Wisdom Cards on ${cards.deck.name} (score ${score})${xp.note}${raised}.${news}${shared}${village}`,
         };
       }
-      return { state: s, summary: `{me} trained at ${g.name} (score ${score})${xp.note}${raised}.${shared}${village}` };
+      const where = td && td.index > 0 ? ` on the ${TD_MAPS[td.index].name}` : "";
+      const opened = td?.opens ? ` The ${TD_MAPS[td.opens].name} map is open!` : "";
+      return { state: s, summary: `{me} trained at ${g.name}${where} (score ${score})${xp.note}${raised}.${opened}${shared}${village}` };
     }
 
     case "arena": {

@@ -4,16 +4,12 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { Button } from "@/components/ui/Button";
 import {
   COLS,
-  GOAL,
-  MAP,
+  MAPS,
   MAX_TOWER_LEVEL,
   MONSTERS,
   ROWS,
-  START,
   TOWERS,
   TOWER_KINDS,
-  WAVES,
-  WAYPOINTS,
   build,
   createDefense,
   defenseScore,
@@ -27,6 +23,7 @@ import {
   whyNotBuild,
   type Cell,
   type Defense,
+  type TDMap,
   type Tower,
   type TowerKind,
 } from "@/lib/adventure/defense";
@@ -44,10 +41,22 @@ const TOWER_COLOR: Record<TowerKind, string> = {
   cannon: "#4a4a55",
   gust: "#e8f0f4",
   barracks: "#4a78c2",
+  ballista: "#8a5a3a",
+};
+
+/** Each map's ground: two shades of grass, water and its ripples, and whether rocks are walls. */
+const GROUND: Record<string, { grass: [string, string]; water: [string, string]; tree: [string, string]; walls?: boolean }> = {
+  meadow: { grass: ["#86bf5f", "#7db556"], water: ["#4f8fd0", "#8cc4ef"], tree: ["#2f6a2a", "#3a7a32"] },
+  river: { grass: ["#8cc466", "#82bb5c"], water: ["#3f86cc", "#9fd0f4"], tree: ["#2f6a2a", "#3a7a32"] },
+  pass: { grass: ["#a4aa76", "#9aa06e"], water: ["#5a8ac0", "#9fc0e0"], tree: ["#3a5a3a", "#4a6a42"] },
+  marsh: { grass: ["#6f7d4e", "#677548"], water: ["#3a5a50", "#6a8a7a"], tree: ["#3a3a2a", "#4a4232"] },
+  keep: { grass: ["#8a9a6a", "#829262"], water: ["#4f8fd0", "#8cc4ef"], tree: ["#2f6a2a", "#3a7a32"], walls: true },
 };
 
 /** What the page around the board shows (a copy, refreshed from the game a few times a second). */
 type Hud = {
+  map: number;
+  waves: number;
   gold: number;
   lives: number;
   wave: number;
@@ -58,6 +67,8 @@ type Hud = {
   towers: Pick<Tower, "id" | "kind" | "level" | "spent">[];
 };
 const hudOf = (d: Defense): Hud => ({
+  map: MAPS.indexOf(d.map),
+  waves: d.map.waves,
   gold: d.gold,
   lives: d.lives,
   wave: d.wave,
@@ -70,20 +81,30 @@ const hudOf = (d: Defense): Hud => ({
 
 function draw(ctx: CanvasRenderingContext2D, d: Defense, hover: Cell | null, picked: TowerKind | null, selected: number | null) {
   ctx.imageSmoothingEnabled = false;
+  const map = d.map;
+  const look = GROUND[map.id] ?? GROUND.meadow;
+  const { start: START, goal: GOAL, waypoints: WAYPOINTS } = map;
   // The ground.
   for (let y = 0; y < ROWS; y++)
     for (let x = 0; x < COLS; x++) {
-      const ch = MAP[y][x];
+      const ch = map.grid[y][x];
       const px = x * CELL;
       const py = y * CELL;
-      ctx.fillStyle = (x + y) % 2 ? "#86bf5f" : "#7db556";
+      ctx.fillStyle = look.grass[(x + y) % 2];
       ctx.fillRect(px, py, CELL, CELL);
       if (ch === "~") {
-        ctx.fillStyle = "#4f8fd0";
+        ctx.fillStyle = look.water[0];
         ctx.fillRect(px, py, CELL, CELL);
-        ctx.fillStyle = "#8cc4ef";
+        ctx.fillStyle = look.water[1];
         ctx.fillRect(px + 3 + ((d.t * 4 + y) % 6), py + 6, 6, 1);
         ctx.fillRect(px + 9 - ((d.t * 4 + x) % 6), py + 13, 6, 1);
+      } else if (ch === "#" && look.walls) {
+        // A stretch of the keep's wall: stone blocks.
+        ctx.fillStyle = "#5a5560";
+        ctx.fillRect(px, py, CELL, CELL);
+        ctx.fillStyle = "#8a8590";
+        for (let r = 0; r < 4; r++)
+          for (let bx = r % 2 ? -5 : 0; bx < CELL; bx += 10) ctx.fillRect(px + Math.max(0, bx) + 1, py + r * 5 + 1, Math.min(bx + 10, CELL) - Math.max(0, bx) - 2, 3);
       } else if (ch === "#") {
         // A boulder (round, so it doesn't look like a tower).
         ctx.fillStyle = "#4a4a52";
@@ -99,7 +120,7 @@ function draw(ctx: CanvasRenderingContext2D, d: Defense, hover: Cell | null, pic
       } else if (ch === "T") {
         ctx.fillStyle = "#4a3420";
         ctx.fillRect(px + 8, py + 12, 4, 7);
-        ctx.fillStyle = (x * 7 + y) % 3 ? "#2f6a2a" : "#3a7a32";
+        ctx.fillStyle = look.tree[(x * 7 + y) % 3 ? 0 : 1];
         ctx.beginPath();
         ctx.arc(px + 10, py + 9, 8, 0, Math.PI * 2);
         ctx.fill();
@@ -184,8 +205,25 @@ function draw(ctx: CanvasRenderingContext2D, d: Defense, hover: Cell | null, pic
   for (const m of d.monsters) {
     const def = MONSTERS[m.kind];
     const px = m.x * CELL;
-    const py = m.y * CELL;
+    const py = m.y * CELL - (def.flies ? 5 : 0);
     const r = def.size * CELL;
+    if (def.flies) {
+      // A shadow on the ground, and flapping wings.
+      ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+      ctx.beginPath();
+      ctx.ellipse(px, py + 8, r, r / 2.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      const flap = Math.sin(d.t * 18 + m.id) * 3;
+      ctx.fillStyle = "#e8f4fc";
+      ctx.beginPath();
+      ctx.moveTo(px - 2, py);
+      ctx.lineTo(px - r - 6, py - 4 - flap);
+      ctx.lineTo(px - r - 2, py + 2);
+      ctx.moveTo(px + 2, py);
+      ctx.lineTo(px + r + 6, py - 4 - flap);
+      ctx.lineTo(px + r + 2, py + 2);
+      ctx.fill();
+    }
     ctx.fillStyle = "#2b2321";
     ctx.beginPath();
     ctx.arc(px, py, r + 1, 0, Math.PI * 2);
@@ -194,6 +232,24 @@ function draw(ctx: CanvasRenderingContext2D, d: Defense, hover: Cell | null, pic
     ctx.beginPath();
     ctx.arc(px, py, r, 0, Math.PI * 2);
     ctx.fill();
+    if (m.kind === "ironclad") {
+      // Armour plates.
+      ctx.fillStyle = "#c8ccd4";
+      ctx.fillRect(px - r + 2, py - 1, 2 * r - 4, 3);
+      ctx.fillRect(px - 1, py - r + 2, 3, 2 * r - 4);
+    } else if (m.kind === "healer") {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(px - 1, py - 4, 3, 9);
+      ctx.fillRect(px - 4, py - 1, 9, 3);
+    } else if (m.kind === "splitter") {
+      ctx.strokeStyle = "#5a2a6a";
+      ctx.beginPath();
+      ctx.moveTo(px, py - r);
+      ctx.lineTo(px - 2, py - 1);
+      ctx.lineTo(px + 2, py + 1);
+      ctx.lineTo(px, py + r);
+      ctx.stroke();
+    }
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(px - r / 2 - 1, py - 2, 2, 2);
     ctx.fillRect(px + r / 2 - 1, py - 2, 2, 2);
@@ -218,6 +274,13 @@ function draw(ctx: CanvasRenderingContext2D, d: Defense, hover: Cell | null, pic
     const fy = e.from.y * CELL;
     const tx = e.to.x * CELL;
     const ty = e.to.y * CELL;
+    if (e.kind === "heal") {
+      ctx.strokeStyle = "rgba(107, 224, 160, 0.7)";
+      ctx.beginPath();
+      ctx.arc(tx, ty, (e.radius ?? 1) * CELL, 0, Math.PI * 2);
+      ctx.stroke();
+      continue;
+    }
     if (e.kind === "boom") {
       ctx.fillStyle = "rgba(240, 138, 42, 0.45)";
       ctx.beginPath();
@@ -225,8 +288,8 @@ function draw(ctx: CanvasRenderingContext2D, d: Defense, hover: Cell | null, pic
       ctx.fill();
       continue;
     }
-    ctx.strokeStyle = e.kind === "frost" ? "#bfe6ff" : e.kind === "zap" ? "#ffe14d" : e.kind === "fire" ? "#ff8a3a" : e.kind === "gust" ? "#ffffff" : "#fff4d6";
-    ctx.lineWidth = e.kind === "gust" ? 3 : 1.5;
+    ctx.strokeStyle = e.kind === "frost" ? "#bfe6ff" : e.kind === "zap" ? "#ffe14d" : e.kind === "fire" ? "#ff8a3a" : e.kind === "gust" ? "#ffffff" : e.kind === "bolt" ? "#5a3a1a" : "#fff4d6";
+    ctx.lineWidth = e.kind === "gust" || e.kind === "bolt" ? 3 : 1.5;
     ctx.beginPath();
     ctx.moveTo(fx, fy);
     if (e.kind === "zap") {
@@ -239,12 +302,39 @@ function draw(ctx: CanvasRenderingContext2D, d: Defense, hover: Cell | null, pic
   }
 }
 
+const newSeed = () => Math.floor(Math.random() * 1e9);
+
+/** A small picture of a map, for choosing one. */
+function MiniMap({ map }: { map: TDMap }) {
+  const look = GROUND[map.id] ?? GROUND.meadow;
+  const colour = (ch: string) => (ch === "~" ? look.water[0] : ch === "#" ? (look.walls ? "#5a5560" : "#6a6a74") : ch === "T" ? look.tree[0] : ch === "S" ? "#2b2321" : ch === "E" ? "#d6453a" : /\d/.test(ch) ? "#ffd84d" : look.grass[0]);
+  return (
+    <svg viewBox={`0 0 ${COLS} ${ROWS}`} className="h-[60px] w-24 shrink-0 border-2 border-black" shapeRendering="crispEdges" aria-hidden="true">
+      <rect width={COLS} height={ROWS} fill={look.grass[0]} />
+      {map.grid.flatMap((row, y) => [...row].map((ch, x) => (ch === "." ? null : <rect key={`${x},${y}`} x={x} y={y} width={1} height={1} fill={colour(ch)} />)))}
+    </svg>
+  );
+}
+
 /**
  * Tower defense: build a maze of towers on the grass so the monsters take
  * the long way (through waypoints 1, 2 and 3) and get defeated before they
  * reach the gate. Gold from defeated monsters pays for more towers.
  */
-export function DefenseGame({ onDone, onBack, note, busy }: { onDone: (score: number) => void; onBack: () => void; note: string | null; busy: boolean }) {
+export function DefenseGame({
+  opened,
+  onDone,
+  onBack,
+  note,
+  busy,
+}: {
+  /** How many maps past the first are open. */
+  opened: number;
+  onDone: (score: number, map: number, won: boolean) => void;
+  onBack: () => void;
+  note: string | null;
+  busy: boolean;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const game = useRef<Defense | null>(null);
   const hover = useRef<Cell | null>(null);
@@ -289,7 +379,7 @@ export function DefenseGame({ onDone, onBack, note, busy }: { onDone: (score: nu
       if (d.over && !reported.current) {
         reported.current = true;
         setHud(hudOf(d));
-        onDone(defenseScore(d).score);
+        onDone(defenseScore(d).score, MAPS.indexOf(d.map), d.over === "won");
         return;
       }
       raf = requestAnimationFrame(frame);
@@ -306,8 +396,8 @@ export function DefenseGame({ onDone, onBack, note, busy }: { onDone: (score: nu
     return () => document.removeEventListener("visibilitychange", onHide);
   }, [round]);
 
-  const begin = () => {
-    game.current = createDefense(Math.floor(Math.random() * 1e9));
+  const begin = (mapIndex: number) => {
+    game.current = createDefense(newSeed(), mapIndex);
     reported.current = false;
     setSelected(null);
     setMessage(null);
@@ -359,20 +449,66 @@ export function DefenseGame({ onDone, onBack, note, busy }: { onDone: (score: nu
     setHud(hudOf(g));
   };
 
+  const back = (
+    <Button size="sm" variant="dark" icon="left" onClick={onBack}>
+      Training
+    </Button>
+  );
+
+  // First, choose a map.
+  if (!round || !hud) {
+    return (
+      <div className="space-y-3">
+        <div className="flex items-center gap-2">
+          {back}
+          <span className="ml-auto text-[16px] text-ink-dim">🏰 Tower Defense</span>
+        </div>
+        <p className="text-ink-dim">
+          Monsters walk from the cave through the numbered flags, in order, to your gate, always the shortest way round your towers. Build a maze so they take the long way,
+          past your towers. Defeated monsters drop gold for more towers. Hold the gate to the last wave to open the next map.
+        </p>
+        <ul className="grid gap-2" aria-label="Maps">
+          {MAPS.map((m, i) => {
+            const locked = i > opened;
+            return (
+              <li key={m.id}>
+                <button
+                  type="button"
+                  disabled={locked}
+                  onClick={() => begin(i)}
+                  className={`slot flex w-full items-center gap-3 px-3 py-2 text-left ${locked ? "opacity-60" : "hover:bg-panel-3"}`}
+                >
+                  <MiniMap map={m} />
+                  <span className="min-w-0">
+                    <span className="block text-ink">
+                      {m.emoji} {m.name}{" "}
+                      <span className="text-[15px] text-ink-dim">
+                        · {m.waves} waves{m.worth > 1 ? ` · score ×${m.worth}` : ""}
+                      </span>
+                    </span>
+                    <span className="block text-[15px] text-ink-dim">{locked ? `🔒 Win on the ${MAPS[i - 1].name} to open it.` : m.blurb}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    );
+  }
+
+  const map = MAPS[hud.map];
+  const next = hud.map + 1 < MAPS.length && hud.map + 1 <= opened ? hud.map + 1 : null;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="dark" icon="left" onClick={onBack}>
-          Training
-        </Button>
-        {hud && (
-          <span className="text-ink">
-            ❤️ {hud.lives} · 🪙 {hud.gold} · Wave {hud.wave}/{WAVES}
-          </span>
-        )}
-        {hud && !hud.over && (
+        {back}
+        <span className="text-ink">
+          {map.emoji} ❤️ {hud.lives} · 🪙 {hud.gold} · Wave {hud.wave}/{hud.waves}
+        </span>
+        {!hud.over && (
           <span className="ml-auto flex flex-wrap gap-1">
-            <Button size="sm" variant="join" disabled={hud.wave >= WAVES} onClick={() => withGame(startWave)}>
+            <Button size="sm" variant="join" disabled={hud.wave >= hud.waves} onClick={() => withGame(startWave)}>
               {hud.going ? "Next wave now (+5)" : hud.wave === 0 ? "▶ First wave" : "▶ Next wave"}
             </Button>
             <Button size="sm" variant="dark" onClick={() => setSpeed((s) => (s >= 3 ? 1 : s + 1))}>
@@ -396,35 +532,30 @@ export function DefenseGame({ onDone, onBack, note, busy }: { onDone: (score: nu
           onPointerUp={tap}
           aria-label="Tower defense"
         />
-        {(!round || hud?.over) && (
+        {hud.over && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 overflow-auto bg-black/65 p-4 text-center">
-            {hud?.over ? (
-              <>
-                <p className="font-display text-[12px] text-white">{hud.over === "won" ? "You held the gate!" : "The gate fell."}</p>
-                <p className="text-white">
-                  {hud.held} waves held · {hud.kills} monsters · {busy ? "Saving…" : (note ?? "")}
-                </p>
-                <Button variant="join" onClick={begin}>
-                  Play again
+            <p className="font-display text-[12px] text-white">{hud.over === "won" ? "You held the gate!" : "The gate fell."}</p>
+            <p className="text-white">
+              {hud.held} of {hud.waves} waves held · {hud.kills} monsters · {busy ? "Saving…" : (note ?? "")}
+            </p>
+            <div className="flex flex-wrap justify-center gap-2">
+              {next !== null && (
+                <Button variant="join" icon="right" onClick={() => begin(next)}>
+                  {MAPS[next].emoji} {MAPS[next].name}
                 </Button>
-              </>
-            ) : (
-              <>
-                <p className="font-display text-[12px] text-white">Tower defense</p>
-                <p className="max-w-md text-[16px] text-white">
-                  Monsters walk from the cave on the left through flags 1, 2 and 3 to your gate on the right, always the shortest way round your towers. Build a
-                  maze so they take the long way, past your towers. Defeated monsters drop gold for more towers. Twenty waves.
-                </p>
-                <Button variant="join" onClick={begin}>
-                  Start
-                </Button>
-              </>
-            )}
+              )}
+              <Button variant={next !== null ? "dark" : "join"} onClick={() => begin(hud.map)}>
+                Play again
+              </Button>
+              <Button variant="dark" onClick={() => setRound(0)}>
+                Maps
+              </Button>
+            </div>
           </div>
         )}
       </div>
 
-      {round > 0 && (
+      {!hud.over && (
         <>
           <p className="min-h-[1.4em] text-center text-[16px] text-ink-dim" role="status">
             {message ?? (picked ? `Tap the grass to build a ${TOWERS[picked].name.toLowerCase()} tower (${TOWERS[picked].cost} gold).` : sel ? "" : "Pick a tower below, or tap one of yours.")}
@@ -456,7 +587,7 @@ export function DefenseGame({ onDone, onBack, note, busy }: { onDone: (score: nu
               </span>
             </div>
           )}
-          <ul className="grid grid-cols-4 gap-1 sm:grid-cols-8" aria-label="Towers">
+          <ul className="grid grid-cols-5 gap-1 sm:grid-cols-9" aria-label="Towers">
             {TOWER_KINDS.map((kind) => {
               const def = TOWERS[kind];
               const active = picked === kind;

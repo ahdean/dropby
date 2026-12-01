@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { DefenseGame } from "./DefenseGame";
+import { MAPS as TD_MAPS } from "@/lib/adventure/defense";
 import { WisdomCards } from "./WisdomCards";
 import { CrunchGame } from "./CrunchGame";
 import { WildGame } from "./WildGame";
@@ -35,7 +36,7 @@ import {
 } from "@/lib/adventure/minigames";
 import type { PlayerState } from "@/lib/adventure/state";
 
-type Extra = { level?: number; deck?: DeckId; right?: number };
+type Extra = { level?: number; deck?: DeckId; right?: number; map?: number; won?: boolean };
 
 /** The games that can be played so far (the rest of GAMES are on the way). */
 const PLAYABLE: GameId[] = ["snake", "nback", "td", "cards", "crunch", "lake", "trail", "siege", "ants"];
@@ -67,7 +68,7 @@ export function Training({
 
   if (game === "snake") return <SnakeGame onDone={(score) => void finish("snake", score)} onBack={back} note={note} busy={busy} />;
   if (game === "nback") return <NBackGame level={player.nback} onDone={(score, next) => void finish("nback", score, { level: next })} onBack={back} note={note} busy={busy} />;
-  if (game === "td") return <DefenseGame onDone={(score) => void finish("td", score)} onBack={back} note={note} busy={busy} />;
+  if (game === "td") return <DefenseGame opened={player.tdMaps ?? 0} onDone={(score, map, won) => void finish("td", score, { map, won })} onBack={back} note={note} busy={busy} />;
   if (game === "crunch") return <CrunchGame hero={player.hero} onDone={(score) => void finish("crunch", score)} onBack={back} note={note} busy={busy} />;
   if (game === "lake") return <WildGame onDone={(score) => void finish("lake", score)} onBack={back} note={note} busy={busy} />;
   if (game === "trail") return <TrailGame onDone={(score) => void finish("trail", score)} onBack={back} note={note} busy={busy} />;
@@ -102,7 +103,7 @@ export function Training({
                 return `${a.emoji} ${a.name}`;
               });
               const best = player.best[g.id];
-              const extra = g.id === "nback" ? ` · ${player.nback}-back` : g.id === "cards" ? ` · ${Object.values(player.decks).filter((n) => (n ?? 0) >= 8).length} decks mastered` : "";
+              const extra = g.id === "nback" ? ` · ${player.nback}-back` : g.id === "cards" ? ` · ${Object.values(player.decks).filter((n) => (n ?? 0) >= 8).length} decks mastered` : g.id === "td" ? ` · ${(player.tdMaps ?? 0) + 1} of ${TD_MAPS.length} maps open` : "";
               return (
                 <li key={g.id}>
                   <button
