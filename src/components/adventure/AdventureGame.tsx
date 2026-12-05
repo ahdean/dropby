@@ -228,7 +228,14 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
         {tab === "village" && <Village state={state} me={userId} busy={busy} onAct={act} />}
         {tab === "heroes" && (
           <div className="space-y-6">
-            <HeroSheet player={mine} owner="Your" mine busy={busy} onLearn={(id) => void act({ type: "learn-skill", skill: id })} />
+            <HeroSheet
+              player={mine}
+              owner="Your"
+              mine
+              busy={busy}
+              onLearn={(id) => void act({ type: "learn-skill", skill: id })}
+              onStartOver={(branch) => void act({ type: "start-branch-over", branch })}
+            />
             <div className="border-t-2 border-black pt-4">
               <HeroSheet player={theirs} owner={partnerName} mine={false} busy onLearn={() => {}} />
             </div>

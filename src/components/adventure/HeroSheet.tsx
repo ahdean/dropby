@@ -6,7 +6,7 @@ import { HeroPortrait } from "./HeroPortrait";
 import { ATTRIBUTES, ATTR_MAX } from "@/lib/adventure/attributes";
 import { hero } from "@/lib/adventure/heroes";
 import { xpToNext } from "@/lib/adventure/progression";
-import { BRANCHES, SKILLS, TIERS, cooldownOf, mastery, points, rank, skill, whyNot, type SkillId } from "@/lib/adventure/skills";
+import { BRANCHES, SKILLS, TIERS, branchPoints, closedBy, cooldownOf, mastery, points, rank, skill, ultimateOf, whyNot, type BranchId, type SkillId } from "@/lib/adventure/skills";
 import { prestige, prestigeName } from "@/lib/adventure/progression";
 import type { PlayerState } from "@/lib/adventure/state";
 import { ROADS } from "@/lib/adventure/story";
@@ -14,19 +14,22 @@ import { ROADS } from "@/lib/adventure/story";
 /**
  * A hero's page: level and XP, the twelve attributes (with training
  * progress), and the skill tree. Tap a skill to read what it does; on your
- * own hero, the Learn button there spends a point on it.
+ * own hero, the Learn button there spends a point on it (and on a skill your
+ * choices have closed, Start over gives a branch's points back, all but one).
  */
 export function HeroSheet({
   player,
   owner,
   mine,
   onLearn,
+  onStartOver = () => {},
   busy,
 }: {
   player: PlayerState;
   owner: string;
   mine: boolean;
   onLearn: (id: SkillId) => void;
+  onStartOver?: (branch: BranchId) => void;
   busy: boolean;
 }) {
   const h = hero(player.hero);
@@ -86,12 +89,12 @@ export function HeroSheet({
           )}
         </div>
         <p className="mb-2 text-[16px] text-ink-faint">
-          One point each level. Each skill grows from one of the skills below it joined by a line (any one will do), so there are several ways up each branch;
-          higher skills need higher levels, and some an attribute. Tap a skill to see what it does.
+          One point each level. Each skill grows from the one below it. Choose carefully: each branch forks early (take one side and the other closes), a hero gets just
+          one ultimate (the top skill of any branch), and starting a branch over costs a point. Tap a skill to see what it does.
         </p>
         <div className="grid gap-3 sm:grid-cols-2">
           {BRANCHES.map((branch) => (
-            <Branch key={branch.id} branch={branch} player={player} mine={mine} busy={busy} onLearn={onLearn} />
+            <Branch key={branch.id} branch={branch} player={player} mine={mine} busy={busy} onLearn={onLearn} onStartOver={onStartOver} />
           ))}
         </div>
       </section>
@@ -109,18 +112,30 @@ function Branch({
   mine,
   busy,
   onLearn,
+  onStartOver,
 }: {
   branch: (typeof BRANCHES)[number];
   player: PlayerState;
   mine: boolean;
   busy: boolean;
   onLearn: (id: SkillId) => void;
+  onStartOver: (branch: BranchId) => void;
 }) {
   const [chosen, setChosen] = useState<SkillId | null>(null);
   const skills = SKILLS.filter((s) => s.branch === branch.id);
   const learned = skills.reduce((n, s) => n + rank(player.skills, s.id), 0);
   const picked = chosen ? skill(chosen) : null;
   const reason = picked ? whyNot(picked, player) : null;
+  const ultimate = ultimateOf(player.skills);
+  // A skill closed by a choice: the branch to start over to open it again.
+  const redo: BranchId | null = !picked
+    ? null
+    : closedBy(picked, player.skills)
+      ? picked.branch
+      : picked.tier === TIERS && ultimate && ultimate.id !== picked.id
+        ? ultimate.branch
+        : null;
+  const redoPoints = redo ? branchPoints(player.skills, redo) : 0;
   return (
     <div className="slot p-2">
       <div className="mb-1 flex items-baseline justify-between gap-2">
@@ -141,7 +156,8 @@ function Branch({
           {skills.flatMap((s) =>
             (s.after ?? []).map((from) => {
               const f = skill(from);
-              const lit = rank(player.skills, from) > 0;
+              const shut = closedBy(f, player.skills) !== null || closedBy(s, player.skills) !== null;
+              const lit = rank(player.skills, from) > 0 && !shut;
               return (
                 <line
                   key={`${from}-${s.id}`}
@@ -150,8 +166,9 @@ function Branch({
                   x2={cx(s.lane)}
                   y2={cy(s.tier)}
                   stroke={lit ? "var(--color-join)" : "var(--color-ink-faint)"}
-                  strokeOpacity={lit ? 1 : 0.45}
+                  strokeOpacity={lit ? 1 : shut ? 0.15 : 0.45}
                   strokeWidth={lit ? 4 : 2}
+                  strokeDasharray={shut ? "4 6" : undefined}
                   vectorEffect="non-scaling-stroke"
                 />
               );
@@ -159,24 +176,43 @@ function Branch({
           )}
         </svg>
         <div className="relative grid grid-cols-3 gap-x-2 gap-y-2" style={{ gridTemplateRows: `repeat(${TIERS}, minmax(0, 1fr))` }}>
+          {/* The fork: one side or the other. */}
+          <div
+            className="flex items-center justify-center font-display text-[9px] uppercase text-locked"
+            style={{ gridColumn: 2, gridRow: TIERS - 1 }}
+            title="Pick one side: the other closes"
+          >
+            ◀ or ▶
+          </div>
           {skills.map((s) => {
             const r = rank(player.skills, s.id);
             const all = points(player.skills, s.id);
             const extra = mastery(player.skills, s.id);
             const why = whyNot(s, player);
             const open = mine && why === null;
+            const shut = r === 0 && (closedBy(s, player.skills) !== null || (s.tier === TIERS && ultimate !== null && ultimate.id !== s.id));
             return (
               <button
                 key={s.id}
                 type="button"
                 onClick={() => setChosen(chosen === s.id ? null : s.id)}
                 aria-pressed={chosen === s.id}
-                aria-label={`${s.name}, ${r} of ${s.maxRank}${extra ? `, mastery ${extra}` : ""}${prestige(all) ? `, ${prestigeName(prestige(all))} prestige` : ""}. ${s.description}`}
+                aria-label={`${s.name}${s.tier === TIERS ? " (ultimate)" : ""}, ${r} of ${s.maxRank}${extra ? `, mastery ${extra}` : ""}${prestige(all) ? `, ${prestigeName(prestige(all))} prestige` : ""}${shut ? ", closed" : ""}. ${s.description}`}
                 style={{ gridColumn: s.lane + 1, gridRow: TIERS + 1 - s.tier }}
                 className={`tile relative flex min-h-[58px] flex-col items-center justify-center gap-0 px-0.5 py-1 text-center ${
-                  r > 0 ? "tile-join" : open ? "tile-locked" : "tile-dark opacity-75"
+                  r > 0 ? "tile-join" : open ? "tile-locked" : shut ? "tile-dark opacity-35 grayscale" : "tile-dark opacity-75"
                 } ${chosen === s.id ? "outline outline-2 outline-offset-1 outline-white" : ""}`}
               >
+                {s.tier === TIERS && (
+                  <span className="absolute -top-2 left-1/2 -translate-x-1/2 border-2 border-black bg-locked px-1 font-display text-[6px] uppercase leading-[10px] text-black">
+                    Ultimate
+                  </span>
+                )}
+                {shut && (
+                  <span className="absolute right-0.5 top-0.5 text-[11px] leading-none" aria-hidden="true">
+                    ✖
+                  </span>
+                )}
                 <span className="text-[17px] leading-none" aria-hidden="true">
                   {s.emoji}
                 </span>
@@ -213,14 +249,39 @@ function Branch({
               {prestige(points(player.skills, picked.id)) > 0 && ` ${prestigeName(prestige(points(player.skills, picked.id)))} prestige.`}
             </div>
           )}
-          {picked.after && <div className="text-[14px] text-ink-faint">Grows from {picked.after.map((id) => skill(id).name).join(" or ")}.</div>}
+          {picked.after && (
+            <div className="text-[14px] text-ink-faint">
+              Grows from {picked.after.map((id) => skill(id).name).join(picked.after.length > 1 ? " or " : "")}
+              {picked.after.length > 1 ? " (whichever side you took)" : ""}.
+            </div>
+          )}
+          {picked.rival && (
+            <div className="text-[14px] text-locked">
+              Pick one: learning {picked.name} closes {skill(picked.rival).name} and the skills above it.
+            </div>
+          )}
+          {picked.tier === TIERS && <div className="text-[14px] text-locked">Ultimate: a hero gets just one, from any branch.</div>}
           {mine &&
             (reason === null ? (
               <Button size="sm" variant="join" disabled={busy} onClick={() => onLearn(picked.id)}>
                 {points(player.skills, picked.id) >= picked.maxRank ? "Master it further (1 point)" : rank(player.skills, picked.id) > 0 ? "Raise it (1 point)" : "Learn it (1 point)"}
               </Button>
             ) : (
-              <div className="text-[14px] text-locked">{reason}</div>
+              <div className="space-y-1">
+                <div className="text-[14px] text-locked">{reason}</div>
+                {redo && redoPoints > 0 && (
+                  <Button
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => {
+                      setChosen(null);
+                      onStartOver(redo);
+                    }}
+                  >
+                    ↺ Start {BRANCHES.find((b) => b.id === redo)!.name} over ({redoPoints - 1} of {redoPoints} point{redoPoints === 1 ? "" : "s"} back)
+                  </Button>
+                )}
+              </div>
             ))}
         </div>
       )}

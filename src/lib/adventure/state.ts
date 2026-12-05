@@ -10,7 +10,7 @@
 import { changeAttributes, describeChange, flatAttributes, type AttributeChange, type AttributeId, type Attributes } from "./attributes";
 import { hero, heroAttributes, isHeroId, type HeroId } from "./heroes";
 import { gainXp, prestige, prestigeName, train } from "./progression";
-import { isSkillId, skill, whyNot, type SkillId, type SkillRanks } from "./skills";
+import { BRANCHES, branchPoints, isBranchId, isSkillId, skill, startOver, whyNot, type BranchId, type SkillId, type SkillRanks } from "./skills";
 import { ORDER, START, choiceOpen, choicesFor, isRoadId, outcomeFor, outcomeText, playsIn, scene, type RoadId, type Role, type StoryScene } from "./story";
 import { together } from "./bond";
 import { ARENAS, ARENA_LADDER, type ArenaKind } from "./arena";
@@ -138,6 +138,7 @@ export interface AdventureState {
 export type Action =
   | { type: "choose-hero"; hero: HeroId }
   | { type: "learn-skill"; skill: SkillId }
+  | { type: "start-branch-over"; branch: BranchId }
   | { type: "story-answer"; scene: string; choice: string }
   | {
       type: "training";
@@ -434,6 +435,16 @@ export function applyAction(
       const badge = prestige(now) > prestige(had) ? ` (${prestigeName(prestige(now))} prestige!)` : "";
       const what = had === 0 ? `learned ${sk.name}` : now <= sk.maxRank ? `raised ${sk.name} to rank ${now}` : `mastered ${sk.name} further (level ${now})`;
       return { state: s, summary: `{me}'s ${name(self.hero)} ${what}${badge}.` };
+    }
+
+    case "start-branch-over": {
+      if (!self.hero) throw new RuleError("Choose your hero first.");
+      if (!isBranchId(action.branch)) throw new RuleError("No such branch.");
+      if (branchPoints(self.skills, action.branch) === 0) throw new RuleError("Nothing learned in that branch yet.");
+      const { skills, refund } = startOver(self.skills, action.branch);
+      s.players[me] = { ...self, skillPoints: self.skillPoints + refund, skills };
+      const b = BRANCHES.find((x) => x.id === action.branch)!;
+      return { state: s, summary: `{me}'s ${name(self.hero)} started the ${b.name} branch over (${refund} point${refund === 1 ? "" : "s"} back).` };
     }
 
     case "story-answer": {

@@ -8,7 +8,23 @@ import { bondOf, together } from "@/lib/adventure/bond";
 import { HEROES, hero, heroAttributes } from "@/lib/adventure/heroes";
 import { NBACK_LETTERS, NBACK_MATCHES, advance, createNBack, createSnake, nbackResult, nextTurn, press, spokenLetter, turn, SNAKE_SIZE } from "@/lib/adventure/minigames";
 import { gainXp, prestige, prestigeName, train, xpToNext, type Growing } from "@/lib/adventure/progression";
-import { BRANCHES, SKILLS, TIER_LEVELS, activeSkills, cooldownOf, mastery, power, randomBuild, rank, skill, whyNot, type SkillId } from "@/lib/adventure/skills";
+import {
+  BRANCHES,
+  SKILLS,
+  TIER_LEVELS,
+  activeSkills,
+  closedBy,
+  cooldownOf,
+  mastery,
+  power,
+  randomBuild,
+  rank,
+  skill,
+  startOver,
+  ultimateOf,
+  whyNot,
+  type SkillId,
+} from "@/lib/adventure/skills";
 import { RuleError, applyAction, initialState, normalizeState, ordinal, storyPages, storyStatus, type AdventureState } from "@/lib/adventure/state";
 import { ORDER, SCENES, START, choiceOpen, choicesFor, fillIn, outcomeFor, playsIn, scene, type Role, type StoryChoice, type StoryScene } from "@/lib/adventure/story";
 import { BUILDINGS, PLOTS, coinBoost, trainingBoost, xpBoost } from "@/lib/adventure/town";
@@ -67,7 +83,7 @@ describe("heroes", () => {
 });
 
 describe("the skill tree", () => {
-  it("has four branches of twelve, six tiers high and three wide, branching as it grows", () => {
+  it("has four branches of twelve, six tiers high and three wide, each forking into two sides", () => {
     expect(SKILLS).toHaveLength(48);
     expect(new Set(SKILLS.map((x) => x.id)).size).toBe(48);
     for (const b of BRANCHES) {
@@ -75,8 +91,13 @@ describe("the skill tree", () => {
       expect(mine, b.id).toHaveLength(12);
       // One place each in the grid of tiers and lanes.
       expect(new Set(mine.map((x) => `${x.tier}-${x.lane}`)).size, b.id).toBe(12);
-      // Several ways up: skills that grow from either of two.
-      expect(mine.filter((x) => (x.after?.length ?? 0) >= 2).length, b.id).toBeGreaterThanOrEqual(5);
+      // Not tangled: each skill grows from one other, except the middle road and the ultimate (from either side of the fork).
+      expect(mine.filter((x) => (x.after?.length ?? 0) >= 2).map((x) => `${x.tier}-${x.lane}`), b.id).toEqual(["3-1", "6-1"]);
+      // The fork: the two tier-2 skills are each other's rivals.
+      const [left, right] = mine.filter((x) => x.tier === 2);
+      expect(left.rival).toBe(right.id);
+      expect(right.rival).toBe(left.id);
+      expect(mine.filter((x) => x.rival).length).toBe(2);
       // Each branch has a top skill at tier 6, and both kinds.
       expect(mine.some((x) => x.tier === 6)).toBe(true);
       expect(mine.filter((x) => x.kind === "passive").length).toBeGreaterThanOrEqual(3);
@@ -143,15 +164,44 @@ describe("the skill tree", () => {
     expect(whyNot(skill("dash"), { ...hero, level: 2, skills: { quickFeet: 1 } })).toBe("Needs Fast 5.");
     expect(whyNot(skill("dash"), { ...hero, level: 2, skills: { quickFeet: 1 }, attributes: { ...flatAttributes(3), fast: 5 } })).toBeNull();
     expect(whyNot(skill("quickFeet"), { ...hero, skillPoints: 0 })).toMatch(/No skill points/);
-    // Either of two skills opens one that grows from both.
+    // The middle road grows from whichever side of the fork you took.
     const up = { ...hero, level: 4, attributes: flatAttributes(9) };
     expect(whyNot(skill("secondWind"), up)).toBe("Needs Dash or Light Step first.");
-    expect(whyNot(skill("secondWind"), { ...up, skills: { lightStep: 1 } })).toBeNull();
-    expect(whyNot(skill("secondWind"), { ...up, skills: { dash: 1 } })).toBeNull();
+    expect(whyNot(skill("secondWind"), { ...up, skills: { quickFeet: 1, lightStep: 1 } })).toBeNull();
+    expect(whyNot(skill("secondWind"), { ...up, skills: { quickFeet: 1, dash: 1 } })).toBeNull();
     // At its max rank, a skill keeps taking points as mastery (up to a hundred more).
     expect(whyNot(skill("quickFeet"), { ...hero, skills: { quickFeet: 3 } })).toBeNull();
     expect(whyNot(skill("quickFeet"), { ...hero, skills: { quickFeet: 103 } })).toMatch(/as high as it goes/);
     expect(activeSkills({ quickFeet: 2, dash: 1, shout: 1 }).map((s) => s.id)).toEqual(["dash", "shout"]);
+  });
+
+  it("makes choices hard: one side of each fork, one ultimate, and a point to start over", () => {
+    const top = { level: 10, skillPoints: 5, attributes: flatAttributes(12) };
+    // Taking Dash closes Light Step and everything above it on that side; the middle road stays open.
+    const dashed = { quickFeet: 1, dash: 1 };
+    expect(whyNot(skill("lightStep"), { ...top, skills: dashed })).toBe("Closed: you took Dash instead.");
+    expect(closedBy(skill("sidestep"), dashed)).toBe("dash");
+    expect(closedBy(skill("whirlwind"), dashed)).toBe("dash");
+    expect(closedBy(skill("secondWind"), dashed)).toBeNull();
+    expect(closedBy(skill("timeSlip"), dashed)).toBeNull();
+    expect(whyNot(skill("slipstream"), { ...top, skills: dashed })).toBeNull();
+    // One ultimate across the whole tree.
+    const ultimate = { ironWill: 1, shout: 1, shield: 1, quake: 1, boulder: 1, titan: 1, quickFeet: 1, dash: 1, slipstream: 1, blink: 1, afterimage: 1 };
+    expect(ultimateOf(ultimate)?.id).toBe("titan");
+    expect(whyNot(skill("timeSlip"), { ...top, skills: ultimate })).toBe("You have an ultimate already (Titan): a hero gets just one.");
+    // Starting a branch over: its skills go, and all its points but one come back.
+    expect(startOver(ultimate, "might")).toEqual({ skills: { quickFeet: 1, dash: 1, slipstream: 1, blink: 1, afterimage: 1 }, refund: 5 });
+    expect(whyNot(skill("timeSlip"), { ...top, skills: startOver(ultimate, "might").skills })).toBeNull();
+    // Computer rivals keep to the rules too.
+    const random = randomFrom(9);
+    for (let i = 0; i < 40; i++) {
+      const build = randomBuild(random, 10, flatAttributes(12));
+      for (const b of BRANCHES) {
+        const [l, r] = SKILLS.filter((x) => x.branch === b.id && x.tier === 2);
+        expect((build[l.id] ?? 0) > 0 && (build[r.id] ?? 0) > 0).toBe(false);
+      }
+      expect(SKILLS.filter((x) => x.tier === 6 && (build[x.id] ?? 0) > 0).length).toBeLessThanOrEqual(1);
+    }
   });
 });
 
@@ -429,6 +479,11 @@ describe("playing: the rules for every move", () => {
     expect(s.players[A].skills.quickFeet).toBe(1);
     expect(s.players[A].skillPoints).toBe(0);
     expect(() => play(s, A, { type: "learn-skill", skill: "quickFeet" })).toThrow(/No skill points/);
+    // Starting the branch over costs a point: one point in, none back.
+    s = play(s, A, { type: "start-branch-over", branch: "swift" });
+    expect(s.players[A].skills.quickFeet).toBeUndefined();
+    expect(s.players[A].skillPoints).toBe(0);
+    expect(() => play(s, A, { type: "start-branch-over", branch: "swift" })).toThrow(/Nothing learned/);
   });
 
   /** Play one part of the story to the scene for both, taking each scene's first answer. */
