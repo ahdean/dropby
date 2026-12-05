@@ -2,10 +2,17 @@ import { describe, expect, it } from "vitest";
 import {
   BASE_GOLD,
   FARMS,
+  FLOCK_LEVELS,
+  FREED_SAFE,
+  GROUND,
   RELEASE,
   START_GOLD,
+  TERRAINS,
+  TERRAIN_IDS,
   build,
+  clearFarm,
   createFlock,
+  levelOptions,
   flockOdds,
   flockScore,
   open,
@@ -179,5 +186,130 @@ describe("Flock & Fangs", () => {
     expect(f.t).toBeLessThanOrEqual(120.05);
     expect(f.wolves.reduce((n, w) => n + w.broken, 0)).toBeGreaterThan(0);
     expect(Number.isFinite(flockScore(f))).toBe(true);
+  });
+
+  it("clears your own farm when you tap twice at it, and gives half its cost back", () => {
+    const f = bare();
+    const s = f.sheep[0];
+    Object.assign(s, { x: 10, y: 10, gold: 20 });
+    // One tap builds (nothing was there)...
+    stepFlock(f, 0.05, { ...idle(), act: "right", farm: "hard" }, seeded(1));
+    expect(f.farmAt[10 * f.w + 11]).toBeGreaterThan(0);
+    expect(s.gold).toBeCloseTo(20 - FARMS.hard.cost, 0);
+    // ...the next tap at it only asks, and a tap soon after clears it.
+    stepFlock(f, 0.3, { ...idle(), act: "right" }, seeded(1));
+    expect(f.farmAt[10 * f.w + 11]).toBeGreaterThan(0);
+    const before = s.gold;
+    stepFlock(f, 0.05, { ...idle(), act: "right" }, seeded(1));
+    expect(f.farmAt[10 * f.w + 11]).toBe(-1);
+    expect(s.gold - before).toBeCloseTo(Math.floor(FARMS.hard.cost / 2), 0);
+    // Taps too far apart don't clear.
+    build(f, s, "left", "medium");
+    f.t += 1;
+    stepFlock(f, 0.05, { ...idle(), act: "left" }, seeded(1));
+    stepFlock(f, 1, idle(), seeded(1));
+    stepFlock(f, 0.05, { ...idle(), act: "left" }, seeded(1));
+    expect(f.farmAt[10 * f.w + 9]).toBeGreaterThan(0);
+  });
+
+  it("never clears another sheep's farm", () => {
+    const f = bare();
+    const s = f.sheep[0];
+    Object.assign(s, { x: 10, y: 10 });
+    hay(f, 10, 9);
+    f.farms.get(f.farmAt[9 * f.w + 10])!.owner = 7;
+    expect(clearFarm(f, s, "up")).toBe(false);
+    stepFlock(f, 0.05, { ...idle(), act: "up" }, seeded(1));
+    stepFlock(f, 0.05, { ...idle(), act: "up" }, seeded(1));
+    expect(f.farmAt[9 * f.w + 10]).toBeGreaterThan(0);
+    expect(f.events.at(-1)?.text).toMatch(/another sheep's farm/);
+  });
+
+  it("drags a caught sheep to the wolf's pen, where another sheep can set it free", () => {
+    const f = createFlock({ sheep: 2, wolves: 1, side: "sheep", minutes: 3 }, seeded(4));
+    f.rock.fill(0);
+    f.t = RELEASE + 1;
+    const [me, friend] = f.sheep;
+    const w = f.wolves[0];
+    // A wolf snaps at a sheep right beside it.
+    Object.assign(friend, { x: 21, y: 12, px: 21, py: 12, ready: 99 });
+    Object.assign(w, { x: 22, y: 12, px: 22, py: 12, ready: 99 });
+    stepFlock(f, 0.05, idle(), seeded(1));
+    expect(friend.alive).toBe(false);
+    expect(friend.x).toBeGreaterThanOrEqual(w.pen.x);
+    expect(friend.x).toBeLessThan(w.pen.x + 4);
+    expect(friend.y).toBeGreaterThanOrEqual(w.pen.y);
+    expect(friend.y).toBeLessThan(w.pen.y + 4);
+    expect(f.over).toBe(false);
+    // You walk onto it in the pen: it's free (and safe for a moment).
+    Object.assign(me, { x: friend.x - 1, y: friend.y, px: friend.x - 1, py: friend.y, ready: 0 });
+    if (friend.x === 0) Object.assign(me, { x: friend.x + 1, px: friend.x + 1 });
+    stepFlock(f, 0.05, { ...idle(), move: friend.x > me.x ? "right" : "left" }, seeded(1));
+    expect(friend.alive).toBe(true);
+    expect(friend.safeUntil).toBeCloseTo(f.t + FREED_SAFE, 0);
+    expect(me.rescues).toBe(1);
+    expect(f.events.some((e) => /set a sheep free/.test(e.text))).toBe(true);
+  });
+
+  it("makes every map its own size, and leaves nowhere a wolf can't get at", () => {
+    for (const terrain of TERRAIN_IDS)
+      for (const seed of [1, 2, 3]) {
+        const f = createFlock({ sheep: 10, wolves: 6, side: "sheep", minutes: 3, terrain }, seeded(seed));
+        expect([f.w, f.h]).toEqual([TERRAINS[terrain].w, TERRAINS[terrain].h]);
+        // Where wolves can stand, walking from the first den.
+        const land = new Uint8Array(f.w * f.h);
+        const q = [f.wolves[0].y * f.w + f.wolves[0].x];
+        land[q[0]] = 1;
+        for (let i = 0; i < q.length; i++) {
+          const x = q[i] % f.w;
+          const y = (q[i] - x) / f.w;
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx < 0 || ny < 0 || nx + 1 >= f.w || ny + 1 >= f.h || land[ny * f.w + nx] || !wolfFits(f, nx, ny)) continue;
+            land[ny * f.w + nx] = 1;
+            q.push(ny * f.w + nx);
+          }
+        }
+        // Every open tile is somewhere a wolf can stand on or beside.
+        for (let y = 0; y < f.h; y++)
+          for (let x = 0; x < f.w; x++) {
+            if (!open(f, x, y)) continue;
+            const near = [[0, 0], [-1, 0], [0, -1], [-1, -1], [1, 0], [1, -1], [-2, 0], [-2, -1], [0, 1], [-1, 1], [0, -2], [-1, -2]].some(([ox, oy]) => {
+              const px = x + ox;
+              const py = y + oy;
+              return px >= 0 && py >= 0 && px + 1 < f.w && py + 1 < f.h && land[py * f.w + px];
+            });
+            expect(near, `${terrain} ${seed} ${x},${y}`).toBe(true);
+          }
+        // Every den joins up, and every home stands on dry ground.
+        for (const w of f.wolves) expect(land[w.y * f.w + w.x], `${terrain} den`).toBe(1);
+        for (const s of f.sheep) expect(f.ground[s.home.y * f.w + s.home.x], `${terrain} home`).toBe(GROUND.grass);
+      }
+    const count = (terrain: (typeof TERRAIN_IDS)[number], g: number) => createFlock({ sheep: 8, wolves: 4, side: "sheep", minutes: 3, terrain }, seeded(5)).ground.filter((x) => x === g).length;
+    expect(count("river", GROUND.water)).toBeGreaterThan(60);
+    expect(count("river", GROUND.bridge)).toBeGreaterThan(4);
+    expect(count("volcano", GROUND.lava)).toBeGreaterThan(80);
+    expect(count("snow", GROUND.slow)).toBeGreaterThan(40);
+    expect(count("forest", GROUND.obstacle)).toBeGreaterThan(count("meadow", GROUND.obstacle) * 2);
+  });
+
+  it("makes the same map from the same seed", () => {
+    const a = createFlock({ sheep: 8, wolves: 4, side: "sheep", minutes: 3, terrain: "river" }, seeded(8));
+    const b = createFlock({ sheep: 8, wolves: 4, side: "sheep", minutes: 3, terrain: "river" }, seeded(8));
+    expect([...a.ground]).toEqual([...b.ground]);
+  });
+
+  it("has five levels, each a new place with more wolves or fewer sheep", () => {
+    expect(FLOCK_LEVELS).toHaveLength(5);
+    expect(new Set(FLOCK_LEVELS.map((l) => l.terrain)).size).toBe(5);
+    for (let i = 1; i < FLOCK_LEVELS.length; i++) {
+      const [a, b] = [FLOCK_LEVELS[i - 1], FLOCK_LEVELS[i]];
+      expect(b.wolves >= a.wolves && b.sheep <= a.sheep && (b.wolves > a.wolves || b.sheep < a.sheep)).toBe(true);
+      expect(TERRAINS[b.terrain].w * TERRAINS[b.terrain].h).toBeGreaterThan(TERRAINS[a.terrain].w * TERRAINS[a.terrain].h);
+    }
+    const o = levelOptions(2);
+    expect(o).toMatchObject({ side: "sheep", level: 2, terrain: FLOCK_LEVELS[2].terrain, wolves: FLOCK_LEVELS[2].wolves });
+    expect(createFlock(o, seeded(1)).level).toBe(2);
   });
 });

@@ -665,6 +665,21 @@ describe("playing: the rules for every move", () => {
     expect(() => play(s, A, { type: "training", game: "ants", score: 1, map: 7 })).toThrow(/No such level/);
   });
 
+  it("opens Flock & Fangs levels by keeping the flock free, and free play opens nothing", () => {
+    let s = ready();
+    expect(s.players[A].flockLevels).toBe(0);
+    expect(() => play(s, A, { type: "training", game: "flock", score: 10, map: 1 })).toThrow(/Win in the Meadow to open the Pine Wood/);
+    // Free play (no level) and a lost level open nothing.
+    s = play(s, A, { type: "training", game: "flock", score: 30 });
+    s = play(s, A, { type: "training", game: "flock", score: 12, map: 0, won: false });
+    expect(s.players[A].flockLevels).toBe(0);
+    const r = applyAction(s, A, B, { type: "training", game: "flock", score: 12, map: 0, won: true });
+    expect(r.state.players[A].flockLevels).toBe(1);
+    expect(r.summary).toMatch(/The Pine Wood level is open!/);
+    expect(r.state.players[A].antLevels).toBe(0);
+    expect(() => play(s, A, { type: "training", game: "flock", score: 1, map: 5 })).toThrow(/No such level/);
+  });
+
   it("rewards the arena, and stunning or helping your partner changes both heroes", () => {
     let s = ready();
     const nobleBefore = s.players[A].attributes.noble;

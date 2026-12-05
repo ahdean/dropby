@@ -16,6 +16,7 @@ import { together } from "./bond";
 import { ARENAS, ARENA_LADDER, type ArenaKind } from "./arena";
 import { MAPS as TD_MAPS } from "./defense";
 import { ANT_LEVELS } from "./ants";
+import { FLOCK_LEVELS, levelName as flockLevelName } from "./flock";
 import { DECKS, MASTERY, ROUND, deck as wisdomDeck, isDeckId, roundScore, whyLocked, type Deck, type DeckBests, type DeckId } from "./wisdom";
 import { game as trainingGame, gameResources, isGameId, type GameId } from "./games";
 import { PLOTS, RENAMED_BUILDINGS, building, coinBoost, isBuildingId, maxCount, scaledCost, trainingBoost, xpBoost, type BuildingId, type Cost, type Resource } from "./town";
@@ -92,6 +93,8 @@ export interface PlayerState {
   tdMaps: number;
   /** How many Ant Hill levels past the first are open (the same way). */
   antLevels: number;
+  /** How many Flock & Fangs levels past the first are open (the same way). */
+  flockLevels: number;
   /** Wisdom Cards: the most right in a round, by deck. */
   decks: DeckBests;
   /** The road the story has set this hero on (a playstyle), once it has. */
@@ -184,7 +187,7 @@ export type Action =
 export class RuleError extends Error {}
 
 function newPlayer(): PlayerState {
-  return { hero: null, level: 1, xp: 0, skillPoints: 1, skills: {}, attributes: flatAttributes(3), training: {}, best: {}, jungle: false, arenas: 0, tdMaps: 0, antLevels: 0, decks: {}, road: null, nback: 2, workouts: {} };
+  return { hero: null, level: 1, xp: 0, skillPoints: 1, skills: {}, attributes: flatAttributes(3), training: {}, best: {}, jungle: false, arenas: 0, tdMaps: 0, antLevels: 0, flockLevels: 0, decks: {}, road: null, nback: 2, workouts: {} };
 }
 
 /** The story at its start: whoever started the adventure (playerIds[0]) plays the first part. */
@@ -285,6 +288,7 @@ export function normalizeState(raw: unknown, playerIds: [string, string]): Adven
       arenas: Math.max(p.jungle === true ? 1 : 0, Math.min(ARENA_LADDER.length - 1, Math.floor(typeof p.arenas === "number" && Number.isFinite(p.arenas) ? p.arenas : 0))),
       tdMaps: Math.max(0, Math.min(TD_MAPS.length - 1, Math.floor(typeof p.tdMaps === "number" && Number.isFinite(p.tdMaps) ? p.tdMaps : 0))),
       antLevels: Math.max(0, Math.min(ANT_LEVELS.length - 1, Math.floor(typeof p.antLevels === "number" && Number.isFinite(p.antLevels) ? p.antLevels : 0))),
+      flockLevels: Math.max(0, Math.min(FLOCK_LEVELS.length - 1, Math.floor(typeof p.flockLevels === "number" && Number.isFinite(p.flockLevels) ? p.flockLevels : 0))),
       decks: Object.fromEntries(Object.entries(p.decks ?? {}).filter(([id, n]) => isDeckId(id) && typeof n === "number" && n >= 0 && n <= ROUND)) as DeckBests,
       road: isRoadId(p.road) ? p.road : null,
       nback: typeof p.nback === "number" && p.nback >= 1 && p.nback <= 9 ? Math.floor(p.nback) : 2,
@@ -394,6 +398,8 @@ export function formatWait(ms: number): string {
 const LADDERS = {
   td: { key: "tdMaps", noun: "map", prep: "on", levels: TD_MAPS.map((m) => ({ name: m.name, least: Math.round(m.waves * m.worth) })) },
   ants: { key: "antLevels", noun: "level", prep: "in", levels: ANT_LEVELS.map((l) => ({ name: l.name, least: Math.round(l.goal * l.worth) })) },
+  // Flock & Fangs: the flock lasting till time's up is the win (free play has no level, and opens nothing).
+  flock: { key: "flockLevels", noun: "level", prep: "in", levels: FLOCK_LEVELS.map((_, i) => ({ name: flockLevelName(i), least: 3 })) },
 } as const;
 
 /**
@@ -521,7 +527,7 @@ export function applyAction(
         cards = { deck: d, right, mastered: right >= MASTERY && (self.decks[d.id] ?? 0) < MASTERY };
       }
       // Games in levels (Tower Defense maps, Ant Hill levels): one that's open; winning the highest opens the next.
-      const ladder = action.game === "td" || action.game === "ants" ? LADDERS[action.game] : null;
+      const ladder = action.game === "td" || action.game === "ants" ? LADDERS[action.game] : action.game === "flock" && typeof action.map === "number" ? LADDERS.flock : null;
       let td: { index: number; opens: number | null } | null = null;
       if (ladder) {
         const index = Math.floor(action.map ?? 0);
@@ -549,6 +555,7 @@ export function applyAction(
         decks,
         tdMaps: action.game === "td" ? (td?.opens ?? self.tdMaps) : self.tdMaps,
         antLevels: action.game === "ants" ? (td?.opens ?? self.antLevels) : self.antLevels,
+        flockLevels: action.game === "flock" ? (td?.opens ?? self.flockLevels) : self.flockLevels,
       };
       s.coins += Math.round(Math.floor(score / 3) * coinMultiplier(s));
       const shared = partnerShare(s, partner, earned);

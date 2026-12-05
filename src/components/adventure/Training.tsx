@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Po
 import { DefenseGame } from "./DefenseGame";
 import { MAPS as TD_MAPS } from "@/lib/adventure/defense";
 import { ANT_LEVELS } from "@/lib/adventure/ants";
+import { FLOCK_LEVELS } from "@/lib/adventure/flock";
 import { WisdomCards } from "./WisdomCards";
 import { CrunchGame } from "./CrunchGame";
 import { WildGame } from "./WildGame";
@@ -76,7 +77,7 @@ export function Training({
   if (game === "trail") return <TrailGame onDone={(score) => void finish("trail", score)} onBack={back} note={note} busy={busy} />;
   if (game === "siege") return <SiegeGame onDone={(score) => void finish("siege", score)} onBack={back} note={note} busy={busy} />;
   if (game === "ants") return <AntGame opened={player.antLevels ?? 0} onDone={(score, level, won) => void finish("ants", score, { map: level, won })} onBack={back} note={note} busy={busy} />;
-  if (game === "flock") return <FlockGame onDone={(score) => void finish("flock", score)} onBack={back} note={note} busy={busy} />;
+  if (game === "flock") return <FlockGame opened={player.flockLevels ?? 0} onDone={(score, level, won) => void finish("flock", score, level === null ? undefined : { map: level, won })} onBack={back} note={note} busy={busy} />;
   if (game === "cards")
     return (
       <WisdomCards
@@ -106,7 +107,7 @@ export function Training({
                 return `${a.emoji} ${a.name}`;
               });
               const best = player.best[g.id];
-              const extra = g.id === "nback" ? ` · ${player.nback}-back` : g.id === "cards" ? ` · ${Object.values(player.decks).filter((n) => (n ?? 0) >= 8).length} decks mastered` : g.id === "td" ? ` · ${(player.tdMaps ?? 0) + 1} of ${TD_MAPS.length} maps open` : g.id === "ants" ? ` · ${(player.antLevels ?? 0) + 1} of ${ANT_LEVELS.length} levels open` : "";
+              const extra = g.id === "nback" ? ` · ${player.nback}-back` : g.id === "cards" ? ` · ${Object.values(player.decks).filter((n) => (n ?? 0) >= 8).length} decks mastered` : g.id === "td" ? ` · ${(player.tdMaps ?? 0) + 1} of ${TD_MAPS.length} maps open` : g.id === "ants" ? ` · ${(player.antLevels ?? 0) + 1} of ${ANT_LEVELS.length} levels open` : g.id === "flock" ? ` · ${(player.flockLevels ?? 0) + 1} of ${FLOCK_LEVELS.length} levels open` : "";
               return (
                 <li key={g.id}>
                   <button
