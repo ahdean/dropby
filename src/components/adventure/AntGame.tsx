@@ -895,7 +895,7 @@ export function AntGame({
           <span className="ml-auto text-[16px] text-ink-dim">🐜 Ant Hill</span>
         </div>
         <p className="text-ink-dim">
-          Grow an ant colony for a season. Choose how the ants split their work, start new nests to reach more food, and send your hero ant to fight off raiders. End the season with
+          Grow an ant colony for a season. Choose how many ants do each job, start new nests to reach more food, and send your hero ant to fight off raiders. End the season with
           enough ants to open the next level.
         </p>
         <ul className="grid gap-2" aria-label="Levels">
@@ -1072,8 +1072,11 @@ export function AntGame({
         <canvas ref={under} width={UG_W} height={UG_H} className="block w-full border-4 border-black" aria-label={`Inside ${shown?.home ? "the home nest" : "an outer nest"}`} />
       </div>
 
-      {/* How the colony splits its work. */}
-      <ul className="grid gap-2 sm:grid-cols-2" aria-label="How the colony splits its work">
+      {/* Jobs: how many of your ants do each one (you can only hand out the ants you have; the rest forage). */}
+      <p className="text-[14px] text-ink-dim">
+        Jobs for your {hud.ants} ants: the rest forage{hud.split.forage === 0 ? " (none left: take some off a job first)" : ""}.
+      </p>
+      <ul className="grid gap-2 sm:grid-cols-2" aria-label="Jobs">
         {ROLES.map((r) => (
           <li key={r.id} className="slot flex items-center gap-2 px-2 py-1.5">
             <span className="text-[22px]" aria-hidden="true">
@@ -1081,33 +1084,42 @@ export function AntGame({
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-ink">
-                {r.name} <span className="text-ink-dim">· {hud.roles[r.id]}</span>
+                {r.name}
+                {hud.roles[r.id] !== hud.split[r.id] && <span className="text-ink-dim"> · {hud.roles[r.id]} now</span>}
               </span>
-              <span className="block text-[14px] text-ink-faint">{r.blurb}</span>
+              <span className="block text-[14px] text-ink-faint">{r.id === "forage" ? "Everyone not on another job. " : ""}{r.blurb}</span>
             </span>
-            <IconButton
-              icon="minus"
-              label={`Fewer ${r.name.toLowerCase()}`}
-              onClick={() => {
-                if (!world.current) return;
-                setSplit(world.current, r.id, world.current.split[r.id] - 1);
-                setHud(hudOf(world.current));
-              }}
-              disabled={hud.split[r.id] <= 0}
-            />
-            <span className="w-6 text-center text-ink" aria-label={`${r.name} share ${hud.split[r.id]}`}>
-              {hud.split[r.id]}
-            </span>
-            <IconButton
-              icon="plus"
-              label={`More ${r.name.toLowerCase()}`}
-              onClick={() => {
-                if (!world.current) return;
-                setSplit(world.current, r.id, world.current.split[r.id] + 1);
-                setHud(hudOf(world.current));
-              }}
-              disabled={hud.split[r.id] >= 10}
-            />
+            {r.id === "forage" ? (
+              <span className="w-[120px] text-center text-ink" aria-label={`${r.name}: ${hud.split[r.id]}`}>
+                {hud.split[r.id]}
+              </span>
+            ) : (
+              <>
+                <IconButton
+                  icon="minus"
+                  label={`Fewer ${r.name.toLowerCase()}`}
+                  onClick={() => {
+                    if (!world.current) return;
+                    setSplit(world.current, r.id, world.current.split[r.id] - 1);
+                    setHud(hudOf(world.current));
+                  }}
+                  disabled={hud.split[r.id] <= 0}
+                />
+                <span className="w-6 text-center text-ink" aria-label={`${r.name}: ${hud.split[r.id]}`}>
+                  {hud.split[r.id]}
+                </span>
+                <IconButton
+                  icon="plus"
+                  label={`More ${r.name.toLowerCase()}`}
+                  onClick={() => {
+                    if (!world.current) return;
+                    setSplit(world.current, r.id, world.current.split[r.id] + 1);
+                    setHud(hudOf(world.current));
+                  }}
+                  disabled={hud.split.forage <= 0}
+                />
+              </>
+            )}
           </li>
         ))}
       </ul>

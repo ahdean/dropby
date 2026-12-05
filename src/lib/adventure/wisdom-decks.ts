@@ -320,7 +320,7 @@ export const PROBABILITY: RawCard[] = [
   ["The chance of NOT rolling a 6 on one die?", "5/6", "1/6", "1/2", "6/5"],
   ["For events that can't both happen, P(A or B) = ?", "P(A) + P(B)", "P(A) × P(B)", "P(A) − P(B)", "1"],
   ["The chance of drawing a heart from a full deck?", "1/4", "1/13", "1/52", "1/2"],
-  ["How many ways can 3 different books stand on a shelf?", "6", "3", "9", "27", "3 × 2 × 1 = 3! = 6."],
+  ["The law of large numbers says that over many repeats…", "The average result settles near the expected value", "Rare events stop happening", "Every outcome evens out exactly", "Luck runs out", "Flip a coin 10 times and you might get 7 heads; flip it 10,000 times and you'll be very close to half."],
   ["Three fair coin flips: the chance of all heads?", "1/8", "1/3", "1/6", "3/8"],
   ["The gambler's fallacy is believing that…", "Past independent results change the next one's odds", "Casinos always win", "Probabilities add up to 1", "Rare things never happen", "A coin that landed heads five times is still 50/50 next time."],
   ["Choosing 2 people from 4 (order doesn't matter): how many ways?", "6", "12", "8", "4", "4 × 3 ÷ 2."],

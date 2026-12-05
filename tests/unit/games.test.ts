@@ -287,8 +287,9 @@ describe("Ant Hill", () => {
     }
   });
 
-  it("splits the work as asked", () => {
+  it("hands out jobs as real ant counts: never more than the ants there are, and the rest forage", () => {
     const w = createWorld(0, 1);
+    expect(wanted(w)).toEqual({ forage: 3, dig: 1, nurse: 1, guard: 1 });
     expect(Object.values(wanted(w)).reduce((a, b) => a + b, 0)).toBe(w.ants.length);
     setSplit(w, "dig", 0);
     setSplit(w, "nurse", 0);
@@ -296,8 +297,24 @@ describe("Ant Hill", () => {
     expect(wanted(w)).toEqual({ forage: w.ants.length, dig: 0, nurse: 0, guard: 0 });
     stepAnts(w, 0.1);
     expect(count(w, "forage")).toBe(w.ants.length);
+    // Only the ants you have: 6 ants, so asking for 99 diggers gives 6, and then there's no one left for soldiers.
     setSplit(w, "dig", 99);
-    expect(w.split.dig).toBe(10);
+    expect(w.split.dig).toBe(w.ants.length);
+    expect(w.split.forage).toBe(0);
+    setSplit(w, "guard", 2);
+    expect(w.split.guard).toBe(0);
+    setSplit(w, "dig", 3);
+    setSplit(w, "guard", 2);
+    expect(wanted(w)).toEqual({ forage: 1, dig: 3, nurse: 0, guard: 2 });
+    // Foragers can't be set: they're everyone else.
+    setSplit(w, "forage", 5);
+    expect(w.split.forage).toBe(1);
+    // Ants lost: the biggest jobs shrink to fit.
+    w.ants.splice(0, 3);
+    stepAnts(w, 0.1);
+    expect(w.split.dig + w.split.guard + w.split.nurse).toBeLessThanOrEqual(w.ants.length);
+    expect(w.split.forage).toBe(w.ants.length - w.split.dig - w.split.nurse - w.split.guard);
+    expect(w.split.dig).toBeLessThan(3);
   });
 
   it("grows over a season: food comes in, the queen lays, diggers make room, soldiers fight raids", () => {

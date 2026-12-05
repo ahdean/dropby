@@ -4,9 +4,10 @@
  * logs, and under it each nest's chambers and tunnels.
  *
  * The queen lays eggs while there's food and room; nurses help them hatch.
- * You choose how the colony splits its work: foragers fetch food (only food
- * within reach of a nest), diggers dig chambers (room for more ants), nurses
- * raise the young, and soldiers guard the nests. Found new nests further out
+ * You choose how many of your ants do each job: diggers dig chambers (room
+ * for more ants), nurses raise the young, soldiers guard the nests, and
+ * everyone else forages (fetches food within reach of a nest). You can only
+ * hand out the ants you have. Found new nests further out
  * to reach new food (real colonies do this: "satellite" nests). Your hero, a
  * big ant, goes wherever you tap and fights whatever it meets.
  *
@@ -450,7 +451,7 @@ export interface World {
   store: number;
   /** When each egg hatches. */
   eggs: number[];
-  /** How the colony splits its work (weights, 0–10 each). */
+  /** How many ants you've put on each job (foragers are everyone else). */
   split: Record<Role, number>;
   /** The food foragers go for first. */
   marked: number | null;
@@ -791,7 +792,7 @@ export function createWorld(levelIndex = 0, seed = 1): World {
     foods: [],
     store: 12,
     eggs: [],
-    split: { forage: 5, dig: 2, nurse: 2, guard: 1 },
+    split: { forage: 3, dig: 1, nurse: 1, guard: 1 },
     marked: null,
     defeated: 0,
     lost: 0,
@@ -835,24 +836,43 @@ export function createWorld(levelIndex = 0, seed = 1): World {
 export const capacity = (w: World) => w.nests.reduce((n, nest) => n + nest.chambers * ROOM, 0);
 export const count = (w: World, role: Role) => w.ants.filter((a) => a.role === role).length;
 
-/** How many ants each role should have, from the split. */
+/** The jobs you hand out; the rest of the ants forage. */
+export const JOBS: Role[] = ["dig", "nurse", "guard"];
+
+/** How many ants each role should have: the counts you set (never more ants than there are), and the rest forage. */
 export function wanted(w: Pick<World, "ants" | "split">): Record<Role, number> {
-  const total = w.ants.length;
-  const weight = ROLES.reduce((s, r) => s + w.split[r.id], 0) || 1;
-  const out = {} as Record<Role, number>;
-  let given = 0;
-  for (const r of ROLES) {
-    out[r.id] = Math.floor((total * w.split[r.id]) / weight);
-    given += out[r.id];
+  const out = { forage: 0, dig: 0, nurse: 0, guard: 0 } as Record<Role, number>;
+  let left = w.ants.length;
+  for (const job of JOBS) {
+    out[job] = Math.max(0, Math.min(left, Math.floor(w.split[job])));
+    left -= out[job];
   }
-  // The ants left over go to the roles with the biggest share.
-  const order = [...ROLES].sort((a, b) => w.split[b.id] - w.split[a.id]);
-  for (let i = 0; given < total; i++, given++) out[order[i % order.length].id]++;
+  out.forage = left;
   return out;
 }
 
+/** Ants free to take a job: the foragers. */
+export const spare = (w: Pick<World, "ants" | "split">) => wanted(w).forage;
+
+/** Put a number of ants on a job (foragers are everyone left over): no more than the ants you have. */
 export function setSplit(w: World, role: Role, value: number) {
-  w.split = { ...w.split, [role]: Math.max(0, Math.min(10, Math.round(value))) };
+  if (role === "forage") return;
+  const others = JOBS.filter((j) => j !== role).reduce((n, j) => n + w.split[j], 0);
+  w.split = { ...w.split, [role]: Math.max(0, Math.min(w.ants.length - others, Math.round(value))) };
+  fitSplit(w);
+}
+
+/** After ants are lost: take them off the biggest jobs first, so the counts never add up to more ants than there are. */
+export function fitSplit(w: Pick<World, "ants" | "split">) {
+  const split = { ...w.split };
+  let over = JOBS.reduce((n, j) => n + split[j], 0) - w.ants.length;
+  while (over > 0) {
+    const biggest = JOBS.reduce((a, b) => (split[b] > split[a] ? b : a));
+    split[biggest]--;
+    over--;
+  }
+  split.forage = w.ants.length - JOBS.reduce((n, j) => n + split[j], 0);
+  w.split = split;
 }
 
 /** Food foragers will go for: within reach of a nest. */
@@ -1012,7 +1032,8 @@ export function step(w: World, dt: number): World {
     }
   }
 
-  // Jobs: ants that aren't busy take the roles the split asks for.
+  // Jobs: ants that aren't busy take the jobs you've handed out (and if ants were lost, the jobs shrink to fit).
+  fitSplit(w);
   const want = wanted(w);
   const have = Object.fromEntries(ROLES.map((r) => [r.id, count(w, r.id)])) as Record<Role, number>;
   for (const a of w.ants) {
