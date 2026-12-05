@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { Button } from "@/components/ui/Button";
 import { HeroPortrait } from "./HeroPortrait";
-import { ATTRIBUTES, ATTR_MAX } from "@/lib/adventure/attributes";
+import { ATTRIBUTES, ATTR_MAX, ATTR_TIER, ATTR_TIERS, inTier, tierOf, type AttrTier } from "@/lib/adventure/attributes";
 import { hero } from "@/lib/adventure/heroes";
 import { xpToNext } from "@/lib/adventure/progression";
 import { BRANCHES, SKILLS, TIERS, branchPoints, closedBy, cooldownOf, mastery, points, rank, skill, ultimateOf, whyNot, type BranchId, type SkillId } from "@/lib/adventure/skills";
@@ -56,23 +56,51 @@ export function HeroSheet({
 
       <section aria-label="Attributes">
         <div className="label">Attributes</div>
+        <div className="mb-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[14px] text-ink-faint">
+          <span>Every 20 points fills a bar, and the next starts over it:</span>
+          {ATTR_TIERS.map((t, i) => (
+            <span key={t.name} className="flex items-center gap-1">
+              {i > 0 && <span aria-hidden="true">›</span>}
+              <span className="inline-block h-3 w-5 border-2 border-black" style={tierFill(t)} aria-hidden="true" />
+              {t.name}
+            </span>
+          ))}
+        </div>
         <ul className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
           {ATTRIBUTES.map((a) => {
             const value = player.attributes[a.id];
             const progress = player.training[a.id] ?? 0;
+            const tier = tierOf(value);
+            const t = ATTR_TIERS[tier];
+            // Training toward the next point shows in the colour of the tier that point is in.
+            const nextTier = tierOf(Math.min(ATTR_MAX, value + 1));
+            const ghostAt = value >= ATTR_MAX ? null : value - nextTier * ATTR_TIER;
             return (
-              <li key={a.id} className="flex items-center gap-2" title={`${a.blurb}${progress ? ` Training: ${progress}/100 toward the next point.` : ""}`}>
+              <li
+                key={a.id}
+                className="flex items-center gap-2"
+                title={`${a.blurb} ${t.name} tier (${inTier(value)} of ${ATTR_TIER}).${progress ? ` Training: ${progress}/100 toward the next point.` : ""}`}
+              >
                 <span className="w-5 shrink-0 text-center" aria-hidden="true">
                   {a.emoji}
                 </span>
                 <span className="w-28 shrink-0 truncate text-[17px] text-ink">{a.name}</span>
-                <span className="relative h-3 flex-1 border-2 border-black bg-panel-2" aria-hidden="true">
-                  <span className="absolute inset-y-0 left-0 bg-free" style={{ width: `${(value / ATTR_MAX) * 100}%` }} />
-                  {progress > 0 && (
-                    <span className="absolute inset-y-0 bg-free opacity-40" style={{ left: `${(value / ATTR_MAX) * 100}%`, width: `${(progress / 100 / ATTR_MAX) * 100}%` }} />
+                <span className="relative h-3 flex-1 overflow-hidden border-2 border-black bg-panel-2" aria-hidden="true" style={tier > 0 ? tierFill(ATTR_TIERS[tier - 1]) : undefined}>
+                  <span className="absolute inset-y-0 left-0 border-r-2 border-black/40" style={{ ...tierFill(t), width: `${(inTier(value) / ATTR_TIER) * 100}%` }} />
+                  {progress > 0 && ghostAt !== null && (
+                    <span
+                      className="absolute inset-y-0 opacity-50"
+                      style={{ ...tierFill(ATTR_TIERS[nextTier]), left: `${(ghostAt / ATTR_TIER) * 100}%`, width: `${(progress / 100 / ATTR_TIER) * 100}%` }}
+                    />
                   )}
                 </span>
-                <span className="w-6 shrink-0 text-right text-ink">{value}</span>
+                <span
+                  className={`w-9 shrink-0 text-right ${tier > 0 ? "border-2 border-black px-0.5 text-center text-[15px] text-black" : "text-ink"}`}
+                  style={tier > 0 ? { background: t.color, color: "#000" } : undefined}
+                  aria-label={`${value}, ${t.name} tier`}
+                >
+                  {value}
+                </span>
               </li>
             );
           })}
@@ -100,6 +128,27 @@ export function HeroSheet({
       </section>
     </div>
   );
+}
+
+/** A tier's colour and pattern, as a CSS background. */
+function tierFill(t: AttrTier): CSSProperties {
+  switch (t.pattern) {
+    case "plain":
+      return { background: t.color };
+    case "shine":
+      return { background: `linear-gradient(180deg, rgba(255,255,255,0.45) 0 35%, transparent 35%), ${t.color}` };
+    case "stripes":
+      return { background: `repeating-linear-gradient(45deg, ${t.color} 0 4px, ${t.dark} 4px 7px)` };
+    case "checks":
+      return { background: `conic-gradient(${t.color} 25%, ${t.dark} 0 50%, ${t.color} 0 75%, ${t.dark} 0) 0 0 / 8px 8px` };
+    case "dots":
+      return { background: `radial-gradient(circle, #ffd8cf 1px, transparent 1.6px) 0 0 / 5px 5px, ${t.color}` };
+    case "rainbow":
+      return {
+        background:
+          "radial-gradient(circle, #ffffff 0.8px, transparent 1.4px) 0 0 / 6px 6px, linear-gradient(90deg, #ff5a5a, #ffa53a, #ffe14a, #5ad66a, #4ac8f0, #6a7af0, #c86af0)",
+      };
+  }
 }
 
 /** Where a skill's tile sits in its branch's picture (out of 300 × 600). */

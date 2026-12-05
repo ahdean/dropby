@@ -4,7 +4,7 @@
  * prestige (a badge, and a bonus skill point). Training games add progress
  * to particular attributes; each 100 progress raises that attribute by one.
  */
-import { ATTR_MAX, type AttributeId, type Attributes } from "./attributes";
+import { ATTR_MAX, trainingPace, type AttributeId, type Attributes } from "./attributes";
 
 export const MAX_LEVEL = 999;
 /** A prestige every this many levels (of a hero, or of a skill). */
@@ -50,14 +50,18 @@ export function gainXp<T extends Growing>(hero: T, amount: number): { hero: T; l
   return { hero: { ...hero, level, xp, skillPoints }, levelsGained };
 }
 
-/** Training progress added to attributes; each 100 raises the attribute by one (up to 20). Returns which went up. */
+/**
+ * Training progress added to attributes; each 100 raises the attribute by one
+ * (up to 120). Higher tiers train slower: past 20, training counts two thirds
+ * as much, past 40 half, and so on. Returns which went up.
+ */
 export function train<T extends Growing>(hero: T, points: Partial<Record<AttributeId, number>>): { hero: T; raised: AttributeId[] } {
   const attributes = { ...hero.attributes };
   const training = { ...hero.training };
   const raised: AttributeId[] = [];
   for (const [id, add] of Object.entries(points) as [AttributeId, number][]) {
     if (!add || add <= 0) continue;
-    let progress = (training[id] ?? 0) + Math.round(add);
+    let progress = (training[id] ?? 0) + Math.round(add / trainingPace(attributes[id]));
     while (progress >= 100 && attributes[id] < ATTR_MAX) {
       progress -= 100;
       attributes[id] += 1;

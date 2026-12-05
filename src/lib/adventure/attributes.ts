@@ -1,7 +1,12 @@
 /**
- * The twelve attributes every hero has, from 1 to 20. They go up (and down)
+ * The twelve attributes every hero has, from 1 to 120. They go up (and down)
  * with what the two players do: training games, the arena, the story's
  * dilemmas and the village they build.
+ *
+ * Every 20 points is a tier with its own colour and pattern: fill the blue
+ * bar (20) and a green one starts (21 to 40), then gold, violet, crimson and
+ * prismatic. Each tier takes more training per point, and in the arena
+ * points past 20 count for less and less (see effective).
  */
 
 export const ATTRIBUTES = [
@@ -25,7 +30,41 @@ export type AttributeChange = Partial<Record<AttributeId, number>>;
 
 export const ATTRIBUTE_IDS = ATTRIBUTES.map((a) => a.id) as AttributeId[];
 export const ATTR_MIN = 1;
-export const ATTR_MAX = 20;
+/** Points in each tier. */
+export const ATTR_TIER = 20;
+
+/** The tiers, each 20 points: a colour and a pattern for its bar. */
+export const ATTR_TIERS = [
+  { name: "Blue", color: "#3f8fe0", dark: "#2a66a8", pattern: "plain" },
+  { name: "Green", color: "#3fbf62", dark: "#2a8a45", pattern: "shine" },
+  { name: "Gold", color: "#f2c230", dark: "#c08a10", pattern: "stripes" },
+  { name: "Violet", color: "#a46be0", dark: "#7140b0", pattern: "checks" },
+  { name: "Crimson", color: "#e0483c", dark: "#a42820", pattern: "dots" },
+  { name: "Prismatic", color: "#f0f0f0", dark: "#9aa0b0", pattern: "rainbow" },
+] as const;
+export type AttrTier = (typeof ATTR_TIERS)[number];
+
+export const ATTR_MAX = ATTR_TIER * ATTR_TIERS.length;
+
+/** Which tier a value is in (0: Blue, 1–20; 1: Green, 21–40; …). */
+export const tierOf = (value: number) => Math.min(ATTR_TIERS.length - 1, Math.max(0, Math.floor((value - 1) / ATTR_TIER)));
+
+/** How far into its tier a value is (1 to 20). */
+export const inTier = (value: number) => value - tierOf(value) * ATTR_TIER;
+
+/** Training it takes to raise a value by one, compared with the first tier: half as much again for each tier up. */
+export const trainingPace = (value: number) => 1 + 0.5 * tierOf(Math.min(ATTR_MAX, value + 1));
+
+/**
+ * What an attribute counts as in the arena: in full up to 20, then less for
+ * each point past it (40 counts as about 23, 120 as about 27), so higher
+ * tiers help without breaking the game.
+ */
+export const effective = (value: number) => (value <= ATTR_TIER ? value : ATTR_TIER + 10 * (1 - 1 / (1 + (value - ATTR_TIER) / 40)));
+
+export function effectiveAttributes(attributes: Attributes): Attributes {
+  return Object.fromEntries(ATTRIBUTE_IDS.map((id) => [id, effective(attributes[id])])) as Attributes;
+}
 
 export function attribute(id: AttributeId) {
   return ATTRIBUTES.find((a) => a.id === id)!;
@@ -40,7 +79,7 @@ export function clampAttribute(value: number): number {
   return Math.min(ATTR_MAX, Math.max(ATTR_MIN, Math.round(value)));
 }
 
-/** Attributes with a change applied, each kept between 1 and 20. */
+/** Attributes with a change applied, each kept between 1 and 120. */
 export function changeAttributes(attributes: Attributes, change: AttributeChange | undefined): Attributes {
   if (!change) return attributes;
   const next = { ...attributes };

@@ -18,7 +18,7 @@
  * `step` many times a second with what the player is pressing, and draws the
  * result. Randomness comes from a seed, so a match can be replayed.
  */
-import { changeAttributes, flatAttributes, type AttributeChange, type Attributes } from "./attributes";
+import { changeAttributes, effectiveAttributes, flatAttributes, type AttributeChange, type Attributes } from "./attributes";
 import { HEROES, heroAttributes, type HeroId } from "./heroes";
 import { cooldownOf, power, randomBuild, rank, skill, type SkillId, type SkillRanks } from "./skills";
 
@@ -386,7 +386,8 @@ function makeRunner(id: number, hero: ArenaHero, angle: number, platform: number
     hurtAt: -Infinity,
     readyAt: {},
     skills: hero.skills,
-    attributes: hero.attributes,
+    // Past 20, attribute points count for less and less.
+    attributes: effectiveAttributes(hero.attributes),
     aim: null,
     thinkAt: 0,
     catchCount: 0,

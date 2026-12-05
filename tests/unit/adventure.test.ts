@@ -2,7 +2,7 @@
  * The adventure's rules (src/lib/adventure).
  */
 import { describe, expect, it } from "vitest";
-import { ATTRIBUTE_IDS, changeAttributes, describeChange, flatAttributes, topAttributes } from "@/lib/adventure/attributes";
+import { ATTRIBUTE_IDS, ATTR_MAX, ATTR_TIERS, changeAttributes, describeChange, effective, flatAttributes, inTier, tierOf, topAttributes } from "@/lib/adventure/attributes";
 import { ARENAS, ARENA_LADDER, ARENA_RADIUS, CRITTERS, MATCH_SECONDS, RUNNERS, createArena, inGrass, randomFrom, results, speedOf as speedOfRunner, step, triggerSkill, type Arena } from "@/lib/adventure/arena";
 import { bondOf, together } from "@/lib/adventure/bond";
 import { HEROES, hero, heroAttributes } from "@/lib/adventure/heroes";
@@ -57,10 +57,10 @@ const A = "player-a";
 const B = "player-b";
 
 describe("attributes", () => {
-  it("are twelve, kept between 1 and 20", () => {
+  it("are twelve, kept between 1 and 120", () => {
     expect(ATTRIBUTE_IDS).toHaveLength(12);
     const a = changeAttributes(flatAttributes(19), { fast: 5, clever: -30 });
-    expect(a.fast).toBe(20);
+    expect(a.fast).toBe(24);
     expect(a.clever).toBe(1);
     expect(describeChange({ fast: 1, honesty: -2 })).toBe("+1 Fast, −2 Honesty");
     expect(topAttributes({ ...flatAttributes(3), honesty: 9, fast: 7 })).toEqual(["honesty", "fast"]);
@@ -220,12 +220,29 @@ describe("levels and training", () => {
     expect(hero).toMatchObject({ level: 3, xp: 10, skillPoints: 3 });
     expect(levelsGained).toBe(2);
   });
-  it("raise an attribute for every 100 training, up to 20", () => {
+  it("raise an attribute for every 100 training, past 20 into new tiers (slower each tier), up to 120", () => {
     const { hero, raised } = train(start, { fast: 250 });
     expect(hero.attributes.fast).toBe(5);
     expect(hero.training.fast).toBe(50);
     expect(raised).toEqual(["fast", "fast"]);
-    expect(train({ ...start, attributes: { ...flatAttributes(3), fast: 20 } }, { fast: 500 }).hero.attributes.fast).toBe(20);
+    // Past 20 (the blue tier), the green tier: training counts two thirds as much.
+    expect(train({ ...start, attributes: { ...flatAttributes(3), fast: 20 } }, { fast: 300 }).hero.attributes.fast).toBe(22);
+    // Gold (41–60) counts half.
+    expect(train({ ...start, attributes: { ...flatAttributes(3), fast: 40 } }, { fast: 400 }).hero.attributes.fast).toBe(42);
+    expect(train({ ...start, attributes: { ...flatAttributes(3), fast: 120 } }, { fast: 900 }).hero.attributes.fast).toBe(120);
+  });
+
+  it("has tiers of 20 with their own colours, and past 20 counts for less in the arena", () => {
+    expect(ATTR_MAX).toBe(120);
+    expect(ATTR_TIERS.map((t) => t.name)).toEqual(["Blue", "Green", "Gold", "Violet", "Crimson", "Prismatic"]);
+    expect([1, 20, 21, 40, 41, 120].map(tierOf)).toEqual([0, 0, 1, 1, 2, 5]);
+    expect([1, 20, 21, 40, 120].map(inTier)).toEqual([1, 20, 1, 20, 20]);
+    expect(effective(12)).toBe(12);
+    expect(effective(20)).toBe(20);
+    expect(effective(40)).toBeCloseTo(23.33, 1);
+    expect(effective(120)).toBeLessThan(28);
+    expect(effective(120)).toBeGreaterThan(effective(60));
+    expect(changeAttributes(flatAttributes(118), { fast: 5 }).fast).toBe(120);
   });
 });
 
