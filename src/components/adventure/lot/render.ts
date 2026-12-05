@@ -27,6 +27,7 @@ import {
   vEdge,
   wallOf,
   type Grid,
+  type GroundId,
   type PlacedItem,
   type WallId,
 } from "@/lib/adventure/home";
@@ -944,9 +945,24 @@ export interface Scene {
   walls: WallsMode;
   walkers: Walker[];
   overlay: Overlay;
+  /** Leave off the earth under the lot (when it sits in the village map). */
+  bare?: boolean;
+  /** Plain floors without their patterns (quicker, for small pictures). */
+  plain?: boolean;
 }
 
-type Drawable = { box: Box; draw: (ctx: Ctx) => void };
+/** Something drawn in its turn: its box (for sorting) and how to draw it. */
+export type Drawable = { box: Box; draw: (ctx: Ctx) => void };
+
+/** Grounds' plain colours (those that can be any colour take theirs). */
+const PLAIN: Partial<Record<GroundId, string>> = { grass: "#7fb35a", meadow: "#86b85e", gravel: "#cbb88e", paving: "#bdb8ae", soil: "#7a5236", sand: "#e8d49a", water: "#4f98d4", deck: "#b08050" };
+
+/** A floor's colour, without its pattern. */
+export function floorColor(code: string): string {
+  const { id, color } = groundOf(code);
+  const c = COLORS[color]?.hex ?? COLORS[0].hex;
+  return PLAIN[id] ?? (id === "checks" ? shade(c, 0.4) : c);
+}
 
 /** The level's walls and things, sorted back to front (worth keeping between frames). */
 export function levelDrawables(g: Grid, lv: number, rot: Rot, mode: WallsMode, viewing: boolean): Drawable[] {
@@ -994,21 +1010,25 @@ export function drawScene(ctx: Ctx, scene: Scene, cache: (lv: number) => Drawabl
   const base = levelZ(level === 0 ? 0 : GROUND);
   ctx.strokeStyle = OUTLINE;
   ctx.lineWidth = 0.6;
-  poly(ctx, [P(W, 0, base), P(W, H, base), P(W, H, base - 10), P(W, 0, base - 10)], "#5a3e2a");
-  poly(ctx, [P(0, H, base), P(W, H, base), P(W, H, base - 10), P(0, H, base - 10)], "#6e4c33");
+  if (!scene.bare) {
+    poly(ctx, [P(W, 0, base), P(W, H, base), P(W, H, base - 10), P(W, 0, base - 10)], "#5a3e2a");
+    poly(ctx, [P(0, H, base), P(W, H, base), P(W, H, base - 10), P(0, H, base - 10)], "#6e4c33");
+  }
 
   for (const lv of levels) {
     const z = levelZ(lv);
     const well = stairwell(g, lv);
     // Floors (open above stairs coming up from below).
-    for (let vy = 0; vy < H; vy++)
-      for (let vx = 0; vx < W; vx++) {
-        const [x, y] = worldTile(vx, vy, rot);
-        if (well.has(tileId(x, y))) continue;
-        const code = g.floor[lv][tileId(x, y)];
-        if (code) drawFloorTile(ctx, code, vx, vy, z, x, y);
-        else if (lv === 0) poly(ctx, diamond(vx, vy, z), (x + y) % 2 ? "#3e2c20" : "#3a291e", false);
-      }
+    if (scene.plain) drawPlainFloors(ctx, g, lv, rot, z, well);
+    else
+      for (let vy = 0; vy < H; vy++)
+        for (let vx = 0; vx < W; vx++) {
+          const [x, y] = worldTile(vx, vy, rot);
+          if (well.has(tileId(x, y))) continue;
+          const code = g.floor[lv][tileId(x, y)];
+          if (code) drawFloorTile(ctx, code, vx, vy, z, x, y);
+          else if (lv === 0) poly(ctx, diamond(vx, vy, z), (x + y) % 2 ? "#3e2c20" : "#3a291e", false);
+        }
     if (lv > GROUND) {
       // The edge of an upper floor, where it stops.
       ctx.strokeStyle = OUTLINE;
@@ -1033,6 +1053,31 @@ export function drawScene(ctx: Ctx, scene: Scene, cache: (lv: number) => Drawabl
   }
 
   drawOverlay(ctx, scene);
+}
+
+/** A level's floors in plain colours, a run of the same colour at a time. */
+function drawPlainFloors(ctx: Ctx, g: Grid, lv: number, rot: Rot, z: number, well: Set<number>) {
+  const [W, H] = viewSize(rot);
+  for (let vy = 0; vy < H; vy++) {
+    let start = 0;
+    let run = "";
+    const flush = (end: number) => {
+      if (run) poly(ctx, [P(start, vy, z), P(end, vy, z), P(end, vy + 1, z), P(start, vy + 1, z)], run, false);
+    };
+    for (let vx = 0; vx <= W; vx++) {
+      let color = "";
+      if (vx < W) {
+        const [x, y] = worldTile(vx, vy, rot);
+        const code = well.has(tileId(x, y)) ? "" : g.floor[lv][tileId(x, y)];
+        color = code ? floorColor(code) : lv === 0 ? "#3a291e" : "";
+      }
+      if (color !== run) {
+        flush(vx);
+        start = vx;
+        run = color;
+      }
+    }
+  }
 }
 
 function drawOverlay(ctx: Ctx, scene: Scene) {

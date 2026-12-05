@@ -3,7 +3,8 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useNow } from "./useNow";
 import { LotView } from "./lot/LotView";
-import { BUILDING_ART, EMPTY_FIELD, EMPTY_PLOT, WILD, fieldArt } from "./village-art";
+import { BUILDING_ART, WILD, fieldArt } from "./village-art";
+import { startingLot } from "./village-scene";
 import { TilePicture, VillageMap, type MapCell, type MapTile } from "./VillageMap";
 import { Button } from "@/components/ui/Button";
 import type { Action, AdventureState } from "@/lib/adventure/state";
@@ -99,7 +100,7 @@ const FIELD_GROUP: Record<FieldKind, Group> = { grove: "timber", pasture: "wool"
  * (wild for now, in the dark: the next stage's land a little lit, the
  * stage after that darker still).
  */
-function mapCells(state: AdventureState, now: number): { cells: MapCell[]; rows: number; cols: number } {
+function mapCells(state: AdventureState, now: number): { cells: MapCell[]; rows: number; cols: number; open: { rows: number; cols: number } } {
   const v = state.village;
   const open = STAGES[v.stage];
   const all = STAGES[MAX_STAGE];
@@ -112,13 +113,23 @@ function mapCells(state: AdventureState, now: number): { cells: MapCell[]; rows:
       const opens = stageOf(place);
       if (opens > v.stage) {
         const st = STAGES[opens];
-        cells.push({ r, c, tile: { kind: "wild", row: r, col: c }, src: WILD[(r * 7 + c * 3) % WILD.length], label: `Wild land: opens when you grow into a ${st.name.toLowerCase()}`, locked: true, dark: opens - v.stage });
+        cells.push({ r, c, tile: { kind: "wild", row: r, col: c }, art: { kind: "wild", seed: r * 131 + c * 17 + 5 }, label: `Wild land: opens when you grow into a ${st.name.toLowerCase()}`, locked: true, dark: opens - v.stage });
       } else if (place.kind === "plot") {
         const id = state.town[place.index];
         const b = id ? building(id) : null;
         const level = id && b?.maxLevel ? (v.levels[id] ?? 1) : undefined;
         const group = id ? BUILDING_GROUP[id] : undefined;
-        cells.push({ r, c, tile: place, src: id ? BUILDING_ART[id] : EMPTY_PLOT, label: b ? `${b.name}${level ? `, level ${level}` : ""} (${GROUPS[group!].name})` : `Empty plot ${place.index + 1}: build here`, group, color: group && GROUPS[group].color });
+        const stored = id ? v.lots[String(place.index)] : undefined;
+        cells.push({
+          r,
+          c,
+          tile: place,
+          art: id ? { kind: "lot", lot: stored && stored.b === id ? stored : startingLot(id) } : { kind: "emptyPlot", seed: place.index + 1 },
+          label: b ? `${b.name}${level ? `, level ${level}` : ""} (${GROUPS[group!].name})` : `Empty plot ${place.index + 1}: build here`,
+          group,
+          color: group && GROUPS[group].color,
+          emoji: b?.emoji,
+        });
       } else {
         const f = v.fields[place.index];
         const def = f ? FIELDS[f.kind] : null;
@@ -130,7 +141,7 @@ function mapCells(state: AdventureState, now: number): { cells: MapCell[]; rows:
           r,
           c,
           tile: place,
-          src: f ? fieldArt(f.kind, f.level) : EMPTY_FIELD,
+          art: f ? { kind: "field", field: f.kind, level: f.level, seed: r * 131 + c * 17 + 3 } : { kind: "emptyField", seed: r * 131 + c * 17 + 9 },
           label: f && def ? `${def.name}${def.rate ? `, level ${f.level}` : ""}${full >= 0.5 ? `, ${Math.round(Math.min(1, full) * 100)}% ready` : ""}` : `Empty field ${place.index + 1}`,
           bubble: full >= 0.5 ? emoji : undefined,
           full: full >= 1,
@@ -140,8 +151,7 @@ function mapCells(state: AdventureState, now: number): { cells: MapCell[]; rows:
       }
     }
   }
-  void open;
-  return { cells, rows: all.rows, cols: all.cols };
+  return { cells, rows: all.rows, cols: all.cols, open: { rows: open.rows, cols: open.cols } };
 }
 
 /**
@@ -185,7 +195,7 @@ export function Village({ state, me, onAct, busy }: { state: AdventureState; me:
         </span>
       </div>
 
-      <VillageMap cells={map.cells} rows={map.rows} cols={map.cols} selected={selected} onSelect={setSelected} focus={focus} />
+      <VillageMap cells={map.cells} rows={map.rows} cols={map.cols} open={map.open} selected={selected} onSelect={setSelected} focus={focus} />
       <MapKey cells={map.cells} focus={focus} onFocus={setFocus} />
 
       {selected ? (
