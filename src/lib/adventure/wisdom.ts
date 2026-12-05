@@ -1,13 +1,16 @@
 /**
  * Wisdom Cards: a training game of flashcards, like a quiz book. Pick a
  * deck, answer ten cards (four answers each), and turn each card over to see
- * the answer and a line about it. Eight or more right masters a deck, which
- * opens the decks that grow from it: general knowledge first, then routes
- * into maths and statistics, and science into physics, molecular biology
- * and anatomy. Harder decks are worth more.
+ * the answer and a line about it (with a picture on some, and a longer
+ * explanation and a link to read more). Eight or more right masters a deck,
+ * which opens the decks that grow from it: general knowledge first, then
+ * routes into maths, statistics, medicine and machine learning, science into
+ * physics, biology and immunology, and the arts into literature, film,
+ * music and philosophy. Harder decks are worth more.
  *
- * The questions are in wisdom-decks.ts. Adding a deck: add its cards there
- * and its place in the tree here.
+ * The questions are in wisdom-decks.ts and wisdom-decks-2.ts (with lines for
+ * the older cards in wisdom-why.ts and their pictures in wisdom-pics.ts).
+ * Adding a deck: add its cards there and its place in the tree here.
  */
 import {
   ALGEBRA,
@@ -38,6 +41,9 @@ import {
   STATS,
   type RawCard,
 } from "./wisdom-decks";
+import { BIOSTAT, DRAMA, EPIDEMIOLOGY, FILM, IMMUNOLOGY, LLMS, ML, MUSIC, NOVELS, PHILOSOPHY, POETRY, WORLDLIT } from "./wisdom-decks-2";
+import { CARD_PICS, type PicId } from "./wisdom-pics";
+import { CARD_WHY } from "./wisdom-why";
 
 export type DeckId =
   | "gk1"
@@ -65,7 +71,19 @@ export type DeckId =
   | "inference"
   | "modern"
   | "biochem"
-  | "neuro";
+  | "neuro"
+  | "biostat"
+  | "epidemiology"
+  | "immunology"
+  | "ml"
+  | "llms"
+  | "novels"
+  | "poetry"
+  | "drama"
+  | "worldlit"
+  | "film"
+  | "philosophy"
+  | "music";
 
 export interface Card {
   id: string;
@@ -74,6 +92,12 @@ export interface Card {
   wrong: [string, string, string];
   /** What the back of the card says. */
   why?: string;
+  /** A longer explanation, for anyone who wants to know more. */
+  more?: string;
+  /** A picture for the back of the card. */
+  pic?: PicId;
+  /** The Wikipedia article to read further (otherwise a search). */
+  look?: string;
 }
 
 export interface Deck {
@@ -94,7 +118,11 @@ export interface Deck {
 export const ROUND = 10;
 export const MASTERY = 8;
 
-const cards = (deck: DeckId, raw: RawCard[]): Card[] => raw.map(([question, answer, w1, w2, w3, why], i) => ({ id: `${deck}-${i + 1}`, question, answer, wrong: [w1, w2, w3], why }));
+const cards = (deck: DeckId, raw: RawCard[]): Card[] =>
+  raw.map(([question, answer, w1, w2, w3, why, extras], i) => {
+    const id = `${deck}-${i + 1}`;
+    return { id, question, answer, wrong: [w1, w2, w3], why: why ?? CARD_WHY[id], more: extras?.more, pic: extras?.pic ?? CARD_PICS[id], look: extras?.look };
+  });
 
 export const DECKS: readonly Deck[] = [
   { id: "gk1", name: "General Knowledge I", emoji: "🌱", blurb: "Animals, colours, the world and the sky: the basics.", tier: 1, needs: [], worth: 1, cards: cards("gk1", GK1) },
@@ -123,6 +151,21 @@ export const DECKS: readonly Deck[] = [
   { id: "modern", name: "Modern Physics", emoji: "⚛️", blurb: "Relativity, quanta and the nucleus.", tier: 6, needs: ["electro"], worth: 5, cards: cards("modern", MODERN) },
   { id: "biochem", name: "Biochemistry", emoji: "🧫", blurb: "Enzymes, energy and the molecules of life.", tier: 6, needs: ["organic", "cells"], worth: 5, cards: cards("biochem", BIOCHEM) },
   { id: "neuro", name: "Neuroscience", emoji: "🧠", blurb: "Neurons, synapses and the brain.", tier: 6, needs: ["physiology"], worth: 5, cards: cards("neuro", NEURO) },
+  // Medicine and data.
+  { id: "biostat", name: "Biostatistics", emoji: "🩺", blurb: "Tests, trials, survival curves and the numbers behind medicine.", tier: 5, needs: ["stats"], worth: 4, cards: cards("biostat", BIOSTAT) },
+  { id: "epidemiology", name: "Epidemiology", emoji: "😷", blurb: "How diseases spread, and how we track down their causes.", tier: 6, needs: ["biostat"], worth: 5, cards: cards("epidemiology", EPIDEMIOLOGY) },
+  { id: "immunology", name: "Immunology", emoji: "💉", blurb: "Antibodies, T cells, vaccines and allergies.", tier: 6, needs: ["cells"], worth: 5, cards: cards("immunology", IMMUNOLOGY) },
+  // Machine learning.
+  { id: "ml", name: "Machine Learning", emoji: "🤖", blurb: "Training, testing, overfitting and neural networks.", tier: 6, needs: ["probability", "calculus"], worth: 5, cards: cards("ml", ML) },
+  { id: "llms", name: "Language Models", emoji: "💬", blurb: "Tokens, transformers, attention: how chatbots (LLMs) work.", tier: 7, needs: ["ml"], worth: 6, cards: cards("llms", LLMS) },
+  // The arts.
+  { id: "novels", name: "Classic Novels", emoji: "📚", blurb: "Austen, Dickens, Tolstoy, Orwell and more.", tier: 3, needs: ["gk2"], worth: 2, cards: cards("novels", NOVELS) },
+  { id: "film", name: "Film", emoji: "🎬", blurb: "Great directors, classic films and how movies are made.", tier: 3, needs: ["gk2"], worth: 2, cards: cards("film", FILM) },
+  { id: "music", name: "Music", emoji: "🎵", blurb: "Notes, scales, instruments and great composers.", tier: 3, needs: ["gk2"], worth: 2, cards: cards("music", MUSIC) },
+  { id: "poetry", name: "Poetry", emoji: "🪶", blurb: "Sonnets, haiku, metre and the poets who made them.", tier: 4, needs: ["novels"], worth: 3, cards: cards("poetry", POETRY) },
+  { id: "drama", name: "Plays & Drama", emoji: "🎭", blurb: "From the Greeks and Shakespeare to Ibsen, Beckett and Miller.", tier: 4, needs: ["novels"], worth: 3, cards: cards("drama", DRAMA) },
+  { id: "philosophy", name: "Philosophy", emoji: "🤔", blurb: "Socrates to Sartre: knowledge, right and wrong, and the big questions.", tier: 4, needs: ["gk3"], worth: 3, cards: cards("philosophy", PHILOSOPHY) },
+  { id: "worldlit", name: "World Literature", emoji: "🌏", blurb: "Epics and novels from every corner of the world.", tier: 5, needs: ["poetry", "drama"], worth: 4, cards: cards("worldlit", WORLDLIT) },
 ];
 
 export const isDeckId = (v: unknown): v is DeckId => typeof v === "string" && DECKS.some((d) => d.id === v);
@@ -172,6 +215,14 @@ export function dealRound(d: Deck, random: () => number, history: { missed?: rea
     random,
   );
   return shuffle([...again, ...fresh, ...old].slice(0, ROUND), random);
+}
+
+/** Where to read more about a card: its Wikipedia article, or a search for its answer (or question). */
+export function readMore(card: Card): string {
+  if (card.look) return `https://en.wikipedia.org/wiki/${encodeURIComponent(card.look.replace(/ /g, "_"))}`;
+  const wordy = /[a-z]/i.test(card.answer) && !/^[\d−-]/.test(card.answer) && card.answer.split(/\s+/).length <= 6;
+  const query = wordy ? card.answer : card.question.replace(/[…?]/g, "").trim();
+  return `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(query)}`;
 }
 
 /** A card's four answers in a random order. */

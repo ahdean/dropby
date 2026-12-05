@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
-import { DECKS, MASTERY, ROUND, choices, dealRound, deck as deckOf, mastered, roundScore, whyLocked, type Card, type DeckBests, type DeckId } from "@/lib/adventure/wisdom";
+import { DECKS, MASTERY, ROUND, choices, dealRound, deck as deckOf, mastered, readMore, roundScore, whyLocked, type Card, type DeckBests, type DeckId } from "@/lib/adventure/wisdom";
+import { WisdomPic } from "./WisdomPic";
 
 /** What this device remembers of each deck: cards missed last time (they come back first) and cards seen. */
 const historyKey = (id: DeckId) => `wheet-wisdom:${id}`;
@@ -64,7 +65,7 @@ export function WisdomCards({
 }
 
 function DeckTree({ bests, onBack, onPick }: { bests: DeckBests; onBack: () => void; onPick: (id: DeckId) => void }) {
-  const tiers = [...new Set(DECKS.map((d) => d.tier))];
+  const tiers = [...new Set(DECKS.map((d) => d.tier))].sort((a, b) => a - b);
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
@@ -199,6 +200,10 @@ function Play({
                 <div className="text-ink">{c.question}</div>
                 <div className="text-join-lo">→ {c.answer}</div>
                 {c.why && <div className="text-[14px] text-ink-dim">{c.why}</div>}
+                {c.more && <div className="text-[14px] text-ink-dim">{c.more}</div>}
+                <a href={readMore(c)} target="_blank" rel="noopener noreferrer" className="text-[14px] text-join-lo underline">
+                  Read more ↗
+                </a>
               </div>
             ))}
           </div>
@@ -239,8 +244,8 @@ function Play({
       </div>
       <div className="flipcard mx-auto w-full max-w-[560px]">
         <div key={card.id} className={`flipcard-inner ${picked !== null ? "flipped" : ""}`}>
-          {/* The front: the question and four answers. */}
-          <div className="flipcard-face slot min-h-[320px] space-y-3 px-4 py-4">
+          {/* The front: the question and four answers (taller when the back has a picture). */}
+          <div className={`flipcard-face slot space-y-3 px-4 py-4 ${card.pic ? "min-h-[460px]" : "min-h-[320px]"}`}>
             <div className="flex items-center justify-between text-[14px] text-ink-faint">
               <span>{d.name}</span>
               <span aria-hidden="true">{d.emoji}</span>
@@ -264,6 +269,7 @@ function Play({
                   <p className="text-[17px] text-ink-dim">{card.question}</p>
                   <p className="text-[22px] text-ink">{card.answer}</p>
                   {!correct && <p className="text-[15px] text-ink-faint">You said: {picked}</p>}
+                  {card.pic && <WisdomPic id={card.pic} className="!max-w-[230px]" />}
                   {card.why && <p className="text-[17px] leading-snug text-ink-dim">{card.why}</p>}
                 </div>
                 <Button variant="join" icon="right" onClick={next}>
@@ -274,6 +280,18 @@ function Play({
           </div>
         </div>
       </div>
+      {/* More about it, for anyone who wants it: a longer explanation and somewhere to read further. */}
+      {picked !== null && (
+        <details key={`more-${card.id}`} className="slot mx-auto w-full max-w-[560px] px-3 py-2">
+          <summary className="cursor-pointer text-ink">📖 More about this</summary>
+          <div className="mt-2 space-y-2 text-[16px] leading-snug text-ink-dim">
+            {card.more ? <p>{card.more}</p> : card.why ? <p>{card.why}</p> : null}
+            <a href={readMore(card)} target="_blank" rel="noopener noreferrer" className="inline-block text-join-lo underline">
+              Read more on Wikipedia ↗
+            </a>
+          </div>
+        </details>
+      )}
       <p className="text-center text-[14px] text-ink-faint">Keys: 1–4 to answer, Enter for the next card.</p>
     </div>
   );

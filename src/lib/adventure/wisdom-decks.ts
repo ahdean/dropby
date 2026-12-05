@@ -8,8 +8,16 @@
  * Adding a card: add a line to its deck (ids are the deck's id and the
  * card's place, so add new cards at the end of a deck).
  */
+import type { PicId } from "./wisdom-pics";
 
-export type RawCard = [question: string, answer: string, wrong1: string, wrong2: string, wrong3: string, why?: string];
+/** Extras a card can carry: a longer explanation, a picture, and the Wikipedia article to read further. */
+export interface CardExtras {
+  more?: string;
+  pic?: PicId;
+  look?: string;
+}
+
+export type RawCard = [question: string, answer: string, wrong1: string, wrong2: string, wrong3: string, why?: string, extras?: CardExtras];
 
 export const GK1: RawCard[] = [
   ["How many legs does a spider have?", "8", "6", "10", "4", "Spiders are arachnids, with eight legs. Insects have six."],
@@ -19,7 +27,7 @@ export const GK1: RawCard[] = [
   ["How many days are in a week?", "7", "5", "6", "10"],
   ["What colour do you get by mixing blue and yellow paint?", "Green", "Purple", "Orange", "Brown", "Blue and yellow make green; red and blue make purple."],
   ["Which animal is called the “king of the jungle”?", "The lion", "The tiger", "The elephant", "The gorilla", "Funny thing: lions live mostly on grassy savannas, not in jungles."],
-  ["How many sides does a triangle have?", "3", "4", "5", "6", "“Tri” means three."],
+  ["How many sides does a triangle have?", "3", "4", "5", "6", "“Tri” means three: three sides and three corners, the fewest any flat shape with straight sides can have."],
   ["What is frozen water called?", "Ice", "Steam", "Fog", "Dew", "Water freezes into ice at 0 °C (32 °F)."],
   ["What is the biggest animal that has ever lived?", "The blue whale", "The African elephant", "The giraffe", "Tyrannosaurus rex", "Blue whales can be 30 metres long, and heavier than any dinosaur."],
   ["What does a caterpillar turn into?", "A butterfly or moth", "A bee", "A beetle", "A spider", "Inside its chrysalis it changes completely: that's called metamorphosis."],
@@ -63,7 +71,7 @@ export const GK3: RawCard[] = [
   ["Who came up with the theory of general relativity?", "Albert Einstein", "Isaac Newton", "Niels Bohr", "Galileo Galilei", "Published in 1915: gravity as the bending of space and time."],
   ["What is the chemical symbol for gold?", "Au", "Ag", "Gd", "Go", "From the Latin “aurum”. Ag is silver."],
   ["Which is the largest country by area?", "Russia", "Canada", "China", "The United States", "Russia stretches across eleven time zones."],
-  ["What is the square root of 144?", "12", "14", "11", "16", "12 × 12 = 144."],
+  ["What is the square root of 144?", "12", "14", "11", "16", "12 × 12 = 144, so the square root of 144 is 12 (−12 squared is 144 too)."],
   ["Which wonder of the ancient world stood in Alexandria?", "The Lighthouse", "The Hanging Gardens", "The Colossus", "The Temple of Artemis", "The Pharos lighthouse was one of the tallest buildings of its time."],
   ["Who was the first woman to win a Nobel Prize?", "Marie Curie", "Rosalind Franklin", "Ada Lovelace", "Florence Nightingale", "Physics in 1903, and Chemistry in 1911."],
   ["About how fast does light travel?", "300,000 km a second", "300 km a second", "30,000 km a second", "3 million km a second", "Fast enough to go round the Earth over 7 times in a second."],
@@ -73,7 +81,7 @@ export const GK3: RawCard[] = [
   ["Which people built Machu Picchu?", "The Inca", "The Aztecs", "The Maya", "The Olmecs", "Built high in the Andes of Peru in the 1400s."],
   ["The three angles of a triangle add up to…", "180°", "90°", "360°", "270°"],
   ["What gas makes up most of Earth's air?", "Nitrogen", "Oxygen", "Carbon dioxide", "Argon", "About 78% nitrogen and 21% oxygen."],
-  ["Who wrote “Pride and Prejudice”?", "Jane Austen", "Charlotte Brontë", "Emily Dickinson", "George Eliot", "Published in 1813."],
+  ["Who wrote “Pride and Prejudice”?", "Jane Austen", "Charlotte Brontë", "Emily Dickinson", "George Eliot", "Published in 1813: Elizabeth Bennet and the proud Mr Darcy slowly change their first impressions of each other."],
   ["Which planet spins on its side?", "Uranus", "Neptune", "Venus", "Saturn", "Uranus is tipped over by about 98 degrees."],
   ["What does DNA stand for?", "Deoxyribonucleic acid", "Dinitrogen acid", "Dynamic nuclear acid", "Double nucleus acid"],
   ["In which sea do people float easily because it's so salty?", "The Dead Sea", "The Red Sea", "The Black Sea", "The Caspian Sea", "It's almost ten times saltier than the ocean."],
@@ -84,10 +92,10 @@ export const MATHS: RawCard[] = [
   ["7 × 8 = ?", "56", "54", "64", "48"],
   ["What is 15% of 200?", "30", "15", "20", "35", "10% is 20, 5% is 10: together 30."],
   ["Solve 3x + 5 = 20.", "x = 5", "x = 15", "x = 6", "x = 25", "Take 5 from both sides (3x = 15), then divide by 3."],
-  ["The area of a 6 by 4 rectangle?", "24", "20", "10", "48", "Area is length × width."],
-  ["What is 2⁵?", "32", "10", "25", "16", "2 × 2 × 2 × 2 × 2."],
+  ["The area of a 6 by 4 rectangle?", "24", "20", "10", "48", "Area is length × width: 6 × 4 = 24 squares of one unit each."],
+  ["What is 2⁵?", "32", "10", "25", "16", "2 × 2 × 2 × 2 × 2 = 32: the small number says how many 2s to multiply."],
   ["Which fraction is 0.75?", "3/4", "2/3", "7/5", "1/75"],
-  ["The circumference of a circle of radius r?", "2πr", "πr²", "πr", "2r", "πr² is its area."],
+  ["The circumference of a circle of radius r?", "2πr", "πr²", "πr", "2r", "The distance round is π times the diameter (2r): 2πr. (πr² is its area.)"],
   ["What is the next prime number after 13?", "17", "15", "14", "19", "15 = 3 × 5, and 14 and 16 are even."],
   ["−3 × −4 = ?", "12", "−12", "−7", "7", "A negative times a negative is positive."],
   ["How many degrees are in a right angle?", "90", "45", "180", "60"],
@@ -96,7 +104,7 @@ export const MATHS: RawCard[] = [
   ["Which is the Pythagorean theorem?", "a² + b² = c²", "a + b = c", "a² − b² = c", "2a + 2b = c", "For a right triangle, c being the longest side."],
   ["What is 9! ÷ 8!?", "9", "1", "72", "8", "9! is 9 × 8!, so dividing by 8! leaves 9."],
   ["The mean of 2, 4, 6 and 8?", "5", "4", "6", "20", "Add them (20) and divide by how many (4)."],
-  ["What is log₁₀ 1000?", "3", "10", "100", "30", "10³ = 1000."],
+  ["What is log₁₀ 1000?", "3", "10", "100", "30", "10³ = 1000. A logarithm asks: what power of the base gives this number?"],
   ["What is the derivative of x²?", "2x", "x", "x³/3", "2", "Bring the power down and take one off it."],
   ["A shape with 8 sides is a…", "Octagon", "Hexagon", "Pentagon", "Decagon", "Like an octopus's eight arms."],
   ["0.1 + 0.2 as a fraction?", "3/10", "3/100", "1/30", "2/10"],
@@ -115,10 +123,10 @@ export const STATS: RawCard[] = [
   ["Correlation does not imply…", "Causation", "Association", "Variance", "Probability", "Ice cream sales and sunburns rise together, but ice cream doesn't cause sunburn."],
   ["A p-value under 0.05 is often called…", "Statistically significant", "Proven true", "Unbiased", "Normal", "It means a result that big would be unlikely if there were really no effect."],
   ["The chance of two independent events both happening is their chances…", "Multiplied", "Added", "Subtracted", "Averaged"],
-  ["The chance that two fair coins both land heads?", "1/4", "1/2", "1/3", "3/4", "1/2 × 1/2."],
+  ["The chance that two fair coins both land heads?", "1/4", "1/2", "1/3", "3/4", "1/2 × 1/2 = 1/4: one coin doesn't change the other's chances."],
   ["A sample that fairly reflects the whole population is…", "Representative", "Skewed", "Biased", "Overfitted"],
   ["Variance is the square of the…", "Standard deviation", "Mean", "Median", "Range"],
-  ["The mean of 10, 10 and 40?", "20", "10", "30", "15", "60 ÷ 3."],
+  ["The mean of 10, 10 and 40?", "20", "10", "30", "15", "Add them up and divide by how many: 60 ÷ 3 = 20. (The median here is 10: the 40 pulls the mean up.)"],
   ["A histogram with a long tail to the right is…", "Right-skewed", "Left-skewed", "Symmetric", "Uniform", "Incomes are often like this: most modest, a few very large."],
   ["Which is pulled most by one extreme value?", "The mean", "The median", "The mode", "The interquartile range"],
   ["The expected value of one roll of a fair die?", "3.5", "3", "4", "6", "(1 + 2 + 3 + 4 + 5 + 6) ÷ 6."],
@@ -144,7 +152,7 @@ export const SCIENCE: RawCard[] = [
   ["Animals that are active at night are…", "Nocturnal", "Diurnal", "Hibernating", "Migratory"],
   ["Which layer of the atmosphere do we live in?", "The troposphere", "The stratosphere", "The mesosphere", "The thermosphere", "It's also where almost all weather happens."],
   ["A group of similar cells working together is a…", "Tissue", "Organ", "Organism", "Molecule", "Tissues make organs; organs make organ systems."],
-  ["Which element has the symbol Fe?", "Iron", "Fluorine", "Lead", "Francium", "From the Latin “ferrum”."],
+  ["Which element has the symbol Fe?", "Iron", "Fluorine", "Lead", "Francium", "From the Latin “ferrum”. Several symbols come from Latin: Au (gold, aurum), Ag (silver, argentum), Pb (lead, plumbum)."],
   ["What causes Earth's seasons?", "The tilt of Earth's axis", "How far Earth is from the Sun", "The Moon's phases", "Ocean currents", "Earth is actually closest to the Sun in early January."],
   ["A substance made of only one kind of atom is…", "An element", "A compound", "A mixture", "A solution"],
 ];
@@ -165,7 +173,7 @@ export const PHYSICS: RawCard[] = [
   ["What is frequency measured in?", "Hertz", "Decibels", "Watts", "Metres"],
   ["E = mc² links…", "Mass and energy", "Force and motion", "Charge and current", "Heat and pressure"],
   ["Power is…", "Energy per unit of time", "Force × distance", "Mass × gravity", "Charge per second", "Force × distance is work; charge per second is current."],
-  ["Absolute zero is…", "0 K (−273.15 °C)", "0 °C", "−100 °C", "−459 K", "Nothing can be colder."],
+  ["Absolute zero is…", "0 K (−273.15 °C)", "0 °C", "−100 °C", "−459 K", "Nothing can be colder: it's where particles have the least possible motion. Scientists have got within a billionth of a degree of it."],
   ["With no air in the way, a heavy ball and a light ball dropped together…", "Land at the same time", "The heavy one lands first", "The light one lands first", "Fall at a steady speed"],
   ["A ball thrown straight up: at the very top, its speed is…", "Zero", "At its fastest", "9.8 m/s", "The same as when thrown", "It stops for an instant; gravity is still pulling it down."],
   ["What does a transformer change?", "The voltage of AC electricity", "Resistance", "The frequency", "Direct current into heat"],
@@ -198,7 +206,7 @@ export const MOLBIO: RawCard[] = [
 export const ANATOMY: RawCard[] = [
   ["The body's largest organ is the…", "Skin", "Liver", "Brain", "Lungs"],
   ["How many chambers does the human heart have?", "4", "2", "3", "6", "Two atria on top, two ventricles below."],
-  ["Which blood vessels carry blood away from the heart?", "Arteries", "Veins", "Capillaries", "Lymph vessels", "Veins bring it back."],
+  ["Which blood vessels carry blood away from the heart?", "Arteries", "Veins", "Capillaries", "Lymph vessels", "Arteries carry blood away under high pressure, so they have thick, stretchy walls; veins bring it back, with valves to stop it flowing backwards."],
   ["Where in the lungs do oxygen and carbon dioxide swap?", "The alveoli", "The bronchi", "The trachea", "The diaphragm", "Hundreds of millions of tiny air sacs."],
   ["The smallest bone in the body is in the…", "Ear", "Toe", "Finger", "Nose", "The stapes (stirrup), about 3 mm long."],
   ["Which organs filter the blood to make urine?", "The kidneys", "The liver", "The spleen", "The bladder"],
@@ -231,7 +239,7 @@ export const GEOGRAPHY: RawCard[] = [
   ["The Prime Meridian (0° longitude) runs through…", "Greenwich, London", "Paris", "Rome", "New York"],
   ["What is the largest island that isn't a continent?", "Greenland", "Australia", "Borneo", "Madagascar"],
   ["In which ocean is the deepest point on Earth?", "The Pacific", "The Atlantic", "The Indian", "The Arctic", "The Challenger Deep in the Mariana Trench is about 11 km down."],
-  ["Which continent has the most countries?", "Africa", "Asia", "Europe", "South America", "Africa has 54 countries."],
+  ["Which continent has the most countries?", "Africa", "Asia", "Europe", "South America", "Africa has 54 countries; Europe and Asia have about 44 to 48 each, depending on how you count."],
   ["The Andes, the longest mountain range on land, are in…", "South America", "Africa", "Asia", "North America"],
   ["Which of these countries lies in both Europe and Asia?", "Turkey", "Greece", "Iran", "Italy", "Istanbul sits on both sides of the Bosphorus strait. (Russia and Kazakhstan do too.)"],
   ["Lake Baikal in Siberia is the world's…", "Deepest lake", "Largest lake by area", "Saltiest lake", "Highest lake", "Over 1.6 km deep, it holds about a fifth of the world's unfrozen fresh surface water."],
@@ -265,7 +273,7 @@ export const ALGEBRA: RawCard[] = [
   ["Expand (x + 2)².", "x² + 4x + 4", "x² + 4", "x² + 2x + 4", "2x + 4"],
   ["What's the slope of the line through (1, 2) and (3, 8)?", "3", "2", "6", "1/3", "Rise over run: (8 − 2) ÷ (3 − 1) = 3."],
   ["Solve x² = 49.", "x = 7 or x = −7", "x = 7 only", "x = 24.5", "x = −7 only", "Both 7 × 7 and −7 × −7 make 49."],
-  ["The quadratic formula says x = …", "(−b ± √(b² − 4ac)) / 2a", "−b / 2a", "(b ± √(b² + 4ac)) / 2a", "b² − 4ac", "For ax² + bx + c = 0."],
+  ["The quadratic formula says x = …", "(−b ± √(b² − 4ac)) / 2a", "−b / 2a", "(b ± √(b² + 4ac)) / 2a", "b² − 4ac", "For ax² + bx + c = 0. The part under the square root, b² − 4ac, says how many solutions there are: two, one or none."],
   ["If f(x) = 2x + 1, what is f(3)?", "7", "6", "5", "9"],
   ["Solve together: x + y = 10 and x − y = 2.", "x = 6, y = 4", "x = 4, y = 6", "x = 5, y = 5", "x = 8, y = 2", "Adding the two equations gives 2x = 12."],
   ["What is x⁰ (for any x except 0)?", "1", "0", "x", "Undefined"],
@@ -279,18 +287,18 @@ export const ALGEBRA: RawCard[] = [
 
 export const GEOMETRY: RawCard[] = [
   ["The angles inside a four-sided shape add up to…", "360°", "180°", "540°", "720°"],
-  ["The area of a triangle with base 10 and height 6?", "30", "60", "16", "36", "Half of base × height."],
-  ["The area of a circle of radius 3?", "9π", "6π", "3π", "18π", "πr²."],
+  ["The area of a triangle with base 10 and height 6?", "30", "60", "16", "36", "Half of base × height: ½ × 10 × 6 = 30. A triangle is half of a rectangle."],
+  ["The area of a circle of radius 3?", "9π", "6π", "3π", "18π", "Area = πr² = π × 3² = 9π, about 28.3."],
   ["A triangle with all three sides equal is…", "Equilateral", "Isosceles", "Scalene", "Right-angled"],
   ["Each angle of a regular hexagon is…", "120°", "60°", "108°", "135°", "Its angles add up to 720°, shared by six."],
   ["The volume of a cube with sides of 4?", "64", "16", "48", "12"],
   ["Two angles that add up to 90° are…", "Complementary", "Supplementary", "Vertical", "Reflex", "Supplementary angles add up to 180°."],
-  ["A right triangle has legs 3 and 4. The hypotenuse?", "5", "7", "6", "12", "3² + 4² = 25 = 5²."],
+  ["A right triangle has legs 3 and 4. The hypotenuse?", "5", "7", "6", "12", "3² + 4² = 9 + 16 = 25 = 5². The 3-4-5 triangle has been used by builders to make square corners for thousands of years."],
   ["A five-sided shape is a…", "Pentagon", "Hexagon", "Octagon", "Quadrilateral"],
   ["Parallel lines…", "Never meet", "Meet at right angles", "Meet once", "Always cross"],
   ["The volume of a cylinder is…", "πr²h", "2πrh", "πr² ÷ h", "(4/3)πr³", "The area of the circle times the height."],
-  ["The volume of a sphere is…", "(4/3)πr³", "4πr²", "πr²h", "2πr", "4πr² is its surface area."],
-  ["The circumference of a circle of diameter 10?", "10π", "5π", "20π", "100π", "π times the diameter."],
+  ["The volume of a sphere is…", "(4/3)πr³", "4πr²", "πr²h", "2πr", "(4/3)πr³. Archimedes showed a sphere fills exactly two thirds of the cylinder around it. (4πr² is its surface area.)"],
+  ["The circumference of a circle of diameter 10?", "10π", "5π", "20π", "100π", "π times the diameter: 10π, about 31.4. That's what π is: the circumference divided by the diameter of any circle."],
   ["Angles on a straight line add up to…", "180°", "90°", "360°", "270°"],
   ["How many lines of symmetry does a square have?", "4", "2", "1", "8", "Two through the middles of opposite sides, two through opposite corners."],
   ["Similar triangles have…", "The same shape, maybe a different size", "The same size", "The same area", "All sides equal"],
@@ -323,14 +331,14 @@ export const PROBABILITY: RawCard[] = [
   ["The law of large numbers says that over many repeats…", "The average result settles near the expected value", "Rare events stop happening", "Every outcome evens out exactly", "Luck runs out", "Flip a coin 10 times and you might get 7 heads; flip it 10,000 times and you'll be very close to half."],
   ["Three fair coin flips: the chance of all heads?", "1/8", "1/3", "1/6", "3/8"],
   ["The gambler's fallacy is believing that…", "Past independent results change the next one's odds", "Casinos always win", "Probabilities add up to 1", "Rare things never happen", "A coin that landed heads five times is still 50/50 next time."],
-  ["Choosing 2 people from 4 (order doesn't matter): how many ways?", "6", "12", "8", "4", "4 × 3 ÷ 2."],
+  ["Choosing 2 people from 4 (order doesn't matter): how many ways?", "6", "12", "8", "4", "4 × 3 = 12 ordered pairs, but each pair is counted twice (AB and BA), so 12 ÷ 2 = 6."],
   ["A bet wins $10 with probability 0.2, else nothing. Its expected value?", "$2", "$10", "$8", "$0.20"],
   ["P(A | B) means…", "The chance of A, given B happened", "The chance of A and B", "The chance of A or B", "The chance of B, given A"],
   ["The probabilities of all the possible outcomes add up to…", "1", "0", "100", "It depends"],
   ["Two events are independent if…", "One doesn't change the other's chance", "They can't both happen", "They always happen together", "They're equally likely"],
   ["How many people for a better-than-even chance two share a birthday?", "23", "183", "365", "50", "The birthday problem: there are a lot of pairs among 23 people (253)."],
   ["Bayes' theorem lets you…", "Update a probability with new evidence", "Add probabilities", "Find an average", "Count outcomes"],
-  ["Two rolls of a die: the chance of at least one six?", "11/36", "1/3", "2/6", "1/36", "1 − (5/6)² = 11/36."],
+  ["Two rolls of a die: the chance of at least one six?", "11/36", "1/3", "2/6", "1/36", "Easier to count the opposite: no six in either roll is (5/6)² = 25/36, so at least one six is 1 − 25/36 = 11/36."],
   ["A binomial distribution counts…", "Successes in a fixed number of independent tries", "The time between events", "People's heights", "Colours"],
 ];
 
@@ -355,7 +363,7 @@ export const INFERENCE: RawCard[] = [
 
 export const CHEMISTRY: RawCard[] = [
   ["An element's atomic number is its number of…", "Protons", "Neutrons", "Electron shells", "Molecules"],
-  ["The chemical formula for table salt?", "NaCl", "KCl", "NaOH", "H₂O", "Sodium chloride."],
+  ["The chemical formula for table salt?", "NaCl", "KCl", "NaOH", "H₂O", "Sodium chloride: one sodium for every chlorine, held together by ionic bonds."],
   ["The most reactive metals are in which group?", "Group 1, the alkali metals", "The noble gases", "The transition metals", "The halogens", "Sodium and potassium fizz, even burst into flame, in water."],
   ["The noble gases (helium, neon, argon…) are…", "Very unreactive", "Very reactive metals", "Liquids", "Acids", "Their outer electron shells are full."],
   ["A pH below 7 is…", "Acidic", "Basic (alkaline)", "Neutral", "Salty"],
@@ -414,14 +422,14 @@ export const ELECTRO: RawCard[] = [
   ["Electric current is measured in…", "Amps", "Volts", "Ohms", "Watts"],
   ["Voltage is…", "The push: energy per unit of charge", "How fast charge flows", "Resistance", "Power"],
   ["3 Ω and 6 Ω resistors in series make…", "9 Ω", "2 Ω", "18 Ω", "3 Ω", "In series, resistances add."],
-  ["3 Ω and 6 Ω resistors side by side (in parallel) make…", "2 Ω", "9 Ω", "4.5 Ω", "18 Ω", "1/R = 1/3 + 1/6 = 1/2."],
+  ["3 Ω and 6 Ω resistors side by side (in parallel) make…", "2 Ω", "9 Ω", "4.5 Ω", "18 Ω", "1/R = 1/3 + 1/6 = 1/2, so R = 2 Ω. Side by side gives the current more paths, so it's less than either one alone."],
   ["Electrical power is…", "Voltage × current", "Voltage ÷ current", "Current ÷ resistance", "Voltage + current"],
   ["Two like charges…", "Push each other away", "Pull together", "Cancel out", "Ignore each other"],
   ["Outside a magnet, its field lines run from…", "North to south", "South to north", "Nowhere", "Round in circles at the poles"],
   ["A magnet moving in a coil of wire makes…", "An electric current", "Only heat", "Light", "Nothing", "Electromagnetic induction: how generators work."],
   ["An electric motor turns…", "Electrical energy into motion", "Motion into electricity", "Heat into light", "Sound into motion"],
   ["A generator turns…", "Motion into electrical energy", "Electricity into motion", "Light into heat", "Gravity into electricity"],
-  ["Who discovered electromagnetic induction?", "Michael Faraday", "Isaac Newton", "Thomas Edison", "Benjamin Franklin", "In 1831."],
+  ["Who discovered electromagnetic induction?", "Michael Faraday", "Isaac Newton", "Thomas Edison", "Benjamin Franklin", "In 1831: moving a magnet near a coil makes a current. Every power station generator works this way."],
   ["Electric charge is measured in…", "Coulombs", "Volts", "Teslas", "Amps"],
   ["Earth's magnetic field comes mostly from…", "Molten iron flowing in the outer core", "The Moon", "Magnetic rocks", "The Sun"],
   ["Light is an…", "Electromagnetic wave", "Sound wave", "Magnetic rock", "Electric current in the air"],
@@ -431,7 +439,7 @@ export const ELECTRO: RawCard[] = [
 
 export const MODERN: RawCard[] = [
   ["Special relativity says the speed of light is…", "The same for everyone, however they move", "Faster if you move toward it", "Infinite", "Slower in empty space"],
-  ["Compared with yours, a clock moving fast past you runs…", "Slower", "Faster", "The same", "Backwards", "Time dilation."],
+  ["Compared with yours, a clock moving fast past you runs…", "Slower", "Faster", "The same", "Backwards", "Time dilation, from special relativity. GPS satellites have to correct for it (and for gravity's effect) to stay accurate."],
   ["E = mc² means…", "Mass and energy can turn into each other", "Energy is mass times speed", "Light weighs a lot", "Mass never changes"],
   ["A photon's energy depends on its…", "Frequency (colour)", "Mass", "Charge", "Temperature", "Blue light's photons carry more energy than red light's."],
   ["The photoelectric effect showed that light comes in…", "Packets (photons)", "Waves only", "Colours only", "Heat"],
@@ -517,7 +525,7 @@ export const PHYSIOLOGY: RawCard[] = [
   ["Which blood cells fight infection?", "White blood cells", "Red blood cells", "Platelets", "Plasma"],
   ["Platelets help…", "Blood to clot", "Carry oxygen", "Fight germs", "Make hormones"],
   ["Most nutrients are absorbed through…", "Villi in the small intestine", "The stomach lining", "The liver", "The kidneys"],
-  ["An enzyme in saliva starts digesting…", "Starch", "Protein", "Fat", "Fibre", "It's called amylase."],
+  ["An enzyme in saliva starts digesting…", "Starch", "Protein", "Fat", "Fibre", "It's called amylase: chew bread for a while and it starts to taste sweet as starch breaks down into sugar."],
   ["In a blood pressure of 120/80, the 120 is…", "The pressure as the heart beats", "The pressure between beats", "The heart rate", "The temperature"],
   ["Which gland is called the master gland?", "The pituitary", "The thyroid", "The adrenal gland", "The pancreas", "It sends hormones that control many other glands."],
   ["Melatonin helps control…", "Sleep", "Digestion", "Bone growth", "Heartbeat"],

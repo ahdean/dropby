@@ -5,21 +5,27 @@
 import { describe, expect, it } from "vitest";
 import { randomFrom } from "@/lib/adventure/arena";
 import { applyAction, initialState } from "@/lib/adventure/state";
-import { DECKS, MASTERY, ROUND, choices, dealRound, deck, roundScore, whyLocked } from "@/lib/adventure/wisdom";
+import { DECKS, MASTERY, ROUND, choices, dealRound, deck, readMore, roundScore, whyLocked } from "@/lib/adventure/wisdom";
+import { CARD_PICS, PIC_IDS } from "@/lib/adventure/wisdom-pics";
+import { CARD_WHY } from "@/lib/adventure/wisdom-why";
 
 const A = "player-a";
 const B = "player-b";
 
 describe("the decks", () => {
   it("are a tree from general knowledge out to maths, science and ever more specialist decks", () => {
-    expect(DECKS).toHaveLength(26);
+    expect(DECKS).toHaveLength(38);
     expect(DECKS.slice(0, 9).map((d) => d.id)).toEqual(["gk1", "gk2", "gk3", "maths", "science", "stats", "physics", "molbio", "anatomy"]);
     for (const d of DECKS) {
       for (const n of d.needs) expect(deck(n).tier, `${d.id} needs ${n}`).toBeLessThan(d.tier);
       expect(d.cards.length, d.id).toBeGreaterThanOrEqual(16);
     }
-    // Every deck can be reached from the first, and the tree goes six deep.
-    expect(Math.max(...DECKS.map((d) => d.tier))).toBe(6);
+    // Every deck can be reached from the first, and the tree goes seven deep (language models at the top).
+    expect(Math.max(...DECKS.map((d) => d.tier))).toBe(7);
+    expect(deck("llms").needs).toEqual(["ml"]);
+    expect(deck("ml").needs.sort()).toEqual(["calculus", "probability"]);
+    expect(deck("epidemiology").needs).toEqual(["biostat"]);
+    expect(deck("worldlit").needs.sort()).toEqual(["drama", "poetry"]);
     expect(deck("biochem").needs.sort()).toEqual(["cells", "organic"]);
     expect(deck("physics").needs.sort()).toEqual(["maths", "science"]);
     // Harder decks are worth more.
@@ -39,7 +45,25 @@ describe("the decks", () => {
       }
       // No two questions the same within a deck.
       expect(new Set(d.cards.map((c) => c.question)).size, d.id).toBe(d.cards.length);
+      // At least 16 cards, and every card explains itself on the back.
+      expect(d.cards.length, d.id).toBeGreaterThanOrEqual(16);
+      for (const c of d.cards) expect(c.why?.length ?? 0, c.id).toBeGreaterThan(10);
     }
+  });
+
+  it("has pictures on some cards, a longer explanation on many, and somewhere to read more on every one", () => {
+    const all = DECKS.flatMap((d) => d.cards);
+    // Every picture named is a real one, and every one is used somewhere.
+    for (const c of all) if (c.pic) expect(PIC_IDS, c.id).toContain(c.pic);
+    expect(new Set(all.map((c) => c.pic).filter(Boolean)).size).toBe(PIC_IDS.length);
+    expect(all.filter((c) => c.pic).length).toBeGreaterThan(100);
+    expect(all.filter((c) => c.more).length).toBeGreaterThanOrEqual(25);
+    // Pictures for the older cards point at cards that exist.
+    for (const id of [...Object.keys(CARD_PICS), ...Object.keys(CARD_WHY)]) expect(all.some((c) => c.id === id), id).toBe(true);
+    for (const c of all) expect(readMore(c), c.id).toMatch(/^https:\/\/en\.wikipedia\.org\//);
+    expect(readMore(deck("ml").cards[3])).toBe("https://en.wikipedia.org/wiki/Overfitting");
+    expect(readMore(deck("stats").cards[0])).toBe("https://en.wikipedia.org/w/index.php?search=Median");
+    expect(readMore(deck("maths").cards[0])).toContain("search=7%20%C3%97%208%20%3D");
   });
 
   it("opens a deck once everything it grows from is mastered", () => {
@@ -85,6 +109,6 @@ describe("a round", () => {
     expect(s.players[A].decks.gk1).toBe(9);
     s = applyAction(s, A, B, { type: "training", game: "cards", score: 0, deck: "gk1", right: 3 }).state;
     expect(s.players[A].decks.gk1).toBe(9); // the best is kept
-    expect(applyAction(s, A, B, { type: "training", game: "cards", score: 0, deck: "gk2", right: 8 }).summary).toMatch(/Opened General Knowledge III, Maths, Science\./);
+    expect(applyAction(s, A, B, { type: "training", game: "cards", score: 0, deck: "gk2", right: 8 }).summary).toMatch(/Opened General Knowledge III, Maths, Science, Classic Novels, Film, Music\./);
   });
 });
