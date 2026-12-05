@@ -8,7 +8,7 @@
 import type { AttributeId } from "./attributes";
 import type { Resource } from "./town";
 
-export type GameId = "snake" | "nback" | "td" | "cards" | "crunch" | "lake" | "trail" | "siege" | "ants";
+export type GameId = "snake" | "nback" | "td" | "cards" | "crunch" | "lake" | "trail" | "siege" | "ants" | "flock";
 
 export type GameKind = "Agility" | "Memory" | "Strategy" | "Wisdom" | "Maths" | "Nature" | "History" | "Physics";
 
@@ -33,6 +33,7 @@ export const GAMES: readonly TrainingGame[] = [
   { id: "lake", name: "Wild Life", emoji: "🦊", kind: "Nature", blurb: "Be a real animal in a lake, jungle, mountains, plains, Arctic ice or desert: eat, flee or ignore what comes by.", trains: { fearless: 4, clever: 3 }, brings: { honey: 0.3, wool: 0.2 } },
   { id: "trail", name: "The Long Road", emoji: "🐪", kind: "History", blurb: "Lead a journey through history: supplies, choices, and what you learn on the way.", trains: { resilient: 5, ambition: 3 }, brings: { wool: 0.4 } },
   { id: "siege", name: "Siege Smash", emoji: "🪨", kind: "Physics", blurb: "Fling rocks to topple towers: a new theme every level.", trains: { strong: 5, inventive: 3 }, brings: { timber: 0.4, crystal: 0.1 } },
+  { id: "flock", name: "Flock & Fangs", emoji: "🐑", kind: "Strategy", blurb: "Sheep against wolves: wall yourself in with farms (wolves can't fit through a one-tile gap), or be a wolf and bite your way in.", trains: { inventive: 4, fearless: 4 }, brings: { wool: 0.4, timber: 0.1 } },
   { id: "ants", name: "Ant Hill", emoji: "🐜", kind: "Nature", blurb: "Grow an ant colony: dig, forage, and hold off the red ants.", trains: { hardWorking: 5, selflessness: 3 }, brings: { honey: 0.3, timber: 0.2 } },
 ];
 

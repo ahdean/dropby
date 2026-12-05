@@ -10,6 +10,7 @@ import { WildGame } from "./WildGame";
 import { TrailGame } from "./TrailGame";
 import { SiegeGame } from "./SiegeGame";
 import { AntGame } from "./AntGame";
+import { FlockGame } from "./FlockGame";
 import { ATTRIBUTES } from "@/lib/adventure/attributes";
 import { GAMES, type GameId } from "@/lib/adventure/games";
 import { deck as wisdomDeck, roundScore, type DeckId } from "@/lib/adventure/wisdom";
@@ -40,7 +41,7 @@ import type { PlayerState } from "@/lib/adventure/state";
 type Extra = { level?: number; deck?: DeckId; right?: number; map?: number; won?: boolean };
 
 /** The games that can be played so far (the rest of GAMES are on the way). */
-const PLAYABLE: GameId[] = ["snake", "nback", "td", "cards", "crunch", "lake", "trail", "siege", "ants"];
+const PLAYABLE: GameId[] = ["snake", "nback", "td", "cards", "crunch", "lake", "trail", "siege", "ants", "flock"];
 
 const noSubscribe = () => () => {};
 
@@ -75,6 +76,7 @@ export function Training({
   if (game === "trail") return <TrailGame onDone={(score) => void finish("trail", score)} onBack={back} note={note} busy={busy} />;
   if (game === "siege") return <SiegeGame onDone={(score) => void finish("siege", score)} onBack={back} note={note} busy={busy} />;
   if (game === "ants") return <AntGame opened={player.antLevels ?? 0} onDone={(score, level, won) => void finish("ants", score, { map: level, won })} onBack={back} note={note} busy={busy} />;
+  if (game === "flock") return <FlockGame onDone={(score) => void finish("flock", score)} onBack={back} note={note} busy={busy} />;
   if (game === "cards")
     return (
       <WisdomCards
