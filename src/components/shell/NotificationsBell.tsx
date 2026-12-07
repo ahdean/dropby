@@ -73,7 +73,7 @@ function render(n: NotificationRow, zone: string): Rendered {
         icon: "bulb",
         tone: "text-locked",
         text: `${who} is up for ${idea || "one of your ideas"}`,
-        detail: when ? `Your free time · ${when}` : undefined,
+        detail: when ? `${n.data.block_type === "join" ? "Your event" : "Your free time"} · ${when}` : undefined,
         href: event,
       };
     }

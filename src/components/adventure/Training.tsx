@@ -20,6 +20,7 @@ import {
   NBACK_MATCHES,
   NBACK_MAX,
   NBACK_MIN,
+  NBACK_PASS,
   NBACK_TURN_MS,
   SNAKE_SIZE,
   advance,
@@ -43,6 +44,10 @@ type Extra = { level?: number; deck?: DeckId; right?: number; map?: number; won?
 
 /** The games that can be played so far (the rest of GAMES are on the way). */
 const PLAYABLE: GameId[] = ["snake", "nback", "td", "cards", "crunch", "lake", "trail", "siege", "ants", "flock"];
+
+/** Games put away for now: not listed (their rules and screens are kept, to bring back later). */
+const HIDDEN: GameId[] = ["trail", "crunch", "siege"];
+const SHOWN = GAMES.filter((g) => !HIDDEN.includes(g.id));
 
 const noSubscribe = () => () => {};
 
@@ -70,7 +75,17 @@ export function Training({
   const back = () => setGame(null);
 
   if (game === "snake") return <SnakeGame onDone={(score) => void finish("snake", score)} onBack={back} note={note} busy={busy} />;
-  if (game === "nback") return <NBackGame level={player.nback} onDone={(score, next) => void finish("nback", score, { level: next })} onBack={back} note={note} busy={busy} />;
+  if (game === "nback")
+    return (
+      <NBackGame
+        level={player.nback}
+        open={player.nbackOpen ?? player.nback}
+        onDone={(score, next, played, percent) => void finish("nback", score, { level: next, map: played, right: percent })}
+        onBack={back}
+        note={note}
+        busy={busy}
+      />
+    );
   if (game === "td") return <DefenseGame opened={player.tdMaps ?? 0} onDone={(score, map, won) => void finish("td", score, { map, won })} onBack={back} note={note} busy={busy} />;
   if (game === "crunch") return <CrunchGame hero={player.hero} onDone={(score) => void finish("crunch", score)} onBack={back} note={note} busy={busy} />;
   if (game === "lake") return <WildGame onDone={(score) => void finish("lake", score)} onBack={back} note={note} busy={busy} />;
@@ -92,7 +107,7 @@ export function Training({
       />
     );
 
-  const kinds = [...new Set(GAMES.map((g) => g.kind))];
+  const kinds = [...new Set(SHOWN.map((g) => g.kind))];
   return (
     <div className="space-y-3">
       <p className="text-ink-dim">Play on your own to train your hero. Each game trains two attributes, and earns XP, coins and resources for the village (your partner gets a share of the XP).</p>
@@ -100,14 +115,14 @@ export function Training({
         <section key={kind} aria-label={kind}>
           <div className="label">{kind}</div>
           <ul className="grid gap-2 sm:grid-cols-2">
-            {GAMES.filter((g) => g.kind === kind).map((g) => {
+            {SHOWN.filter((g) => g.kind === kind).map((g) => {
               const ready = PLAYABLE.includes(g.id);
               const trains = Object.keys(g.trains).map((id) => {
                 const a = ATTRIBUTES.find((x) => x.id === id)!;
                 return `${a.emoji} ${a.name}`;
               });
               const best = player.best[g.id];
-              const extra = g.id === "nback" ? ` · ${player.nback}-back` : g.id === "cards" ? ` · ${Object.values(player.decks).filter((n) => (n ?? 0) >= 8).length} decks mastered` : g.id === "td" ? ` · ${(player.tdMaps ?? 0) + 1} of ${TD_MAPS.length} maps open` : g.id === "ants" ? ` · ${(player.antLevels ?? 0) + 1} of ${ANT_LEVELS.length} levels open` : g.id === "flock" ? ` · ${(player.flockLevels ?? 0) + 1} of ${FLOCK_LEVELS.length} levels open` : "";
+              const extra = g.id === "nback" ? ` · ${player.nbackOpen ?? player.nback} of ${NBACK_MAX} levels open` : g.id === "cards" ? ` · ${Object.values(player.decks).filter((n) => (n ?? 0) >= 8).length} decks mastered` : g.id === "td" ? ` · ${(player.tdMaps ?? 0) + 1} of ${TD_MAPS.length} maps open` : g.id === "ants" ? ` · ${(player.antLevels ?? 0) + 1} of ${ANT_LEVELS.length} levels open` : g.id === "flock" ? ` · ${(player.flockLevels ?? 0) + 1} of ${FLOCK_LEVELS.length} levels open` : "";
               return (
                 <li key={g.id}>
                   <button
@@ -267,13 +282,18 @@ const canSpeakNow = () => typeof window !== "undefined" && "speechSynthesis" in 
 
 function NBackGame({
   level,
+  open,
   onDone,
   onBack,
   note,
   busy,
 }: {
+  /** The level suggested for the next round. */
   level: number;
-  onDone: (score: number, next: number) => void;
+  /** The highest level open (passing it opens the next). */
+  open: number;
+  /** The score, the level for next time, the level played and the percent scored. */
+  onDone: (score: number, next: number, played: number, percent: number) => void;
   onBack: () => void;
   note: string | null;
   busy: boolean;
@@ -292,7 +312,7 @@ function NBackGame({
   const result = game?.over ? nbackResult(game) : null;
   const turn = game && running && index >= 0 ? game.turns[index] : null;
   const lit = turn && litIndex === index && !paused ? turn : null;
-  const n = picked ?? (result ? result.next : level);
+  const n = Math.min(open, picked ?? (result ? result.next : level));
 
   const say = useCallback((words: string) => {
     if (!canSpeakNow()) return;
@@ -333,7 +353,7 @@ function NBackGame({
     if (!game?.over || reported.current === game) return;
     reported.current = game;
     const r = nbackResult(game);
-    onDone(r.score, r.next);
+    onDone(r.score, r.next, game.n, r.percent);
   }, [game, onDone]);
 
   const hit = useCallback((kind: NBackKind) => setGame((g) => (g ? press(g, kind) : g)), []);
@@ -426,7 +446,11 @@ function NBackGame({
                 {result.wrong > 0 ? ` · ${result.wrong} wrong press${result.wrong === 1 ? "" : "es"}` : ""}
               </p>
               <p className="text-ink">
-                {result.next > game!.n ? `Well done! Try ${result.next}-back next.` : result.next < game!.n ? `Try ${result.next}-back next, one step easier.` : `Try ${result.next}-back again.`}
+                {result.passed
+                  ? game!.n >= NBACK_MAX
+                    ? `Passed ${game!.n}-back, the top level!`
+                    : `Passed ${game!.n}-back! ${game!.n + 1 <= open ? `On to ${game!.n + 1}-back.` : `${game!.n + 1}-back opens once this is saved.`}`
+                  : `${NBACK_PASS}% passes ${game!.n}-back. ${result.next < game!.n ? `Try ${result.next}-back, one step easier, or again.` : "Try again!"}`}
               </p>
               <p className="text-ink-dim">{busy ? "Saving…" : (note ?? "")}</p>
             </div>
@@ -450,19 +474,41 @@ function NBackGame({
                 Each match you catch scores {n} point{n === 1 ? "" : "s"} at {n}-back (a wrong press loses as many), so higher levels score more.
                 A round is {20 + n} turns, about a minute; ❚❚ Pause (or P) stops it.
               </li>
+              <li>
+                The levels open one at a time: get {NBACK_PASS}% (matches caught, out of matches and wrong presses) at your highest level to open the next. Any level you&apos;ve opened can be played again.
+              </li>
             </ol>
           </details>
 
           {canSpeak ? (
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <span className="flex items-center gap-1" role="group" aria-label="Level">
-                <IconButton icon="left" label="One step easier" disabled={n <= NBACK_MIN} onClick={() => setPicked(Math.max(NBACK_MIN, n - 1))} />
-                <span className="w-20 text-center font-display text-[11px] text-ink">{n}-back</span>
-                <IconButton icon="right" label="One step harder" disabled={n >= NBACK_MAX} onClick={() => setPicked(Math.min(NBACK_MAX, n + 1))} />
-              </span>
-              <Button variant="join" onClick={start}>
-                {result ? "Play again" : "Start"}
-              </Button>
+            <div className="space-y-3">
+              <div>
+                <p className="mb-1 text-center text-[15px] text-ink-dim">
+                  Level: {open} of {NBACK_MAX} open · {NBACK_PASS}% passes
+                </p>
+                <div className="flex justify-center gap-1" role="radiogroup" aria-label="Level">
+                  {Array.from({ length: NBACK_MAX - NBACK_MIN + 1 }, (_, i) => i + NBACK_MIN).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      role="radio"
+                      aria-checked={k === n}
+                      aria-label={k > open ? `${k}-back: pass ${k - 1}-back to open it` : `${k}-back`}
+                      title={k > open ? `Pass ${k - 1}-back to open` : `${k}-back`}
+                      disabled={k > open}
+                      onClick={() => setPicked(k)}
+                      className={`tile h-10 w-8 text-[15px] ${k === n ? "tile-locked" : "tile-dark"} ${k > open ? "opacity-50" : ""}`}
+                    >
+                      {k > open ? "🔒" : k}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex justify-center">
+                <Button variant="join" onClick={start}>
+                  {result ? "Play again" : "Start"} {n}-back
+                </Button>
+              </div>
             </div>
           ) : (
             <p className="text-locked">Dual N-Back needs sound, and this browser can&apos;t speak the letters. Try Chrome or Safari.</p>

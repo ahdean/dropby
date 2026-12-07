@@ -66,6 +66,7 @@ export function IdeasField({
   startMin,
   endMin,
   onMakePlan,
+  forEvent = false,
 }: {
   ideas: BlockIdea[];
   onChange: (ideas: BlockIdea[]) => void;
@@ -76,6 +77,8 @@ export function IdeasField({
   startMin: number;
   endMin: number;
   onMakePlan: (idea: BlockIdea) => void;
+  /** On an event: options for friends to vote on (just an Add button; its quick ideas are above, for the plan). */
+  forEvent?: boolean;
 }) {
   const { activities } = useActivities();
   const { places } = useSavedPlaces();
@@ -151,7 +154,7 @@ export function IdeasField({
 
       {!full && (
         <ul className="flex flex-wrap items-center gap-2" aria-label="Add an idea">
-          {quick.slice(0, 8).map((option) => (
+          {(forEvent ? [] : quick.slice(0, 8)).map((option) => (
             <li key={option.key} className="max-w-full">
               <OptionChip option={option} onPick={add} />
             </li>
@@ -159,7 +162,7 @@ export function IdeasField({
           <li>
             <button type="button" className="btn btn-sm tile tile-dark" onClick={() => setPickerOpen(true)}>
               <PixelIcon name="plus" size={11} />
-              {quick.length > 0 ? "More" : "Add an idea"}
+              {forEvent ? "Add an option" : quick.length > 0 ? "More" : "Add an idea"}
             </button>
           </li>
         </ul>
@@ -168,7 +171,9 @@ export function IdeasField({
         {full
           ? `That's ${MAX_IDEAS}, the most one block can have.`
           : ideas.length === 0
-            ? "Optional. Friends tap the ones they're up for, and you see who picked what."
+            ? forEvent
+              ? "Optional. Not sure what to do? Add a few options: friends tap the ones they're up for, and you see who picked what."
+              : "Optional. Friends tap the ones they're up for, and you see who picked what."
             : "Friends tap the ones they're up for."}
       </p>
 
@@ -187,9 +192,9 @@ export function IdeasField({
 }
 
 /**
- * In a friend's Free time window: their ideas, each with "I'm up for it" and
- * the faces of who else is. The owner (seeing it as friends do) gets the
- * faces only.
+ * In a friend's Free time window (or their event's, for its options to vote
+ * on): their ideas, each with "I'm up for it" and the faces of who else is.
+ * The owner (seeing it as friends do) gets the faces only.
  */
 export function IdeasVoting({ block, occurrence }: { block: CalendarBlock; occurrence: number }) {
   const ideas = readIdeas(block.ideas);
@@ -208,7 +213,11 @@ export function IdeasVoting({ block, occurrence }: { block: CalendarBlock; occur
     try {
       await actions.set(block.id, occurrence, idea.id, on);
     } catch (error) {
-      toastError(error, "Could not save that.");
+      // Voting on an event's options needs the database file that allows it.
+      toastError(
+        block.type === "join" ? "Voting on an event's options needs the newest database file run in Supabase (see README)." : error,
+        "Could not save that.",
+      );
     } finally {
       setBusy(null);
     }
@@ -218,7 +227,7 @@ export function IdeasVoting({ block, occurrence }: { block: CalendarBlock; occur
     <section aria-label="Ideas" className="space-y-2">
       <div className="label !mb-0 flex items-center gap-2">
         <PixelIcon name="bulb" size={12} className="text-locked" />
-        {isOwner ? "Your ideas" : `${host}'s ideas`}
+        {block.type === "join" ? "Options to vote on" : isOwner ? "Your ideas" : `${host}'s ideas`}
       </div>
       {!isOwner && <p className="text-[16px] text-ink-faint">Tap the ones you&apos;re up for. {host} sees who picked what.</p>}
       <ul className="slot divide-y-2 divide-black">

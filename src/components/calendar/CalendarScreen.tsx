@@ -44,7 +44,7 @@ import type { CalendarBlock, Profile } from "@/lib/types";
 import { useZone } from "@/lib/zone";
 import { BlockEditor, type EditorState } from "./BlockEditor";
 import { IdeasBrowser } from "@/components/activities/IdeasBrowser";
-import { hostRange, ideaFromOption, placeForEvent, type FreeWindow, type IdeaOption } from "@/lib/activities";
+import { clusterWindow, hostRange, ideaFromOption, placeForEvent, type FreeWindow, type IdeaOption } from "@/lib/activities";
 import { EVENT_MINUTES, eventIcon, type FoundEvent } from "@/lib/events-search";
 import { DayView } from "./DayView";
 import { ChatPopover, type ChatPopoverRequest } from "./ChatPopover";
@@ -214,8 +214,9 @@ export function CalendarScreen() {
   const [sheet, setSheet] = useState<SheetRequest | null>(null);
   /** The little chat box under a block (from its hover chat button). */
   const [chatPop, setChatPop] = useState<ChatPopoverRequest | null>(null);
-  /** The ideas to browse (from the toolbar). */
-  const [ideasOpen, setIdeasOpen] = useState(false);
+  /** The ideas to browse: everything (from the toolbar), or for one stretch of friends' free time. */
+  const [ideas, setIdeas] = useState<{ focus: FreeWindow | null } | null>(null);
+  const closeIdeas = useCallback(() => setIdeas(null), []);
   const closeChatPop = useCallback(() => setChatPop(null), []);
 
   // A link such as /?block=<id>&o=2&with=<person> (from a notification, a
@@ -302,6 +303,7 @@ export function CalendarScreen() {
         if (c.userIds.length === 1) setChatPop({ item: c.items[0], anchor });
         else setCluster(c);
       },
+      ideas: (c) => setIdeas({ focus: clusterWindow(c) }),
     }),
     [actions, toast, toastError, userId],
   );
@@ -395,7 +397,7 @@ export function CalendarScreen() {
 
   /** From the ideas: host one, with the friends who are free then (or everyone, for an idea on its own). */
   const hostIdea = (option: IdeaOption, window: FreeWindow | null) => {
-    setIdeasOpen(false);
+    setIdeas(null);
     setEditor({
       mode: "create",
       range: hostRange(option, window, now, zone),
@@ -410,7 +412,7 @@ export function CalendarScreen() {
   };
   /** From the ideas: go to an upcoming event together (an event of your own at its time, with the tickets link). */
   const hostEvent = (event: FoundEvent, window: FreeWindow | null) => {
-    setIdeasOpen(false);
+    setIdeas(null);
     const start = utcToZoned(event.startIso, zone);
     setEditor({
       mode: "create",
@@ -427,7 +429,7 @@ export function CalendarScreen() {
   };
   /** From the ideas: new Free time (when friends are free, or the next time it fits), with this idea on it. */
   const freeWithIdea = (option: IdeaOption, window: FreeWindow | null) => {
-    setIdeasOpen(false);
+    setIdeas(null);
     const range = window ? { dayKey: window.dayKey, startMin: window.startMin, endMin: window.endMin } : hostRange(option, null, now, zone);
     setEditor({ mode: "create", range, preset: { type: "free", ideas: [ideaFromOption(option)] } });
   };
@@ -462,7 +464,7 @@ export function CalendarScreen() {
         onViewChange={changeView}
         label={label}
         onToday={goToday}
-        onIdeas={() => setIdeasOpen(true)}
+        onIdeas={() => setIdeas({ focus: null })}
         onJump={(day) => jumpTo(day)}
         today={today}
         selectedDay={view === "grid" ? topDay : selectedDay}
@@ -524,8 +526,9 @@ export function CalendarScreen() {
       </div>
 
       <IdeasBrowser
-        open={ideasOpen}
-        onClose={() => setIdeasOpen(false)}
+        open={ideas !== null}
+        focus={ideas?.focus ?? null}
+        onClose={closeIdeas}
         blocks={blocks}
         profiles={profiles}
         zone={zone}
@@ -557,6 +560,10 @@ export function CalendarScreen() {
         profiles={profiles}
         onClose={() => setCluster(null)}
         onHost={hostFor}
+        onIdeas={(c) => {
+          setCluster(null);
+          setIdeas({ focus: clusterWindow(c) });
+        }}
         onOpen={(item) => {
           setCluster(null);
           setSheet({ blockId: item.block.id, occurrence: item.occurrence.index });
@@ -572,6 +579,10 @@ export function CalendarScreen() {
         }}
         onOwnBlock={openOwnFromLink}
         onEdit={editFromPreview}
+        onIdeas={(window) => {
+          setSheet(null);
+          setIdeas({ focus: window });
+        }}
       />
       <OffscreenDialog
         list={offscreen}

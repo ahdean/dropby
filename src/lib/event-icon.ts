@@ -138,7 +138,7 @@ export function isAutomaticTitle(title: string | null | undefined): boolean {
   );
 }
 
-/** The longer list, shown when the picker is expanded. Any emoji can also be typed. */
+/** The icons in the picker, by group (after the popular ones). Any emoji can also be typed. */
 export const ICON_GROUPS: { label: string; icons: string[] }[] = [
   { label: "Food & drink", icons: ["🍕", "🍔", "🌮", "🍣", "🍜", "🥗", "🍳", "🥞", "🧇", "🍰", "🍪", "🍿", "🍦", "🥘", "☕", "🍵", "🧋", "🍺", "🍷", "🍸", "🥂", "🍾", "🧑‍🍳", "🔥"] },
   { label: "At home", icons: ["🛋️", "🎲", "🎮", "🃏", "🧩", "🎬", "🎤", "🎸", "🎧", "🎨", "📚", "🧶", "🪴", "🌱", "🧺", "🏡"] },

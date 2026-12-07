@@ -20,6 +20,7 @@ import {
   placeQueryFor,
   readIdeas,
   sameIdea,
+  suggestionsFor,
   windowsFromDays,
   type FreeWindow,
   type IdeaCategory,
@@ -93,9 +94,14 @@ function shareText(option: IdeaOption, window: FreeWindow | null): string {
  * and pairs, then ideas from the list. Each card can be hosted (an event,
  * shared with those friends), added to your Free time as an idea, shared,
  * or (for ideas from the list) saved as one of your activities.
+ *
+ * Opened from a friend's free time (`focus`), it shows ideas for just that
+ * time with just those friends: everything that suits it, best first, and any
+ * events then.
  */
 export function IdeasBrowser({
   open,
+  focus = null,
   onClose,
   blocks,
   profiles,
@@ -107,6 +113,8 @@ export function IdeasBrowser({
   onHostEvent,
 }: {
   open: boolean;
+  /** Friends' free time to look at ideas for (null: everything). */
+  focus?: FreeWindow | null;
   onClose: () => void;
   blocks: readonly CalendarBlock[];
   profiles: Map<string, Profile>;
@@ -123,6 +131,7 @@ export function IdeasBrowser({
   if (!open) return null;
   return (
     <Browser
+      focus={focus}
       onClose={onClose}
       blocks={blocks}
       profiles={profiles}
@@ -137,6 +146,7 @@ export function IdeasBrowser({
 }
 
 function Browser({
+  focus,
   onClose,
   blocks,
   profiles,
@@ -174,8 +184,8 @@ function Browser({
     const unique = options.filter(
       (o, i) => o.source !== "library" || !options.slice(0, i).some((earlier) => earlier.title.toLowerCase() === o.title.toLowerCase()),
     );
-    return buildSuggestions({ options: unique, windows, dayKey: today });
-  }, [activities, places, today, windows]);
+    return focus ? suggestionsFor(focus, unique, today) : buildSuggestions({ options: unique, windows, dayKey: today });
+  }, [activities, places, today, windows, focus]);
 
   // Upcoming events near Home in the next two weeks (from the events services that are switched on).
   const { spot } = useHome();
@@ -193,11 +203,18 @@ function Browser({
     const ideaCards: Card[] = suggestions.map((s) => ({ kind: "idea", key: s.key, suggestion: s }));
     const events = eventResult?.ok ? eventResult.events : [];
     // An event that starts while friends are free (with an hour to spare) goes with them.
-    const eventCards: Card[] = events.map((event) => {
+    const during = (w: FreeWindow, dayKey: DayKey, minutes: number) => w.dayKey === dayKey && w.startMin <= minutes && minutes + 60 <= w.endMin;
+    const eventCards: Card[] = events.flatMap((event): Card[] => {
       const { dayKey, minutes } = utcToZoned(event.startIso, zone);
-      const window = windows.find((w) => w.dayKey === dayKey && w.startMin <= minutes && minutes + 60 <= w.endMin) ?? null;
-      return { kind: "event", key: event.id, event, window };
+      // For one friend's free time: only the events then.
+      if (focus) return during(focus, dayKey, minutes) ? [{ kind: "event", key: event.id, event, window: focus }] : [];
+      const window = windows.find((w) => during(w, dayKey, minutes)) ?? null;
+      return [{ kind: "event", key: event.id, event, window }];
     });
+    if (focus) {
+      const all = interleave(ideaCards, eventCards);
+      return { all, friends: all, events: eventCards, ideas: ideaCards };
+    }
     const withFriends = (c: Card) => (c.kind === "idea" ? c.suggestion.window !== null : c.window !== null);
     return {
       all: [
@@ -209,7 +226,7 @@ function Browser({
       events: eventCards,
       ideas: ideaCards,
     };
-  }, [eventResult, suggestions, windows, zone]);
+  }, [eventResult, suggestions, windows, zone, focus]);
 
   const category = (s: Suggestion) => IDEA_LIBRARY.find((item) => item.id === s.option.libraryId)?.category;
   const shown: Card[] =
@@ -314,7 +331,8 @@ function Browser({
 
   const filters: { id: Filter; label: string }[] = [
     { id: "all", label: "All" },
-    { id: "friends", label: "With friends" },
+    // (For one friend's free time, everything is with them.)
+    ...(focus ? [] : [{ id: "friends" as const, label: "With friends" }]),
     { id: "events", label: "Events" },
     ...IDEA_CATEGORIES.map((c) => ({ id: c.id, label: c.label })),
   ];
@@ -324,7 +342,12 @@ function Browser({
   const saved = Boolean(card && card.option.source === "library" && activities.some((a) => a.name.toLowerCase() === card.option.title.toLowerCase()));
 
   return (
-    <Dialog open onClose={onClose} title="Ideas" wide>
+    <Dialog
+      open
+      onClose={onClose}
+      title={focus ? `Ideas with ${firstNames(focus.userIds, profiles)} · ${formatDayKey(focus.dayKey)}, ${formatSpan(focus.dayKey, focus.startMin, focus.endMin)}` : "Ideas"}
+      wide
+    >
       <div className="space-y-3" onKeyDown={onKeyDown}>
         <ul className="flex flex-wrap gap-1" role="tablist" aria-label="Show">
           {filters.map((f) => (
@@ -351,6 +374,8 @@ function Browser({
               : filter === "events"
                 ? eventSearch.isLoading
                   ? "Looking for events near home…"
+                  : focus
+                    ? "No events near home then."
                   : eventResult && !eventResult.ok && eventResult.reason === "not-set-up"
                     ? "Events aren't switched on yet: away from San Francisco they need a Ticketmaster or SeatGeek key in Vercel (README, Step 6)."
                     : eventSearch.isError || (eventResult?.ok && eventResult.failed.length > 0 && eventResult.events.length === 0)

@@ -1,6 +1,6 @@
 /**
  * Activities (a private list, with favourite spots), place types, ideas on
- * Free time and "I'm up for this".
+ * Free time (and options on events) and "I'm up for this".
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TestDb } from "./harness";
@@ -183,10 +183,12 @@ describe("I'm up for this", () => {
     expect(forged).toMatch(/row-level security/);
   });
 
-  it("only work on Free time", async () => {
+  it("work on an event's options too (still only ideas that are on it)", async () => {
     const event = await db.createBlock(alex, { type: "join" });
     await db.as(alex, `update public.blocks set ideas = $2::jsonb where id = $1`, [event, IDEAS]);
-    expect(await pick(mika, event, "a1")).toMatch(/row-level security/);
+    expect(await pick(mika, event, "a1")).toBeNull();
+    expect(await pick(mika, event, "zz")).toMatch(/row-level security/);
+    expect(await picks(alex, event)).toEqual(["a1:mika"]);
   });
 
   it("can be taken back, but only by the person who picked", async () => {

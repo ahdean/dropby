@@ -924,6 +924,9 @@ export function FlockGame({
             <Button size="sm" variant="dark" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
               {paused ? "▶" : "❚❚"}
             </Button>
+            <Button size="sm" variant="dark" onClick={() => begin(opts)} aria-label="Restart" title="Start this round again">
+              ↺
+            </Button>
           </span>
         )}
       </div>

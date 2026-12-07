@@ -16,7 +16,8 @@ import { useProfiles } from "@/lib/data/profiles";
 import { useSession } from "@/lib/data/session";
 import { nextOccurrence, occurrenceAt, occurrenceExists, type Occurrence } from "@/lib/recurrence";
 import { locationLabel, mapsUrlFor } from "@/lib/maps";
-import { formatRange } from "@/lib/time";
+import { formatRange, utcToZoned } from "@/lib/time";
+import type { FreeWindow } from "@/lib/activities";
 import type { CalendarBlock, RsvpStatus } from "@/lib/types";
 
 /** Which block's window is open, and on what. */
@@ -49,6 +50,7 @@ export function BlockSheet({
   onClose,
   onOwnBlock,
   onEdit,
+  onIdeas,
 }: {
   /** Null closes the window. */
   request: SheetRequest | null;
@@ -57,6 +59,8 @@ export function BlockSheet({
   onOwnBlock: (block: CalendarBlock, occurrence: Occurrence, to: string | null) => void;
   /** Edit, from the preview of your own block. */
   onEdit: (block: CalendarBlock, occurrence: Occurrence) => void;
+  /** Look at ideas of what to do in a friend's free time. */
+  onIdeas: (window: FreeWindow) => void;
 }) {
   if (!request) return null;
   return (
@@ -68,6 +72,7 @@ export function BlockSheet({
       onClose={onClose}
       onOwnBlock={onOwnBlock}
       onEdit={onEdit}
+      onIdeas={onIdeas}
     />
   );
 }
@@ -78,12 +83,14 @@ function SheetLoader({
   onClose,
   onOwnBlock,
   onEdit,
+  onIdeas,
 }: {
   request: SheetRequest;
   zone: string;
   onClose: () => void;
   onOwnBlock: (block: CalendarBlock, occurrence: Occurrence, to: string | null) => void;
   onEdit: (block: CalendarBlock, occurrence: Occurrence) => void;
+  onIdeas: (window: FreeWindow) => void;
 }) {
   const { userId } = useSession();
   const { data: block, isLoading } = useBlock(request.blockId);
@@ -124,6 +131,7 @@ function SheetLoader({
       zone={zone}
       onClose={onClose}
       onEdit={request.preview && block.owner_id === userId ? () => onEdit(block, occurrence) : undefined}
+      onIdeas={onIdeas}
     />
   );
 }
@@ -136,6 +144,7 @@ function Sheet({
   zone,
   onClose,
   onEdit,
+  onIdeas,
 }: {
   block: CalendarBlock;
   occurrence: Occurrence;
@@ -145,6 +154,7 @@ function Sheet({
   onClose: () => void;
   /** Set when showing your own block the way friends see it. */
   onEdit?: () => void;
+  onIdeas: (window: FreeWindow) => void;
 }) {
   const { userId } = useSession();
   const actions = useBlockActions();
@@ -235,8 +245,24 @@ function Sheet({
           </p>
         )}
 
-        {/* Free time: its ideas, with "I'm up for it" */}
-        {!isEvent && <IdeasVoting block={block} occurrence={occurrence.index} />}
+        {/* Its ideas (Free time, or options on an event), with "I'm up for it" */}
+        <IdeasVoting block={block} occurrence={occurrence.index} />
+
+        {/* A friend's Free time: ideas of what to do together then */}
+        {!isEvent && !isHost && (
+          <Button
+            variant="dark"
+            icon="bulb"
+            onClick={() => {
+              const start = utcToZoned(occurrence.startIso, zone);
+              const end = utcToZoned(occurrence.endIso, zone);
+              const endMin = end.dayKey === start.dayKey ? end.minutes : end.minutes + 1440;
+              onIdeas({ dayKey: start.dayKey, startMin: start.minutes, endMin, userIds: [block.owner_id] });
+            }}
+          >
+            Ideas for this time
+          </Button>
+        )}
 
         {/* your own block, shown as friends see it (just after saving): back to the editor */}
         {onEdit && (

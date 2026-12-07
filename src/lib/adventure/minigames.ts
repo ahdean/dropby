@@ -90,8 +90,9 @@ export function snakeDelay(score: number): number {
  * grid (never the middle) while a letter is said out loud. Press "Position"
  * when the square is where it was n turns ago, and "Sound" when the letter is
  * the one said n turns ago: sometimes both, often neither. A round is 20 + n
- * turns, with six matches of each kind. Score 80% or more and the next round
- * goes one further back; under 50%, one closer.
+ * turns, with six matches of each kind. The levels (1-back to 9-back) open
+ * one at a time: score the pass mark (80%) at your highest level to open the
+ * next. Under 50%, the next round suggested is one closer.
  */
 export const NBACK_LETTERS = ["C", "H", "K", "L", "Q", "R", "S", "T"] as const;
 /** The squares a light can be in: the grid's eight around the middle. */
@@ -100,6 +101,8 @@ export const NBACK_MATCHES = 6;
 export const NBACK_TURN_MS = 3000;
 export const NBACK_MIN = 1;
 export const NBACK_MAX = 9;
+/** The percent that passes a level (and, at your highest level, opens the next). */
+export const NBACK_PASS = 80;
 
 /**
  * How each letter is said: spelled out, so voices say "see" rather than
@@ -177,7 +180,9 @@ export interface NBackResult {
   percent: number;
   /** For training: matches caught, less wrong presses, times n. */
   score: number;
-  /** The level for the next round. */
+  /** The pass mark reached. */
+  passed: boolean;
+  /** The level for the next round (one up after a pass, if it's open). */
   next: number;
 }
 
@@ -195,6 +200,7 @@ export function nbackResult(game: NBack): NBackResult {
   });
   const caught = hits.position + hits.letter;
   const percent = caught + misses + wrong === 0 ? 0 : Math.round((100 * caught) / (caught + misses + wrong));
-  const next = percent >= 80 ? Math.min(NBACK_MAX, game.n + 1) : percent < 50 ? Math.max(NBACK_MIN, game.n - 1) : game.n;
-  return { hits, misses, wrong, percent, score: Math.max(0, caught - wrong) * game.n, next };
+  const passed = percent >= NBACK_PASS;
+  const next = passed ? Math.min(NBACK_MAX, game.n + 1) : percent < 50 ? Math.max(NBACK_MIN, game.n - 1) : game.n;
+  return { hits, misses, wrong, percent, score: Math.max(0, caught - wrong) * game.n, passed, next };
 }

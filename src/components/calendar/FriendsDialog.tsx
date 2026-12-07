@@ -10,20 +10,24 @@ import type { Profile } from "@/lib/types";
 
 /**
  * Opens when a stack of friends' avatars is tapped: who is free, exactly
- * when, and a shortcut to host something in the time they share. Tapping a
- * friend opens their free time, with its chat.
+ * when, ideas of what to do together then, and a shortcut to host something
+ * in the time they share. Tapping a friend opens their free time, with its
+ * chat.
  */
 export function FriendsDialog({
   cluster,
   profiles,
   onClose,
   onHost,
+  onIdeas,
   onOpen,
 }: {
   cluster: FriendFreeCluster | null;
   profiles: Map<string, Profile>;
   onClose: () => void;
   onHost: (cluster: FriendFreeCluster) => void;
+  /** Look at ideas of what to do with them then. */
+  onIdeas: (cluster: FriendFreeCluster) => void;
   /** Start a private message to this friend, quoting their free block. */
   /** Open this friend's free time: its details and chat. */
   onOpen: (item: CalendarItem) => void;
@@ -36,9 +40,14 @@ export function FriendsDialog({
       title={cluster ? `Free · ${formatDayKey(cluster.dayKey)}` : ""}
       footer={
         cluster && (
-          <Button variant="join" icon="plus" onClick={() => onHost(cluster)}>
-            Host something then
-          </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="dark" icon="bulb" onClick={() => onIdeas(cluster)}>
+              Ideas
+            </Button>
+            <Button variant="join" icon="plus" onClick={() => onHost(cluster)}>
+              Host something then
+            </Button>
+          </div>
         )
       }
     >

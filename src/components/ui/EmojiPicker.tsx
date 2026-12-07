@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { MARA_ICONS } from "@/components/mara/icon-set";
-import { FAVORITE_ICONS, ICON_GROUPS, MAX_ICONS, iconAsText, joinIcons, maraIconCode, maraIconId, splitIcons, toggleIcon } from "@/lib/event-icon";
+import { FAVORITE_ICONS, ICON_GROUPS, MAX_ICONS, iconAsText, isDoorIcon, joinIcons, maraIconId, splitIcons, toggleIcon } from "@/lib/event-icon";
 import { EventIcon } from "./EventIcon";
 import { PixelIcon } from "./PixelIcon";
 
@@ -11,10 +11,10 @@ import { PixelIcon } from "./PixelIcon";
  *
  * Tap an icon to add it; tap it again to take it off. The first one is the
  * main icon: it suggests the title and is the one shown where space is tight.
- * There is a short row of favourites (starting with wheet's own green door),
- * a longer list that can be expanded (with wheet's twenty pixel maras at the
- * top), and a box for typing any other emoji. The lists live in
- * lib/event-icon.ts; the maras in components/mara/icon-set.ts.
+ * It opens on the whole list of regular emoji (the popular ones first), with a
+ * box for typing any other. wheet's own pictures (the door, the maras) aren't
+ * offered here any more, though events that already have one keep it. The
+ * lists live in lib/event-icon.ts.
  */
 /** What an icon is called for screen readers: the mara's name, or the emoji itself. */
 function iconName(icon: string): string {
@@ -32,7 +32,6 @@ export function EmojiPicker({
   onChange: (icons: string) => void;
   id?: string;
 }) {
-  const [expanded, setExpanded] = useState(false);
   const [full, setFull] = useState(false);
   // The example smiley goes away while the box is being typed in, so it is not mistaken for a choice.
   const [typing, setTyping] = useState(false);
@@ -96,17 +95,9 @@ export function EmojiPicker({
         </span>
       </div>
 
-      <div className="slot grid grid-cols-7 gap-1 p-1" role="group" aria-label="Favourite icons">
-        {FAVORITE_ICONS.map((icon) => choice(icon.value, icon.label, icon.value))}
-      </div>
-
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className="btn btn-sm tile tile-dark" aria-expanded={expanded} onClick={() => setExpanded((open) => !open)}>
-          <PixelIcon name={expanded ? "up" : "down"} size={11} />
-          {expanded ? "Fewer icons" : "More icons"}
-        </button>
         <label htmlFor={id} className="text-[17px] text-ink-faint">
-          or type any emoji
+          Type any emoji
         </label>
         <input
           id={id}
@@ -129,24 +120,23 @@ export function EmojiPicker({
         />
       </div>
 
-      {expanded && (
-        <div className="slot max-h-60 overflow-y-auto p-2">
-          <div className="mb-2">
-            <div className="label !mb-1">Maras</div>
+      {/* All of them, straight away: the popular ones first, then each group. */}
+      <div className="slot max-h-[min(22rem,50vh)] overflow-y-auto p-2" role="group" aria-label="Icons">
+        <div className="mb-2">
+          <div className="label !mb-1">Popular</div>
+          <div className="grid grid-cols-8 gap-1 sm:grid-cols-10">
+            {FAVORITE_ICONS.filter((icon) => !isDoorIcon(icon.value)).map((icon) => choice(icon.value, icon.label, icon.value))}
+          </div>
+        </div>
+        {ICON_GROUPS.map((group) => (
+          <div key={group.label} className="mb-2">
+            <div className="label !mb-1">{group.label}</div>
             <div className="grid grid-cols-8 gap-1 sm:grid-cols-10">
-              {MARA_ICONS.map((mara, index) => choice(maraIconCode(index + 1), `Mara: ${mara.name}`, mara.id))}
+              {group.icons.map((icon, index) => choice(icon, icon, `${group.label}-${index}`))}
             </div>
           </div>
-          {ICON_GROUPS.map((group) => (
-            <div key={group.label} className="mb-2">
-              <div className="label !mb-1">{group.label}</div>
-              <div className="grid grid-cols-8 gap-1 sm:grid-cols-10">
-                {group.icons.map((icon, index) => choice(icon, icon, `${group.label}-${index}`))}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+        ))}
+      </div>
     </div>
   );
 }

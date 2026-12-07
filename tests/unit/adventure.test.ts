@@ -625,10 +625,11 @@ describe("playing: the rules for every move", () => {
     s = play(s, A, { type: "training", game: "snake", score: 4 });
     expect(s.players[A].best.snake).toBe(20);
     s = play(s, A, { type: "training", game: "nback", score: 24, level: 3 });
-    expect(s.players[A].nback).toBe(3);
+    // The level for next time can't be past the highest one open.
+    expect(s.players[A].nback).toBe(1);
     expect(s.players[A].best.nback).toBe(24);
     expect(s.players[A].attributes.clever).toBe(8); // 7 + 144 training → one point
-    expect(play(s, A, { type: "training", game: "nback", score: 0, level: 40 }).players[A].nback).toBe(9);
+    expect(play(s, A, { type: "training", game: "nback", score: 0, level: 40 }).players[A].nback).toBe(1);
   });
 
   it("opens tower defense maps one by one, by winning on the highest", () => {
@@ -663,6 +664,24 @@ describe("playing: the rules for every move", () => {
     // Ant Hill and Tower Defense open separately.
     expect(r.state.players[A].tdMaps).toBe(0);
     expect(() => play(s, A, { type: "training", game: "ants", score: 1, map: 7 })).toThrow(/No such level/);
+  });
+
+  it("opens Dual N-Back levels one at a time, by passing the highest open one", () => {
+    let s = ready();
+    expect(s.players[A]).toMatchObject({ nback: 1, nbackOpen: 1 });
+    expect(() => play(s, A, { type: "training", game: "nback", score: 10, level: 2, map: 2, right: 90 })).toThrow(/Pass 1-back to open 2-back/);
+    // Under the pass mark: nothing opens.
+    s = play(s, A, { type: "training", game: "nback", score: 6, level: 1, map: 1, right: 79 });
+    expect(s.players[A].nbackOpen).toBe(1);
+    const r = applyAction(s, A, B, { type: "training", game: "nback", score: 10, level: 2, map: 1, right: 80 });
+    expect(r.state.players[A]).toMatchObject({ nbackOpen: 2, nback: 2 });
+    expect(r.summary).toMatch(/Dual N-Back at 1-back \(score 10\)/);
+    expect(r.summary).toMatch(/Passed 1-back with 80%: 2-back is open!/);
+    s = r.state;
+    // Passing an easier level again doesn't skip ahead.
+    s = play(s, A, { type: "training", game: "nback", score: 12, level: 2, map: 1, right: 100 });
+    expect(s.players[A].nbackOpen).toBe(2);
+    expect(() => play(s, A, { type: "training", game: "nback", score: 1, map: 10, right: 100 })).toThrow(/No such level/);
   });
 
   it("opens Flock & Fangs levels by keeping the flock free, and free play opens nothing", () => {
@@ -803,7 +822,10 @@ describe("playing: the rules for every move", () => {
     expect(s.players[B].hero).toBeNull();
     expect(s.town).toHaveLength(PLOTS);
     expect(s.story).toMatchObject({ first: A, at: { [A]: "camp", [B]: "dawn" } });
-    expect(s.players[A]).toMatchObject({ road: null, nback: 2, workouts: {} });
+    expect(s.players[A]).toMatchObject({ road: null, nback: 1, nbackOpen: 1, workouts: {} });
+    // Heroes from before the N-Back levels keep the level they'd reached.
+    const before = normalizeState({ players: { [A]: { hero: "owl-sage", nback: 4 } } }, [A, B]);
+    expect(before.players[A]).toMatchObject({ nback: 4, nbackOpen: 4 });
     // A story from before the two parts starts afresh.
     const old = normalizeState({ story: { scene: "bridge", answers: { [A]: "jump" }, history: [] } }, [A, B]);
     expect(old.story.at).toEqual({ [A]: "camp", [B]: "dawn" });
@@ -1090,11 +1112,11 @@ describe("training games", () => {
     }
     perfect = nextTurn(perfect);
     expect(perfect.over).toBe(true);
-    expect(nbackResult(perfect)).toMatchObject({ percent: 100, score: 24, next: 3, wrong: 0 });
+    expect(nbackResult(perfect)).toMatchObject({ percent: 100, score: 24, next: 3, wrong: 0, passed: true });
     // Press nothing: down a level (but never below 1).
     let idle = game;
     for (let i = 0; i <= game.turns.length; i++) idle = nextTurn(idle);
-    expect(nbackResult(idle)).toMatchObject({ percent: 0, score: 0, next: 1, misses: 12 });
+    expect(nbackResult(idle)).toMatchObject({ percent: 0, score: 0, next: 1, misses: 12, passed: false });
     expect(nbackResult({ ...idle, n: 1 }).next).toBe(1);
     // Letters are said as words, never "capital C".
     for (const letter of NBACK_LETTERS) expect(spokenLetter(letter)).toMatch(/^[a-z]+$/);

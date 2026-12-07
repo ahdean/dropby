@@ -10,7 +10,7 @@
  *   (`blocks.ideas`, at most six). Friends say "I'm up for this".
  * - Suggestions: ideas matched to times when friends are free.
  */
-import { dayPart, type DayModel } from "./calendar/model";
+import { dayPart, type DayModel, type FriendFreeCluster } from "./calendar/model";
 import { MIN_BLOCK_MINUTES, SNAP_MINUTES } from "./constants";
 import { joinLocation, splitLocation } from "./maps";
 import { addDays, todayKey, utcToZoned, weekdayOf, type DayKey } from "./time";
@@ -571,24 +571,59 @@ export function suggestTime(option: Pick<IdeaOption, "times" | "weekend" | "minu
  * half hour); ones already over, or too short to do anything, are left out,
  * as are ones that clash with something you're hosting.
  */
+/**
+ * The time a stretch of friends' free time is best for: when they are all
+ * free (or, failing that, when most of them are), and who is free then.
+ */
+export function clusterWindow(cluster: FriendFreeCluster): FreeWindow {
+  const peak = cluster.common ?? cluster.peak;
+  const userIds = cluster.common
+    ? cluster.userIds
+    : [
+        ...new Set(
+          cluster.items
+            .filter((item) => {
+              const part = dayPart(item);
+              return part.startMin <= peak.startMin && part.endMin >= peak.endMin;
+            })
+            .map((item) => item.block.owner_id),
+        ),
+      ];
+  return { dayKey: cluster.dayKey, startMin: peak.startMin, endMin: peak.endMin, userIds };
+}
+
+/**
+ * Ideas for one stretch of a friend's free time (opened from it on the
+ * calendar): every idea that suits that time of day and season, the best fits
+ * first (your pairs and activities above ideas from the list). If nothing
+ * suits it (a very short stretch), every idea in season, so there is always
+ * something to look at.
+ */
+export function suggestionsFor(window: FreeWindow, options: readonly IdeaOption[], dayKey: DayKey): Suggestion[] {
+  const seen = new Set<string>();
+  // A pair and its activity count as one idea (the pair, listed first, wins).
+  const unique = options.filter((o) => {
+    const title = o.title.toLowerCase();
+    if (seen.has(title)) return false;
+    seen.add(title);
+    return true;
+  });
+  const scored = unique
+    .map((option) => ({ option, score: fitScore(option, window) + hash(`${dayKey}:${window.dayKey}:${window.startMin}:${option.key}`) * 0.9 }))
+    .filter(({ score }) => score >= 1)
+    .sort((a, b) => b.score - a.score)
+    .map(({ option }) => option);
+  const chosen = scored.length > 0 ? scored : unique.filter((o) => inSeason(o, window.dayKey));
+  return chosen.map((option) => ({ key: `${window.dayKey}:${window.startMin}:${option.key}`, option, window }));
+}
+
 export function windowsFromDays(days: readonly DayModel[], today: DayKey, nowMin: number): FreeWindow[] {
   const windows: FreeWindow[] = [];
   for (const day of days) {
     if (day.dayKey < today) continue;
     for (const cluster of day.friendFree) {
-      const peak = cluster.common ?? cluster.peak;
-      const userIds = cluster.common
-        ? cluster.userIds
-        : [
-            ...new Set(
-              cluster.items
-                .filter((item) => {
-                  const part = dayPart(item);
-                  return part.startMin <= peak.startMin && part.endMin >= peak.endMin;
-                })
-                .map((item) => item.block.owner_id),
-            ),
-          ];
+      const { startMin: peakStart, endMin: peakEnd, userIds } = clusterWindow(cluster);
+      const peak = { startMin: peakStart, endMin: peakEnd };
       let startMin = peak.startMin;
       if (day.dayKey === today) startMin = Math.max(startMin, Math.ceil(nowMin / SNAP_MINUTES) * SNAP_MINUTES);
       const endMin = peak.endMin;

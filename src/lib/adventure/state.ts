@@ -17,6 +17,7 @@ import { ARENAS, ARENA_LADDER, type ArenaKind } from "./arena";
 import { MAPS as TD_MAPS } from "./defense";
 import { ANT_LEVELS } from "./ants";
 import { FLOCK_LEVELS, levelName as flockLevelName } from "./flock";
+import { NBACK_MAX, NBACK_MIN, NBACK_PASS } from "./minigames";
 import { DECKS, MASTERY, ROUND, deck as wisdomDeck, isDeckId, roundScore, whyLocked, type Deck, type DeckBests, type DeckId } from "./wisdom";
 import { game as trainingGame, gameResources, isGameId, type GameId } from "./games";
 import { PLOTS, RENAMED_BUILDINGS, building, coinBoost, isBuildingId, maxCount, scaledCost, trainingBoost, xpBoost, type BuildingId, type Cost, type Resource } from "./town";
@@ -101,6 +102,8 @@ export interface PlayerState {
   road: RoadId | null;
   /** The level of Dual N-Back to play next (how many steps back). */
   nback: number;
+  /** The highest Dual N-Back level open: passing it (80%) opens the next. */
+  nbackOpen: number;
   /** When this player last used each piece of exercise equipment (by workoutKey). */
   workouts: Record<string, number>;
 }
@@ -147,7 +150,7 @@ export type Action =
       type: "training";
       game: GameId;
       score: number;
-      /** Dual N-Back: the level to play next time. */
+      /** Dual N-Back: the level to play next time (and, with `map`, the level played and `right`, the percent scored). */
       level?: number;
       /** Wisdom Cards: the deck played, and how many of the round were right (the score comes from these). */
       deck?: DeckId;
@@ -187,7 +190,7 @@ export type Action =
 export class RuleError extends Error {}
 
 function newPlayer(): PlayerState {
-  return { hero: null, level: 1, xp: 0, skillPoints: 1, skills: {}, attributes: flatAttributes(3), training: {}, best: {}, jungle: false, arenas: 0, tdMaps: 0, antLevels: 0, flockLevels: 0, decks: {}, road: null, nback: 2, workouts: {} };
+  return { hero: null, level: 1, xp: 0, skillPoints: 1, skills: {}, attributes: flatAttributes(3), training: {}, best: {}, jungle: false, arenas: 0, tdMaps: 0, antLevels: 0, flockLevels: 0, decks: {}, road: null, nback: 1, nbackOpen: 1, workouts: {} };
 }
 
 /** The story at its start: whoever started the adventure (playerIds[0]) plays the first part. */
@@ -291,7 +294,9 @@ export function normalizeState(raw: unknown, playerIds: [string, string]): Adven
       flockLevels: Math.max(0, Math.min(FLOCK_LEVELS.length - 1, Math.floor(typeof p.flockLevels === "number" && Number.isFinite(p.flockLevels) ? p.flockLevels : 0))),
       decks: Object.fromEntries(Object.entries(p.decks ?? {}).filter(([id, n]) => isDeckId(id) && typeof n === "number" && n >= 0 && n <= ROUND)) as DeckBests,
       road: isRoadId(p.road) ? p.road : null,
-      nback: typeof p.nback === "number" && p.nback >= 1 && p.nback <= 9 ? Math.floor(p.nback) : 2,
+      // Heroes from before the levels keep the level they'd reached.
+      nbackOpen: Math.max(1, Math.min(NBACK_MAX, Math.floor(typeof p.nbackOpen === "number" && Number.isFinite(p.nbackOpen) ? p.nbackOpen : typeof p.nback === "number" && Number.isFinite(p.nback) ? p.nback : 1))),
+      nback: Math.max(1, Math.min(typeof p.nbackOpen === "number" && Number.isFinite(p.nbackOpen) ? Math.floor(p.nbackOpen) : NBACK_MAX, typeof p.nback === "number" && p.nback >= 1 && p.nback <= 9 ? Math.floor(p.nback) : 1)),
       workouts: Object.fromEntries(Object.entries(p.workouts && typeof p.workouts === "object" ? p.workouts : {}).filter(([, t]) => typeof t === "number" && Number.isFinite(t))),
     };
   }
@@ -546,12 +551,28 @@ export function applyAction(
       const earned = 10 + score * 2;
       const xp = withXp(trained.hero, earned, s);
       const best = Math.max(self.best[action.game] ?? 0, score);
-      const nback = action.game === "nback" && typeof action.level === "number" ? Math.max(1, Math.min(9, Math.floor(action.level))) : self.nback;
+      // Dual N-Back: the level played must be open; passing the highest open one opens the next.
+      let nbackOpen = self.nbackOpen;
+      let nbackNews = "";
+      let nbackWhere = "";
+      if (action.game === "nback" && typeof action.map === "number") {
+        const played = Math.floor(action.map);
+        if (!(played >= NBACK_MIN && played <= NBACK_MAX)) throw new RuleError("No such level.");
+        if (played > self.nbackOpen) throw new RuleError(`Pass ${played - 1}-back to open ${played}-back.`);
+        const percent = Math.max(0, Math.min(100, Math.floor(action.right ?? 0)));
+        nbackWhere = ` at ${played}-back`;
+        if (percent >= NBACK_PASS && played === self.nbackOpen && played < NBACK_MAX) {
+          nbackOpen = played + 1;
+          nbackNews = ` Passed ${played}-back with ${percent}%: ${played + 1}-back is open!`;
+        }
+      }
+      const nback = action.game === "nback" && typeof action.level === "number" ? Math.max(1, Math.min(nbackOpen, Math.floor(action.level))) : self.nback;
       const decks = cards ? { ...self.decks, [cards.deck.id]: Math.max(self.decks[cards.deck.id] ?? 0, cards.right) } : self.decks;
       s.players[me] = {
         ...xp.player,
         best: { ...self.best, [action.game]: best },
         nback,
+        nbackOpen,
         decks,
         tdMaps: action.game === "td" ? (td?.opens ?? self.tdMaps) : self.tdMaps,
         antLevels: action.game === "ants" ? (td?.opens ?? self.antLevels) : self.antLevels,
@@ -569,9 +590,9 @@ export function applyAction(
           summary: `{me} answered ${cards.right} of ${ROUND} Wisdom Cards on ${cards.deck.name} (score ${score})${xp.note}${raised}.${news}${shared}${village}`,
         };
       }
-      const where = ladder && td && td.index > 0 ? ` ${ladder.prep} the ${ladder.levels[td.index].name}` : "";
+      const where = ladder && td && td.index > 0 ? ` ${ladder.prep} the ${ladder.levels[td.index].name}` : nbackWhere;
       const opened = ladder && td?.opens ? ` The ${ladder.levels[td.opens].name} ${ladder.noun} is open!` : "";
-      return { state: s, summary: `{me} trained at ${g.name}${where} (score ${score})${xp.note}${raised}.${opened}${shared}${village}` };
+      return { state: s, summary: `{me} trained at ${g.name}${where} (score ${score})${xp.note}${raised}.${opened}${nbackNews}${shared}${village}` };
     }
 
     case "arena": {

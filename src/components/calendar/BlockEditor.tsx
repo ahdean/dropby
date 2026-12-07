@@ -289,7 +289,7 @@ function EditorDialog({
       .map((used) => ({ key: `used:${used}`, label: locationLabel(used), value: used })),
   ];
 
-  /** Free time → an event, with one of its ideas as the plan. */
+  /** One of the ideas becomes the plan (Free time becomes an event; an event takes its name, icon and place). */
   const makePlan = (idea: BlockIdea) =>
     setForm((f) => ({
       ...f,
@@ -375,8 +375,8 @@ function EditorDialog({
     audience: f.audience.audience,
     shared_user_ids: f.audience.userIds,
     shared_group_ids: f.audience.groupIds,
-    // Only sent when they changed, so this works before the ideas column exists.
-    ideas: f.type === "free" && JSON.stringify(f.ideas) !== originalIdeas ? f.ideas : undefined,
+    // Free time's ideas, or an event's options to vote on. Only sent when they changed, so this works before the ideas column exists.
+    ideas: (f.type === "free" || f.type === "join") && JSON.stringify(f.ideas) !== originalIdeas ? f.ideas : undefined,
   });
 
   const save = async (invite: boolean) => {
@@ -737,6 +737,21 @@ function EditorDialog({
               {planName && placeQueryFor(planName) ? `Find places for ${planName.toLowerCase()} near home` : "Find a place near home"}
             </button>
             <p className="text-[16px] text-ink-faint">Tap an idea to give the event its icon and name.</p>
+            {/* Options for friends to vote on, as on Free time. */}
+            <div className="space-y-2 pt-2">
+              <div className="label !mb-0">Options to vote on</div>
+              <IdeasField
+                forEvent
+                ideas={form.ideas}
+                onChange={(next) => set("ideas", next)}
+                block={editing?.block ?? null}
+                occurrence={editing?.occurrence.index ?? 0}
+                dayKey={form.dayKey}
+                startMin={form.startMin}
+                endMin={form.endMin}
+                onMakePlan={makePlan}
+              />
+            </div>
           </>
         ) : (
           <IdeasField
