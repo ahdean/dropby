@@ -333,8 +333,9 @@ export function FriendEventBeam({
  * Friends' free time on the week calendar: the stretch of the friends' lane
  * they are free in, with their faces where most of them overlap. Tapping the
  * faces opens the details. On a computer, pointing anywhere along the stretch
- * shows two buttons under its right-hand end: chat (straight to the friend,
- * or with several, the list to choose from) and ideas of what to do together.
+ * shows two small buttons on the line at its right-hand end (just past the
+ * end, for a short stretch): chat (straight to the friend, or with several,
+ * the list to choose from) and ideas of what to do together.
  */
 export function FriendFreeTime({
   cluster,
@@ -409,8 +410,9 @@ export function FriendFreeTime({
           </span>
         )}
       </button>
+      {/* On the line itself, at its right-hand end; just past the end where the stretch is too short. */}
       {actions && (
-        <HoverActions place="right-0 top-full mt-[3px]">
+        <HoverActions place="left-full top-1/2 ml-1 -translate-y-1/2 @min-[96px]:left-auto @min-[96px]:right-[2px] @min-[96px]:ml-0" bridge={false} compact>
           <ActionButton icon="chat" label={names.length === 1 ? `Chat with ${names[0]} about this` : "Chat"} onClick={chat} />
           <ActionButton icon="bulb" label={`Ideas of what to do with ${names.length === 1 ? names[0].split(" ")[0] : "them"} then`} onClick={() => actions.ideas(cluster)} />
         </HoverActions>

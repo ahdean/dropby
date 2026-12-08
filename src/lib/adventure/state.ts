@@ -17,7 +17,7 @@ import { ARENAS, ARENA_LADDER, type ArenaKind } from "./arena";
 import { MAPS as TD_MAPS } from "./defense";
 import { ANT_LEVELS } from "./ants";
 import { FLOCK_LEVELS, levelName as flockLevelName } from "./flock";
-import { NBACK_MAX, NBACK_MIN, NBACK_PASS } from "./minigames";
+import { NBACK_MAX, NBACK_MIN, NBACK_PASS, NBACK_START } from "./minigames";
 import { DECKS, MASTERY, ROUND, deck as wisdomDeck, isDeckId, roundScore, whyLocked, type Deck, type DeckBests, type DeckId } from "./wisdom";
 import { game as trainingGame, gameResources, isGameId, type GameId } from "./games";
 import { PLOTS, RENAMED_BUILDINGS, building, coinBoost, isBuildingId, maxCount, scaledCost, trainingBoost, xpBoost, type BuildingId, type Cost, type Resource } from "./town";
@@ -190,7 +190,7 @@ export type Action =
 export class RuleError extends Error {}
 
 function newPlayer(): PlayerState {
-  return { hero: null, level: 1, xp: 0, skillPoints: 1, skills: {}, attributes: flatAttributes(3), training: {}, best: {}, jungle: false, arenas: 0, tdMaps: 0, antLevels: 0, flockLevels: 0, decks: {}, road: null, nback: 1, nbackOpen: 1, workouts: {} };
+  return { hero: null, level: 1, xp: 0, skillPoints: 1, skills: {}, attributes: flatAttributes(3), training: {}, best: {}, jungle: false, arenas: 0, tdMaps: 0, antLevels: 0, flockLevels: 0, decks: {}, road: null, nback: 2, nbackOpen: 2, workouts: {} };
 }
 
 /** The story at its start: whoever started the adventure (playerIds[0]) plays the first part. */
@@ -294,9 +294,9 @@ export function normalizeState(raw: unknown, playerIds: [string, string]): Adven
       flockLevels: Math.max(0, Math.min(FLOCK_LEVELS.length - 1, Math.floor(typeof p.flockLevels === "number" && Number.isFinite(p.flockLevels) ? p.flockLevels : 0))),
       decks: Object.fromEntries(Object.entries(p.decks ?? {}).filter(([id, n]) => isDeckId(id) && typeof n === "number" && n >= 0 && n <= ROUND)) as DeckBests,
       road: isRoadId(p.road) ? p.road : null,
-      // Heroes from before the levels keep the level they'd reached.
-      nbackOpen: Math.max(1, Math.min(NBACK_MAX, Math.floor(typeof p.nbackOpen === "number" && Number.isFinite(p.nbackOpen) ? p.nbackOpen : typeof p.nback === "number" && Number.isFinite(p.nback) ? p.nback : 1))),
-      nback: Math.max(1, Math.min(typeof p.nbackOpen === "number" && Number.isFinite(p.nbackOpen) ? Math.floor(p.nbackOpen) : NBACK_MAX, typeof p.nback === "number" && p.nback >= 1 && p.nback <= 9 ? Math.floor(p.nback) : 1)),
+      // Everyone starts with 1- and 2-back open; heroes from before the levels keep any higher level they'd reached.
+      nbackOpen: Math.max(NBACK_START, Math.min(NBACK_MAX, Math.floor(typeof p.nbackOpen === "number" && Number.isFinite(p.nbackOpen) ? p.nbackOpen : typeof p.nback === "number" && Number.isFinite(p.nback) ? p.nback : NBACK_START))),
+      nback: Math.max(1, Math.min(typeof p.nbackOpen === "number" && Number.isFinite(p.nbackOpen) ? Math.max(NBACK_START, Math.floor(p.nbackOpen)) : NBACK_MAX, typeof p.nback === "number" && p.nback >= 1 && p.nback <= 9 ? Math.floor(p.nback) : NBACK_START)),
       workouts: Object.fromEntries(Object.entries(p.workouts && typeof p.workouts === "object" ? p.workouts : {}).filter(([, t]) => typeof t === "number" && Number.isFinite(t))),
     };
   }

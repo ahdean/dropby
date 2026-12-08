@@ -625,11 +625,11 @@ describe("playing: the rules for every move", () => {
     s = play(s, A, { type: "training", game: "snake", score: 4 });
     expect(s.players[A].best.snake).toBe(20);
     s = play(s, A, { type: "training", game: "nback", score: 24, level: 3 });
-    // The level for next time can't be past the highest one open.
-    expect(s.players[A].nback).toBe(1);
+    // The level for next time can't be past the highest one open (2-back, to start).
+    expect(s.players[A].nback).toBe(2);
     expect(s.players[A].best.nback).toBe(24);
     expect(s.players[A].attributes.clever).toBe(8); // 7 + 144 training → one point
-    expect(play(s, A, { type: "training", game: "nback", score: 0, level: 40 }).players[A].nback).toBe(1);
+    expect(play(s, A, { type: "training", game: "nback", score: 0, level: 40 }).players[A].nback).toBe(2);
   });
 
   it("opens tower defense maps one by one, by winning on the highest", () => {
@@ -668,20 +668,25 @@ describe("playing: the rules for every move", () => {
 
   it("opens Dual N-Back levels one at a time, by passing the highest open one", () => {
     let s = ready();
-    expect(s.players[A]).toMatchObject({ nback: 1, nbackOpen: 1 });
-    expect(() => play(s, A, { type: "training", game: "nback", score: 10, level: 2, map: 2, right: 90 })).toThrow(/Pass 1-back to open 2-back/);
+    // Everyone starts at 2-back (1-back is open too).
+    expect(s.players[A]).toMatchObject({ nback: 2, nbackOpen: 2 });
+    expect(() => play(s, A, { type: "training", game: "nback", score: 10, level: 3, map: 3, right: 90 })).toThrow(/Pass 2-back to open 3-back/);
+    s = play(s, A, { type: "training", game: "nback", score: 6, level: 1, map: 1, right: 100 });
+    expect(s.players[A].nbackOpen).toBe(2);
     // Under the pass mark: nothing opens.
-    s = play(s, A, { type: "training", game: "nback", score: 6, level: 1, map: 1, right: 79 });
-    expect(s.players[A].nbackOpen).toBe(1);
-    const r = applyAction(s, A, B, { type: "training", game: "nback", score: 10, level: 2, map: 1, right: 80 });
-    expect(r.state.players[A]).toMatchObject({ nbackOpen: 2, nback: 2 });
-    expect(r.summary).toMatch(/Dual N-Back at 1-back \(score 10\)/);
-    expect(r.summary).toMatch(/Passed 1-back with 80%: 2-back is open!/);
+    s = play(s, A, { type: "training", game: "nback", score: 6, level: 2, map: 2, right: 79 });
+    expect(s.players[A].nbackOpen).toBe(2);
+    const r = applyAction(s, A, B, { type: "training", game: "nback", score: 20, level: 3, map: 2, right: 80 });
+    expect(r.state.players[A]).toMatchObject({ nbackOpen: 3, nback: 3 });
+    expect(r.summary).toMatch(/Dual N-Back at 2-back \(score 20\)/);
+    expect(r.summary).toMatch(/Passed 2-back with 80%: 3-back is open!/);
     s = r.state;
     // Passing an easier level again doesn't skip ahead.
-    s = play(s, A, { type: "training", game: "nback", score: 12, level: 2, map: 1, right: 100 });
-    expect(s.players[A].nbackOpen).toBe(2);
+    s = play(s, A, { type: "training", game: "nback", score: 12, level: 3, map: 2, right: 100 });
+    expect(s.players[A].nbackOpen).toBe(3);
     expect(() => play(s, A, { type: "training", game: "nback", score: 1, map: 10, right: 100 })).toThrow(/No such level/);
+    // A stored hero still at 1 is brought up to 2.
+    expect(normalizeState({ players: { [A]: { hero: "owl-sage", nback: 1, nbackOpen: 1 } } }, [A, B]).players[A]).toMatchObject({ nback: 1, nbackOpen: 2 });
   });
 
   it("opens Flock & Fangs levels by keeping the flock free, and free play opens nothing", () => {
@@ -822,7 +827,7 @@ describe("playing: the rules for every move", () => {
     expect(s.players[B].hero).toBeNull();
     expect(s.town).toHaveLength(PLOTS);
     expect(s.story).toMatchObject({ first: A, at: { [A]: "camp", [B]: "dawn" } });
-    expect(s.players[A]).toMatchObject({ road: null, nback: 1, nbackOpen: 1, workouts: {} });
+    expect(s.players[A]).toMatchObject({ road: null, nback: 2, nbackOpen: 2, workouts: {} });
     // Heroes from before the N-Back levels keep the level they'd reached.
     const before = normalizeState({ players: { [A]: { hero: "owl-sage", nback: 4 } } }, [A, B]);
     expect(before.players[A]).toMatchObject({ nback: 4, nbackOpen: 4 });

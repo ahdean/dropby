@@ -9,6 +9,7 @@
  * SVG image once and shown by DesignMark.tsx with .only-<design>.
  */
 import { BRICK_TILE, BULLDOG_FACE, BULLDOG_PALETTE, DEN_PALETTE } from "@/components/bulldog/sprites";
+import { mainIconPixels } from "@/components/mara/icon";
 import { GRASS_TILE, MARA_FACE, MARA_MINI, MARA_SIT, PALETTE, mirror, replaceRows, sprite, type Sprite } from "@/components/mara/sprites";
 
 type Grid = string[][];
@@ -50,6 +51,20 @@ const SHADES_FACE = sprite(replaceRows(MARA_FACE.rows, 11, mirror([".kdkkkkkkkkk
 // The logos
 // ---------------------------------------------------------------------------
 
+/** The mara swimming, up to its nose in the sea (the Light design's help-button picture). */
+function swimmingMara(): Grid {
+  const g = canvas(32, 32, "#8fd3ff");
+  disc(g, 27, 5, 4, "#fff1a0");
+  fullFace(g);
+  fill(g, 0, 22, 32, 10, "#2f8fd0");
+  for (let x = 0; x < 32; x += 6) {
+    fill(g, x, 22, 3, 1, "#ffffff");
+    fill(g, x + 3, 21, 2, 1, "#ffffff");
+  }
+  for (const [x, y] of [[4, 26], [18, 25], [11, 29], [24, 28]]) fill(g, x, y, 4, 1, "#5ab4ea");
+  return g;
+}
+
 const LOGOS: Record<string, () => Grid> = {
   /** Retro night: the face in glowing blue lines on the starfield. */
   retro: () => {
@@ -58,19 +73,8 @@ const LOGOS: Record<string, () => Grid> = {
     stamp(g, MARA_FACE, FACE_X, FACE_Y, { k: "#7fd0ff", d: "#2a78c2", e: "#7fd0ff", n: "#7fd0ff", h: "#ffffff" });
     return g;
   },
-  /** Light: the mara swimming, up to its nose in the sea. */
-  light: () => {
-    const g = canvas(32, 32, "#8fd3ff");
-    disc(g, 27, 5, 4, "#fff1a0");
-    fullFace(g);
-    fill(g, 0, 22, 32, 10, "#2f8fd0");
-    for (let x = 0; x < 32; x += 6) {
-      fill(g, x, 22, 3, 1, "#ffffff");
-      fill(g, x + 3, 21, 2, 1, "#ffffff");
-    }
-    for (const [x, y] of [[4, 26], [18, 25], [11, 29], [24, 28]]) fill(g, x, y, 4, 1, "#5ab4ea");
-    return g;
-  },
+  /** Light: the line-drawn mara, as on the browser tab. */
+  light: () => mainIconPixels(32),
   /** Mara: the classic, the face on a grass tile. */
   mara: () => {
     const g = canvas(32, 32, "#79b04a");
@@ -251,30 +255,9 @@ const HELP: Record<string, { grid: () => Grid }> = {
         { k: K, s: "#a3a7b1", b: "#07110b", g: "#40e081" },
       ),
   },
-  /** Light: a speech bubble with a question mark. */
+  /** Light: the mara swimming, up to its nose in the sea, with the sun out. */
   light: {
-    grid: () =>
-      picture(
-        [
-          "...kkkkkkkkkk...",
-          "..kwwwwwwwwwwk..",
-          ".kwwwwkkkwwwwwk.",
-          ".kwwwkwwwkwwwwk.",
-          ".kwwwwwwwkwwwwk.",
-          ".kwwwwwwkwwwwwk.",
-          ".kwwwwwkwwwwwwk.",
-          ".kwwwwwkwwwwwwk.",
-          ".kwwwwwwwwwwwwk.",
-          ".kwwwwwkwwwwwwk.",
-          "..kwwwwwwwwwwk..",
-          "...kkwkkkkkkk...",
-          "....kwk.........",
-          "....kk..........",
-          "................",
-          "................",
-        ],
-        { k: K, w: "#ffffff" },
-      ),
+    grid: swimmingMara,
   },
   /** Mara: the mara in profile. */
   mara: { grid: () => picture(MARA_MINI.rows, PALETTE) },

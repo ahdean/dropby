@@ -12,6 +12,7 @@ import {
   PLACE_KINDS,
   allKinds,
   buildSuggestions,
+  suggestionsFor,
   cleanIdeas,
   fitScore,
   hostRange,
@@ -207,6 +208,17 @@ describe("suggestions", () => {
     expect(rest.every((c) => c.window === null)).toBe(true);
     // Out of season in November: no picnic.
     expect(rest.map((c) => c.option.title)).toEqual(["Stargazing"]);
+  });
+
+  it("give every idea that suits one stretch of a friend's free time, best fits first", () => {
+    const mine = { ...dinner, key: "activity:1", source: "activity" as const, title: "Taco Tuesday" };
+    const cards = suggestionsFor(tuesdayEvening, [brunch, dinner, mine], "2026-11-28");
+    // Evening: no brunch; your own activity before the list's dinner; all for that time.
+    expect(cards.map((c) => c.option.title)).toEqual(["Taco Tuesday", "Dinner"]);
+    expect(cards.every((c) => c.window === tuesdayEvening)).toBe(true);
+    // Nothing suits a stretch this short: every idea in season, so there's always something.
+    const tiny = { ...tuesdayEvening, endMin: tuesdayEvening.startMin + 15 };
+    expect(suggestionsFor(tiny, [brunch, dinner], "2026-11-28").length).toBe(2);
   });
 
   it("put your own activities before the library's when nothing is timed", () => {

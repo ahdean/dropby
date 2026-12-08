@@ -19,6 +19,8 @@ import { PlaceFinder } from "@/components/places/PlaceFinder";
 import { locationForPlace } from "@/lib/places-search";
 import { ActivitiesDialog } from "@/components/activities/ActivitiesManager";
 import { IdeasField } from "@/components/activities/BlockIdeas";
+import { MovieFinder } from "@/components/activities/MovieFinder";
+import { isMovieIdea, movieDetails, movieListFor } from "@/lib/movies";
 import { IdeaPicker, OptionChip } from "@/components/activities/IdeaPicker";
 import {
   IDEA_LIBRARY,
@@ -202,6 +204,8 @@ function EditorDialog({
   const [activitiesOpen, setActivitiesOpen] = useState(false);
   const [planPickerOpen, setPlanPickerOpen] = useState(false);
   const [finderOpen, setFinderOpen] = useState(false);
+  /** The movie finder (for a movie plan: see a movie, movie night, a watch party). */
+  const [moviesOpen, setMoviesOpen] = useState(false);
   const [iconsOpen, setIconsOpen] = useState(false);
   const { toast, toastError, choose } = useFeedback();
   const ids = useId();
@@ -732,6 +736,12 @@ function EditorDialog({
               </li>
             </ul>
             {/* Real places for the idea (or anything), near Home, from Google Maps. */}
+            {isMovieIdea(planName ?? form.title) && (
+              <button type="button" className="btn btn-sm tile tile-dark mr-2" onClick={() => setMoviesOpen(true)}>
+                <span aria-hidden="true">🎬</span>
+                Find a movie
+              </button>
+            )}
             <button type="button" className="btn btn-sm tile tile-dark" onClick={() => setFinderOpen(true)}>
               <PixelIcon name="globe" size={12} />
               {planName && placeQueryFor(planName) ? `Find places for ${planName.toLowerCase()} near home` : "Find a place near home"}
@@ -781,6 +791,21 @@ function EditorDialog({
         </Dialog>
       )}
       <ActivitiesDialog open={activitiesOpen} onClose={() => setActivitiesOpen(false)} />
+      {moviesOpen && (
+        <MovieFinder
+          start={movieListFor(planName ?? form.title)}
+          pickLabel="Use this movie"
+          onClose={() => setMoviesOpen(false)}
+          onPick={(movie, inTheaters) => {
+            setMoviesOpen(false);
+            setForm((f) => ({
+              ...f,
+              title: `${(planName ?? (f.title.trim() || "Movie")).replace(/:.*$/, "")}: ${movie.title}`.slice(0, 80),
+              description: [f.description.trim(), movieDetails(movie, inTheaters)].filter(Boolean).join("\n\n").slice(0, 2000),
+            }));
+          }}
+        />
+      )}
       {finderOpen && (
         <PlaceFinder
           activity={planName}

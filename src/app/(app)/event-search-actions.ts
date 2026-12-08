@@ -15,6 +15,7 @@ import {
   type FoundEvent,
 } from "@/lib/events-search";
 import type { LatLng } from "@/lib/places-search";
+import { parseMovies, tmdbRequest } from "@/lib/movies";
 import { createSupabaseServer } from "@/lib/supabase/server";
 import { addDays, todayKey } from "@/lib/time";
 
@@ -174,6 +175,25 @@ export async function checkEventServices(): Promise<ServiceStatus[]> {
       const base = (env("FUNCHEAP_BASE") ?? "https://sf.funcheap.com").replace(/\/$/, "");
       return parseFuncheapDay(await getCached(`${base}/${dayPath(today)}/`, "text/html")).length;
     }),
+    // Movies (TMDB): how many are in theaters now.
+    (async (): Promise<ServiceStatus> => {
+      const key = env("TMDB_API_KEY");
+      if (!key) return { name: "Movies (TMDB)", state: "off", detail: "No TMDB_API_KEY in Vercel yet." };
+      try {
+        const base = env("TMDB_API_BASE") ?? "https://api.themoviedb.org/3";
+        const { url, headers } = tmdbRequest(base, key, "/movie/now_playing", { language: "en-US", page: "1", region: (env("TMDB_REGION") ?? "US").toUpperCase().slice(0, 2) });
+        const response = await fetch(url, { headers, signal: AbortSignal.timeout(8000), cache: "no-store" });
+        const body: unknown = await response.json().catch(() => null);
+        if (!response.ok) {
+          const said = (body as { status_message?: string } | null)?.status_message;
+          throw new Error(said ? `TMDB said "${said}" (${response.status})` : `TMDB answered ${response.status}`);
+        }
+        const count = parseMovies(body).length;
+        return { name: "Movies (TMDB)", state: "ok", detail: `Working: ${count} movie${count === 1 ? "" : "s"} in theaters now.` };
+      } catch (error) {
+        return { name: "Movies (TMDB)", state: "error", detail: `Not working: ${describe(error)}.` };
+      }
+    })(),
   ]);
 }
 

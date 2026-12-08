@@ -6,6 +6,7 @@ import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { PlacesManager } from "@/components/places/PlacesManager";
 import { ActivitiesManager } from "@/components/activities/ActivitiesManager";
 import { ServicesCheck } from "./ServicesCheck";
+import { Inbox } from "@/components/messages/MessagesScreen";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { errorMessage, useFeedback } from "@/components/ui/Feedback";
@@ -101,6 +102,10 @@ export function ProfileScreen() {
         Calendar
       </Link>
       <h1 className="text-[15px] text-ink">Your profile</h1>
+
+      <Card title="Messages">
+        <Inbox max={5} />
+      </Card>
 
       <Card title="Picture">
         <div className="flex items-center gap-4">

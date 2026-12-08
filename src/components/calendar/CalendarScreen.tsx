@@ -396,7 +396,7 @@ export function CalendarScreen() {
   };
 
   /** From the ideas: host one, with the friends who are free then (or everyone, for an idea on its own). */
-  const hostIdea = (option: IdeaOption, window: FreeWindow | null) => {
+  const hostIdea = (option: IdeaOption, window: FreeWindow | null, extra?: { description?: string }) => {
     setIdeas(null);
     setEditor({
       mode: "create",
@@ -406,6 +406,7 @@ export function CalendarScreen() {
         emoji: option.emoji,
         title: option.title,
         location: option.place ? placeForEvent(option.place) : undefined,
+        description: extra?.description,
         audience: window ? { audience: "custom", userIds: window.userIds, groupIds: [] } : undefined,
       },
     });

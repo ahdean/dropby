@@ -90,9 +90,9 @@ export function snakeDelay(score: number): number {
  * grid (never the middle) while a letter is said out loud. Press "Position"
  * when the square is where it was n turns ago, and "Sound" when the letter is
  * the one said n turns ago: sometimes both, often neither. A round is 20 + n
- * turns, with six matches of each kind. The levels (1-back to 9-back) open
- * one at a time: score the pass mark (80%) at your highest level to open the
- * next. Under 50%, the next round suggested is one closer.
+ * turns, with six matches of each kind. Everyone starts at 2-back (1-back is
+ * open too); the levels above open one at a time: score the pass mark (80%)
+ * at your highest level to open the next. Under 50%, the next round suggested is one closer.
  */
 export const NBACK_LETTERS = ["C", "H", "K", "L", "Q", "R", "S", "T"] as const;
 /** The squares a light can be in: the grid's eight around the middle. */
@@ -103,6 +103,8 @@ export const NBACK_MIN = 1;
 export const NBACK_MAX = 9;
 /** The percent that passes a level (and, at your highest level, opens the next). */
 export const NBACK_PASS = 80;
+/** Where everyone starts: 2-back (and 1-back) open from the beginning. */
+export const NBACK_START = 2;
 
 /**
  * How each letter is said: spelled out, so voices say "see" rather than

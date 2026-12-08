@@ -12,6 +12,9 @@ import { StoryPanel } from "./StoryPanel";
 import { Training } from "./Training";
 import { Village } from "./Village";
 import { NatureCard } from "./nature/NatureCard";
+import { Inbox } from "@/components/messages/MessagesScreen";
+import { useMessaging } from "@/components/messages/Messaging";
+import { useConversations } from "@/lib/data/messages";
 import { Button } from "@/components/ui/Button";
 import { useFeedback } from "@/components/ui/Feedback";
 import { PixelIcon } from "@/components/ui/PixelIcon";
@@ -166,6 +169,8 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
           )}
           <div className="text-ink-dim">🪙 {state.coins} coins</div>
         </div>
+        {/* a private chat with your adventure friend, a tap away */}
+        <PartnerChat partnerId={partnerId} name={partnerName} />
       </section>
 
       <nav className="flex flex-wrap gap-1" role="tablist" aria-label="Adventure">
@@ -271,7 +276,32 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
           )}
         </section>
       )}
+
+      {/* private messages (they used to be in the top bar) */}
+      <section className="panel p-4" aria-label="Messages">
+        <div className="label">Messages</div>
+        <Inbox max={5} />
+      </section>
     </Frame>
+  );
+}
+
+/** "Chat with Mika": your private conversation with your adventure friend, and how many are unread. */
+function PartnerChat({ partnerId, name }: { partnerId: string; name: string }) {
+  const messaging = useMessaging();
+  const { conversations } = useConversations();
+  const unread = conversations.find((c) => c.otherId === partnerId)?.unread ?? 0;
+  return (
+    <span className="relative inline-flex w-full sm:w-auto">
+      <Button size="sm" variant="free" icon="chat" className="w-full sm:w-auto" onClick={() => messaging.openThread(partnerId)}>
+        Chat with {name}
+      </Button>
+      {unread > 0 && (
+        <span className="badge pointer-events-none absolute -right-2 -top-2" aria-label={`${unread} unread`}>
+          {unread > 9 ? "9+" : unread}
+        </span>
+      )}
+    </span>
   );
 }
 

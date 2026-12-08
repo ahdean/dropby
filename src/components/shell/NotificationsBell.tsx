@@ -1,8 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { Button, IconButton } from "@/components/ui/Button";
+import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { PixelIcon, type IconName } from "@/components/ui/PixelIcon";
 import { useNotificationActions, useNotifications } from "@/lib/data/notifications";
@@ -98,37 +97,27 @@ function render(n: NotificationRow, zone: string): Rendered {
   }
 }
 
-export function NotificationsBell() {
+/**
+ * The notifications, newest first: tap one to go to it (and mark it read).
+ * Opened from the menu under your name in the top bar.
+ */
+export function NotificationsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
   const { notifications, unreadCount } = useNotifications();
   const actions = useNotificationActions();
   const zone = useZone();
 
   const openNotification = (n: NotificationRow, href: string) => {
     void actions.markRead(n.id);
-    setOpen(false);
+    onClose();
     router.push(href);
   };
 
   return (
     <>
-      <span className="relative inline-flex">
-        <IconButton
-          icon="bell"
-          label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
-          onClick={() => setOpen(true)}
-        />
-        {unreadCount > 0 && (
-          <span className="badge pointer-events-none absolute -right-2 -top-2" aria-hidden="true">
-            {unreadCount > 9 ? "9+" : unreadCount}
-          </span>
-        )}
-      </span>
-
       <Dialog
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={onClose}
         title="Notifications"
         footer={
           notifications.length > 0 ? (

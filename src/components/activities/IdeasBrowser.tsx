@@ -29,6 +29,8 @@ import {
 } from "@/lib/activities";
 import { buildDayModels, type CalendarItem } from "@/lib/calendar/model";
 import { PlaceFinder } from "@/components/places/PlaceFinder";
+import { MovieFinder } from "./MovieFinder";
+import { isMovieIdea, movieDetails, movieListFor } from "@/lib/movies";
 import { SAN_FRANCISCO, distanceKm, formatDistance, locationForPlace } from "@/lib/places-search";
 import { SOURCE_NAMES, eventIcon, type FoundEvent } from "@/lib/events-search";
 import { useHome } from "@/lib/data/home";
@@ -55,6 +57,9 @@ type Card =
 function eventWhen(event: FoundEvent, zone: string): string {
   return `${formatDayKey(utcToZoned(event.startIso, zone).dayKey)} · ${formatClock(event.startIso, zone)}`;
 }
+
+/** How many upcoming events open the All list, before the ideas. */
+const LEAD_EVENTS = 3;
 
 /** Plain ideas with an event slipped in after every few, so events show up without crowding them out. */
 function interleave(ideas: Card[], events: Card[], every = 3): Card[] {
@@ -121,8 +126,8 @@ export function IdeasBrowser({
   zone: string;
   today: DayKey;
   nowMin: number;
-  /** Open the editor for a new event with this plan. */
-  onHost: (option: IdeaOption, window: FreeWindow | null) => void;
+  /** Open the editor for a new event with this plan (and, for a movie, its details). */
+  onHost: (option: IdeaOption, window: FreeWindow | null, extra?: { description?: string }) => void;
   /** Open the editor for new Free time with this idea on it. */
   onNewFree: (option: IdeaOption, window: FreeWindow | null) => void;
   /** Open the editor for a new event going to an upcoming event (with the friends free then). */
@@ -164,11 +169,14 @@ function Browser({
   const blockActions = useBlockActions();
   const { toast, toastError } = useFeedback();
   const [filter, setFilter] = useState<Filter>("all");
-  const [index, setIndex] = useState(0);
+  /** The card being looked at, by its key (so it stays put when the events arrive and the list grows). */
+  const [currentKey, setCurrentKey] = useState<string | null>(null);
   /** The card whose "Add to Free time" list is open. */
   const [choosingFree, setChoosingFree] = useState<string | null>(null);
   /** The card whose places near Home are being looked at. */
   const [finding, setFinding] = useState<Suggestion | null>(null);
+  /** Choosing a movie: for a movie idea's card, or from the Movies button. */
+  const [movieFor, setMovieFor] = useState<{ option: IdeaOption; window: FreeWindow | null } | null>(null);
   const swipeFrom = useRef<number | null>(null);
 
   const days = useMemo(() => buildDayModels(blocks, userId, zone, today, DAYS_AHEAD), [blocks, userId, zone, today]);
@@ -211,16 +219,22 @@ function Browser({
       const window = windows.find((w) => during(w, dayKey, minutes)) ?? null;
       return [{ kind: "event", key: event.id, event, window }];
     });
+    // All opens on real things happening (a few upcoming events), then the ideas.
     if (focus) {
-      const all = interleave(ideaCards, eventCards);
+      const all = [...eventCards.slice(0, LEAD_EVENTS), ...interleave(ideaCards, eventCards.slice(LEAD_EVENTS))];
       return { all, friends: all, events: eventCards, ideas: ideaCards };
     }
     const withFriends = (c: Card) => (c.kind === "idea" ? c.suggestion.window !== null : c.window !== null);
+    const eventsWithFriends = eventCards.filter(withFriends);
+    const otherEvents = eventCards.filter((c) => !withFriends(c));
+    const lead = [...eventsWithFriends, ...otherEvents].slice(0, LEAD_EVENTS);
+    const notLead = (c: Card) => !lead.includes(c);
     return {
       all: [
+        ...lead,
         ...ideaCards.filter(withFriends),
-        ...eventCards.filter(withFriends),
-        ...interleave(ideaCards.filter((c) => !withFriends(c)), eventCards.filter((c) => !withFriends(c)).slice(0, 10)),
+        ...eventsWithFriends.filter(notLead),
+        ...interleave(ideaCards.filter((c) => !withFriends(c)), otherEvents.filter(notLead).slice(0, 10)),
       ],
       friends: [...ideaCards.filter(withFriends), ...eventCards.filter(withFriends)],
       events: eventCards,
@@ -237,18 +251,18 @@ function Browser({
         : filter === "events"
           ? cards.events
           : cards.ideas.filter((c) => c.kind === "idea" && category(c.suggestion) === filter);
-  const at = Math.min(index, Math.max(0, shown.length - 1));
+  const at = Math.max(0, shown.findIndex((c) => c.key === currentKey));
   const current = shown[at] ?? null;
   const card = current?.kind === "idea" ? current.suggestion : null;
   const ev = current?.kind === "event" ? current : null;
   const go = (step: number) => {
     if (shown.length === 0) return;
     setChoosingFree(null);
-    setIndex((at + step + shown.length) % shown.length);
+    setCurrentKey(shown[(at + step + shown.length) % shown.length].key);
   };
   const changeFilter = (next: Filter) => {
     setFilter(next);
-    setIndex(0);
+    setCurrentKey(null);
     setChoosingFree(null);
   };
 
@@ -365,6 +379,19 @@ function Browser({
               </button>
             </li>
           ))}
+          {/* movies in theaters, popular ones, or any by name (TMDB), to see together */}
+          <li>
+            <button
+              type="button"
+              className="btn btn-sm tile tile-dark"
+              onClick={() => {
+                const cinema = IDEA_LIBRARY.find((item) => item.id === "cinema");
+                if (cinema) setMovieFor({ option: optionFromLibrary(cinema), window: focus ?? null });
+              }}
+            >
+              🎬 Movies
+            </button>
+          </li>
         </ul>
 
         {current === null ? (
@@ -476,6 +503,11 @@ function Browser({
                     {card.window ? "Be free then too" : "Add to free time"}
                   </Button>
                 )}
+                {isMovieIdea(card.option.title) && (
+                  <Button size="sm" variant="dark" onClick={() => setMovieFor({ option: card.option, window: card.window })}>
+                    🎬 Movies
+                  </Button>
+                )}
                 {!card.option.place && placeQueryFor(card.option.title) && (
                   <Button size="sm" variant="dark" icon="globe" onClick={() => setFinding(card)}>
                     Places
@@ -537,6 +569,19 @@ function Browser({
           </div>
         )}
       </div>
+      {/* a movie for the idea: picking one hosts it (with the movie's details, and showtimes for one in theaters) */}
+      {movieFor && (
+        <MovieFinder
+          start={movieListFor(movieFor.option.title)}
+          pickLabel={movieFor.window ? (movieFor.window.userIds.length === 1 ? `Invite ${firstNames(movieFor.window.userIds, profiles)}` : "Invite them") : "Host it"}
+          onClose={() => setMovieFor(null)}
+          onPick={(movie, inTheaters) => {
+            const chosen = movieFor;
+            setMovieFor(null);
+            onHost({ ...chosen.option, title: `${chosen.option.title}: ${movie.title}`.slice(0, 80) }, chosen.window, { description: movieDetails(movie, inTheaters) });
+          }}
+        />
+      )}
       {/* places near Home for the idea: picking one hosts it there */}
       {finding && (
         <PlaceFinder
