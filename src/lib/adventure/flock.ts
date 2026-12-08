@@ -1,23 +1,35 @@
 /**
- * Flock & Fangs: a game of sheep and wolves. The sheep build farms to wall
- * themselves in; the wolves hunt them. A sheep is one tile and slips
- * through a one-tile gap; a wolf is two tiles by two and only fits through
- * gaps two wide, so a wall with a one-tile door keeps wolves out while sheep
- * come and go. Wolves break farms by biting them, and catch a sheep they
- * run over or snap at one right beside them. A caught sheep is dragged to
- * the catching wolf's den, a fenced pen; any free sheep that walks onto it
- * there sets it free. The sheep win if any of them is still free when the
- * time is up; the wolves win by penning them all.
+ * Flock & Fangs: a game of sheep and hunters. The sheep build farms to wall
+ * themselves in; the hunters hunt them. A sheep is one tile and slips
+ * through a one-tile gap; a hunter is two tiles by two and only fits through
+ * gaps two wide, so a wall with a one-tile door keeps them out while sheep
+ * come and go.
+ *
+ * Three kinds of hunter:
+ * - wolves: quick, sprint now and then, bite through farms;
+ * - bears: slow, but smash farms (double damage, twice as often), and go
+ *   after a sheep that has sat in one spot too long;
+ * - sharks: only in the sea, quick there, and leap a
+ *   square out to catch a sheep near the shore. They don't bite farms.
+ * A hunter catches a sheep it runs over or one right beside it (two squares
+ * off, for a shark's leap), and drags it to its den, a fenced pen; any free
+ * sheep that walks onto it there sets it free. The sheep win if any of them
+ * is still free when the time is up; the hunters win by penning them all.
  *
  * Farms: medium (free), small (cheap, and earns its owner gold), hard (two
- * bites), thorn (stings the wolf that breaks it, which stops for a moment),
- * stone (four bites) and large (a 2 × 2 barn, three bites). Sheep earn gold
- * slowly all the time, and can clear their own farms (half the cost back).
+ * bites), thorn (stings the hunter that breaks it), stone (four bites) and
+ * large (a 2 × 2 barn, three bites). Upgrades, built onto one of your own
+ * farms, cost a lot more: Fortify (three more bites), Electric fence (every
+ * bite stuns the biter) and Gold mine (it earns a gold a second). Sheep earn
+ * gold slowly all the time, and can clear their own farms (half back).
  *
- * Five terrains (meadow, pine wood, rivers, snow, lava), each its own size:
- * the five levels, played as a sheep with more wolves and fewer sheep each
- * time, or any of them in free play. Everyone but the player is played by
- * the computer. The rules are here (no drawing); the screen is
+ * Eight terrains, each its own size, from the meadow to the Great Plains;
+ * Two Rivers, Shark Bay and the Archipelago have water for sharks. The
+ * levels are played as a sheep, with more (and worse) hunters as they go;
+ * free play sets it all up, either side. Everyone without a person playing
+ * them is played by the computer. With friends online, each person "pilots"
+ * one animal: the host's game runs the rules and sends snapshots
+ * (snapshotOf / applySnapshot) to the others. The screen is
  * components/adventure/FlockGame.tsx.
  */
 
@@ -37,7 +49,7 @@ export interface FarmKind {
   blurb: string;
   /** Gold a second it earns whoever built it. */
   earns?: number;
-  /** Seconds a wolf stops for when it breaks this. */
+  /** Seconds a hunter stops for when it breaks this. */
   stun?: number;
 }
 
@@ -45,16 +57,43 @@ export const FARMS: Record<FarmId, FarmKind> = {
   medium: { name: "Medium farm", emoji: "🌾", cost: 0, hp: 1, size: 1, blurb: "A hay field that blocks the way. One bite breaks it." },
   small: { name: "Small farm", emoji: "🌱", cost: 3, hp: 1, size: 1, blurb: "A clover patch that earns you gold while it stands.", earns: 0.34 },
   hard: { name: "Hard farm", emoji: "🧱", cost: 6, hp: 2, size: 1, blurb: "A thick hedge: takes two bites." },
-  thorn: { name: "Thorn farm", emoji: "🌵", cost: 8, hp: 1, size: 1, blurb: "Brambles: the wolf that breaks it stops, stung, for two seconds.", stun: 2 },
+  thorn: { name: "Thorn farm", emoji: "🌵", cost: 8, hp: 1, size: 1, blurb: "Brambles: the hunter that breaks it stops, stung, for two seconds.", stun: 2 },
   stone: { name: "Stone farm", emoji: "🪨", cost: 16, hp: 4, size: 1, blurb: "A stone fold: takes four bites." },
   large: { name: "Large farm", emoji: "🏚️", cost: 12, hp: 3, size: 2, blurb: "A barn two tiles by two: blocks a lot at once, takes three bites." },
 };
 export const FARM_IDS = Object.keys(FARMS) as FarmId[];
 
+/** Upgrades: built onto one of your own farms (face it and press the build key). Dear. */
+export type UpgradeId = "fortify" | "shock" | "gold";
+
+export interface UpgradeKind {
+  name: string;
+  emoji: string;
+  cost: number;
+  blurb: string;
+}
+
+export const FORTIFY_HP = 3;
+export const SHOCK_STUN = 2.5;
+export const GOLD_MINE = 1;
+
+export const UPGRADES: Record<UpgradeId, UpgradeKind> = {
+  fortify: { name: "Fortify", emoji: "🏰", cost: 30, blurb: `Stone walls round one of your farms: ${FORTIFY_HP} more bites to break it.` },
+  shock: { name: "Electric fence", emoji: "⚡", cost: 35, blurb: `Every bite at this farm stuns the biter for ${SHOCK_STUN} seconds. Bears hate it.` },
+  gold: { name: "Gold mine", emoji: "💰", cost: 45, blurb: `This farm earns you ${GOLD_MINE} gold a second while it stands.` },
+};
+export const UPGRADE_IDS = Object.keys(UPGRADES) as UpgradeId[];
+
+/** What the build key builds: a farm, or an upgrade to one. */
+export type BuildId = FarmId | UpgradeId;
+export const BUILD_IDS: BuildId[] = [...FARM_IDS, ...UPGRADE_IDS];
+export const isUpgrade = (id: BuildId): id is UpgradeId => id in UPGRADES;
+export const buildCost = (id: BuildId) => (isUpgrade(id) ? UPGRADES[id].cost : FARMS[id].cost);
+
 /** Seconds a step takes. Sheep are a little quicker, until a wolf sprints. */
 export const SHEEP_STEP = 0.15;
 export const WOLF_STEP = 0.17;
-/** A sprinting wolf's step, against a walking one's. */
+/** A sprinting hunter's step, against a walking one's. */
 export const SPRINT_PACE = 0.55;
 /** Steps through deep snow or ash take this much longer. */
 export const SLOW_PACE = 1.7;
@@ -66,16 +105,70 @@ export const SPRINT_WAIT = 10;
 export const START_GOLD = 10;
 /** Every sheep's own gold a second. */
 export const BASE_GOLD = 0.5;
-/** Seconds before the wolves wake. */
+/** Seconds before the hunters wake. */
 export const RELEASE = 12;
 /** Seconds a sheep just set free can't be caught. */
 export const FREED_SAFE = 2;
 /** The longest gap between two taps that clear a farm. */
 export const TAP_GAP = 0.45;
+/** The most hunters a round can have (one den each). */
+export const MAX_HUNTERS = 8;
+
+// --- Hunters ------------------------------------------------------------------------------------
+
+export type HunterKind = "wolf" | "bear" | "shark";
+
+export interface HunterKindDef {
+  name: string;
+  emoji: string;
+  /** Seconds a step takes. */
+  step: number;
+  /** Seconds between bites. */
+  bite: number;
+  /** Bites taken off a farm with each bite (0: it doesn't bite farms). */
+  damage: number;
+  /** How far it catches: 1, right beside it; 2, a leap. */
+  reach: number;
+  /** Only in the water. */
+  swims: boolean;
+  sprints: boolean;
+  blurb: string;
+  /** How much harder a round is with one of these (a wolf is 1), for scores. */
+  strength: number;
+}
+
+export const HUNTERS: Record<HunterKind, HunterKindDef> = {
+  wolf: { name: "Wolf", emoji: "🐺", step: WOLF_STEP, bite: WOLF_BITE, damage: 1, reach: 1, swims: false, sprints: true, strength: 1, blurb: "Quick, sprints now and then, and bites through farms." },
+  bear: {
+    name: "Bear",
+    emoji: "🐻",
+    step: 0.25,
+    bite: 0.5,
+    damage: 2,
+    reach: 1,
+    swims: false,
+    sprints: false,
+    strength: 1.4,
+    blurb: "Slow, but smashes farms in no time (twice the damage, twice as often), and goes for a sheep that hides in one spot too long.",
+  },
+  shark: {
+    name: "Shark",
+    emoji: "🦈",
+    step: 0.15,
+    bite: 1,
+    damage: 0,
+    reach: 2,
+    swims: true,
+    sprints: true,
+    strength: 0.8,
+    blurb: "Only in the water, but quick there, and it leaps a square out to catch a sheep near the shore.",
+  },
+};
+export const HUNTER_KINDS = Object.keys(HUNTERS) as HunterKind[];
 
 // --- Terrains and levels ------------------------------------------------------------------------
 
-export type Terrain = "meadow" | "forest" | "river" | "snow" | "volcano";
+export type Terrain = "meadow" | "forest" | "river" | "snow" | "volcano" | "coast" | "plains" | "islands";
 
 export interface TerrainKind {
   name: string;
@@ -83,6 +176,8 @@ export interface TerrainKind {
   w: number;
   h: number;
   blurb: string;
+  /** Has water a shark can swim in. */
+  sea?: boolean;
 }
 
 export const TERRAINS: Record<Terrain, TerrainKind> = {
@@ -91,14 +186,22 @@ export const TERRAINS: Record<Terrain, TerrainKind> = {
   river: { name: "Two Rivers", emoji: "🏞️", w: 52, h: 36, blurb: "Wolves can't swim: plank bridges one tile wide are for sheep only; fords two wide let wolves across." },
   snow: { name: "Snowbound Hills", emoji: "❄️", w: 54, h: 38, blurb: "Frozen ponds, ice boulders, and deep snow that slows everyone down." },
   volcano: { name: "Ember Badlands", emoji: "🌋", w: 60, h: 40, blurb: "Rivers of lava, black rock, and ash that slows everyone down." },
+  coast: { name: "Shark Bay", emoji: "🦈", w: 64, h: 44, sea: true, blurb: "A coast with a deep bay and an inlet: sharks patrol the water and leap out at sheep near the shore." },
+  plains: { name: "Great Plains", emoji: "🌾", w: 80, h: 56, blurb: "The biggest map: rolling grass, groves and ponds, and a long way to run." },
+  islands: { name: "Archipelago", emoji: "🏝️", w: 72, h: 50, sea: true, blurb: "Islands in a shark sea, joined by plank walks (sharks swim under them): most only wide enough for sheep." },
 };
 export const TERRAIN_IDS = Object.keys(TERRAINS) as Terrain[];
 
-/** The levels: played as a sheep, each with more wolves and fewer sheep than the last. */
+/** The levels: played as a sheep, each harder than the last (more hunters, worse ones, or fewer sheep). */
 export interface FlockLevel {
   terrain: Terrain;
+  /** A name of its own (otherwise the terrain's). */
+  name?: string;
+  emoji?: string;
   sheep: number;
   wolves: number;
+  bears?: number;
+  sharks?: number;
   minutes: number;
 }
 
@@ -108,18 +211,23 @@ export const FLOCK_LEVELS: readonly FlockLevel[] = [
   { terrain: "river", sheep: 9, wolves: 4, minutes: 3 },
   { terrain: "snow", sheep: 8, wolves: 4, minutes: 3 },
   { terrain: "volcano", sheep: 7, wolves: 5, minutes: 3 },
+  { terrain: "forest", name: "Bear Woods", emoji: "🐻", sheep: 9, wolves: 3, bears: 1, minutes: 3 },
+  { terrain: "coast", sheep: 8, wolves: 3, sharks: 3, minutes: 3 },
+  { terrain: "plains", sheep: 9, wolves: 4, bears: 1, minutes: 3 },
+  { terrain: "islands", sheep: 8, wolves: 4, bears: 1, sharks: 2, minutes: 3 },
 ];
 
-export const levelName = (i: number) => TERRAINS[FLOCK_LEVELS[i].terrain].name;
+export const levelName = (i: number) => FLOCK_LEVELS[i].name ?? TERRAINS[FLOCK_LEVELS[i].terrain].name;
+export const levelEmoji = (i: number) => FLOCK_LEVELS[i].emoji ?? TERRAINS[FLOCK_LEVELS[i].terrain].emoji;
 
 /** The options for playing a level. */
 export function levelOptions(i: number): FlockOptions {
   const l = FLOCK_LEVELS[i];
-  return { side: "sheep", sheep: l.sheep, wolves: l.wolves, minutes: l.minutes, terrain: l.terrain, level: i };
+  return { side: "sheep", sheep: l.sheep, wolves: l.wolves, bears: l.bears ?? 0, sharks: l.sharks ?? 0, minutes: l.minutes, terrain: l.terrain, level: i };
 }
 
-/** What the ground is, tile by tile. Water, lava and obstacles (rocks, pines, boulders) block the way. */
-export const GROUND = { grass: 0, water: 1, lava: 2, slow: 3, bridge: 4, dirt: 5, obstacle: 6 } as const;
+/** What the ground is, tile by tile. Water, lava and obstacles (rocks, pines, boulders) block the way on land. */
+export const GROUND = { grass: 0, water: 1, lava: 2, slow: 3, bridge: 4, dirt: 5, obstacle: 6, sand: 7 } as const;
 const blocks = (g: number) => g === GROUND.water || g === GROUND.lava || g === GROUND.obstacle;
 
 export interface Farm {
@@ -129,7 +237,10 @@ export interface Farm {
   y: number;
   size: 1 | 2;
   hp: number;
+  /** Bites it takes when whole (more once fortified). */
+  maxHp: number;
   owner: number;
+  upgrades: UpgradeId[];
 }
 
 interface Mover {
@@ -142,7 +253,10 @@ interface Mover {
   movedAt: number;
   /** When it can step again. */
   ready: number;
+  /** Played by a person (not the computer). */
   player: boolean;
+  /** Which person ("me" on your own; their id online). */
+  pilot: string | null;
 }
 
 export interface Sheep extends Mover {
@@ -167,7 +281,9 @@ export interface Sheep extends Mover {
   rescuing: number;
 }
 
+/** A hunter (the name is from when they were all wolves). */
 export interface Wolf extends Mover {
+  kind: HunterKind;
   stunUntil: number;
   sprintUntil: number;
   sprintReady: number;
@@ -177,11 +293,17 @@ export interface Wolf extends Mover {
   /** Its den, where it drags the sheep it catches: a pen of 4 × 4 tiles from here. */
   pen: { x: number; y: number };
 }
+export type Hunter = Wolf;
 
 export interface FlockOptions {
   sheep: number;
   wolves: number;
+  bears?: number;
+  sharks?: number;
+  /** Your side: the sheep, or the hunters ("wolf"). */
   side: "sheep" | "wolf";
+  /** On the hunters' side, which kind you are (a wolf if not given). */
+  as?: HunterKind;
   /** Minutes the round lasts. */
   minutes: number;
   terrain?: Terrain;
@@ -189,6 +311,18 @@ export interface FlockOptions {
   level?: number | null;
   /** Everyone played by the computer (for testing the balance). */
   watch?: boolean;
+  /** Online: who plays which animal ("s0" the first sheep, "h2" the third hunter), by their id. Everyone else is the computer. */
+  pilots?: Record<string, string>;
+}
+
+/** What just happened: `tone` says whose good news it is; `to`, a message for one person only. */
+export interface FlockEvent {
+  t: number;
+  text: string;
+  /** Good news from your side's point of view (on your own). */
+  good: boolean;
+  tone: "sheep" | "hunters" | "good" | "bad";
+  to?: string;
 }
 
 export interface Flock {
@@ -199,34 +333,38 @@ export interface Flock {
   side: "sheep" | "wolf";
   terrain: Terrain;
   level: number | null;
-  /** Ground the way's blocked by (water, lava, rocks and trees). */
+  /** Ground the way's blocked by on land (water, lava, rocks and trees). */
   rock: Uint8Array;
   ground: Uint8Array;
   farmAt: Int32Array;
   farms: Map<number, Farm>;
   nextFarm: number;
+  /** Goes up whenever a farm is built, bitten, upgraded or cleared (online: when to send the farms again). */
+  farmsVersion: number;
   sheep: Sheep[];
+  /** The hunters: wolves, bears and sharks. */
   wolves: Wolf[];
   over: boolean;
-  /** Did the player's side win? */
+  winner: "sheep" | "hunters" | null;
+  /** Did your side win? */
   won: boolean | null;
   /** What just happened, newest last (a few). */
-  events: { t: number; text: string; good: boolean }[];
-  /** The player's last tap at one of their own farms (a second tap soon after clears it). */
-  tap: { dir: Dir; farm: number; t: number } | null;
+  events: FlockEvent[];
+  /** Each person's last tap at one of their own farms (a second tap soon after clears it). */
+  taps: Record<string, { dir: Dir; farm: number; t: number }>;
   /** The computer's maps (redone a few times a second). */
   reach: Int16Array;
-  chase: Float64Array;
+  chase: Partial<Record<HunterKind, Float64Array>>;
   thinkAt: number;
 }
 
 export interface FlockInput {
   /** The way the player is holding to walk. */
   move: Dir | null;
-  /** Build (a sheep) or bite (a wolf) this way, once. */
+  /** Build (a sheep) or bite (a hunter) this way, once. */
   act: Dir | null;
-  farm: FarmId;
-  /** A wolf's sprint, once. */
+  farm: BuildId;
+  /** A sprint, once. */
   sprint?: boolean;
 }
 
@@ -237,10 +375,18 @@ const inside = (f: Flock, x: number, y: number) => x >= 0 && y >= 0 && x < f.w &
 /** A tile is open: no water, lava, rock or tree, and no farm. */
 export const open = (f: Flock, x: number, y: number) => inside(f, x, y) && !f.rock[idx(f, x, y)] && f.farmAt[idx(f, x, y)] < 0;
 
-/** Can a wolf stand with its top-left corner here (all four tiles open)? */
+/** Can a land hunter stand with its top-left corner here (all four tiles open)? */
 export const wolfFits = (f: Flock, x: number, y: number) => open(f, x, y) && open(f, x + 1, y) && open(f, x, y + 1) && open(f, x + 1, y + 1);
 
-/** Steps a wolf is from a tile: 0 standing on it, 1 right beside it (in snapping reach). */
+const wet = (f: Flock, x: number, y: number) => inside(f, x, y) && f.ground[idx(f, x, y)] === GROUND.water;
+/** Water a shark can swim in: open water, and under plank bridges. */
+const swim = (f: Flock, x: number, y: number) => inside(f, x, y) && (f.ground[idx(f, x, y)] === GROUND.water || f.ground[idx(f, x, y)] === GROUND.bridge);
+/** Can a shark be here (all four tiles water, or bridges over it)? */
+export const seaFits = (f: Flock, x: number, y: number) => swim(f, x, y) && swim(f, x + 1, y) && swim(f, x, y + 1) && swim(f, x + 1, y + 1);
+
+const fits = (f: Flock, kind: HunterKind, x: number, y: number) => (HUNTERS[kind].swims ? seaFits(f, x, y) : wolfFits(f, x, y));
+
+/** Steps a hunter is from a tile: 0 standing on it, 1 right beside it, 2 a leap away. */
 function gap(w: { x: number; y: number }, x: number, y: number) {
   const dx = x < w.x ? w.x - x : x > w.x + 1 ? x - w.x - 1 : 0;
   const dy = y < w.y ? w.y - y : y > w.y + 1 ? y - w.y - 1 : 0;
@@ -248,28 +394,30 @@ function gap(w: { x: number; y: number }, x: number, y: number) {
 }
 const covers = (w: { x: number; y: number }, x: number, y: number) => gap(w, x, y) === 0;
 
-/** Where a wolf can stand (top-left corners) to be on a tile or right beside it. */
-const NEAR: [number, number][] = [
-  [0, 0],
-  [-1, 0],
-  [0, -1],
-  [-1, -1],
-  [1, 0],
-  [1, -1],
-  [-2, 0],
-  [-2, -1],
-  [0, 1],
-  [-1, 1],
-  [0, -2],
-  [-1, -2],
-];
+/** Where a hunter can stand (top-left corners, from a tile) to be within so many steps of it. */
+function nearSpots(reach: number): [number, number][] {
+  const out: [number, number][] = [];
+  for (let oy = -reach - 1; oy <= reach; oy++) for (let ox = -reach - 1; ox <= reach; ox++) if (gap({ x: ox, y: oy }, 0, 0) <= reach) out.push([ox, oy]);
+  return out;
+}
+const NEAR = nearSpots(1);
+const NEAR2 = nearSpots(2);
 
 const awake = (f: Flock) => f.t >= RELEASE;
+const pilotOf = (m: Mover) => m.pilot ?? "me";
 
-function say(f: Flock, text: string, good: boolean) {
-  f.events.push({ t: f.t, text, good });
-  if (f.events.length > 4) f.events.shift();
+function say(f: Flock, text: string, tone: FlockEvent["tone"], to?: string) {
+  const good = tone === "good" || (tone === "sheep" ? f.side === "sheep" : tone === "hunters" ? f.side === "wolf" : false);
+  f.events.push(to ? { t: f.t, text, good, tone, to } : { t: f.t, text, good, tone });
+  if (f.events.length > 6) f.events.shift();
 }
+
+/** Is this news good for someone on this side? */
+export const eventGood = (e: Pick<FlockEvent, "tone">, side: "sheep" | "wolf") => e.tone === "good" || (side === "sheep" ? e.tone === "sheep" : e.tone === "hunters");
+
+const touchFarms = (f: Flock) => {
+  f.farmsVersion++;
+};
 
 // --- Making the land ----------------------------------------------------------------------------
 
@@ -289,24 +437,28 @@ function blob(f: Flock, cx: number, cy: number, rx: number, ry: number, g: numbe
     }
 }
 
-/** Little clumps of rocks (or trees, or boulders). */
+/** Little clumps of rocks (or trees, or boulders), on land only. */
 function clumps(f: Flock, count: number, most: number, random: () => number) {
   for (let k = 0; k < count; k++) {
     const cx = 2 + Math.floor(random() * (f.w - 4));
     const cy = 2 + Math.floor(random() * (f.h - 4));
     const n = 1 + Math.floor(random() * most);
-    for (let i = 0; i < n; i++) setGround(f, cx + Math.floor(random() * 3) - 1, cy + Math.floor(random() * 3) - 1, GROUND.obstacle);
+    for (let i = 0; i < n; i++) {
+      const x = cx + Math.floor(random() * 3) - 1;
+      const y = cy + Math.floor(random() * 3) - 1;
+      if (inside(f, x, y) && !wet(f, x, y)) setGround(f, x, y, GROUND.obstacle);
+    }
   }
 }
 
-/** A winding band of water or lava across the map, two tiles thick; returns where it runs. */
-function river(f: Flock, across: boolean, at: number, from: number, to: number, g: number, random: () => number): [number, number][] {
+/** A winding band of water or lava across the map, two tiles thick (or more); returns where it runs. */
+function river(f: Flock, across: boolean, at: number, from: number, to: number, g: number, random: () => number, thick = 2): [number, number][] {
   const phase = random() * 6;
   const sway = 2 + random() * 2;
   const run: [number, number][] = [];
   for (let i = from; i <= to; i++) {
     const c = Math.round(at + Math.sin(i / 5 + phase) * sway);
-    for (let j = 0; j < 2; j++) {
+    for (let j = 0; j < thick; j++) {
       const [x, y] = across ? [i, c + j] : [c + j, i];
       setGround(f, x, y, g);
     }
@@ -316,7 +468,7 @@ function river(f: Flock, across: boolean, at: number, from: number, to: number, 
 }
 
 /** Crossings over a river: planks one tile wide (sheep only), or fords three wide (wolves too). */
-function crossings(f: Flock, run: [number, number][], across: boolean, planks: number, fords: number, plank: number, ford: number, random: () => number) {
+function crossings(f: Flock, run: [number, number][], across: boolean, planks: number, fords: number, plank: number, ford: number, random: () => number, thick = 2) {
   const n = run.length;
   const spots: number[] = [];
   for (let i = 0; i < planks + fords; i++) spots.push(Math.floor(((i + 0.5 + (random() - 0.5) * 0.5) / (planks + fords)) * n));
@@ -328,13 +480,56 @@ function crossings(f: Flock, run: [number, number][], across: boolean, planks: n
     for (let w = 0; w < width; w++) {
       const p = run[Math.max(0, Math.min(n - 1, s + w))];
       if (!p) continue;
-      for (let j = -1; j < 3; j++) {
+      for (let j = -1; j < thick + 1; j++) {
         const [x, y] = across ? [p[0], p[1] + j] : [p[0] + j, p[1]];
         if (inside(f, x, y) && blocks(f.ground[idx(f, x, y)]) && f.ground[idx(f, x, y)] !== GROUND.obstacle) setGround(f, x, y, width > 1 ? ford : plank);
       }
     }
   });
 }
+
+/** Sand along every shore (land within `width` tiles of the water). */
+function beaches(f: Flock, width: number) {
+  const near = new Uint8Array(f.w * f.h);
+  for (let y = 0; y < f.h; y++)
+    for (let x = 0; x < f.w; x++) {
+      if (!wet(f, x, y)) continue;
+      for (let yy = y - width; yy <= y + width; yy++) for (let xx = x - width; xx <= x + width; xx++) if (inside(f, xx, yy)) near[idx(f, xx, yy)] = 1;
+    }
+  for (let k = 0; k < near.length; k++) if (near[k] && f.ground[k] === GROUND.grass) f.ground[k] = GROUND.sand;
+}
+
+/** Where the dens go on each terrain (on land): the corners first, then the middles of the edges. */
+function denSlots(terrain: Terrain, w: number, h: number): [number, number][] {
+  const mx = Math.floor(w / 2) - 1;
+  const my = Math.floor(h / 2) - 1;
+  if (terrain === "coast") {
+    // The sea is on the right: dens along the land.
+    const a = Math.floor(w * 0.22);
+    const b = Math.floor(w * 0.42);
+    return [[1, 1], [1, h - 3], [a, 1], [a, h - 3], [1, my], [b, 1], [b, h - 3], [a, my]];
+  }
+  // On each outer island, toward the map's edge (leaving the inner side for homes).
+  if (terrain === "islands")
+    return ISLANDS.slice(0, 8).map(([x, y]) => [
+      Math.max(1, Math.min(w - 3, Math.round(x * w) - 1 + Math.sign(x - 0.5) * 4)),
+      Math.max(1, Math.min(h - 3, Math.round(y * h) - 1 + Math.sign(y - 0.5) * 3)),
+    ] as [number, number]);
+  return [[1, 1], [w - 3, h - 3], [w - 3, 1], [1, h - 3], [mx, 1], [mx, h - 3], [1, my], [w - 3, my]];
+}
+
+/** The Archipelago's islands (as fractions of the map): eight round the edge, each with a den, and the big one in the middle. */
+const ISLANDS: [number, number, number][] = [
+  [0.13, 0.18, 0.14],
+  [0.87, 0.82, 0.14],
+  [0.87, 0.18, 0.14],
+  [0.13, 0.82, 0.14],
+  [0.5, 0.14, 0.12],
+  [0.5, 0.86, 0.12],
+  [0.11, 0.5, 0.12],
+  [0.89, 0.5, 0.12],
+  [0.5, 0.5, 0.22],
+];
 
 function makeTerrain(f: Flock, random: () => number) {
   const { w, h } = f;
@@ -373,7 +568,63 @@ function makeTerrain(f: Flock, random: () => number) {
       clumps(f, Math.round(area / 100), 4, random);
       break;
     }
+    case "coast": {
+      // The sea on the right, with a wavy shore; a deep bay into the land, and an inlet (with crossings) across it.
+      const phase = random() * 6;
+      for (let y = 0; y < h; y++) {
+        const shore = Math.round(w * 0.64 + Math.sin(y / 6 + phase) * 3 + Math.sin(y / 2.3) * 1);
+        for (let x = shore; x < w; x++) setGround(f, x, y, GROUND.water);
+      }
+      blob(f, w * 0.6, h * (0.4 + random() * 0.2), 7, 5, GROUND.water, random);
+      // The inlet is wide enough for a shark: it swims right up under the crossings.
+      const inlet = river(f, true, h * (0.22 + random() * 0.1), Math.floor(w * 0.3), Math.floor(w * 0.66), GROUND.water, random, 4);
+      crossings(f, inlet, true, 2, 1, GROUND.bridge, GROUND.bridge, random, 4);
+      beaches(f, 2);
+      clumps(f, Math.round(area / 130), 3, random);
+      for (let k = 0; k < 6; k++) blob(f, 3 + random() * w * 0.5, 3 + random() * (h - 6), 1.2 + random() * 1.8, 1.2 + random() * 1.8, GROUND.obstacle, random, 0.55);
+      break;
+    }
+    case "plains":
+      for (let k = 0; k < Math.round(area / 260); k++) blob(f, 3 + random() * (w - 6), 3 + random() * (h - 6), 1.5 + random() * 2.5, 1.5 + random() * 2.5, GROUND.obstacle, random, 0.55);
+      for (let k = 0; k < 4; k++) blob(f, 6 + random() * (w - 12), 6 + random() * (h - 12), 2 + random() * 2.5, 1.5 + random() * 2, GROUND.water, random);
+      for (let k = 0; k < 6; k++) blob(f, 4 + random() * (w - 8), 4 + random() * (h - 8), 3 + random() * 4, 2 + random() * 3, GROUND.slow, random, 0.8);
+      clumps(f, Math.round(area / 120), 3, random);
+      break;
+    case "islands": {
+      // Sea everywhere, the islands on it, then plank walks between them: two wide to the middle, mostly one wide (sheep only) round the edge.
+      for (let k = 0; k < area; k++) {
+        f.ground[k] = GROUND.water;
+        f.rock[k] = 1;
+      }
+      const isles = ISLANDS.map(([x, y, r]) => [Math.round(x * w), Math.round(y * h), r * Math.min(w, h)] as [number, number, number]);
+      for (const [x, y, r] of isles) blob(f, x, y, r * 1.25, r, GROUND.grass, random);
+      const [cx, cy] = isles[8];
+      for (let i = 0; i < 8; i++) {
+        const [x, y] = isles[i];
+        if (i % 2 === 0 || i >= 4) bar(f, x, y, cx, cy, 2);
+      }
+      const ring = [0, 4, 2, 7, 1, 5, 3, 6];
+      for (let i = 0; i < ring.length; i++) {
+        const [ax, ay] = isles[ring[i]];
+        const [bx, by] = isles[ring[(i + 1) % ring.length]];
+        bar(f, ax, ay, bx, by, i % 3 === 0 ? 2 : 1);
+      }
+      beaches(f, 1);
+      clumps(f, Math.round(area / 220), 3, random);
+      break;
+    }
   }
+}
+
+/** A plank walk across the water, so wide, from one place to another (an L shape): sharks swim under it. */
+function bar(f: Flock, ax: number, ay: number, bx: number, by: number, wide: number) {
+  const lay = (x: number, y: number) => {
+    if (inside(f, x, y) && wet(f, x, y)) setGround(f, x, y, GROUND.bridge);
+  };
+  const sx = Math.sign(bx - ax);
+  for (let x = ax; x !== bx + sx && sx !== 0; x += sx) for (let j = 0; j < wide; j++) lay(x, ay + j);
+  const sy = Math.sign(by - ay);
+  for (let y = ay; y !== by + sy && sy !== 0; y += sy) for (let j = 0; j < wide; j++) lay(bx + j, y);
 }
 
 /** Open the way, two tiles wide, from one place to another (water becomes a ford, lava cools, rocks go). */
@@ -389,11 +640,10 @@ function carve(f: Flock, ax: number, ay: number, bx: number, by: number, wide: n
   for (let y = ay; y !== by + sy && sy !== 0; y += sy) for (let j = 0; j < wide; j++) clear(bx + j, y);
 }
 
-/** Where wolves can stand, walking from the first den (before any farms). */
-function wolfLand(f: Flock): Uint8Array {
+/** Where land hunters can stand, walking from a spot (before any farms). */
+function wolfLand(f: Flock, from: [number, number]): Uint8Array {
   const seen = new Uint8Array(f.w * f.h);
-  const start = f.wolves[0];
-  const queue = [idx(f, start.x, start.y)];
+  const queue = [idx(f, from[0], from[1])];
   seen[queue[0]] = 1;
   for (let q = 0; q < queue.length; q++) {
     const k = queue[q];
@@ -412,7 +662,7 @@ function wolfLand(f: Flock): Uint8Array {
   return seen;
 }
 
-/** Tiles no wolf could ever stand on or beside: there are none, so nowhere's a perfect hiding place. */
+/** Tiles no land hunter could ever stand on or beside: there are none, so nowhere's a perfect hiding place. */
 function hidingPlaces(f: Flock, land: Uint8Array): number[] {
   const out: number[] = [];
   for (let y = 0; y < f.h; y++)
@@ -428,26 +678,27 @@ function hidingPlaces(f: Flock, land: Uint8Array): number[] {
   return out;
 }
 
-/** Make sure every den, home and open tile can be reached by the wolves. */
-function joinUp(f: Flock) {
+/** Make sure every den, home and open tile can be reached by the land hunters (from the first den). */
+function joinUp(f: Flock, dens: [number, number][]) {
   const cx = Math.floor(f.w / 2) - 1;
   const cy = Math.floor(f.h / 2) - 1;
+  const first = dens[0];
   for (let round = 0; round < 8; round++) {
-    let land = wolfLand(f);
+    let land = wolfLand(f, first);
     let changed = false;
     // Every den joined to the middle, and the middle to the first den.
     if (!land[idx(f, cx, cy)]) {
-      carve(f, f.wolves[0].x, f.wolves[0].y, cx, cy, 2);
+      carve(f, first[0], first[1], cx, cy, 2);
       changed = true;
-      land = wolfLand(f);
+      land = wolfLand(f, first);
     }
-    for (const w of f.wolves)
-      if (!land[idx(f, w.x, w.y)]) {
-        carve(f, w.x, w.y, cx, cy, 2);
+    for (const [x, y] of dens)
+      if (!land[idx(f, x, y)]) {
+        carve(f, x, y, cx, cy, 2);
         changed = true;
       }
-    if (changed) land = wolfLand(f);
-    // Pockets no wolf can get near: little ones are filled in, bigger ones get a way in.
+    if (changed) land = wolfLand(f, first);
+    // Pockets no hunter can get near: little ones are filled in, bigger ones get a way in.
     const hidden = hidingPlaces(f, land);
     if (!hidden.length) return;
     const left = new Set(hidden);
@@ -473,7 +724,75 @@ function joinUp(f: Flock) {
     }
   }
   // Anything still out of reach is filled in.
-  for (const k of hidingPlaces(f, wolfLand(f))) setGround(f, k % f.w, (k - (k % f.w)) / f.w, GROUND.obstacle);
+  for (const k of hidingPlaces(f, wolfLand(f, first))) setGround(f, k % f.w, (k - (k % f.w)) / f.w, GROUND.obstacle);
+}
+
+/** The water spot (for a shark) nearest a place, or null if there's no water a shark fits in. */
+/** The biggest stretch of water a shark can swim all round (where it can be, by top-left corner). */
+function mainSea(f: Flock): Uint8Array {
+  const region = new Int32Array(f.w * f.h).fill(-1);
+  let best = -1;
+  let bestSize = 0;
+  for (let k = 0; k < region.length; k++) {
+    const x0 = k % f.w;
+    const y0 = (k - x0) / f.w;
+    if (region[k] >= 0 || !seaFits(f, x0, y0)) continue;
+    const q = [k];
+    region[k] = k;
+    for (let i = 0; i < q.length; i++) {
+      const x = q[i] % f.w;
+      const y = (q[i] - x) / f.w;
+      for (const [dx, dy] of DIRS.map((d) => DV[d])) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (!inside(f, nx, ny) || region[idx(f, nx, ny)] >= 0 || !seaFits(f, nx, ny)) continue;
+        region[idx(f, nx, ny)] = k;
+        q.push(idx(f, nx, ny));
+      }
+    }
+    if (q.length > bestSize) {
+      bestSize = q.length;
+      best = k;
+    }
+  }
+  return Uint8Array.from(region, (r) => (r === best && best >= 0 ? 1 : 0));
+}
+
+function nearestSea(f: Flock, x0: number, y0: number, taken: { x: number; y: number }[], sea: Uint8Array): { x: number; y: number } | null {
+  let best: { x: number; y: number } | null = null;
+  let bestD = Infinity;
+  for (let y = 0; y + 1 < f.h; y++)
+    for (let x = 0; x + 1 < f.w; x++) {
+      if (!sea[idx(f, x, y)] || taken.some((t) => Math.abs(t.x - x) < 3 && Math.abs(t.y - y) < 3)) continue;
+      const d = Math.abs(x - x0) + Math.abs(y - y0);
+      if (d < bestD) {
+        best = { x, y };
+        bestD = d;
+      }
+    }
+  return best;
+}
+
+/** How many hunters of each kind a round will have (no sharks without water; at most eight in all; at least one). */
+export function hunterCounts(opts: Pick<FlockOptions, "wolves" | "bears" | "sharks" | "terrain">): Record<HunterKind, number> {
+  const sea = TERRAINS[opts.terrain ?? "meadow"].sea === true;
+  const clamp = (n: number | undefined) => Math.max(0, Math.floor(n ?? 0));
+  let wolves = clamp(opts.wolves);
+  let bears = clamp(opts.bears);
+  let sharks = sea ? clamp(opts.sharks) : 0;
+  if (wolves + bears + sharks === 0) wolves = 1;
+  // Too many: fewest sharks first, then bears, then wolves.
+  while (wolves + bears + sharks > MAX_HUNTERS) {
+    if (sharks > 0) sharks--;
+    else if (bears > 0) bears--;
+    else wolves--;
+  }
+  // A round with sharks still needs a land hunter to go after sheep inland.
+  if (wolves + bears === 0 && sharks > 0) {
+    wolves = 1;
+    if (sharks + 1 > MAX_HUNTERS) sharks--;
+  }
+  return { wolf: wolves, bear: bears, shark: sharks };
 }
 
 export function createFlock(opts: FlockOptions, random: () => number): Flock {
@@ -492,54 +811,54 @@ export function createFlock(opts: FlockOptions, random: () => number): Flock {
     farmAt: new Int32Array(w * h).fill(-1),
     farms: new Map(),
     nextFarm: 1,
+    farmsVersion: 0,
     sheep: [],
     wolves: [],
     over: false,
+    winner: null,
     won: null,
     events: [],
-    tap: null,
+    taps: {},
     reach: new Int16Array(w * h).fill(FAR),
-    chase: new Float64Array(w * h).fill(FAR),
+    chase: {},
     thinkAt: 0,
   };
   makeTerrain(f, random);
-  // The dens: the corners first, then the middle of the top and bottom. Each is a pen of 4 × 4, on bare earth.
-  const dens: [number, number][] = [
-    [1, 1],
-    [w - 3, h - 3],
-    [w - 3, 1],
-    [1, h - 3],
-    [Math.floor(w / 2) - 1, 1],
-    [Math.floor(w / 2) - 1, h - 3],
-  ];
-  const wolfCount = Math.max(1, Math.min(dens.length, Math.floor(opts.wolves)));
-  // (Only the dens in use: the others stay as they are, so a river isn't cut short by an empty one.)
-  dens.slice(0, wolfCount).forEach(([dx, dy]) => {
+  const counts = hunterCounts(opts);
+  const kinds: HunterKind[] = [...Array(counts.wolf).fill("wolf"), ...Array(counts.bear).fill("bear"), ...Array(counts.shark).fill("shark")];
+  // The dens: one for each hunter (a pen of 4 × 4, on bare earth). Only the dens in use are cleared, so a river isn't cut short by an empty one.
+  const dens = denSlots(terrain, w, h).slice(0, kinds.length);
+  dens.forEach(([dx, dy]) => {
     for (let y = dy - 2; y <= dy + 3; y++) for (let x = dx - 2; x <= dx + 3; x++) setGround(f, x, y, x >= dx - 1 && x <= dx + 2 && y >= dy - 1 && y <= dy + 2 ? GROUND.dirt : GROUND.grass);
   });
-  const nearDen = (x: number, y: number, d: number) => dens.some(([cx, cy]) => Math.abs(cx - x) < d && Math.abs(cy - y) < d);
-  for (let i = 0; i < wolfCount; i++) {
-    const [x, y] = dens[i];
-    f.wolves.push({ id: i, x, y, px: x, py: y, movedAt: -1, ready: RELEASE, player: !opts.watch && opts.side === "wolf" && i === 0, stunUntil: 0, sprintUntil: 0, sprintReady: RELEASE, nextBite: 0, caught: 0, broken: 0, pen: { x: x - 1, y: y - 1 } });
-  }
+  const allDens = denSlots(terrain, w, h);
+  const nearDen = (x: number, y: number, d: number) => allDens.some(([cx, cy]) => Math.abs(cx - x) < d && Math.abs(cy - y) < d);
+  // On the islands there's less room: homes may be nearer the dens and the shore.
+  const denGap = terrain === "islands" ? 6 : 9;
+  const shoreGap = 3;
   // The middle, where the flock starts, is clear.
   const mx = Math.floor(w / 2);
   const my = Math.floor(h / 2);
-  for (let y = my - 2; y <= my + 2; y++) for (let x = mx - 4; x <= mx + 4; x++) setGround(f, x, y, GROUND.grass);
-  // Homes for the sheep, spread out, away from the dens, on dry land (rocks and trees are cleared from them).
+  for (let y = my - 2; y <= my + 2; y++) for (let x = mx - 4; x <= mx + 4; x++) setGround(f, x, y, terrain === "islands" ? GROUND.sand : GROUND.grass);
+  // Homes for the sheep, spread out, away from the dens, on dry land (rocks and trees are cleared from them); away from the water too, with sharks about.
   const sheepCount = Math.max(1, Math.min(16, Math.floor(opts.sheep)));
   const homes: { x: number; y: number; door: Dir }[] = [];
-  const wet = (x: number, y: number) => !inside(f, x, y) || [GROUND.water, GROUND.lava, GROUND.dirt].includes(f.ground[idx(f, x, y)] as 1 | 2 | 5);
-  for (let tries = 0; homes.length < sheepCount && tries < 5000; tries++) {
+  const damp = (x: number, y: number) => !inside(f, x, y) || [GROUND.water, GROUND.lava, GROUND.dirt].includes(f.ground[idx(f, x, y)] as 1 | 2 | 5);
+  const waterNear = (x: number, y: number, r: number) => {
+    for (let yy = y - r; yy <= y + r; yy++) for (let xx = x - r; xx <= x + r; xx++) if (wet(f, xx, yy)) return true;
+    return false;
+  };
+  for (let tries = 0; homes.length < sheepCount && tries < 6000; tries++) {
     const x = 4 + Math.floor(random() * (w - 8));
     const y = 4 + Math.floor(random() * (h - 8));
     const spread = tries < 2000 ? 8 : tries < 3200 ? 6 : tries < 4200 ? 4 : 2;
-    if (nearDen(x, y, 9) || homes.some((o) => Math.abs(o.x - x) < spread && Math.abs(o.y - y) < spread)) continue;
+    if (nearDen(x, y, denGap) || homes.some((o) => Math.abs(o.x - x) < spread && Math.abs(o.y - y) < spread)) continue;
     let dry = true;
-    for (let yy = y - 2; yy <= y + 2 && dry; yy++) for (let xx = x - 2; xx <= x + 2 && dry; xx++) if (wet(xx, yy)) dry = false;
+    for (let yy = y - 2; yy <= y + 2 && dry; yy++) for (let xx = x - 2; xx <= x + 2 && dry; xx++) if (damp(xx, yy)) dry = false;
     const door = DIRS[Math.floor(random() * 4)];
     const [dx, dy] = DV[door];
-    if (!dry || wet(x + dx * 3, y + dy * 3) || wet(x + dx * 4, y + dy * 4)) continue;
+    if (!dry || damp(x + dx * 3, y + dy * 3) || damp(x + dx * 4, y + dy * 4)) continue;
+    if (counts.shark > 0 && tries < 4500 && waterNear(x, y, shoreGap)) continue;
     homes.push({ x, y, door });
   }
   while (homes.length < sheepCount) homes.push({ x: mx, y: my, door: DIRS[homes.length % 4] });
@@ -548,10 +867,50 @@ export function createFlock(opts: FlockOptions, random: () => number): Flock {
     const [dx, dy] = DV[hm.door];
     for (let r = 3; r <= 4; r++) setGround(f, hm.x + dx * r, hm.y + dy * r, GROUND.grass);
   }
-  joinUp(f);
+  joinUp(f, allDens.slice(0, Math.max(1, dens.length)));
+
+  // Who plays what: online, the pilots; on your own, you're the first sheep, or the first hunter of your kind.
+  const pilots = opts.pilots;
+  const mine = opts.side === "wolf" ? Math.max(0, kinds.indexOf(opts.as ?? "wolf")) : -1;
+  const pilotFor = (key: string, isMine: boolean): string | null => (pilots ? (pilots[key] ?? null) : !opts.watch && isMine ? "me" : null);
+
+  // The hunters: land ones in their dens, sharks in the water nearest theirs.
+  const taken: { x: number; y: number }[] = [];
+  const sea = counts.shark > 0 ? mainSea(f) : null;
+  kinds.forEach((kind, i) => {
+    const [dx, dy] = dens[i];
+    let at = { x: dx, y: dy };
+    if (kind === "shark") {
+      const spot = sea && nearestSea(f, dx, dy, taken, sea);
+      if (!spot) return;
+      at = spot;
+      taken.push(spot);
+    }
+    const pilot = pilotFor(`h${f.wolves.length}`, i === mine);
+    f.wolves.push({
+      id: f.wolves.length,
+      kind,
+      x: at.x,
+      y: at.y,
+      px: at.x,
+      py: at.y,
+      movedAt: -1,
+      ready: RELEASE,
+      player: pilot !== null,
+      pilot,
+      stunUntil: 0,
+      sprintUntil: 0,
+      sprintReady: RELEASE,
+      nextBite: 0,
+      caught: 0,
+      broken: 0,
+      pen: { x: dx - 1, y: dy - 1 },
+    });
+  });
   for (let i = 0; i < sheepCount; i++) {
     const sx = mx - 2 + (i % 5);
     const sy = my - 1 + Math.floor(i / 5);
+    const pilot = pilotFor(`s${i}`, opts.side === "sheep" && i === 0);
     f.sheep.push({
       id: i,
       x: sx,
@@ -560,7 +919,8 @@ export function createFlock(opts: FlockOptions, random: () => number): Flock {
       py: sy,
       movedAt: -1,
       ready: 0,
-      player: !opts.watch && opts.side === "sheep" && i === 0,
+      player: pilot !== null,
+      pilot,
       alive: true,
       caughtAt: null,
       freeTime: 0,
@@ -597,7 +957,7 @@ export function whyNotBuild(f: Flock, s: Sheep, dir: Dir, kind: FarmId): string 
     for (let x = at.x; x < at.x + def.size; x++) {
       if (!open(f, x, y)) return "No room";
       if (f.sheep.some((o) => o.x === x && o.y === y)) return "A sheep's there";
-      if (f.wolves.some((o) => covers(o, x, y))) return "A wolf's there";
+      if (f.wolves.some((o) => covers(o, x, y))) return "A hunter's there";
     }
   return null;
 }
@@ -606,18 +966,20 @@ export function build(f: Flock, s: Sheep, dir: Dir, kind: FarmId): boolean {
   if (f.t < s.buildReady || whyNotBuild(f, s, dir, kind)) return false;
   const def = FARMS[kind];
   const at = farmSpot(s.x, s.y, dir, def.size);
-  const farm: Farm = { id: f.nextFarm++, kind, x: at.x, y: at.y, size: def.size, hp: def.hp, owner: s.id };
+  const farm: Farm = { id: f.nextFarm++, kind, x: at.x, y: at.y, size: def.size, hp: def.hp, maxHp: def.hp, owner: s.id, upgrades: [] };
   f.farms.set(farm.id, farm);
   for (let y = at.y; y < at.y + def.size; y++) for (let x = at.x; x < at.x + def.size; x++) f.farmAt[idx(f, x, y)] = farm.id;
   s.gold -= def.cost;
   s.built++;
   s.buildReady = f.t + BUILD_WAIT;
+  touchFarms(f);
   return true;
 }
 
 function removeFarm(f: Flock, farm: Farm) {
   for (let y = farm.y; y < farm.y + farm.size; y++) for (let x = farm.x; x < farm.x + farm.size; x++) f.farmAt[idx(f, x, y)] = -1;
   f.farms.delete(farm.id);
+  touchFarms(f);
 }
 
 /** The farm right next to a sheep, that way (if any). */
@@ -628,7 +990,7 @@ export function farmBeside(f: Flock, s: Sheep, dir: Dir): Farm | null {
   return id >= 0 ? (f.farms.get(id) ?? null) : null;
 }
 
-/** A sheep clears one of its own farms, next to it that way: half what it cost comes back. */
+/** A sheep clears one of its own farms, next to it that way: half what the farm cost comes back. */
 export function clearFarm(f: Flock, s: Sheep, dir: Dir): boolean {
   const farm = farmBeside(f, s, dir);
   if (!s.alive || !farm || farm.owner !== s.id) return false;
@@ -637,9 +999,36 @@ export function clearFarm(f: Flock, s: Sheep, dir: Dir): boolean {
   return true;
 }
 
-/** A wolf bites the first farm in its way (one bite; a farm with no bites left falls). */
+/** Why a sheep can't put this upgrade on the farm beside it that way (null: it can). */
+export function whyNotUpgrade(f: Flock, s: Sheep, dir: Dir, id: UpgradeId): string | null {
+  if (!s.alive) return "Caught";
+  const farm = farmBeside(f, s, dir);
+  if (!farm) return "Upgrades go on one of your farms: face it and press again";
+  if (farm.owner !== s.id) return "That's another sheep's farm";
+  if (farm.upgrades.includes(id)) return `That farm is already ${id === "fortify" ? "fortified" : id === "shock" ? "electric" : "a gold mine"}`;
+  if (s.gold < UPGRADES[id].cost) return `Needs ${UPGRADES[id].cost} gold`;
+  return null;
+}
+
+/** A sheep upgrades its farm beside it that way. */
+export function upgradeFarm(f: Flock, s: Sheep, dir: Dir, id: UpgradeId): boolean {
+  if (whyNotUpgrade(f, s, dir, id)) return false;
+  const farm = farmBeside(f, s, dir)!;
+  farm.upgrades.push(id);
+  if (id === "fortify") {
+    farm.hp += FORTIFY_HP;
+    farm.maxHp += FORTIFY_HP;
+  }
+  s.gold -= UPGRADES[id].cost;
+  s.buildReady = f.t + BUILD_WAIT;
+  touchFarms(f);
+  return true;
+}
+
+/** A hunter bites the first farm in its way (a farm with no bites left falls). Sharks don't bite. */
 function bite(f: Flock, wolf: Wolf, dir: Dir): boolean {
-  if (f.t < wolf.nextBite || f.t < wolf.stunUntil) return false;
+  const kind = HUNTERS[wolf.kind];
+  if (kind.damage === 0 || f.t < wolf.nextBite || f.t < wolf.stunUntil) return false;
   const [dx, dy] = DV[dir];
   const tiles = dx ? [[wolf.x + (dx > 0 ? 2 : -1), wolf.y], [wolf.x + (dx > 0 ? 2 : -1), wolf.y + 1]] : [[wolf.x, wolf.y + (dy > 0 ? 2 : -1)], [wolf.x + 1, wolf.y + (dy > 0 ? 2 : -1)]];
   for (const [x, y] of tiles) {
@@ -647,16 +1036,21 @@ function bite(f: Flock, wolf: Wolf, dir: Dir): boolean {
     const id = f.farmAt[idx(f, x, y)];
     if (id < 0) continue;
     const farm = f.farms.get(id)!;
-    farm.hp--;
-    wolf.nextBite = f.t + WOLF_BITE;
-    wolf.ready = Math.max(wolf.ready, f.t + WOLF_BITE * 0.6);
+    farm.hp -= kind.damage;
+    touchFarms(f);
+    wolf.nextBite = f.t + kind.bite;
+    wolf.ready = Math.max(wolf.ready, f.t + kind.bite * 0.6);
+    if (farm.upgrades.includes("shock")) {
+      wolf.stunUntil = f.t + SHOCK_STUN;
+      if (wolf.player) say(f, "Zap! An electric fence.", "bad", pilotOf(wolf));
+    }
     if (farm.hp <= 0) {
       removeFarm(f, farm);
       wolf.broken++;
       const stun = FARMS[farm.kind].stun;
       if (stun) {
-        wolf.stunUntil = f.t + stun;
-        if (wolf.player) say(f, "Ouch, thorns! Stung for a moment.", false);
+        wolf.stunUntil = Math.max(wolf.stunUntil, f.t + stun);
+        if (wolf.player) say(f, "Ouch, thorns! Stung for a moment.", "bad", pilotOf(wolf));
       }
     }
     return true;
@@ -698,44 +1092,44 @@ function free(f: Flock, c: Sheep, by: Sheep) {
   c.rescuing = -1;
   by.rescues++;
   if (by.rescuing === c.id) by.rescuing = -1;
-  if (c.player) say(f, "Set free! Run for it.", true);
-  else if (by.player) say(f, "You set a sheep free!", true);
-  else if (f.side === "wolf") say(f, "A sheep was let out of a pen!", false);
-  else say(f, "A sheep was set free from a pen.", true);
+  if (c.player) say(f, "Set free! Run for it.", "good", pilotOf(c));
+  if (by.player) say(f, "You set a sheep free!", "good", pilotOf(by));
+  if (!c.player && !by.player) say(f, "A sheep was set free from a pen.", "sheep");
 }
 
-/** A wolf steps one tile, or bites what's in the way. */
+/** A hunter steps one tile, or (on land) bites what's in the way. */
 function wolfStep(f: Flock, wolf: Wolf, dir: Dir): boolean {
   if (!awake(f) || f.t < wolf.ready || f.t < wolf.stunUntil) return false;
+  const kind = HUNTERS[wolf.kind];
   const [dx, dy] = DV[dir];
   const nx = wolf.x + dx;
   const ny = wolf.y + dy;
   if (nx < 0 || ny < 0 || nx + 1 >= f.w || ny + 1 >= f.h) return false;
-  if (!wolfFits(f, nx, ny)) return bite(f, wolf, dir);
-  const deep = slow(f, nx, ny) || slow(f, nx + 1, ny) || slow(f, nx, ny + 1) || slow(f, nx + 1, ny + 1);
-  stepTo(f, wolf, nx, ny, WOLF_STEP * (f.t < wolf.sprintUntil ? SPRINT_PACE : 1) * (deep ? SLOW_PACE : 1));
+  if (!fits(f, wolf.kind, nx, ny)) return kind.swims ? false : bite(f, wolf, dir);
+  const deep = !kind.swims && (slow(f, nx, ny) || slow(f, nx + 1, ny) || slow(f, nx, ny + 1) || slow(f, nx + 1, ny + 1));
+  stepTo(f, wolf, nx, ny, kind.step * (f.t < wolf.sprintUntil ? SPRINT_PACE : 1) * (deep ? SLOW_PACE : 1));
   catches(f);
   return true;
 }
 
-/** A free spot in a wolf's pen (not on another penned sheep). */
+/** A free spot in a hunter's pen (not on another penned sheep). */
 function penSpot(f: Flock, wolf: Wolf): { x: number; y: number } {
   const { x: px, y: py } = wolf.pen;
   const spots: [number, number][] = [];
   for (let y = py; y < py + 4; y++) for (let x = px; x < px + 4; x++) if (inside(f, x, y) && !f.rock[idx(f, x, y)]) spots.push([x, y]);
-  // The middle of the pen last (that's where the wolf lies).
+  // The middle of the pen last (that's where the hunter lies).
   spots.sort((a, b) => Math.abs(b[0] - px - 1.5) + Math.abs(b[1] - py - 1.5) - (Math.abs(a[0] - px - 1.5) + Math.abs(a[1] - py - 1.5)));
   const empty = spots.find(([x, y]) => !f.sheep.some((s) => !s.alive && s.x === x && s.y === y) && f.farmAt[idx(f, x, y)] < 0);
   const [x, y] = empty ?? spots[0] ?? [px, py];
   return { x, y };
 }
 
-/** Any sheep a wolf is on, or right beside, is caught and dragged to that wolf's pen. */
+/** Any sheep a hunter is on, right beside (or, for a shark, a leap away from), is caught and dragged to that hunter's pen. */
 function catches(f: Flock) {
   if (!awake(f)) return;
   for (const s of f.sheep) {
     if (!s.alive || f.t < s.safeUntil) continue;
-    const wolf = f.wolves.find((w) => gap(w, s.x, s.y) <= 1);
+    const wolf = f.wolves.find((w) => gap(w, s.x, s.y) <= HUNTERS[w.kind].reach);
     if (!wolf) continue;
     s.alive = false;
     s.caughtAt = f.t;
@@ -744,28 +1138,31 @@ function catches(f: Flock) {
     Object.assign(s, { x: at.x, y: at.y, px: at.x, py: at.y, movedAt: f.t });
     wolf.caught++;
     const left = f.sheep.filter((o) => o.alive).length;
-    if (s.player) say(f, "Caught! You're in a wolf's pen: wait for a friend to set you free.", false);
-    else if (wolf.player) say(f, `Caught one! ${left} left.`, true);
-    else say(f, `A sheep was caught: ${left} left.`, f.side === "wolf");
+    const by = HUNTERS[wolf.kind].name.toLowerCase();
+    if (s.player) say(f, `Caught by a ${by}! You're in its pen: wait for a friend to set you free.`, "hunters", pilotOf(s));
+    if (wolf.player) say(f, `Caught one! ${left} left.`, "good", pilotOf(wolf));
+    say(f, `A ${by} caught a sheep: ${left} left.`, "hunters");
   }
 }
 
 // --- The computer's maps ------------------------------------------------------------------------
 
-/** How many steps it would take a wolf to reach (or snap at) each tile, walking only where wolves fit. */
-function mapReach(f: Flock) {
+/** Steps from each kind of hunter (land ones walking where they fit, sharks swimming) to every spot. */
+function spotSteps(f: Flock, swims: boolean): Int16Array {
   const { w, h } = f;
   const dist = new Int16Array(w * h).fill(FAR);
   const queue: number[] = [];
   for (const wolf of f.wolves) {
+    if (HUNTERS[wolf.kind].swims !== swims) continue;
     const k = idx(f, wolf.x, wolf.y);
-    const extra = awake(f) ? 0 : Math.min(FAR - 100, Math.ceil((RELEASE - f.t) / WOLF_STEP));
+    const extra = awake(f) ? 0 : Math.min(FAR - 100, Math.ceil((RELEASE - f.t) / HUNTERS[wolf.kind].step));
     if (dist[k] > extra) {
       dist[k] = extra;
       queue.push(k);
     }
   }
   queue.sort((a, b) => dist[a] - dist[b]);
+  const ok = swims ? seaFits : wolfFits;
   for (let q = 0; q < queue.length; q++) {
     const k = queue[q];
     const x = k % w;
@@ -775,12 +1172,20 @@ function mapReach(f: Flock) {
       const ny = y + dy;
       if (nx < 0 || ny < 0 || nx + 1 >= w || ny + 1 >= h) continue;
       const nk = idx(f, nx, ny);
-      if (dist[nk] <= dist[k] + 1 || !wolfFits(f, nx, ny)) continue;
+      if (dist[nk] <= dist[k] + 1 || !ok(f, nx, ny)) continue;
       dist[nk] = dist[k] + 1;
       queue.push(nk);
     }
   }
-  // A tile is reached when a wolf can stand on it or right beside it.
+  return dist;
+}
+
+/** How many steps it would take a hunter to reach (or catch from) each tile: walking where land hunters fit, or swimming and leaping. */
+function mapReach(f: Flock) {
+  const { w, h } = f;
+  const land = spotSteps(f, false);
+  const sharks = f.wolves.some((wolf) => wolf.kind === "shark");
+  const sea = sharks ? spotSteps(f, true) : null;
   f.reach.fill(FAR);
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
@@ -788,15 +1193,27 @@ function mapReach(f: Flock) {
       for (const [ox, oy] of NEAR) {
         const px = x + ox;
         const py = y + oy;
-        if (px >= 0 && py >= 0 && px + 1 < w && py + 1 < h) best = Math.min(best, dist[idx(f, px, py)]);
+        if (px >= 0 && py >= 0 && px + 1 < w && py + 1 < h) best = Math.min(best, land[idx(f, px, py)]);
       }
+      if (sea)
+        for (const [ox, oy] of NEAR2) {
+          const px = x + ox;
+          const py = y + oy;
+          if (px >= 0 && py >= 0 && px + 1 < w && py + 1 < h) best = Math.min(best, sea[idx(f, px, py)]);
+        }
       f.reach[idx(f, x, y)] = best;
     }
 }
 
-/** What it costs a wolf to move onto a spot: a step, and bites for any farms there (rocks, water, lava: never). */
-function spotCost(f: Flock, x: number, y: number): number {
+/**
+ * What it costs a hunter of a kind to move onto a spot: a step, and for a
+ * land hunter, bites for any farms there (a bear, which smashes them, minds
+ * them much less). Rocks, water and lava: never on land; anything but water:
+ * never for a shark.
+ */
+function spotCost(f: Flock, x: number, y: number, kind: HunterKind): number {
   if (x < 0 || y < 0 || x + 1 >= f.w || y + 1 >= f.h) return Infinity;
+  if (HUNTERS[kind].swims) return seaFits(f, x, y) ? 1 : Infinity;
   let c = 1;
   let first = -1;
   for (let yy = y; yy < y + 2; yy++)
@@ -807,19 +1224,26 @@ function spotCost(f: Flock, x: number, y: number): number {
       const id = f.farmAt[k];
       if (id >= 0 && id !== first) {
         const farm = f.farms.get(id)!;
-        c += farm.hp * 4 + (FARMS[farm.kind].stun ? 6 : 0);
+        const shock = farm.upgrades.includes("shock");
+        c +=
+          kind === "bear"
+            ? Math.ceil(farm.hp / 2) * 1.2 + (FARMS[farm.kind].stun ? 3 : 0) + (shock ? 10 : 0)
+            : farm.hp * 4 + (FARMS[farm.kind].stun ? 6 : 0) + (shock ? 12 : 0);
         if (first < 0) first = id;
       }
     }
   return c;
 }
 
-/** How dear it is for a wolf to get from each spot to a free sheep (farms cost bites), counted back from the sheep. */
-function mapChase(f: Flock) {
+/**
+ * How dear it is for a hunter of a kind to get from each spot to a free
+ * sheep it could catch, counted back from the sheep. A bear's map leans
+ * toward sheep that have sat in one spot a while (the longer, the more).
+ */
+function mapChase(f: Flock, kind: HunterKind): Float64Array {
   const { w, h } = f;
-  const cost = (x: number, y: number) => spotCost(f, x, y);
-  const dist = f.chase;
-  dist.fill(Infinity);
+  const cost = (x: number, y: number) => spotCost(f, x, y, kind);
+  const dist = new Float64Array(w * h).fill(Infinity);
   const heap: [number, number][] = [];
   const push = (d: number, k: number) => {
     heap.push([d, k]);
@@ -850,18 +1274,22 @@ function mapChase(f: Flock) {
     }
     return top;
   };
+  const near = HUNTERS[kind].reach >= 2 ? NEAR2 : NEAR;
   for (const s of f.sheep) {
     if (!s.alive) continue;
-    for (const [ox, oy] of NEAR) {
+    // A bear goes for the campers: a sheep still for 40 seconds is as good as one 10 steps nearer.
+    const lure = kind === "bear" ? 10 - Math.min(10, Math.max(0, f.t - Math.max(s.movedAt, RELEASE)) / 4) : 0;
+    for (const [ox, oy] of near) {
       const x = s.x + ox;
       const y = s.y + oy;
       if (x < 0 || y < 0 || x + 1 >= w || y + 1 >= h) continue;
       const c = cost(x, y);
       if (c === Infinity) continue;
       const k = idx(f, x, y);
-      if (c - 1 < dist[k]) {
-        dist[k] = c - 1;
-        push(c - 1, k);
+      const d = c - 1 + lure;
+      if (d < dist[k]) {
+        dist[k] = d;
+        push(d, k);
       }
     }
   }
@@ -884,6 +1312,7 @@ function mapChase(f: Flock) {
       }
     }
   }
+  return dist;
 }
 
 // --- The computer's sheep -----------------------------------------------------------------------
@@ -902,7 +1331,7 @@ const FLIP: Record<Dir, Dir> = { up: "down", down: "up", left: "right", right: "
 /**
  * The computer's plan for a home: two rings of farms round it, each with a
  * one-tile door on the same side (so the way in is a corridor too narrow
- * for wolves). The rings' corners stay open; they're cut off anyway.
+ * for hunters). The rings' corners stay open; they're cut off anyway.
  */
 export function wallOf(s: Sheep): WallSpot[] {
   const { x: hx, y: hy, door } = s.home;
@@ -924,7 +1353,7 @@ export function wallOf(s: Sheep): WallSpot[] {
   return out;
 }
 
-/** Steps from a sheep to every tile it can walk to (keeping clear of wolves if asked). */
+/** Steps from a sheep to every tile it can walk to (keeping clear of hunters if asked). */
 function paths(f: Flock, s: Sheep, avoid: boolean): { dist: Int16Array; prev: Int32Array } {
   const { w, h } = f;
   const dist = new Int16Array(w * h).fill(FAR);
@@ -966,7 +1395,7 @@ function firstStep(f: Flock, s: Sheep, prev: Int32Array, tx: number, ty: number)
 function farmFor(f: Flock, s: Sheep, spot: WallSpot): FarmId {
   if (!awake(f)) {
     const clovers = [...f.farms.values()].filter((farm) => farm.owner === s.id && farm.kind === "small").length;
-    // Before the wolves wake: clover on the outside (it pays), hay on the inside.
+    // Before the hunters wake: clover on the outside (it pays), hay on the inside.
     return spot.ring === 3 && clovers < 5 && s.gold >= FARMS.small.cost + 2 ? "small" : "medium";
   }
   if (s.gold >= FARMS.stone.cost + 6 && spot.ring === 2) return "stone";
@@ -975,7 +1404,7 @@ function farmFor(f: Flock, s: Sheep, spot: WallSpot): FarmId {
   return "medium";
 }
 
-/** Somewhere a wolf can't get to before the sheep does, as safe as can be (the first step there, or null). */
+/** Somewhere a hunter can't get to before the sheep does, as safe as can be (the first step there, or null). */
 function escape(f: Flock, s: Sheep): Dir | null {
   const { w, h } = f;
   const dist = new Int16Array(w * h).fill(FAR);
@@ -1016,11 +1445,11 @@ function escape(f: Flock, s: Sheep): Dir | null {
   return DIRS.find((d) => s.x + DV[d][0] === nx && s.y + DV[d][1] === ny) ?? null;
 }
 
-/** A wolf is awake and within so many tiles of this sheep's home. */
+/** A hunter is awake and within so many tiles of this sheep's home. */
 const wolfWithin = (f: Flock, s: Sheep, r: number) => awake(f) && f.wolves.some((wolf) => Math.max(Math.abs(wolf.x + 0.5 - s.home.x), Math.abs(wolf.y + 0.5 - s.home.y)) <= r);
 const besieged = (f: Flock, s: Sheep) => wolfWithin(f, s, 7);
 
-/** A penned sheep this one could reach well before any wolf (and no one else is already going for). */
+/** A penned sheep this one could reach well before any hunter (and no one else is already going for). */
 function rescueTarget(f: Flock, s: Sheep, dist: Int16Array): Sheep | null {
   let best: Sheep | null = null;
   let bestD = FAR;
@@ -1039,10 +1468,37 @@ function rescueTarget(f: Flock, s: Sheep, dist: Int16Array): Sheep | null {
   return best;
 }
 
+/**
+ * With gold to spare and the walls up: walk to the inside of one of its own
+ * inner-ring farms that isn't upgraded yet, and fortify it (or, richer
+ * still, electrify it). Returns whether it did something.
+ */
+function upgradeWalls(f: Flock, s: Sheep, dist: Int16Array, prev: Int32Array): boolean {
+  if (!awake(f)) return false;
+  const id: UpgradeId | null = s.gold >= UPGRADES.shock.cost + 8 ? "shock" : s.gold >= UPGRADES.fortify.cost + 8 ? "fortify" : null;
+  if (!id) return false;
+  let pick: { x: number; y: number; dir: Dir; d: number } | null = null;
+  for (const spot of wallOf(s)) {
+    if (spot.ring !== 2) continue;
+    const farm = inside(f, spot.x, spot.y) ? f.farms.get(f.farmAt[idx(f, spot.x, spot.y)]) : undefined;
+    if (!farm || farm.owner !== s.id || farm.upgrades.includes(id) || (id === "shock" && !farm.upgrades.includes("fortify"))) continue;
+    for (const at of spot.from) {
+      if (!inside(f, at.x, at.y)) continue;
+      const d = dist[idx(f, at.x, at.y)];
+      if (Math.max(Math.abs(at.x - s.home.x), Math.abs(at.y - s.home.y)) > 1 || d >= FAR) continue;
+      if (!pick || d < pick.d) pick = { x: at.x, y: at.y, dir: at.dir, d };
+    }
+  }
+  if (!pick) return false;
+  if (s.x === pick.x && s.y === pick.y) return f.t >= s.buildReady && upgradeFarm(f, s, pick.dir, id);
+  const step = firstStep(f, s, prev, pick.x, pick.y);
+  return step ? sheepStep(f, s, step) : false;
+}
+
 function thinkSheep(f: Flock, s: Sheep, random: () => number) {
   if (!s.alive || f.t < s.ready) return;
   const here = f.reach[idx(f, s.x, s.y)];
-  // Danger: a wolf could be here in a few steps. Block its way if it's right there, else run somewhere safer.
+  // Danger: a hunter could be here in a few steps. Block its way if it's right there, else run somewhere safer.
   if (here <= 5 && f.t >= s.safeUntil) {
     s.rescuing = -1;
     for (const d of DIRS) {
@@ -1077,7 +1533,7 @@ function thinkSheep(f: Flock, s: Sheep, random: () => number) {
   }
   const { x: hx, y: hy, door } = s.home;
   const atHome = Math.max(Math.abs(s.x - hx), Math.abs(s.y - hy)) <= 1;
-  // A wolf's about and the sheep's in: shut the door (it can't be got through then without two bites a ring).
+  // A hunter's about and the sheep's in: shut the door (it can't be got through then without two bites a ring).
   if (atHome && besieged(f, s)) {
     const [dx, dy] = DV[door];
     const fx = hx + dx;
@@ -1095,13 +1551,13 @@ function thinkSheep(f: Flock, s: Sheep, random: () => number) {
       }
     }
   }
-  // The wolves have gone well away: open the door again (so it can get out to mend, or to help a friend).
+  // The hunters have gone well away: open the door again (so it can get out to mend, or to help a friend).
   if (atHome && !wolfWithin(f, s, 13)) {
     const [dx, dy] = DV[door];
     const fx = hx + dx;
     const fy = hy + dy;
     const plug = inside(f, fx + dx, fy + dy) ? f.farms.get(f.farmAt[idx(f, fx + dx, fy + dy)]) : undefined;
-    if (plug && plug.owner === s.id && plug.size === 1) {
+    if (plug && plug.owner === s.id && plug.size === 1 && plug.upgrades.length === 0) {
       if (s.x === fx && s.y === fy) {
         clearFarm(f, s, door);
         s.ready = f.t + 0.2;
@@ -1137,7 +1593,7 @@ function thinkSheep(f: Flock, s: Sheep, random: () => number) {
       const d = dist[idx(f, at.x, at.y)];
       if (d >= FAR) continue;
       const outside = Math.max(Math.abs(at.x - hx), Math.abs(at.y - hy)) >= 4;
-      // Out past the walls only while the wolves are well away.
+      // Out past the walls only while the hunters are well away.
       if (outside && f.reach[idx(f, at.x, at.y)] < 14) continue;
       const cost = d + (outside ? 8 : 0) + (spot.ring === 3 ? 0.5 : 0);
       if (!pick || cost < pick.cost) pick = { spot, at, cost };
@@ -1154,17 +1610,20 @@ function thinkSheep(f: Flock, s: Sheep, random: () => number) {
     else s.ready = f.t + 0.3;
     return;
   }
-  // Home and walled in: stay in the middle.
+  // Home and walled in: gold to spare goes on upgrading the walls; otherwise stay in the middle.
+  if (upgradeWalls(f, s, dist, prev)) return;
   const d = firstStep(f, s, prev, hx, hy);
   if (d) sheepStep(f, s, d);
   else s.ready = f.t + 0.25;
 }
 
-// --- The computer's wolves ----------------------------------------------------------------------
+// --- The computer's hunters ---------------------------------------------------------------------
 
 function thinkWolf(f: Flock, wolf: Wolf, random: () => number) {
   if (!awake(f) || f.t < wolf.ready || f.t < wolf.stunUntil) return;
-  const here = f.chase[idx(f, wolf.x, wolf.y)];
+  const chase = f.chase[wolf.kind];
+  if (!chase) return;
+  const here = chase[idx(f, wolf.x, wolf.y)];
   // The way that costs least from here to a sheep (stepping, and biting through farms).
   let best: Dir | null = null;
   let bestD = Infinity;
@@ -1172,20 +1631,25 @@ function thinkWolf(f: Flock, wolf: Wolf, random: () => number) {
     const [dx, dy] = DV[d];
     const nx = wolf.x + dx;
     const ny = wolf.y + dy;
-    const c = spotCost(f, nx, ny);
+    const c = spotCost(f, nx, ny, wolf.kind);
     if (c === Infinity) continue;
-    // Shy of standing right on another wolf, so the pack comes at a sheep from more than one side.
+    // Shy of standing right on another hunter, so the pack comes at a sheep from more than one side.
     const crowd = f.wolves.some((o) => o !== wolf && Math.abs(o.x - nx) < 2 && Math.abs(o.y - ny) < 2) ? 2 : 0;
-    const v = c + crowd + f.chase[idx(f, nx, ny)];
+    const v = c + crowd + chase[idx(f, nx, ny)];
     if (v < bestD - 1e-6 || (Math.abs(v - bestD) < 1e-6 && random() < 0.5)) {
       best = d;
       bestD = v;
     }
   }
   if (best && bestD < Infinity) wolfStep(f, wolf, best);
-  else wolf.ready = f.t + 0.2;
+  else if (HUNTERS[wolf.kind].swims) {
+    // A shark with no sheep in reach of its water cruises about.
+    const ways = DIRS.filter((d) => seaFits(f, wolf.x + DV[d][0], wolf.y + DV[d][1]));
+    if (ways.length) wolfStep(f, wolf, ways[Math.floor(random() * ways.length)]);
+    else wolf.ready = f.t + 0.3;
+  } else wolf.ready = f.t + 0.2;
   // Sprint now and then when a sheep's close and out in the open.
-  if (f.t >= wolf.sprintReady && here < 8) {
+  if (HUNTERS[wolf.kind].sprints && f.t >= wolf.sprintReady && here < 8) {
     wolf.sprintUntil = f.t + SPRINT_TIME;
     wolf.sprintReady = f.t + SPRINT_WAIT;
   }
@@ -1193,37 +1657,49 @@ function thinkWolf(f: Flock, wolf: Wolf, random: () => number) {
 
 // --- Time passing -------------------------------------------------------------------------------
 
-/** The player's sheep presses a build key: build there, or (tapped twice at one of its own farms) clear that farm. */
+/** A person's sheep presses a build key: build there, upgrade the farm there, or (tapped twice at one of its own farms) clear it. */
 function sheepAct(f: Flock, s: Sheep, input: FlockInput) {
   const dir = input.act!;
+  const who = pilotOf(s);
+  const choice = input.farm;
+  if (isUpgrade(choice)) {
+    input.act = null;
+    const why = whyNotUpgrade(f, s, dir, choice);
+    if (why) say(f, why, "bad", who);
+    else if (upgradeFarm(f, s, dir, choice)) say(f, `${UPGRADES[choice].emoji} ${UPGRADES[choice].name}: done.`, "good", who);
+    return;
+  }
   const farm = farmBeside(f, s, dir);
   if (farm) {
     input.act = null;
     if (farm.owner !== s.id) {
-      say(f, "That's another sheep's farm.", false);
+      say(f, "That's another sheep's farm.", "bad", who);
       return;
     }
-    if (f.tap && f.tap.farm === farm.id && f.tap.dir === dir && f.t - f.tap.t <= TAP_GAP) {
-      f.tap = null;
+    const tap = f.taps[who];
+    if (tap && tap.farm === farm.id && tap.dir === dir && f.t - tap.t <= TAP_GAP) {
+      delete f.taps[who];
       const back = Math.floor(FARMS[farm.kind].cost / 2);
       clearFarm(f, s, dir);
-      say(f, `Cleared your ${FARMS[farm.kind].name.toLowerCase()}${back ? ` (+${back} gold)` : ""}.`, true);
+      say(f, `Cleared your ${FARMS[farm.kind].name.toLowerCase()}${back ? ` (+${back} gold)` : ""}.`, "good", who);
     } else {
-      f.tap = { dir, farm: farm.id, t: f.t };
-      if (!(f.events.at(-1)?.text.startsWith("Tap again") && f.t - f.events.at(-1)!.t < 1)) say(f, "Tap again to clear your farm.", true);
+      f.taps[who] = { dir, farm: farm.id, t: f.t };
+      const last = f.events.at(-1);
+      if (!(last?.text.startsWith("Tap again") && f.t - last.t < 1)) say(f, "Tap again to clear your farm.", "good", who);
     }
     return;
   }
   if (f.t < s.buildReady) return; // Waits (and builds when it can).
-  const why = whyNotBuild(f, s, dir, input.farm);
-  if (why) say(f, why, false);
-  else build(f, s, dir, input.farm);
+  const why = whyNotBuild(f, s, dir, choice);
+  if (why) say(f, why, "bad", who);
+  else build(f, s, dir, choice);
   input.act = null;
 }
 
-/** Move the game on by dt seconds, with what the player's pressing. */
-export function stepFlock(f: Flock, dt: number, input: FlockInput, random: () => number): Flock {
+/** Move the game on by dt seconds, with what the player (or, online, each person) is pressing. */
+export function stepFlock(f: Flock, dt: number, input: FlockInput | Record<string, FlockInput>, random: () => number): Flock {
   if (f.over) return f;
+  const inputs: Record<string, FlockInput> = "move" in input && "farm" in input ? { me: input as FlockInput } : (input as Record<string, FlockInput>);
   let left = Math.min(dt, 1);
   while (left > 0 && !f.over) {
     const d = Math.min(0.05, left);
@@ -1237,79 +1713,164 @@ export function stepFlock(f: Flock, dt: number, input: FlockInput, random: () =>
       s.freeTime += d;
     }
     for (const farm of f.farms.values()) {
-      const earns = FARMS[farm.kind].earns;
+      const earns = (FARMS[farm.kind].earns ?? 0) + (farm.upgrades.includes("gold") ? GOLD_MINE : 0);
       const s = earns ? f.sheep[farm.owner] : null;
       if (s?.alive) {
-        s.gold += earns! * d;
-        s.earned += earns! * d;
+        s.gold += earns * d;
+        s.earned += earns * d;
       }
     }
-    // The player.
-    const me = f.side === "sheep" ? f.sheep.find((s) => s.player) : f.wolves.find((w) => w.player);
-    if (me && f.side === "sheep") {
-      const s = me as Sheep;
-      if (!s.alive) input.act = null;
-      else if (input.act) sheepAct(f, s, input);
-      if (input.move) sheepStep(f, s, input.move);
-    } else if (me) {
-      const wolf = me as Wolf;
-      if (input.sprint && f.t >= wolf.sprintReady && awake(f)) {
+    // The people playing.
+    for (const s of f.sheep) {
+      if (!s.player) continue;
+      const inp = inputs[pilotOf(s)];
+      if (!inp) continue;
+      if (!s.alive) inp.act = null;
+      else if (inp.act) sheepAct(f, s, inp);
+      if (inp.move) sheepStep(f, s, inp.move);
+    }
+    for (const wolf of f.wolves) {
+      if (!wolf.player) continue;
+      const inp = inputs[pilotOf(wolf)];
+      if (!inp) continue;
+      if (inp.sprint && HUNTERS[wolf.kind].sprints && f.t >= wolf.sprintReady && awake(f)) {
         wolf.sprintUntil = f.t + SPRINT_TIME;
         wolf.sprintReady = f.t + SPRINT_WAIT;
       }
-      input.sprint = false;
-      if (input.act) {
-        bite(f, wolf, input.act);
-        input.act = null;
+      inp.sprint = false;
+      if (inp.act) {
+        bite(f, wolf, inp.act);
+        inp.act = null;
       }
-      if (input.move) wolfStep(f, wolf, input.move);
+      if (inp.move) wolfStep(f, wolf, inp.move);
     }
     // The computer's turn (its maps redone four times a second).
     if (f.t >= f.thinkAt) {
       mapReach(f);
-      mapChase(f);
+      f.chase = {};
+      for (const kind of new Set(f.wolves.filter((w) => !w.player).map((w) => w.kind))) f.chase[kind] = mapChase(f, kind);
       f.thinkAt = f.t + 0.25;
     }
     for (const s of f.sheep) if (!s.player) thinkSheep(f, s, random);
     for (const wolf of f.wolves) if (!wolf.player) thinkWolf(f, wolf, random);
-    // A sheep that stood still can be caught too (a wolf came up beside it).
+    // A sheep that stood still can be caught too (a hunter came up beside it).
     catches(f);
     // The end.
     const free = f.sheep.filter((s) => s.alive).length;
-    if (free === 0) {
-      f.over = true;
-      f.won = f.side === "wolf";
-      say(f, "Every sheep penned: the wolves win.", f.side === "wolf");
-    } else if (f.t >= f.length) {
-      f.over = true;
-      f.won = f.side === "sheep";
-      say(f, `Time's up: ${free} sheep still free. The flock wins.`, f.side === "sheep");
-    }
+    if (free === 0) finish(f, "hunters", "Every sheep penned: the hunters win.");
+    else if (f.t >= f.length) finish(f, "sheep", `Time's up: ${free} sheep still free. The flock wins.`);
   }
   return f;
 }
 
+function finish(f: Flock, winner: "sheep" | "hunters", text: string) {
+  f.over = true;
+  f.winner = winner;
+  f.won = (winner === "sheep") === (f.side === "sheep");
+  say(f, text, winner);
+}
+
+/** How strong a round's hunters are, counted in wolves (a bear is more, a shark a little less). */
+export function hunterStrength(f: Pick<Flock, "wolves">): number {
+  return f.wolves.reduce((n, w) => n + HUNTERS[w.kind].strength, 0);
+}
+
 /**
  * How hard the round is for the player's side: 1 for 10 sheep against 4
- * wolves, more with the odds against you, less with them for you.
+ * wolves, more with the odds against you, less with them for you. `wolves`
+ * is the hunters' strength in wolves.
  */
 export function flockOdds(side: "sheep" | "wolf", sheep: number, wolves: number): number {
   const ratio = side === "sheep" ? wolves / sheep / 0.4 : sheep / wolves / 2.5;
   return Math.max(0.3, Math.min(2, ratio));
 }
 
-/** The player's score: about 10 for a decent round (times the odds). */
-export function flockScore(f: Flock): number {
+/** A person's animal (yours on your own: the one played by "me"). */
+export function pilotsAnimal(f: Flock, pilot = "me"): { sheep: Sheep } | { hunter: Wolf } | null {
+  const sheep = f.sheep.find((s) => s.player && pilotOf(s) === pilot);
+  if (sheep) return { sheep };
+  const hunter = f.wolves.find((w) => w.player && pilotOf(w) === pilot);
+  return hunter ? { hunter } : null;
+}
+
+/** A player's score: about 10 for a decent round (times the odds). */
+export function flockScore(f: Flock, pilot = "me"): number {
   const free = f.sheep.filter((s) => s.alive).length;
-  const odds = flockOdds(f.side, f.sheep.length, f.wolves.length);
-  if (f.side === "sheep") {
-    const me = f.sheep.find((s) => s.player) ?? f.sheep[0];
+  const mine = pilotsAnimal(f, pilot);
+  const side = mine ? ("sheep" in mine ? "sheep" : "wolf") : f.side;
+  const odds = flockOdds(side, f.sheep.length, hunterStrength(f));
+  if (side === "sheep") {
+    const me = mine && "sheep" in mine ? mine.sheep : f.sheep[0];
     return Math.round((me.freeTime / 15 + (me.alive && f.over ? 4 : 0) + (free / f.sheep.length) * 4 + me.earned / 40 + me.rescues * 1.5) * odds);
   }
-  const me = f.wolves.find((w) => w.player) ?? f.wolves[0];
+  const me = mine && "hunter" in mine ? mine.hunter : f.wolves[0];
   const all = free === 0;
   return Math.round((me.caught * 2.5 + (f.sheep.length - free) * 0.4 + me.broken * 0.2 + (all ? 3 + Math.max(0, f.length - f.t) / 30 : 0)) * odds);
 }
 
 /** Seconds left. */
 export const timeLeft = (f: Flock) => Math.max(0, f.length - f.t);
+
+// --- Online: snapshots --------------------------------------------------------------------------
+
+/** What the host sends the others a few times a second: where everyone is, the farms (when they've changed), and the news. */
+export interface FlockSnapshot {
+  t: number;
+  over: boolean;
+  winner: "sheep" | "hunters" | null;
+  sheep: number[][];
+  hunters: number[][];
+  farms?: number[][];
+  farmsVersion: number;
+  events: FlockEvent[];
+}
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+export function snapshotOf(f: Flock, withFarms: boolean): FlockSnapshot {
+  const snap: FlockSnapshot = {
+    t: r2(f.t),
+    over: f.over,
+    winner: f.winner,
+    sheep: f.sheep.map((s) => [s.x, s.y, s.px, s.py, r2(s.movedAt), s.alive ? 1 : 0, r2(s.safeUntil), r2(s.gold), r2(s.earned), s.built, r2(s.freeTime), s.rescues, s.caughtAt === null ? -1 : r2(s.caughtAt), r2(s.buildReady)]),
+    hunters: f.wolves.map((w) => [w.x, w.y, w.px, w.py, r2(w.movedAt), r2(w.stunUntil), r2(w.sprintUntil), r2(w.sprintReady), r2(w.nextBite), w.caught, w.broken]),
+    farmsVersion: f.farmsVersion,
+    events: f.events,
+  };
+  if (withFarms)
+    snap.farms = [...f.farms.values()].map((m) => [m.id, FARM_IDS.indexOf(m.kind), m.x, m.y, m.size, m.hp, m.maxHp, m.owner, UPGRADE_IDS.reduce((bits, id, i) => bits | (m.upgrades.includes(id) ? 1 << i : 0), 0)]);
+  return snap;
+}
+
+/** On a guest's screen: bring the game up to the host's snapshot (the rules aren't run there). */
+export function applySnapshot(f: Flock, snap: FlockSnapshot) {
+  f.t = snap.t;
+  f.over = snap.over;
+  f.winner = snap.winner;
+  f.won = snap.winner === null ? null : (snap.winner === "sheep") === (f.side === "sheep");
+  f.events = snap.events;
+  snap.sheep.forEach((v, i) => {
+    const s = f.sheep[i];
+    if (!s) return;
+    [s.x, s.y, s.px, s.py, s.movedAt] = v;
+    s.alive = v[5] === 1;
+    [s.safeUntil, s.gold, s.earned, s.built, s.freeTime, s.rescues] = v.slice(6, 12);
+    s.caughtAt = v[12] < 0 ? null : v[12];
+    s.buildReady = v[13];
+  });
+  snap.hunters.forEach((v, i) => {
+    const w = f.wolves[i];
+    if (!w) return;
+    [w.x, w.y, w.px, w.py, w.movedAt, w.stunUntil, w.sprintUntil, w.sprintReady, w.nextBite, w.caught, w.broken] = v;
+  });
+  if (snap.farms) {
+    f.farms.clear();
+    f.farmAt.fill(-1);
+    for (const [id, kind, x, y, size, hp, maxHp, owner, bits] of snap.farms) {
+      const farm: Farm = { id, kind: FARM_IDS[kind] ?? "medium", x, y, size: size === 2 ? 2 : 1, hp, maxHp, owner, upgrades: UPGRADE_IDS.filter((_, i) => bits & (1 << i)) };
+      f.farms.set(id, farm);
+      for (let yy = y; yy < y + farm.size; yy++) for (let xx = x; xx < x + farm.size; xx++) if (inside(f, xx, yy)) f.farmAt[idx(f, xx, yy)] = id;
+    }
+    f.farmsVersion = snap.farmsVersion;
+  }
+}

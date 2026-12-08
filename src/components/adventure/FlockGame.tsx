@@ -1,58 +1,69 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { Button } from "@/components/ui/Button";
+import { useSession } from "@/lib/data/session";
+import { useMe } from "@/lib/data/profiles";
 import {
-  DV,
+  BUILD_IDS,
   FARMS,
   FARM_IDS,
   FLOCK_LEVELS,
-  GROUND,
+  HUNTERS,
+  HUNTER_KINDS,
+  MAX_HUNTERS,
   RELEASE,
-  TERRAINS,
-  TERRAIN_IDS,
   SHEEP_STEP,
-  SPRINT_PACE,
   SPRINT_TIME,
-  WOLF_BITE,
-  WOLF_STEP,
+  TERRAINS,
+  UPGRADES,
+  UPGRADE_IDS,
+  applySnapshot,
+  buildCost,
   createFlock,
-  farmSpot,
+  eventGood,
   flockOdds,
   flockScore,
+  hunterStrength,
+  isUpgrade,
+  levelEmoji,
   levelName,
   levelOptions,
+  pilotsAnimal,
+  snapshotOf,
   stepFlock,
   timeLeft,
-  whyNotBuild,
+  type BuildId,
   type Dir,
-  type FarmId,
-  type Farm,
   type Flock,
   type FlockInput,
   type FlockOptions,
-  type Sheep,
+  type HunterKind,
   type Terrain,
-  type Wolf,
 } from "@/lib/adventure/flock";
+import { seeded, sideIn, type FlockRole, type RoomGame } from "@/lib/adventure/flock-room";
+import { T, drawFlock, drawGround, placeOf, stepOf } from "./flock-draw";
+import { AnimalCounts, FlockLobby, MapChoice, RoleChoice, RoundChoice, lineUp } from "./FlockSetup";
+import { useFlockRoom } from "./useFlockRoom";
 
-/** Pixels a tile on the canvas (the page scales it). */
-const T = 16;
 /** On a phone: the window of tiles round you. */
 const NARROW_W = 20;
 const NARROW_H = 15;
+/** On a computer: the most tiles shown at once (bigger maps follow you). */
+const DESK_W = 60;
+const DESK_H = 40;
 
 const MOVE_KEYS: Record<string, Dir> = { w: "up", a: "left", s: "down", d: "right", ArrowUp: "up", ArrowLeft: "left", ArrowDown: "down", ArrowRight: "right" };
 const ACT_KEYS: Record<string, Dir> = { i: "up", j: "left", k: "down", l: "right" };
-const ACT_LETTER: Record<Dir, string> = { up: "I", left: "J", down: "K", right: "L" };
 const ARROW: Record<Dir, string> = { up: "▲", left: "◀", down: "▼", right: "▶" };
+const PAD: (Dir | "")[] = ["", "up", "", "left", "", "right", "", "down", ""];
 
 interface Hud {
   w: number;
   h: number;
   level: number | null;
   terrain: Terrain;
-  /** Sheep in the wolves' pens. */
+  /** Sheep in the hunters' pens. */
   penned: number;
   rescues: number;
   t: number;
@@ -64,484 +75,71 @@ interface Hud {
   caught: number;
   broken: number;
   meAlive: boolean;
+  /** What you play: null a sheep. */
+  kind: HunterKind | null;
+  /** Seconds till your next sprint (-1: you don't sprint). */
   sprint: number;
   events: { text: string; good: boolean; key: string }[];
   over: boolean;
   won: boolean | null;
   score: number;
+  odds: number;
 }
 
-function hudOf(f: Flock): Hud {
-  const me = f.side === "sheep" ? (f.sheep.find((s) => s.player) ?? f.sheep[0]) : null;
-  const wolf = f.side === "wolf" ? (f.wolves.find((w) => w.player) ?? f.wolves[0]) : null;
+function hudOf(f: Flock, me: string): Hud {
+  const mine = pilotsAnimal(f, me);
+  const sheep = mine && "sheep" in mine ? mine.sheep : null;
+  const hunter = mine && "hunter" in mine ? mine.hunter : null;
+  const side = sheep ? "sheep" : hunter ? "wolf" : f.side;
   return {
     w: f.w,
     h: f.h,
     level: f.level,
     terrain: f.terrain,
     penned: f.sheep.filter((s) => !s.alive).length,
-    rescues: me?.rescues ?? 0,
+    rescues: sheep?.rescues ?? 0,
     t: f.t,
     left: timeLeft(f),
     free: f.sheep.filter((s) => s.alive).length,
     total: f.sheep.length,
-    gold: me ? Math.floor(me.gold) : 0,
-    built: me?.built ?? 0,
-    caught: wolf?.caught ?? 0,
-    broken: wolf?.broken ?? 0,
-    meAlive: me ? me.alive : true,
-    sprint: wolf ? Math.max(0, Math.ceil(wolf.sprintReady - f.t)) : 0,
-    events: f.events.filter((e) => f.t - e.t < 4).map((e) => ({ text: e.text, good: e.good, key: `${e.t}${e.text}` })),
+    gold: sheep ? Math.floor(sheep.gold) : 0,
+    built: sheep?.built ?? 0,
+    caught: hunter?.caught ?? 0,
+    broken: hunter?.broken ?? 0,
+    meAlive: sheep ? sheep.alive : true,
+    kind: side === "sheep" ? null : (hunter?.kind ?? "wolf"),
+    sprint: hunter && HUNTERS[hunter.kind].sprints ? Math.max(0, Math.ceil(hunter.sprintReady - f.t)) : -1,
+    events: f.events
+      .filter((e) => (!e.to || e.to === me) && f.t - e.t < 4)
+      .map((e, i) => ({ text: e.text, good: eventGood(e, side), key: `${i}:${e.t}:${e.text}` })),
     over: f.over,
     won: f.won,
-    score: flockScore(f),
+    score: flockScore(f, me),
+    odds: flockOdds(side, f.sheep.length, hunterStrength(f)),
   };
 }
 
+/** Online: an animal whose person has been gone a few seconds is the computer's from then on. */
+function handOver(f: Flock, present: Set<string>, away: Record<string, number>, now: number, names: Record<string, string>, me: string, hosting: boolean) {
+  for (const m of [...f.sheep, ...f.wolves]) {
+    if (!m.player || !m.pilot || m.pilot === me) continue;
+    if (present.has(m.pilot)) {
+      delete away[m.pilot];
+      continue;
+    }
+    away[m.pilot] ??= now;
+    if (now - away[m.pilot] < 5000) continue;
+    const who = names[m.pilot] ?? "Someone";
+    m.player = false;
+    m.pilot = null;
+    if (hosting) {
+      f.events.push({ t: f.t, text: `${who} left: the computer plays for them.`, good: false, tone: "bad" });
+      if (f.events.length > 6) f.events.shift();
+    }
+  }
+}
+
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-
-// --- Drawing --------------------------------------------------------------------------------------
-
-/** Each terrain's colours: its grass (two shades and a fleck), deep ground (snow, ash), and what's in the way. */
-const LOOK: Record<Terrain, { a: string; b: string; fleck: string; bloom: [string, string] | null; slow: [string, string, string]; water: [string, string, string] }> = {
-  meadow: { a: "#7fb35a", b: "#78ac53", fleck: "#679a45", bloom: ["#f4f1ea", "#f2d04a"], slow: ["#8a7a5a", "#837354", "#6f6146"], water: ["#3f7fc4", "#3a76b8", "#6aa0dc"] },
-  forest: { a: "#5f9447", b: "#5a8d43", fleck: "#4a7a36", bloom: ["#c9a46a", "#9a6b3f"], slow: ["#6b5a40", "#65553c", "#54462f"], water: ["#3f7fc4", "#3a76b8", "#6aa0dc"] },
-  river: { a: "#7db85c", b: "#76b056", fleck: "#5f9a45", bloom: ["#f4f1ea", "#9ad0f0"], slow: ["#8a7a5a", "#837354", "#6f6146"], water: ["#3f7fc4", "#3a76b8", "#7fb4e6"] },
-  snow: { a: "#e3eaf0", b: "#dde5ec", fleck: "#c3d1de", bloom: null, slow: ["#fdfeff", "#f8fbfe", "#a9bfd3"], water: ["#a9cfe8", "#a1c8e3", "#e8f4fc"] },
-  volcano: { a: "#4c403b", b: "#473c37", fleck: "#3a302c", bloom: ["#6b5a52", "#e2531d"], slow: ["#8a817c", "#837a75", "#a8a09a"], water: ["#d8461b", "#cc3f18", "#f59a23"] },
-};
-
-/** The ground, the pens and what's in the way: drawn once a round. */
-function drawGround(f: Flock): HTMLCanvasElement {
-  const c = document.createElement("canvas");
-  c.width = f.w * T;
-  c.height = f.h * T;
-  const ctx = c.getContext("2d")!;
-  const look = LOOK[f.terrain];
-  for (let y = 0; y < f.h; y++)
-    for (let x = 0; x < f.w; x++) {
-      const hash = ((x * 73856093) ^ (y * 19349663)) >>> 0;
-      const g = f.ground[y * f.w + x];
-      const px = x * T;
-      const py = y * T;
-      const fleck = (colour: string, n: number) => {
-        ctx.fillStyle = colour;
-        if (hash % n === 0) ctx.fillRect(px + (hash % 11), py + ((hash >> 4) % 11) + 2, 2, 3);
-        if (hash % (n + 2) === 0) ctx.fillRect(px + ((hash >> 3) % 12) + 1, py + ((hash >> 7) % 12), 1, 3);
-      };
-      if (g === GROUND.water) {
-        // Water (or a frozen pond).
-        ctx.fillStyle = (x + y) % 2 ? look.water[0] : look.water[1];
-        ctx.fillRect(px, py, T, T);
-        ctx.fillStyle = look.water[2];
-        ctx.fillRect(px + ((hash >> 2) % 8) + 2, py + ((hash >> 5) % 10) + 3, 5, 1);
-        if (hash % 3 === 0) ctx.fillRect(px + ((hash >> 6) % 8) + 1, py + ((hash >> 9) % 8) + 2, 3, 1);
-      } else if (g === GROUND.lava) {
-        ctx.fillStyle = (x + y) % 2 ? "#d8461b" : "#cf4019";
-        ctx.fillRect(px, py, T, T);
-        ctx.fillStyle = "#f59a23";
-        ctx.fillRect(px + ((hash >> 2) % 9) + 1, py + ((hash >> 5) % 9) + 2, 5, 3);
-        ctx.fillStyle = "#ffd166";
-        ctx.fillRect(px + ((hash >> 4) % 11) + 2, py + ((hash >> 8) % 11) + 2, 2, 2);
-      } else if (g === GROUND.bridge) {
-        // Planks across the water.
-        ctx.fillStyle = look.water[0];
-        ctx.fillRect(px, py, T, T);
-        ctx.fillStyle = "#6e4a2a";
-        ctx.fillRect(px + 1, py, T - 2, T);
-        ctx.fillStyle = "#a8774a";
-        for (let i = 0; i < 4; i++) ctx.fillRect(px + 2, py + i * 4 + 1, T - 4, 3);
-      } else if (g === GROUND.dirt) {
-        ctx.fillStyle = (x + y) % 2 ? "#6b5a44" : "#665540";
-        ctx.fillRect(px, py, T, T);
-        fleck("#57482f", 3);
-      } else if (g === GROUND.slow) {
-        // Deep snow, or ash.
-        ctx.fillStyle = (x + y) % 2 ? look.slow[0] : look.slow[1];
-        ctx.fillRect(px, py, T, T);
-        ctx.fillStyle = look.slow[2];
-        ctx.fillRect(px + 2, py + 10 + (hash % 3), 9, 1);
-        ctx.fillRect(px + 6, py + 4 + (hash % 3), 7, 1);
-      } else {
-        ctx.fillStyle = (x + y) % 2 ? look.a : look.b;
-        ctx.fillRect(px, py, T, T);
-        fleck(look.fleck, 5);
-        if (look.bloom && hash % 31 === 0) {
-          ctx.fillStyle = hash % 2 ? look.bloom[0] : look.bloom[1];
-          ctx.fillRect(px + ((hash >> 2) % 12) + 2, py + ((hash >> 5) % 12) + 2, 2, 2);
-        }
-      }
-      if (g === GROUND.obstacle) drawObstacle(ctx, f.terrain, px, py, hash);
-    }
-  // The wolves' dens: fenced pens, where caught sheep are kept.
-  for (const w of f.wolves) {
-    const x0 = w.pen.x * T;
-    const y0 = w.pen.y * T;
-    const size = 4 * T;
-    ctx.fillStyle = "#8a5a2b";
-    ctx.fillRect(x0, y0 + 2, size, 2);
-    ctx.fillRect(x0, y0 + size - 4, size, 2);
-    ctx.fillRect(x0 + 2, y0, 2, size);
-    ctx.fillRect(x0 + size - 4, y0, 2, size);
-    ctx.fillStyle = "#5a3a1b";
-    for (let i = 0; i <= 4; i++) {
-      for (const [px, py] of [
-        [x0 + i * T - (i === 4 ? 6 : 0), y0],
-        [x0 + i * T - (i === 4 ? 6 : 0), y0 + size - 6],
-        [x0, y0 + i * T - (i === 4 ? 6 : 0)],
-        [x0 + size - 6, y0 + i * T - (i === 4 ? 6 : 0)],
-      ])
-        ctx.fillRect(px + 1, py, 4, 6);
-    }
-    // Bones in the den.
-    ctx.fillStyle = "#e8e0cc";
-    ctx.fillRect(w.x * T + 3, w.y * T + 25, 8, 2);
-    ctx.fillRect(w.x * T + 2, w.y * T + 24, 2, 4);
-    ctx.fillRect(w.x * T + 10, w.y * T + 24, 2, 4);
-  }
-  return c;
-}
-
-/** A rock, a pine, an ice boulder or black rock, by terrain. */
-function drawObstacle(ctx: CanvasRenderingContext2D, terrain: Terrain, px: number, py: number, hash: number) {
-  if (terrain === "forest") {
-    // A pine from above: a round crown of needles, darker at the rim, a lighter tip in the middle.
-    const rows = [4, 8, 10, 12, 12, 14, 14, 14, 14, 12, 12, 10, 8, 4];
-    ctx.fillStyle = "rgba(0,0,0,0.22)";
-    rows.forEach((w, i) => ctx.fillRect(px + (16 - w) / 2 + 2, py + i + 3, w, 1));
-    ctx.fillStyle = "#183d1d";
-    rows.forEach((w, i) => ctx.fillRect(px + (16 - w) / 2, py + i + 1, w, 1));
-    ctx.fillStyle = "#2a6230";
-    rows.slice(2, -2).forEach((w, i) => ctx.fillRect(px + (16 - w) / 2 + 2, py + i + 3, w - 4, 1));
-    ctx.fillStyle = "#3f8a44";
-    for (const [a, b] of [[7, 3], [4, 6], [10, 6], [3, 10], [11, 10], [7, 12]]) ctx.fillRect(px + a, py + b, 2, 2);
-    ctx.fillStyle = "#6bb86a";
-    ctx.fillRect(px + 7, py + 7, 2, 2);
-    if (hash % 3 === 0) {
-      ctx.fillStyle = "#5aa65a";
-      ctx.fillRect(px + 5, py + 4, 1, 1);
-    }
-    return;
-  }
-  const [dark, mid, light, low] =
-    terrain === "snow" ? ["#5b7488", "#a9c3d6", "#e3f0f9", "#7f9bb0"] : terrain === "volcano" ? ["#121012", "#2e2a2c", "#4a4547", "#1f1c1e"] : ["#3d4045", "#8a8f96", "#b5bac0", "#62676d"];
-  ctx.fillStyle = dark;
-  ctx.fillRect(px + 1, py + 2, T - 2, T - 3);
-  ctx.fillStyle = mid;
-  ctx.fillRect(px + 2, py + 3, T - 4, T - 5);
-  ctx.fillStyle = light;
-  ctx.fillRect(px + 3, py + 4, 6, 3);
-  ctx.fillStyle = low;
-  ctx.fillRect(px + 2, py + T - 5, T - 4, 2);
-  ctx.fillRect(px + T - 5, py + 6, 2, T - 9);
-  if (terrain === "volcano" && hash % 2 === 0) {
-    ctx.fillStyle = "#e2531d";
-    ctx.fillRect(px + 5, py + 8, 4, 1);
-    ctx.fillRect(px + 8, py + 9, 1, 2);
-  }
-}
-
-function drawFarm(ctx: CanvasRenderingContext2D, farm: Farm, mine: boolean) {
-  const x = farm.x * T;
-  const y = farm.y * T;
-  const s = farm.size * T;
-  const def = FARMS[farm.kind];
-  switch (farm.kind) {
-    case "medium": // A hay field: golden, in rows.
-      ctx.fillStyle = "#8a6a1e";
-      ctx.fillRect(x, y, s, s);
-      ctx.fillStyle = "#e2c15a";
-      ctx.fillRect(x + 1, y + 1, s - 2, s - 2);
-      ctx.fillStyle = "#b8952e";
-      for (let i = 0; i < 4; i++) ctx.fillRect(x + 2, y + 3 + i * 3, s - 4, 1);
-      break;
-    case "small": // Clover, with a coin (it pays).
-      ctx.fillStyle = "#24521f";
-      ctx.fillRect(x, y, s, s);
-      ctx.fillStyle = "#3f8f3a";
-      ctx.fillRect(x + 1, y + 1, s - 2, s - 2);
-      ctx.fillStyle = "#8fd17a";
-      for (const [a, b] of [[3, 3], [9, 4], [5, 9], [11, 11], [2, 12]]) ctx.fillRect(x + a, y + b, 2, 2);
-      ctx.fillStyle = "#f2d04a";
-      ctx.fillRect(x + 10, y + 2, 4, 4);
-      ctx.fillStyle = "#c79a1e";
-      ctx.fillRect(x + 11, y + 3, 2, 2);
-      break;
-    case "hard": // A thick hedge.
-      ctx.fillStyle = "#1d401b";
-      ctx.fillRect(x, y, s, s);
-      ctx.fillStyle = "#2f6b2c";
-      ctx.fillRect(x + 2, y + 2, s - 4, s - 4);
-      ctx.fillStyle = "#4a9a44";
-      for (const [a, b] of [[3, 3], [8, 4], [4, 9], [10, 9]]) ctx.fillRect(x + a, y + b, 3, 3);
-      break;
-    case "thorn": // Brambles.
-      ctx.fillStyle = "#3b2418";
-      ctx.fillRect(x, y, s, s);
-      ctx.fillStyle = "#6b4a3a";
-      ctx.fillRect(x + 1, y + 1, s - 2, s - 2);
-      ctx.fillStyle = "#e6d6b0";
-      for (const [a, b] of [[2, 2], [7, 3], [12, 2], [4, 7], [10, 8], [2, 12], [8, 12], [13, 13]]) {
-        ctx.fillRect(x + a, y + b, 1, 2);
-        ctx.fillRect(x + a - 1, y + b + 1, 3, 1);
-      }
-      ctx.fillStyle = "#8a3b8a";
-      for (const [a, b] of [[5, 4], [11, 5], [6, 11]]) ctx.fillRect(x + a, y + b, 2, 2);
-      break;
-    case "stone": // A stone fold.
-      ctx.fillStyle = "#4b5056";
-      ctx.fillRect(x, y, s, s);
-      ctx.fillStyle = "#9aa0a6";
-      ctx.fillRect(x + 1, y + 1, s - 2, s - 2);
-      ctx.fillStyle = "#6d7379";
-      ctx.fillRect(x + 1, y + 5, s - 2, 1);
-      ctx.fillRect(x + 1, y + 10, s - 2, 1);
-      ctx.fillRect(x + 7, y + 1, 1, 4);
-      ctx.fillRect(x + 4, y + 6, 1, 4);
-      ctx.fillRect(x + 11, y + 6, 1, 4);
-      ctx.fillRect(x + 8, y + 11, 1, 4);
-      ctx.fillStyle = "#c4c9ce";
-      ctx.fillRect(x + 2, y + 2, 4, 1);
-      break;
-    case "large": // A red barn, seen from above: its roof, ridge and a white trim.
-      ctx.fillStyle = "#5a1e18";
-      ctx.fillRect(x, y, s, s);
-      ctx.fillStyle = "#c0503f";
-      ctx.fillRect(x + 1, y + 1, s - 2, s / 2 - 1);
-      ctx.fillStyle = "#93372b";
-      ctx.fillRect(x + 1, y + s / 2, s - 2, s / 2 - 1);
-      ctx.fillStyle = "#e8e0cc";
-      ctx.fillRect(x + 1, y + s / 2 - 1, s - 2, 2);
-      ctx.fillStyle = "#a8402f";
-      for (let i = 4; i < s - 2; i += 5) {
-        ctx.fillRect(x + i, y + 2, 1, s / 2 - 4);
-        ctx.fillRect(x + i, y + s / 2 + 2, 1, s / 2 - 4);
-      }
-      break;
-  }
-  // Bitten: cracks, and what's left of it in pips.
-  if (farm.hp < def.hp) {
-    ctx.fillStyle = "rgba(20,10,0,0.7)";
-    ctx.fillRect(x + s / 2 - 1, y + 2, 1, s / 2);
-    ctx.fillRect(x + s / 2, y + s / 2, 3, 1);
-    ctx.fillRect(x + s / 2 + 2, y + s / 2, 1, s / 3);
-  }
-  if (def.hp > 1) {
-    for (let i = 0; i < def.hp; i++) {
-      ctx.fillStyle = i < farm.hp ? "#ffffff" : "rgba(0,0,0,0.5)";
-      ctx.fillRect(x + 2 + i * 3, y + s - 3, 2, 2);
-    }
-  }
-  if (mine) {
-    ctx.fillStyle = "#ffd23f";
-    ctx.fillRect(x + s - 3, y + s - 3, 2, 2);
-  }
-}
-
-/** Where a walker is drawn: partway from its last tile to this one. */
-function placeOf(m: { x: number; y: number; px: number; py: number; movedAt: number }, t: number, step: number): [number, number] {
-  const k = Math.max(0, Math.min(1, (t - m.movedAt) / step));
-  return [m.px + (m.x - m.px) * k, m.py + (m.y - m.py) * k];
-}
-
-function facing(m: { x: number; y: number; px: number; py: number }): Dir {
-  if (m.x > m.px) return "right";
-  if (m.x < m.px) return "left";
-  if (m.y < m.py) return "up";
-  return "down";
-}
-
-function drawSheep(ctx: CanvasRenderingContext2D, s: Sheep, t: number) {
-  const [fx, fy] = placeOf(s, t, SHEEP_STEP);
-  const x = Math.round(fx * T);
-  const y = Math.round(fy * T);
-  const dir = s.alive ? facing(s) : "down";
-  // Just set free: it flickers while it can't be caught.
-  if (s.alive && t < s.safeUntil && Math.floor(t * 8) % 2 === 0) return;
-  // Legs, then the fleece (a lumpy white cloud), then the dark face toward where it's going.
-  ctx.fillStyle = "#2c2622";
-  ctx.fillRect(x + 4, y + 12, 2, 3);
-  ctx.fillRect(x + 10, y + 12, 2, 3);
-  ctx.fillStyle = "#5b5348";
-  ctx.fillRect(x + 2, y + 3, 12, 10);
-  ctx.fillRect(x + 3, y + 2, 10, 12);
-  ctx.fillStyle = s.alive ? "#f4f1ea" : "#b9b3a8";
-  ctx.fillRect(x + 3, y + 3, 10, 10);
-  ctx.fillRect(x + 4, y + 2, 8, 1);
-  ctx.fillStyle = s.alive ? "#ddd6c8" : "#9d978c";
-  ctx.fillRect(x + 4, y + 10, 8, 2);
-  ctx.fillStyle = s.alive ? "#ffffff" : "#cdc7bc";
-  ctx.fillRect(x + 5, y + 4, 3, 2);
-  const [hx, hy] = dir === "left" ? [0, 5] : dir === "right" ? [11, 5] : dir === "up" ? [6, 0] : [6, 10];
-  ctx.fillStyle = "#3a3330";
-  ctx.fillRect(x + hx, y + hy, 5, 5);
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(x + hx + 1, y + hy + 1, 1, 1);
-  ctx.fillRect(x + hx + 3, y + hy + 1, 1, 1);
-  if (!s.alive) {
-    // Penned: a rope round it, and now and then a call for help.
-    ctx.fillStyle = "#8a5a2b";
-    ctx.fillRect(x + 2, y + 7, 12, 2);
-    if (Math.floor(t * 1.5 + s.id) % 3 === 0) {
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(x + 11, y - 7, 6, 8);
-      ctx.fillStyle = "#c0392b";
-      ctx.fillRect(x + 13, y - 6, 2, 4);
-      ctx.fillRect(x + 13, y - 1, 2, 1);
-    }
-  }
-  if (s.player) {
-    // A yellow marker over your sheep.
-    ctx.fillStyle = "#1a1408";
-    ctx.fillRect(x + 4, y - 7, 9, 2);
-    ctx.fillRect(x + 6, y - 5, 5, 2);
-    ctx.fillStyle = "#ffd23f";
-    ctx.fillRect(x + 5, y - 7, 7, 1);
-    ctx.fillRect(x + 7, y - 5, 3, 1);
-    ctx.fillRect(x + 8, y - 4, 1, 1);
-  }
-}
-
-/** A wolf from above, facing down (its tail at the top): two canvas pixels a dot. */
-const WOLF_ART = [
-  "................",
-  ".......kk.......",
-  "......kllk......",
-  "......kggk......",
-  "......kddk......",
-  "....kkkddkkk....",
-  "...kgggddgggk...",
-  "..kkgggddgggkk..",
-  "..kgkggddggkgk..",
-  "...kgggddgggk...",
-  "...kgggddgggk...",
-  "..kkgggddgggkk..",
-  "..kdk.kggk.kdk..",
-  "...kkgeggegkk...",
-  "....kgllllgk....",
-  ".....klnnlk.....",
-];
-const WOLF_COLOURS = { k: "#25282c", g: "#858b92", d: "#5a6067", l: "#d0d3d6", e: "#ffd23f", n: "#111111" };
-const WOLF_ASLEEP = { ...WOLF_COLOURS, g: "#646a71", d: "#474c52", l: "#a7abb0", e: "#25282c" };
-const wolfSprites = new Map<string, HTMLCanvasElement>();
-
-/** The wolf turned to face a way (drawn once and kept). */
-function wolfSprite(dir: Dir, asleep: boolean): HTMLCanvasElement {
-  const key = dir + (asleep ? "z" : "");
-  const kept = wolfSprites.get(key);
-  if (kept) return kept;
-  const c = document.createElement("canvas");
-  c.width = 32;
-  c.height = 32;
-  const ctx = c.getContext("2d")!;
-  const colours: Record<string, string> = asleep ? WOLF_ASLEEP : WOLF_COLOURS;
-  for (let y = 0; y < 16; y++)
-    for (let x = 0; x < 16; x++) {
-      // Which dot of the facing-down drawing lands here.
-      const [row, col] = dir === "down" ? [y, x] : dir === "up" ? [15 - y, x] : dir === "right" ? [x, y] : [15 - x, y];
-      const ch = WOLF_ART[row][col];
-      if (ch === ".") continue;
-      ctx.fillStyle = colours[ch];
-      ctx.fillRect(x * 2, y * 2, 2, 2);
-    }
-  wolfSprites.set(key, c);
-  return c;
-}
-
-function drawWolf(ctx: CanvasRenderingContext2D, w: Wolf, f: Flock) {
-  const sprinting = f.t < w.sprintUntil;
-  const [fx, fy] = placeOf(w, f.t, WOLF_STEP * (sprinting ? SPRINT_PACE : 1));
-  const x = Math.round(fx * T);
-  const y = Math.round(fy * T);
-  const dir = facing(w);
-  const asleep = f.t < RELEASE;
-  const across = dir === "left" || dir === "right";
-  const [dx, dy] = DV[dir];
-  // Speed lines behind a sprinting wolf.
-  if (sprinting) {
-    ctx.fillStyle = "rgba(255,255,255,0.6)";
-    for (let i = 0; i < 3; i++) {
-      if (across) ctx.fillRect(x + (dx > 0 ? -7 : 2 * T + 1), y + 9 + i * 6, 6, 1);
-      else ctx.fillRect(x + 9 + i * 6, y + (dy > 0 ? -7 : 2 * T + 1), 1, 6);
-    }
-  }
-  // A shadow, then the wolf.
-  ctx.fillStyle = "rgba(0,0,0,0.18)";
-  ctx.fillRect(x + 6, y + 6, 22, 22);
-  ctx.drawImage(wolfSprite(dir, asleep), x, y);
-  // A bite: a white snap in front of it.
-  if (f.t < w.nextBite - WOLF_BITE + 0.18) {
-    ctx.fillStyle = "#ffffff";
-    const bx = across ? (dx > 0 ? x + 2 * T : x - 5) : x + 10;
-    const by = across ? y + 10 : dy > 0 ? y + 2 * T : y - 5;
-    for (let i = 0; i < 3; i++) ctx.fillRect(across ? bx + (i % 2) * 2 : bx + i * 4, across ? by + i * 4 : by + (i % 2) * 2, 3, 3);
-  }
-  // Asleep: z's; stung: stars.
-  ctx.font = "bold 10px monospace";
-  if (asleep) {
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText("z", x + 24, y + 6 - ((f.t * 4) % 4));
-  }
-  if (f.t < w.stunUntil) {
-    ctx.fillStyle = "#ffd23f";
-    for (let i = 0; i < 3; i++) {
-      const a = f.t * 6 + (i * Math.PI * 2) / 3;
-      ctx.fillRect(x + T + Math.cos(a) * 12 - 1, y + 2 + Math.sin(a) * 4, 3, 3);
-    }
-  }
-  if (w.player) {
-    ctx.fillStyle = "#1a1408";
-    ctx.fillRect(x + 11, y - 8, 11, 2);
-    ctx.fillRect(x + 13, y - 6, 7, 2);
-    ctx.fillStyle = "#ff6b4a";
-    ctx.fillRect(x + 12, y - 8, 9, 1);
-    ctx.fillRect(x + 14, y - 6, 5, 1);
-    ctx.fillRect(x + 16, y - 5, 1, 1);
-  }
-}
-
-function drawFlock(ctx: CanvasRenderingContext2D, f: Flock, ground: HTMLCanvasElement, cam: { x: number; y: number }, farm: FarmId, keys: boolean) {
-  ctx.imageSmoothingEnabled = false;
-  ctx.save();
-  ctx.fillStyle = "#2b2b2b";
-  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-  ctx.translate(-Math.round(cam.x), -Math.round(cam.y));
-  ctx.drawImage(ground, 0, 0);
-  // Lava glows, a few bright spots moving about.
-  if (f.terrain === "volcano") {
-    const beat = Math.floor(f.t * 3);
-    ctx.fillStyle = "#ffe08a";
-    for (let k = 0; k < f.ground.length; k++) {
-      if (f.ground[k] !== GROUND.lava || (k * 7 + beat) % 11 !== 0) continue;
-      const x = k % f.w;
-      ctx.fillRect(x * T + ((k + beat) % 10) + 3, ((k - x) / f.w) * T + ((k * 3 + beat) % 10) + 3, 2, 2);
-    }
-  }
-  for (const fm of f.farms.values()) drawFarm(ctx, fm, f.side === "sheep" && f.sheep[fm.owner]?.player);
-  // Where your farm would go, for each of I J K L.
-  const me = f.side === "sheep" ? f.sheep.find((s) => s.player) : null;
-  if (me?.alive) {
-    const size = FARMS[farm].size;
-    ctx.font = "bold 9px monospace";
-    for (const dir of ["up", "left", "down", "right"] as Dir[]) {
-      const at = farmSpot(me.x, me.y, dir, size);
-      const ok = !whyNotBuild(f, me, dir, farm);
-      ctx.strokeStyle = ok ? "rgba(255,255,255,0.55)" : "rgba(160,30,20,0.35)";
-      ctx.lineWidth = 1;
-      ctx.strokeRect(at.x * T + 1.5, at.y * T + 1.5, size * T - 3, size * T - 3);
-      if (keys && ok) {
-        ctx.fillStyle = "rgba(255,255,255,0.8)";
-        ctx.fillText(ACT_LETTER[dir], at.x * T + (size * T) / 2 - 3, at.y * T + (size * T) / 2 + 3);
-      }
-    }
-  }
-  for (const s of f.sheep) if (!s.alive) drawSheep(ctx, s, f.t);
-  for (const s of f.sheep) if (s.alive) drawSheep(ctx, s, f.t);
-  for (const w of f.wolves) drawWolf(ctx, w, f);
-  ctx.restore();
-}
-
-// --- The screen -----------------------------------------------------------------------------------
 
 const subscribeNarrow = (cb: () => void) => {
   const m = window.matchMedia("(max-width: 639px)");
@@ -556,14 +154,54 @@ const subscribeCoarse = (cb: () => void) => {
 };
 const coarseNow = () => window.matchMedia("(pointer: coarse)").matches;
 
+/** Free play's setup: what you play, and how many of everything. */
+interface FreeSetup {
+  role: FlockRole;
+  sheep: number;
+  wolves: number;
+  bears: number;
+  sharks: number;
+  minutes: number;
+  terrain: Terrain;
+}
+
+/** Keep a free-play setup playable: one of what you play, sharks only with water, eight hunters at most. */
+function fitFree(o: FreeSetup): FreeSetup {
+  const n = { ...o };
+  const sea = TERRAINS[n.terrain].sea === true;
+  if (n.role === "shark" && !sea) n.role = "wolf";
+  if (n.role === "wolf") n.wolves = Math.max(1, n.wolves);
+  if (n.role === "bear") n.bears = Math.max(1, n.bears);
+  if (n.role === "shark") n.sharks = Math.max(1, n.sharks);
+  const keep = (k: HunterKind) => (n.role === k ? 1 : 0);
+  while (n.wolves + n.bears + (sea ? n.sharks : 0) > MAX_HUNTERS) {
+    if (sea && n.sharks > keep("shark")) n.sharks--;
+    else if (n.bears > keep("bear")) n.bears--;
+    else n.wolves--;
+  }
+  return n;
+}
+
+const freeOptions = (o: FreeSetup): FlockOptions => ({
+  side: o.role === "sheep" ? "sheep" : "wolf",
+  as: o.role === "sheep" ? undefined : o.role,
+  sheep: o.sheep,
+  wolves: o.wolves,
+  bears: o.bears,
+  sharks: TERRAINS[o.terrain].sea ? o.sharks : 0,
+  minutes: o.minutes,
+  terrain: o.terrain,
+  level: null,
+});
+
 /**
  * Flock & Fangs on screen. Pick a level (played as a sheep; winning opens
- * the next) or set up free play (which side, how many sheep and wolves, the
- * map, how long), then play: a sheep walks with WASD and builds with IJKL
- * (1–6 picks the farm; tap twice at one of your farms to clear it); a wolf
- * runs with WASD, bites with IJKL (or by running into a farm) and sprints
- * with Space. On a phone: hold the arrows to walk and tap the build (or
- * bite) pad. Everyone else is the computer.
+ * the next), set up free play (what you play, how many sheep, wolves, bears
+ * and sharks, the map, how long), or play online with friends. A sheep walks
+ * with WASD and builds with IJKL (1–9 picks the farm or upgrade; tap twice
+ * at one of your farms to clear it); a hunter runs with WASD, bites with
+ * IJKL and sprints with Space. On a phone: hold the arrows to walk and tap
+ * the build (or bite) pad. F (or the ⛶ button) goes full screen.
  */
 export function FlockGame({
   opened,
@@ -574,72 +212,249 @@ export function FlockGame({
 }: {
   /** How many levels past the first are open. */
   opened: number;
-  /** The score, the level played (null: free play) and whether the player's side won. */
+  /** The score, the level played (null: free play or online) and whether the player's side won. */
   onDone: (score: number, level: number | null, won: boolean) => void;
   onBack: () => void;
   note: string | null;
   busy: boolean;
 }) {
+  const { userId } = useSession();
+  const { me: profile } = useMe();
+  const myName = profile?.name?.split(" ")[0] || "Player";
   const canvas = useRef<HTMLCanvasElement>(null);
   const top = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const flock = useRef<Flock | null>(null);
   const ground = useRef<HTMLCanvasElement | null>(null);
   const input = useRef<FlockInput>({ move: null, act: null, farm: "medium", sprint: false });
   const held = useRef<Dir[]>([]);
   const reported = useRef(false);
+  /** Online: whether this screen runs the game, and everyone's names (null: on your own). */
+  const net = useRef<{ hosting: boolean; names: Record<string, string> } | null>(null);
   const narrow = useSyncExternalStore(subscribeNarrow, narrowNow, () => false);
   const coarse = useSyncExternalStore(subscribeCoarse, coarseNow, () => false);
   const [opts, setOpts] = useState<FlockOptions>({ side: "sheep", sheep: 10, wolves: 4, minutes: 3, terrain: "meadow" });
   /** Free play's own settings (kept while levels are played). */
-  const [free, setFree] = useState<FlockOptions>({ side: "sheep", sheep: 10, wolves: 4, minutes: 3, terrain: "meadow" });
-  const [mode, setMode] = useState<"levels" | "free">("levels");
+  const [free, setFree] = useState<FreeSetup>({ role: "sheep", sheep: 10, wolves: 4, bears: 0, sharks: 0, minutes: 3, terrain: "meadow" });
+  const [mode, setMode] = useState<"levels" | "free" | "online">("levels");
   const [round, setRound] = useState(0);
   const [hud, setHud] = useState<Hud | null>(null);
-  const [farm, setFarm] = useState<FarmId>("medium");
+  const [farm, setFarm] = useState<BuildId>("medium");
   const [speed, setSpeed] = useState(1);
   const [paused, setPaused] = useState(false);
-  const viewW = narrow ? NARROW_W * T : (hud?.w ?? 44) * T;
-  const viewH = narrow ? NARROW_H * T : (hud?.h ?? 32) * T;
-  const playing = Boolean(round && hud && !hud.over);
-  const side = opts.side;
+  const [full, setFull] = useState(false);
+  const [stage, setStage] = useState<{ w: number; h: number } | null>(null);
+  const [online, setOnline] = useState<{ hosting: boolean; names: Record<string, string> } | null>(null);
 
-  const pickFarm = (id: FarmId) => {
-    setFarm(id);
-    input.current.farm = id;
+  const begin = (o: FlockOptions, netInfo: { hosting: boolean; names: Record<string, string> } | null = null, seed?: number) => {
+    const f = createFlock(o, seed === undefined ? Math.random : seeded(seed));
+    flock.current = f;
+    net.current = netInfo;
+    ground.current = drawGround(f);
+    input.current = { move: null, act: null, farm, sprint: false };
+    held.current = [];
+    reported.current = false;
+    setOnline(netInfo);
+    setOpts(o);
+    setSpeed(1);
+    setPaused(false);
+    setHud(hudOf(f, netInfo ? userId : "me"));
+    setRound((r) => r + 1);
+    // On a phone, bring the whole game (map and pads) into view.
+    if (narrow && !full) requestAnimationFrame(() => top.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
   };
 
-  // The game loop: move on, draw, and now and then refresh the numbers.
+  const leaveFull = () => {
+    setFull(false);
+    if (typeof document !== "undefined" && document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+  };
+
+  /** Back to the setup (or the online lobby). */
+  const toSetup = () => {
+    leaveFull();
+    net.current = null;
+    setOnline(null);
+    setRound(0);
+  };
+
+  const room = useFlockRoom(
+    { id: userId, name: myName },
+    {
+      start: (game: RoomGame, hosting: boolean) => {
+        const side = sideIn(game, userId);
+        if (!side) return;
+        setMode("online");
+        begin({ ...game.options, side }, { hosting, names: game.names }, game.seed);
+      },
+      lobby: () => {
+        setMode("online");
+        toSetup();
+      },
+      hostGone: () => {
+        const f = flock.current;
+        if (!net.current || !f || f.over) return;
+        f.over = true;
+        f.won = null;
+        f.events.push({ t: f.t, text: "The host left: the game's over.", good: false, tone: "bad" });
+      },
+    },
+  );
+  const { inputs: roomInputs, snap: roomSnap, present: roomPresent, sendSnap, sendInput } = room;
+
+  /** Online, as a guest: send the host what you're pressing (a press is sent once). */
+  const pushInput = useCallback(() => {
+    const nt = net.current;
+    if (!nt || nt.hosting) return;
+    const i = input.current;
+    sendInput({ id: userId, move: i.move, act: i.act, farm: i.farm, sprint: Boolean(i.sprint) });
+    i.act = null;
+    i.sprint = false;
+  }, [sendInput, userId]);
+
+  const pickFarm = (id: BuildId) => {
+    setFarm(id);
+    input.current.farm = id;
+    pushInput();
+  };
+
+  const toggleFull = () => {
+    if (full) {
+      leaveFull();
+      return;
+    }
+    setFull(true);
+    // The real thing where the browser allows it; otherwise (an iPhone) the game just fills the window.
+    const el = top.current as (HTMLDivElement & { webkitRequestFullscreen?: () => void }) | null;
+    try {
+      if (el?.requestFullscreen) void el.requestFullscreen().catch(() => {});
+      else el?.webkitRequestFullscreen?.();
+    } catch {
+      // Filling the window will do.
+    }
+  };
+
+  // For handlers set up once a round: the latest of what changes from one render to the next.
+  const latest = useRef({ onDone, toggleFull, leaveFull, sheep: true });
+  useEffect(() => {
+    latest.current = { onDone, toggleFull, leaveFull, sheep: hud?.kind === null };
+  });
+
+  // Leaving the browser's full screen (Esc) leaves ours too.
+  useEffect(() => {
+    const onChange = () => {
+      if (!document.fullscreenElement) setFull(false);
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+
+  // Full screen: the page behind doesn't scroll, and the map fits the space it has.
+  useEffect(() => {
+    if (!full || !round) return;
+    const before = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const el = stageRef.current;
+    const ro = el
+      ? new ResizeObserver(([entry]) => {
+          if (entry) setStage({ w: entry.contentRect.width, h: entry.contentRect.height });
+        })
+      : null;
+    if (el) ro?.observe(el);
+    return () => {
+      document.body.style.overflow = before;
+      ro?.disconnect();
+    };
+  }, [full, round]);
+
+  // The game loop: move on (or, online as a guest, catch up with the host), draw, and now and then refresh the numbers.
   useEffect(() => {
     if (!round) return;
     let raf = 0;
-    let last = performance.now();
+    let last = -1;
     let lastHud = 0;
+    let lastSnap = 0;
+    let farmsAt = 0;
+    let sentFarms = -1;
+    let lastInput = 0;
+    let lastCheck = 0;
+    let seen = 0;
+    let base: { t: number; at: number } | null = null;
+    const away: Record<string, number> = {};
     const frame = (now: number) => {
       const f = flock.current;
       const g = ground.current;
       const ctx = canvas.current?.getContext("2d");
       if (!f || !g || !ctx) return;
-      const dt = Math.min(0.1, (now - last) / 1000) * speed;
+      const nt = net.current;
+      const meNow = nt ? userId : "me";
+      const dt = last < 0 ? 0 : Math.min(0.1, (now - last) / 1000) * (nt ? 1 : speed);
       last = now;
-      if (!paused) stepFlock(f, dt, input.current, Math.random);
-      // The camera: the whole meadow, or (on a phone) the bit round you.
-      const me = f.side === "sheep" ? f.sheep.find((s) => s.player) : f.wolves.find((w) => w.player);
-      let cam = { x: 0, y: 0 };
-      if (narrow && me) {
-        const [fx, fy] = placeOf(me, f.t, f.side === "sheep" ? SHEEP_STEP : WOLF_STEP);
-        const cx = (fx + (f.side === "wolf" ? 1 : 0.5)) * T - ctx.canvas.width / 2;
-        const cy = (fy + (f.side === "wolf" ? 1 : 0.5)) * T - ctx.canvas.height / 2;
-        cam = { x: Math.max(0, Math.min(f.w * T - ctx.canvas.width, cx)), y: Math.max(0, Math.min(f.h * T - ctx.canvas.height, cy)) };
+      if (!nt) {
+        if (!paused) stepFlock(f, dt, input.current, Math.random);
+      } else if (nt.hosting) {
+        if (!f.over) stepFlock(f, dt, { ...roomInputs.current, [userId]: input.current }, Math.random);
+        if (now - lastCheck > 1000) {
+          lastCheck = now;
+          handOver(f, roomPresent.current, away, now, nt.names, userId, true);
+        }
+        if (now - lastSnap > 140 && !f.over) {
+          lastSnap = now;
+          const withFarms = f.farmsVersion !== sentFarms || now - farmsAt > 2000;
+          if (withFarms) {
+            sentFarms = f.farmsVersion;
+            farmsAt = now;
+          }
+          sendSnap(snapshotOf(f, withFarms));
+        }
+      } else {
+        const s = roomSnap.current;
+        if (s && s.seq !== seen) {
+          seen = s.seq;
+          applySnapshot(f, s.snap);
+          base = { t: s.snap.t, at: s.at };
+        }
+        if (base && !f.over) f.t = Math.min(base.t + (now - base.at) / 1000, base.t + 0.35);
+        if (now - lastInput > 1000) {
+          // Now and then, what's held down again (in case a message went astray).
+          lastInput = now;
+          sendInput({ id: userId, move: input.current.move, act: null, farm: input.current.farm, sprint: false });
+        }
+        if (now - lastCheck > 1000) {
+          lastCheck = now;
+          handOver(f, roomPresent.current, away, now, nt.names, userId, false);
+        }
       }
-      drawFlock(ctx, f, g, cam, input.current.farm, !coarse);
+      // The camera: the whole map if it fits, otherwise the part round you.
+      const cw = ctx.canvas.width;
+      const ch = ctx.canvas.height;
+      let cam = { x: 0, y: 0 };
+      if (cw < f.w * T || ch < f.h * T) {
+        const mine = pilotsAnimal(f, meNow);
+        let [fx, fy] = [f.w / 2, f.h / 2];
+        if (mine && "sheep" in mine) {
+          const [x, y] = placeOf(mine.sheep, f.t, SHEEP_STEP);
+          [fx, fy] = [x + 0.5, y + 0.5];
+        } else if (mine) {
+          const [x, y] = placeOf(mine.hunter, f.t, stepOf(mine.hunter, f.t));
+          [fx, fy] = [x + 1, y + 1];
+        }
+        cam = { x: Math.max(0, Math.min(f.w * T - cw, fx * T - cw / 2)), y: Math.max(0, Math.min(f.h * T - ch, fy * T - ch / 2)) };
+      }
+      drawFlock(ctx, f, g, cam, { me: meNow, names: nt?.names ?? {}, choice: input.current.farm, keys: !coarse });
       if (now - lastHud > 150 || f.over) {
         lastHud = now;
-        setHud(hudOf(f));
+        setHud(hudOf(f, meNow));
       }
       if (f.over) {
         if (!reported.current) {
           reported.current = true;
-          onDone(flockScore(f), f.level, f.won === true);
+          if (nt?.hosting) {
+            // The last word, twice in case one goes astray.
+            const final = snapshotOf(f, true);
+            sendSnap(final);
+            setTimeout(() => sendSnap(final), 500);
+          }
+          latest.current.onDone(flockScore(f, meNow), nt ? null : f.level, f.won === true);
         }
         return;
       }
@@ -647,43 +462,62 @@ export function FlockGame({
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [round, speed, paused, narrow, coarse, onDone]);
+  }, [round, speed, paused, coarse, userId, roomInputs, roomSnap, roomPresent, sendSnap, sendInput]);
 
-  // Switching away pauses the game.
+  // Switching away pauses the game (on your own: online, the others carry on).
   useEffect(() => {
-    if (!round) return;
+    if (!round || online) return;
     const onHide = () => document.hidden && setPaused(true);
     document.addEventListener("visibilitychange", onHide);
     return () => document.removeEventListener("visibilitychange", onHide);
-  }, [round]);
+  }, [round, online]);
 
-  // Keys: WASD (or arrows) to walk, IJKL to build or bite, 1–6 for the farm, Space to sprint.
+  const playing = Boolean(round && hud && !hud.over);
+
+  // Keys: WASD (or arrows) to walk, IJKL to build or bite, 1–9 for the farm or upgrade, Space to sprint, F full screen.
   useEffect(() => {
-    if (!playing) return;
+    if (!round) return;
     const down = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (key === "f") {
+        e.preventDefault();
+        latest.current.toggleFull();
+        return;
+      }
+      if (key === "Escape" && full) {
+        latest.current.leaveFull();
+        return;
+      }
+      if (!playing) return;
       const move = MOVE_KEYS[key];
       const act = ACT_KEYS[key];
       if (move) {
         e.preventDefault();
+        if (held.current.at(-1) === move) return;
         held.current = [...held.current.filter((d) => d !== move), move];
         input.current.move = move;
+        pushInput();
       } else if (act) {
         e.preventDefault();
         // A held key repeats: only a real press builds (two quick presses at your own farm clear it).
-        if (!e.repeat) input.current.act = act;
-      } else if (key >= "1" && key <= "6" && flock.current?.side === "sheep") {
+        if (!e.repeat) {
+          input.current.act = act;
+          pushInput();
+        }
+      } else if (key >= "1" && key <= "9" && latest.current.sheep) {
         e.preventDefault();
-        const id = FARM_IDS[Number(key) - 1];
+        const id = BUILD_IDS[Number(key) - 1];
         setFarm(id);
         input.current.farm = id;
+        pushInput();
       } else if (key === " ") {
         e.preventDefault();
         input.current.sprint = true;
-      } else if (key === "p") {
+        pushInput();
+      } else if (key === "p" && !net.current) {
         setPaused((p) => !p);
       }
     };
@@ -693,10 +527,12 @@ export function FlockGame({
       if (!move) return;
       held.current = held.current.filter((d) => d !== move);
       input.current.move = held.current.at(-1) ?? null;
+      pushInput();
     };
     const blur = () => {
       held.current = [];
       input.current.move = null;
+      pushInput();
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
@@ -706,23 +542,7 @@ export function FlockGame({
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", blur);
     };
-  }, [playing]);
-
-  const begin = (o: FlockOptions) => {
-    const f = createFlock(o, Math.random);
-    flock.current = f;
-    ground.current = drawGround(f);
-    input.current = { move: null, act: null, farm, sprint: false };
-    held.current = [];
-    reported.current = false;
-    setOpts(o);
-    setSpeed(1);
-    setPaused(false);
-    setHud(hudOf(f));
-    setRound((r) => r + 1);
-    // On a phone, bring the whole game (map and pads) into view.
-    if (narrow) requestAnimationFrame(() => top.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
-  };
+  }, [round, playing, full, pushInput]);
 
   // Touch: hold an arrow to walk; tap the build pad.
   const holdMove = (dir: Dir) => (e: ReactPointerEvent<HTMLButtonElement>) => {
@@ -730,45 +550,40 @@ export function FlockGame({
     e.currentTarget.setPointerCapture?.(e.pointerId);
     held.current = [...held.current.filter((d) => d !== dir), dir];
     input.current.move = dir;
+    pushInput();
   };
   const letGo = (dir: Dir) => () => {
+    if (!held.current.includes(dir)) return;
     held.current = held.current.filter((d) => d !== dir);
     input.current.move = held.current.at(-1) ?? null;
+    pushInput();
   };
   const act = (dir: Dir) => {
     input.current.act = dir;
+    pushInput();
+  };
+  const sprint = () => {
+    input.current.sprint = true;
+    pushInput();
   };
 
-  const sheepSide = side === "sheep";
-  const set = (patch: Partial<FlockOptions>) => setFree((o) => ({ ...o, ...patch }));
+  const setFreeFit = (patch: Partial<FreeSetup>) => setFree((o) => fitFree({ ...o, ...patch }));
 
   // Setting up.
   if (!round || !hud) {
-    const count = (label: string, value: number, min: number, max: number, onChange: (n: number) => void, emoji: string) => (
-      <div className="flex items-center gap-2">
-        <span className="w-24 text-ink">
-          {emoji} {label}
-        </span>
-        <Button size="sm" variant="dark" onClick={() => onChange(Math.max(min, value - 1))} disabled={value <= min} aria-label={`Fewer ${label.toLowerCase()}`}>
-          −
-        </Button>
-        <span className="w-8 text-center text-ink" aria-live="polite">
-          {value}
-        </span>
-        <Button size="sm" variant="dark" onClick={() => onChange(Math.min(max, value + 1))} disabled={value >= max} aria-label={`More ${label.toLowerCase()}`}>
-          +
-        </Button>
-      </div>
-    );
-    const keysHelp = (asSheep: boolean) => (
+    const keysHelp = (role: FlockRole) => (
       <div className="text-[15px] text-ink-dim">
-        {asSheep ? (
+        {role === "sheep" ? (
           <p>
-            <b className="text-ink">Keys:</b> WASD to walk · I J K L to build a farm up, left, down or right (tap twice at one of your own farms to clear it, half the cost back) · 1–6 to pick the farm. <b className="text-ink">Phone:</b> hold the arrows to walk; tap the build pad.
+            <b className="text-ink">Keys:</b> WASD to walk · I J K L to build a farm up, left, down or right (tap twice at one of your own farms to clear it, half the cost back) · 1–6 to pick the farm, 7–9 an upgrade (face one of your farms and press I J K L) · F for full screen.{" "}
+            <b className="text-ink">Phone:</b> hold the arrows to walk; tap the build pad.
           </p>
         ) : (
           <p>
-            <b className="text-ink">Keys:</b> WASD to run · I J K L to bite (running into a farm bites it too) · Space to sprint for {SPRINT_TIME} seconds. <b className="text-ink">Phone:</b> hold the arrows; tap the bite pad and Sprint.
+            <b className="text-ink">Keys:</b> WASD to {role === "shark" ? "swim" : "run"}
+            {HUNTERS[role].damage > 0 ? " · I J K L to bite (running into a farm bites it too)" : " · a shark leaps at any sheep a square from the water"}
+            {HUNTERS[role].sprints ? ` · Space to sprint for ${SPRINT_TIME} seconds` : ""} · F for full screen. <b className="text-ink">Phone:</b> hold the arrows{HUNTERS[role].damage > 0 ? "; tap the bite pad" : ""}
+            {HUNTERS[role].sprints ? " and Sprint" : ""}.
           </p>
         )}
       </div>
@@ -781,13 +596,14 @@ export function FlockGame({
         <div className="slot space-y-3 p-3">
           <p className="font-display text-[12px] text-ink">🐑 Flock & Fangs 🐺</p>
           <p className="text-[16px] text-ink-dim">
-            Sheep build farms to wall themselves in; wolves hunt them. A sheep slips through a gap one tile wide, but a wolf is two tiles across and needs a gap of two, so leave yourself a one-tile door. Wolves break farms by biting them, and catch a sheep they run over or snap at one right beside them. Caught sheep are dragged to the wolves&apos; pens: walk onto one there to set it free. The wolves wake after {RELEASE} seconds; the flock wins if any sheep is still free when time runs out.
+            Sheep build farms to wall themselves in; wolves, bears and sharks hunt them. A sheep slips through a gap one tile wide, but a hunter is two tiles across and needs a gap of two, so leave yourself a one-tile door. Hunters break farms by biting them, and catch a sheep they run over or snap at one right beside them; a shark stays in the water but leaps a square out. Caught sheep are dragged to the pens: walk onto one there to set it free. The hunters wake after {RELEASE} seconds; the flock wins if any sheep is still free when time runs out.
           </p>
-          <div className="flex gap-2" role="tablist" aria-label="How to play">
+          <div className="flex flex-wrap gap-2" role="tablist" aria-label="How to play">
             {(
               [
                 ["levels", "🏆 Levels"],
                 ["free", "🎲 Free play"],
+                ["online", "🌐 With friends"],
               ] as const
             ).map(([id, label]) => (
               <button key={id} type="button" role="tab" aria-selected={mode === id} onClick={() => setMode(id)} className={`tile px-3 py-2 ${mode === id ? "tile-locked" : "tile-dark"}`}>
@@ -795,9 +611,9 @@ export function FlockGame({
               </button>
             ))}
           </div>
-          {mode === "levels" ? (
+          {mode === "levels" && (
             <>
-              <p className="text-[15px] text-ink-dim">Play as a sheep. Each level is a new place, with more wolves and fewer sheep; keep the flock free till time&apos;s up to open the next.</p>
+              <p className="text-[15px] text-ink-dim">Play as a sheep. Each level is harder than the last: more hunters, worse ones, fewer sheep, or a bigger map. Keep the flock free till time&apos;s up to open the next.</p>
               <ul className="grid gap-2" aria-label="Levels">
                 {FLOCK_LEVELS.map((l, i) => {
                   const t = TERRAINS[l.terrain];
@@ -806,14 +622,14 @@ export function FlockGame({
                     <li key={i}>
                       <button type="button" disabled={locked} onClick={() => begin(levelOptions(i))} className={`slot flex w-full items-center gap-3 px-3 py-2 text-left ${locked ? "opacity-55" : "hover:bg-panel-3"}`}>
                         <span className="text-[28px]" aria-hidden="true">
-                          {locked ? "🔒" : t.emoji}
+                          {locked ? "🔒" : levelEmoji(i)}
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block text-ink">
-                            {i + 1}. {t.name}
+                            {i + 1}. {levelName(i)}
                           </span>
                           <span className="block text-[14px] text-ink-dim">
-                            🐑 {l.sheep} against 🐺 {l.wolves} · {l.minutes} min · {t.w} × {t.h}
+                            {lineUp(l)} · {l.minutes} min · {t.w} × {t.h}
                           </span>
                           <span className="block text-[14px] text-ink-faint">{locked ? `Win ${levelName(i - 1)} to open it.` : t.blurb}</span>
                         </span>
@@ -822,81 +638,188 @@ export function FlockGame({
                   );
                 })}
               </ul>
-              {keysHelp(true)}
+              {keysHelp("sheep")}
             </>
-          ) : (
+          )}
+          {mode === "free" && (
             <>
-              <div>
-                <div className="label">Play as</div>
-                <div className="flex gap-2">
-                  {(["sheep", "wolf"] as const).map((sd) => (
-                    <button key={sd} type="button" aria-pressed={free.side === sd} onClick={() => set({ side: sd })} className={`tile px-3 py-2 ${free.side === sd ? "tile-locked" : "tile-dark"}`}>
-                      {sd === "sheep" ? "🐑 A sheep" : "🐺 A wolf"}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="space-y-2">
-                {count("Sheep", free.sheep, 1, 16, (n) => set({ sheep: n }), "🐑")}
-                {count("Wolves", free.wolves, 1, 6, (n) => set({ wolves: n }), "🐺")}
-              </div>
-              <div>
-                <div className="label">Map</div>
-                <div className="flex flex-wrap gap-2">
-                  {TERRAIN_IDS.map((id) => (
-                    <button key={id} type="button" aria-pressed={(free.terrain ?? "meadow") === id} title={TERRAINS[id].blurb} onClick={() => set({ terrain: id })} className={`tile px-3 py-1 ${(free.terrain ?? "meadow") === id ? "tile-locked" : "tile-dark"}`}>
-                      {TERRAINS[id].emoji} {TERRAINS[id].name}
-                    </button>
-                  ))}
-                </div>
-                <p className="mt-1 text-[14px] text-ink-faint">{TERRAINS[free.terrain ?? "meadow"].blurb}</p>
-              </div>
-              <div>
-                <div className="label">Round</div>
-                <div className="flex gap-2">
-                  {[2, 3, 5].map((m) => (
-                    <button key={m} type="button" aria-pressed={free.minutes === m} onClick={() => set({ minutes: m })} className={`tile px-3 py-1 ${free.minutes === m ? "tile-locked" : "tile-dark"}`}>
-                      {m} min
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {keysHelp(free.side === "sheep")}
-              <Button variant="join" onClick={() => begin({ ...free, level: null })}>
+              <RoleChoice value={free.role} terrain={free.terrain} onChange={(role) => setFreeFit({ role })} />
+              <MapChoice value={free.terrain} onChange={(terrain) => setFreeFit({ terrain })} />
+              <AnimalCounts
+                value={free}
+                onChange={(patch) => setFreeFit(patch)}
+                least={{ wolf: free.role === "wolf" ? 1 : 0, bear: free.role === "bear" ? 1 : 0, shark: free.role === "shark" ? 1 : 0 }}
+              />
+              <RoundChoice value={free.minutes} onChange={(minutes) => setFreeFit({ minutes })} />
+              {keysHelp(free.role)}
+              <Button variant="join" onClick={() => begin(freeOptions(free))}>
                 Start
               </Button>
             </>
           )}
-          <ul className="grid gap-1 text-[14px] text-ink-dim sm:grid-cols-2" aria-label="Farms">
-            {FARM_IDS.map((id) => (
-              <li key={id}>
-                {FARMS[id].emoji} <span className="text-ink">{FARMS[id].name}</span> · {FARMS[id].cost ? `${FARMS[id].cost} gold` : "free"}: {FARMS[id].blurb}
-              </li>
-            ))}
-          </ul>
+          {mode === "online" && (
+            <>
+              <FlockLobby room={room} myId={userId} />
+              {keysHelp(room.role)}
+            </>
+          )}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <ul className="grid gap-1 text-[14px] text-ink-dim" aria-label="Farms">
+              {FARM_IDS.map((id) => (
+                <li key={id}>
+                  {FARMS[id].emoji} <span className="text-ink">{FARMS[id].name}</span> · {FARMS[id].cost ? `${FARMS[id].cost} gold` : "free"}: {FARMS[id].blurb}
+                </li>
+              ))}
+            </ul>
+            <div className="space-y-2">
+              <ul className="grid gap-1 text-[14px] text-ink-dim" aria-label="Upgrades">
+                {UPGRADE_IDS.map((id) => (
+                  <li key={id}>
+                    ⬆ {UPGRADES[id].emoji} <span className="text-ink">{UPGRADES[id].name}</span> · {UPGRADES[id].cost} gold: {UPGRADES[id].blurb}
+                  </li>
+                ))}
+              </ul>
+              <ul className="grid gap-1 text-[14px] text-ink-dim" aria-label="Hunters">
+                {HUNTER_KINDS.map((id) => (
+                  <li key={id}>
+                    {HUNTERS[id].emoji} <span className="text-ink">{HUNTERS[id].name}</span>: {HUNTERS[id].blurb}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
         </div>
       </div>
     );
   }
 
+  const sheepSide = hud.kind === null;
+  const kind = hud.kind ? HUNTERS[hud.kind] : null;
   const awakeIn = Math.max(0, Math.ceil(RELEASE - hud.t));
+  const hosting = online?.hosting === true;
+  const guest = online !== null && !hosting;
+  // How much of the map shows: in full screen, what fits the space; on a phone, the bit round you; on a computer, up to 60 × 40.
+  const minTile = coarse ? 22 : 15;
+  const [tilesW, tilesH] =
+    full && stage
+      ? [Math.min(hud.w, Math.max(12, Math.floor(stage.w / minTile))), Math.min(hud.h, Math.max(9, Math.floor(stage.h / minTile)))]
+      : narrow
+        ? [Math.min(hud.w, NARROW_W), Math.min(hud.h, NARROW_H)]
+        : [Math.min(hud.w, DESK_W), Math.min(hud.h, DESK_H)];
+  const nextLevel = hud.level !== null && hud.won && hud.level + 1 < FLOCK_LEVELS.length && hud.level + 1 <= opened ? hud.level + 1 : null;
+  const touch = !hud.over && (coarse || narrow);
+  const canBite = kind ? kind.damage > 0 : true;
+  const canSprint = kind ? kind.sprints : false;
+  const fullStyle: CSSProperties | undefined = full
+    ? { padding: "max(4px, env(safe-area-inset-top)) max(4px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left))" }
+    : undefined;
+
+  const pads = touch && (
+    <div className={full ? "pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-2 select-none" : "flex items-start justify-between gap-3 px-1 select-none"}>
+      <div className={`grid grid-cols-3 gap-1 ${full ? "pointer-events-auto opacity-80" : ""}`} aria-label="Walk">
+        {PAD.map((d, i) =>
+          d ? (
+            <button
+              key={i}
+              type="button"
+              aria-label={`Walk ${d}`}
+              className="tile tile-dark h-12 w-12 touch-none text-[18px]"
+              onPointerDown={holdMove(d)}
+              onPointerUp={letGo(d)}
+              onPointerCancel={letGo(d)}
+              onPointerLeave={letGo(d)}
+              onContextMenu={(e) => e.preventDefault()}
+            >
+              {ARROW[d]}
+            </button>
+          ) : (
+            <span key={i} />
+          ),
+        )}
+      </div>
+      <div className={`flex flex-col items-center gap-1 ${full ? "pointer-events-auto opacity-80" : ""}`}>
+        {!full && <span className="text-[13px] text-ink-dim">{sheepSide ? `Build ${isUpgrade(farm) ? UPGRADES[farm].emoji : FARMS[farm].emoji}` : canBite ? "Bite" : "Sprint"}</span>}
+        <div className="grid grid-cols-3 gap-1" aria-label={sheepSide ? "Build" : canBite ? "Bite" : "Sprint"}>
+          {PAD.map((d, i) =>
+            d && canBite ? (
+              <button
+                key={i}
+                type="button"
+                aria-label={`${sheepSide ? "Build" : "Bite"} ${d}`}
+                className="tile tile-locked h-11 w-11 touch-none text-[15px]"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  act(d);
+                }}
+                onContextMenu={(e) => e.preventDefault()}
+              >
+                {ARROW[d]}
+              </button>
+            ) : i === 4 && canSprint ? (
+              <button
+                key={i}
+                type="button"
+                aria-label="Sprint"
+                className="tile tile-dark h-11 w-11 touch-none text-[17px]"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  sprint();
+                }}
+              >
+                💨
+              </button>
+            ) : (
+              <span key={i} className={d ? "h-11 w-11" : ""} />
+            ),
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  const events = (
+    <div className="pointer-events-none absolute inset-x-0 top-2 flex flex-col items-center gap-1" role="status">
+      {hud.events.slice(-2).map((e) => (
+        <span key={e.key} className={`bg-black/70 px-2 py-0.5 text-[15px] ${e.good ? "text-[#bff0a8]" : "text-[#ffc2b8]"}`}>
+          {e.text}
+        </span>
+      ))}
+    </div>
+  );
+
+  const endTitle =
+    hud.won === null
+      ? "The host left."
+      : hud.level !== null && hud.won
+        ? `${levelName(hud.level)} passed!`
+        : hud.won
+          ? sheepSide
+            ? "The flock survives!"
+            : "Every sheep penned!"
+          : sheepSide
+            ? "The hunters penned everyone."
+            : "Some sheep got away.";
+
   return (
-    <div ref={top} className="scroll-mt-24 space-y-2">
+    <div ref={top} className={full ? "fixed inset-0 z-[100] flex flex-col gap-1 overflow-hidden bg-panel" : "scroll-mt-24 space-y-2"} style={fullStyle}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-ink">
-        <Button size="sm" variant="dark" icon="left" onClick={onBack}>
-          Training
-        </Button>
+        {!full && (
+          <Button size="sm" variant="dark" icon="left" onClick={onBack}>
+            Training
+          </Button>
+        )}
         {hud.level !== null && (
-          <span className="text-ink-dim" title={`Level ${hud.level + 1}: ${TERRAINS[hud.terrain].name}`}>
-            {TERRAINS[hud.terrain].emoji} {hud.level + 1}
-            <span className="hidden sm:inline">. {TERRAINS[hud.terrain].name}</span>
+          <span className="text-ink-dim" title={`Level ${hud.level + 1}: ${levelName(hud.level)}`}>
+            {levelEmoji(hud.level)} {hud.level + 1}
+            <span className="hidden sm:inline">. {levelName(hud.level)}</span>
           </span>
         )}
+        {online && <span title="Playing online">🌐</span>}
         <span>⏱ {clock(hud.left)}</span>
         <span title="Sheep still free">
           🐑 {hud.free}/{hud.total}
         </span>
-        {hud.penned > 0 && <span title="Sheep in the wolves' pens">⛓ {hud.penned}</span>}
+        {hud.penned > 0 && <span title="Sheep in the pens">⛓ {hud.penned}</span>}
         {sheepSide ? (
           <>
             <span title="Your gold">💰 {hud.gold}</span>
@@ -904,38 +827,46 @@ export function FlockGame({
           </>
         ) : (
           <>
-            <span title="Sheep you've caught">🐺 {hud.caught}</span>
-            <span title="Sprint (Space)">{hud.sprint > 0 ? `💨 ${hud.sprint}s` : "💨 ready"}</span>
+            <span title="Sheep you've caught">
+              {kind?.emoji} {hud.caught}
+            </span>
+            {hud.sprint >= 0 && <span title="Sprint (Space)">{hud.sprint > 0 ? `💨 ${hud.sprint}s` : "💨 ready"}</span>}
           </>
         )}
         {awakeIn > 0 && !hud.over && (
-          <span className="text-[#c0392b]" title="Wolves wake in">
+          <span className="text-[#c0392b]" title="Hunters wake in">
             <span className="sm:hidden">💤 {awakeIn}s</span>
-            <span className="hidden sm:inline">Wolves wake in {awakeIn}s</span>
+            <span className="hidden sm:inline">Hunters wake in {awakeIn}s</span>
           </span>
         )}
-        {!hud.over && (
-          <span className="ml-auto flex gap-1">
-            {(!hud.meAlive || speed > 1) && (
-              <Button size="sm" variant="dark" onClick={() => setSpeed((s) => (s > 1 ? 1 : 4))} aria-pressed={speed > 1}>
-                {speed > 1 ? "×1" : "⏩ ×4"}
-              </Button>
-            )}
-            <Button size="sm" variant="dark" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
+        <span className="ml-auto flex gap-1">
+          {!online && !hud.over && (!hud.meAlive || speed > 1) && (
+            <Button size="sm" variant="dark" onClick={() => setSpeed((s) => (s > 1 ? 1 : 4))} aria-pressed={speed > 1}>
+              {speed > 1 ? "×1" : "⏩ ×4"}
+            </Button>
+          )}
+          {!online && !hud.over && (
+            <Button size="sm" variant="dark" onClick={() => setPaused((p) => !p)} aria-pressed={paused} aria-label={paused ? "Carry on" : "Pause"}>
               {paused ? "▶" : "❚❚"}
             </Button>
-            <Button size="sm" variant="dark" onClick={() => begin(opts)} aria-label="Restart" title="Start this round again">
+          )}
+          {!hud.over && !guest && (
+            <Button size="sm" variant="dark" onClick={() => (hosting ? room.start() : begin(opts))} aria-label="Restart" title="Start this round again">
               ↺
             </Button>
-          </span>
-        )}
+          )}
+          <Button size="sm" variant="dark" onClick={toggleFull} aria-pressed={full} aria-label={full ? "Leave full screen" : "Full screen"} title={full ? "Leave full screen (F)" : "Full screen (F)"}>
+            {full ? "✕" : "⛶"}
+          </Button>
+        </span>
       </div>
 
       {sheepSide && (
-        <div className="flex gap-1 overflow-x-auto pb-1 sm:flex-wrap sm:pb-0" role="radiogroup" aria-label="Farm to build">
-          {FARM_IDS.map((id, i) => {
-            const def = FARMS[id];
-            const can = hud.gold >= def.cost;
+        <div className="flex shrink-0 gap-1 overflow-x-auto pb-1 sm:flex-wrap sm:pb-0" role="radiogroup" aria-label="Farm or upgrade to build">
+          {BUILD_IDS.map((id, i) => {
+            const up = isUpgrade(id);
+            const def = up ? UPGRADES[id] : FARMS[id];
+            const cost = buildCost(id);
             return (
               <button
                 key={id}
@@ -944,35 +875,29 @@ export function FlockGame({
                 aria-checked={farm === id}
                 onClick={() => pickFarm(id)}
                 title={def.blurb}
-                className={`tile shrink-0 px-2 py-1 text-[14px] ${farm === id ? "tile-locked" : "tile-dark"} ${can ? "" : "opacity-50"}`}
+                className={`tile shrink-0 px-2 py-1 text-[14px] ${farm === id ? "tile-locked" : "tile-dark"} ${hud.gold >= cost ? "" : "opacity-50"} ${up && i === FARM_IDS.length ? "sm:ml-2" : ""}`}
               >
                 <span className="hidden text-ink-faint sm:inline">{i + 1} </span>
-                {def.emoji} {def.name.replace(" farm", "")} {def.cost ? `${def.cost}💰` : "free"}
+                {up ? "⬆" : ""}
+                {def.emoji} {up ? def.name : def.name.replace(" farm", "")} {cost ? `${cost}💰` : "free"}
               </button>
             );
           })}
         </div>
       )}
 
-      <div className="relative mx-auto w-full" style={{ maxWidth: narrow ? 480 : 900 }}>
+      <div ref={stageRef} className={full ? "relative min-h-0 flex-1 bg-black" : "relative mx-auto w-full"} style={full ? undefined : { maxWidth: narrow ? 480 : 900 }}>
         <canvas
           ref={canvas}
-          width={viewW}
-          height={viewH}
-          className="block w-full touch-none border-4 border-black bg-[#4f7a38]"
+          width={tilesW * T}
+          height={tilesH * T}
+          className={full ? "absolute inset-0 block h-full w-full touch-none object-contain" : "block w-full touch-none border-4 border-black bg-[#4f7a38]"}
           style={{ imageRendering: "pixelated" }}
-          aria-label={`${TERRAINS[hud.terrain].name}: ${sheepSide ? "your sheep has the yellow marker" : "your wolf has the red marker"}`}
+          aria-label={`${TERRAINS[hud.terrain].name}: ${sheepSide ? "your sheep has the yellow marker" : `your ${kind?.name.toLowerCase() ?? "hunter"} has the red marker`}`}
         />
         {/* What just happened: over the top of the map (on a phone, under it, so it never hides you). */}
-        {!narrow && (
-          <div className="pointer-events-none absolute inset-x-0 top-2 flex flex-col items-center gap-1" role="status">
-            {hud.events.slice(-2).map((e) => (
-              <span key={e.key} className={`bg-black/70 px-2 py-0.5 text-[15px] ${e.good ? "text-[#bff0a8]" : "text-[#ffc2b8]"}`}>
-                {e.text}
-              </span>
-            ))}
-          </div>
-        )}
+        {(!narrow || full) && events}
+        {full && pads}
         {paused && !hud.over && (
           <button type="button" className="absolute inset-0 flex items-center justify-center bg-black/50 font-display text-[12px] text-white" onClick={() => setPaused(false)}>
             Paused: tap to carry on
@@ -980,104 +905,74 @@ export function FlockGame({
         )}
         {hud.over && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 overflow-auto bg-black/65 p-4 text-center text-white">
-            <p className="font-display text-[12px]">
-              {hud.level !== null && hud.won ? `${levelName(hud.level)} passed!` : hud.won ? (sheepSide ? "The flock survives!" : "Every sheep penned!") : sheepSide ? "The wolves penned everyone." : "Some sheep got away."}
-            </p>
+            <p className="font-display text-[12px]">{endTitle}</p>
             <p className="text-[16px]">
               {hud.free} of {hud.total} sheep free ·{" "}
               {sheepSide ? `${hud.meAlive ? "you made it" : "you were penned"} · ${hud.built} farms built${hud.rescues ? ` · ${hud.rescues} set free` : ""}` : `you caught ${hud.caught} · broke ${hud.broken} farms`} · score {hud.score}
-              {flockOdds(sheepSide ? "sheep" : "wolf", hud.total, opts.wolves) !== 1 ? ` (×${flockOdds(sheepSide ? "sheep" : "wolf", hud.total, opts.wolves).toFixed(1)} for the odds)` : ""}
+              {hud.odds !== 1 ? ` (×${hud.odds.toFixed(1)} for the odds)` : ""}
             </p>
             <p className="text-[16px]">{busy ? "Saving…" : (note ?? "")}</p>
             <div className="flex flex-wrap justify-center gap-2">
-              {hud.level !== null && hud.won && hud.level + 1 < FLOCK_LEVELS.length && hud.level + 1 <= opened && (
-                <Button variant="join" icon="right" onClick={() => begin(levelOptions(hud.level! + 1))}>
-                  {TERRAINS[FLOCK_LEVELS[hud.level + 1].terrain].emoji} Level {hud.level + 2}: {levelName(hud.level + 1)}
-                </Button>
+              {online ? (
+                hosting ? (
+                  <>
+                    <Button variant="join" onClick={room.start}>
+                      Play again
+                    </Button>
+                    <Button variant="dark" onClick={room.toLobby}>
+                      Lobby
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    {hud.won !== null && <span className="self-center text-[15px]">Waiting for the host…</span>}
+                    <Button
+                      variant="dark"
+                      onClick={() => {
+                        room.leave();
+                        toSetup();
+                      }}
+                    >
+                      Leave
+                    </Button>
+                  </>
+                )
+              ) : (
+                <>
+                  {nextLevel !== null && (
+                    <Button variant="join" icon="right" onClick={() => begin(levelOptions(nextLevel))}>
+                      {levelEmoji(nextLevel)} Level {nextLevel + 1}: {levelName(nextLevel)}
+                    </Button>
+                  )}
+                  <Button variant={nextLevel !== null ? "dark" : "join"} onClick={() => begin(opts)}>
+                    {hud.won ? "Play again" : "Try again"}
+                  </Button>
+                  <Button variant="dark" onClick={toSetup}>
+                    {hud.level !== null ? "Levels" : "Change setup"}
+                  </Button>
+                </>
               )}
-              <Button variant={hud.level !== null && hud.won && hud.level + 1 <= opened && hud.level + 1 < FLOCK_LEVELS.length ? "dark" : "join"} onClick={() => begin(opts)}>
-                {hud.won ? "Play again" : "Try again"}
-              </Button>
-              <Button variant="dark" onClick={() => setRound(0)}>
-                {hud.level !== null ? "Levels" : "Change setup"}
-              </Button>
             </div>
           </div>
         )}
       </div>
-      {narrow && (
+      {narrow && !full && (
         <p className={`min-h-[1.3em] truncate text-center text-[14px] ${hud.events.at(-1)?.good === false ? "text-[#c0392b]" : "text-ink-dim"}`} role="status">
-          {hud.events.at(-1)?.text ?? (!hud.meAlive && sheepSide ? "In a pen: wait for a friend, or ⏩" : "")}
+          {hud.events.at(-1)?.text ?? (!hud.meAlive && sheepSide ? (online ? "In a pen: wait for a friend" : "In a pen: wait for a friend, or ⏩") : "")}
         </p>
       )}
-      {sheepSide && <p className="hidden text-center text-[14px] text-ink-faint sm:block">{FARMS[farm].emoji} {FARMS[farm].blurb}</p>}
-
-      {/* Touch controls. */}
-      {!hud.over && (coarse || narrow) && (
-        <div className="flex items-start justify-between gap-3 px-1 select-none">
-          <div className="grid grid-cols-3 gap-1" aria-label="Walk">
-            {(["", "up", "", "left", "", "right", "", "down", ""] as (Dir | "")[]).map((d, i) =>
-              d ? (
-                <button
-                  key={i}
-                  type="button"
-                  aria-label={`Walk ${d}`}
-                  className="tile tile-dark h-12 w-12 touch-none text-[18px]"
-                  onPointerDown={holdMove(d)}
-                  onPointerUp={letGo(d)}
-                  onPointerCancel={letGo(d)}
-                  onPointerLeave={letGo(d)}
-                  onContextMenu={(e) => e.preventDefault()}
-                >
-                  {ARROW[d]}
-                </button>
-              ) : (
-                <span key={i} />
-              ),
-            )}
-          </div>
-          <div className="flex flex-col items-center gap-1">
-            <span className="text-[13px] text-ink-dim">{sheepSide ? `Build ${FARMS[farm].emoji}` : "Bite"}</span>
-            <div className="grid grid-cols-3 gap-1" aria-label={sheepSide ? "Build" : "Bite"}>
-              {(["", "up", "", "left", "", "right", "", "down", ""] as (Dir | "")[]).map((d, i) =>
-                d ? (
-                  <button
-                    key={i}
-                    type="button"
-                    aria-label={`${sheepSide ? "Build" : "Bite"} ${d}`}
-                    className="tile tile-locked h-11 w-11 touch-none text-[15px]"
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      act(d);
-                    }}
-                    onContextMenu={(e) => e.preventDefault()}
-                  >
-                    {ARROW[d]}
-                  </button>
-                ) : i === 4 && !sheepSide ? (
-                  <button
-                    key={i}
-                    type="button"
-                    aria-label="Sprint"
-                    className="tile tile-dark h-11 w-11 touch-none text-[17px]"
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      input.current.sprint = true;
-                    }}
-                  >
-                    💨
-                  </button>
-                ) : (
-                  <span key={i} />
-                ),
-              )}
-            </div>
-          </div>
-        </div>
+      {sheepSide && !full && (
+        <p className="hidden text-center text-[14px] text-ink-faint sm:block">
+          {isUpgrade(farm) ? `⬆ ${UPGRADES[farm].emoji} ${UPGRADES[farm].blurb} Face one of your farms and press I J K L.` : `${FARMS[farm].emoji} ${FARMS[farm].blurb}`}
+        </p>
       )}
-      {!coarse && !narrow && !hud.over && (
+
+      {!full && pads}
+      {!coarse && !narrow && !hud.over && !full && (
         <p className="text-center text-[14px] text-ink-faint">
-          {sheepSide ? "WASD walk · IJKL build · 1–6 farm · P pause" : "WASD run · IJKL bite · Space sprint · P pause"}
+          {sheepSide
+            ? `WASD walk · IJKL build · 1–9 farm or upgrade · F full screen${online ? "" : " · P pause"}`
+            : `WASD ${hud.kind === "shark" ? "swim" : "run"}${canBite ? " · IJKL bite" : ""}${canSprint ? " · Space sprint" : ""} · F full screen${online ? "" : " · P pause"}`}
         </p>
       )}
     </div>

@@ -3,26 +3,42 @@ import {
   BASE_GOLD,
   FARMS,
   FLOCK_LEVELS,
+  FORTIFY_HP,
   FREED_SAFE,
+  GOLD_MINE,
   GROUND,
+  HUNTERS,
   RELEASE,
+  SHOCK_STUN,
   START_GOLD,
   TERRAINS,
   TERRAIN_IDS,
+  UPGRADES,
+  UPGRADE_IDS,
+  applySnapshot,
   build,
   clearFarm,
   createFlock,
+  hunterCounts,
   levelOptions,
   flockOdds,
   flockScore,
   open,
+  seaFits,
+  snapshotOf,
   stepFlock,
+  upgradeFarm,
   wallOf,
   whyNotBuild,
+  whyNotUpgrade,
   wolfFits,
+  type FarmId,
   type Flock,
   type FlockInput,
+  type FlockLevel,
+  type Terrain,
 } from "@/lib/adventure/flock";
+import { cleanRoomCode, newRoomCode, planRound, seeded as roomSeeded, sideIn, type FlockRole } from "@/lib/adventure/flock-room";
 import { GAMES } from "@/lib/adventure/games";
 
 /** A repeatable stand-in for Math.random. */
@@ -40,11 +56,35 @@ function bare(side: "sheep" | "wolf" = "sheep"): Flock {
   return f;
 }
 
-/** Put a free farm on a tile, as if a sheep had built it. */
-function hay(f: Flock, x: number, y: number) {
+/** Put a farm on a tile, as if the first sheep had built it. */
+function hay(f: Flock, x: number, y: number, kind: FarmId = "medium") {
   const id = f.nextFarm++;
-  f.farms.set(id, { id, kind: "medium", x, y, size: 1, hp: 1, owner: 0 });
+  const hp = FARMS[kind].hp;
+  f.farms.set(id, { id, kind, x, y, size: 1, hp, maxHp: hp, owner: 0, upgrades: [] });
   f.farmAt[y * f.w + x] = id;
+  return f.farms.get(id)!;
+}
+
+/** Put an animal somewhere, standing still. */
+const place = (m: { x: number; y: number; px: number; py: number; ready: number }, x: number, y: number, ready = 0) => Object.assign(m, { x, y, px: x, py: y, ready });
+
+/** A cleared map with a pool (10–19 across, 5–14 down): you're the shark in it; a wolf and a sheep stand well away. */
+function pool(): Flock {
+  const f = createFlock({ sheep: 1, wolves: 1, sharks: 1, side: "wolf", as: "shark", minutes: 3, terrain: "coast" }, seeded(5));
+  f.rock.fill(0);
+  f.ground.fill(GROUND.grass);
+  for (let y = 5; y < 15; y++)
+    for (let x = 10; x < 20; x++) {
+      f.ground[y * f.w + x] = GROUND.water;
+      f.rock[y * f.w + x] = 1;
+    }
+  place(f.wolves.find((w) => w.kind === "wolf")!, 40, 30, 999);
+  f.sheep[0].player = false;
+  f.sheep[0].pilot = null;
+  place(f.sheep[0], 40, 5, 999);
+  f.sheep[0].buildReady = 999;
+  f.t = RELEASE + 1;
+  return f;
 }
 
 describe("Flock & Fangs", () => {
@@ -300,16 +340,235 @@ describe("Flock & Fangs", () => {
     expect([...a.ground]).toEqual([...b.ground]);
   });
 
-  it("has five levels, each a new place with more wolves or fewer sheep", () => {
-    expect(FLOCK_LEVELS).toHaveLength(5);
-    expect(new Set(FLOCK_LEVELS.map((l) => l.terrain)).size).toBe(5);
-    for (let i = 1; i < FLOCK_LEVELS.length; i++) {
+  it("has nine levels: five with more wolves or fewer sheep, then bears and sharks on new, bigger maps", () => {
+    expect(FLOCK_LEVELS).toHaveLength(9);
+    const area = (t: Terrain) => TERRAINS[t].w * TERRAINS[t].h;
+    for (let i = 1; i < 5; i++) {
       const [a, b] = [FLOCK_LEVELS[i - 1], FLOCK_LEVELS[i]];
       expect(b.wolves >= a.wolves && b.sheep <= a.sheep && (b.wolves > a.wolves || b.sheep < a.sheep)).toBe(true);
-      expect(TERRAINS[b.terrain].w * TERRAINS[b.terrain].h).toBeGreaterThan(TERRAINS[a.terrain].w * TERRAINS[a.terrain].h);
+      expect(area(b.terrain)).toBeGreaterThan(area(a.terrain));
     }
+    // From the sixth on: bears or sharks (sharks only at sea), and the last has the worst odds of all.
+    const odds = (l: FlockLevel) => (l.wolves + (l.bears ?? 0) * HUNTERS.bear.strength + (l.sharks ?? 0) * HUNTERS.shark.strength) / l.sheep;
+    for (let i = 5; i < FLOCK_LEVELS.length; i++) {
+      const l = FLOCK_LEVELS[i];
+      expect((l.bears ?? 0) + (l.sharks ?? 0)).toBeGreaterThan(0);
+      if (l.sharks) expect(TERRAINS[l.terrain].sea).toBe(true);
+    }
+    const lastOdds = odds(FLOCK_LEVELS[FLOCK_LEVELS.length - 1]);
+    for (const l of FLOCK_LEVELS.slice(0, -1)) expect(odds(l)).toBeLessThan(lastOdds);
+    for (const t of ["coast", "plains", "islands"] as const) expect(area(t)).toBeGreaterThan(area("volcano"));
     const o = levelOptions(2);
     expect(o).toMatchObject({ side: "sheep", level: 2, terrain: FLOCK_LEVELS[2].terrain, wolves: FLOCK_LEVELS[2].wolves });
     expect(createFlock(o, seeded(1)).level).toBe(2);
+    const last = createFlock(levelOptions(8), seeded(1));
+    expect(last.wolves.map((w) => w.kind).sort()).toEqual(["bear", "shark", "shark", "wolf", "wolf", "wolf", "wolf"]);
+    expect(createFlock(levelOptions(6), seeded(1)).wolves.filter((w) => w.kind === "shark")).toHaveLength(FLOCK_LEVELS[6].sharks!);
+  });
+
+  it("has bears: slower than wolves, but they smash farms in half the bites", () => {
+    expect(HUNTERS.bear.step).toBeGreaterThan(HUNTERS.wolf.step);
+    expect(HUNTERS.bear.damage).toBe(2 * HUNTERS.wolf.damage);
+    const f = createFlock({ sheep: 1, wolves: 0, bears: 1, side: "wolf", as: "bear", minutes: 3 }, seeded(5));
+    f.rock.fill(0);
+    f.t = RELEASE + 1;
+    const bear = f.wolves[0];
+    expect(bear).toMatchObject({ kind: "bear", player: true });
+    place(f.sheep[0], 40, 28, 999);
+    f.sheep[0].buildReady = 999;
+    // A hedge takes a wolf two bites; a bear, one.
+    place(bear, 10, 10);
+    hay(f, 12, 10, "hard");
+    stepFlock(f, 0.05, { ...idle(), act: "right" }, seeded(1));
+    expect(f.farmAt[10 * f.w + 12]).toBe(-1);
+    expect(bear.broken).toBe(1);
+    const g = bare("wolf");
+    g.t = RELEASE + 1;
+    place(g.wolves[0], 10, 10);
+    place(g.sheep[0], 40, 28, 999);
+    const hedge = hay(g, 12, 10, "hard");
+    stepFlock(g, 0.05, { ...idle(), act: "right" }, seeded(1));
+    expect(hedge.hp).toBe(1);
+    // Over two seconds on open grass, the wolf gets further.
+    const run = (fl: Flock) => {
+      const h = fl.wolves[0];
+      place(h, 4, 20);
+      for (let i = 0; i < 40; i++) stepFlock(fl, 0.05, { ...idle(), move: "right" }, seeded(i));
+      return h.x - 4;
+    };
+    expect(run(g)).toBeGreaterThan(run(f));
+  });
+
+  it("keeps a shark in the water, but it leaps a square out to catch a sheep", () => {
+    const f = pool();
+    const shark = f.wolves.find((w) => w.kind === "shark")!;
+    expect(shark.player).toBe(true);
+    expect(HUNTERS.shark.reach).toBe(2);
+    // At the pool's edge: it won't go ashore.
+    place(shark, 18, 8);
+    stepFlock(f, 0.05, { ...idle(), move: "right" }, seeded(1));
+    expect(shark.x).toBe(18);
+    expect(seaFits(f, shark.x, shark.y)).toBe(true);
+    // A sheep three squares from it is safe; two (one from the water's edge), it's caught.
+    const s = f.sheep[0];
+    place(s, 22, 8, 999);
+    stepFlock(f, 0.05, idle(), seeded(2));
+    expect(s.alive).toBe(true);
+    place(s, 21, 8, 999);
+    stepFlock(f, 0.05, idle(), seeded(3));
+    expect(s.alive).toBe(false);
+    expect(shark.caught).toBe(1);
+    // A wolf only catches right beside it.
+    const g = bare("wolf");
+    g.t = RELEASE + 1;
+    place(g.wolves[0], 10, 10);
+    g.sheep[0].player = false;
+    place(g.sheep[0], 13, 10, 999);
+    stepFlock(g, 0.05, idle(), seeded(1));
+    expect(g.sheep[0].alive).toBe(true);
+  });
+
+  it("counts the hunters: no sharks without water, eight at most, always one on land", () => {
+    expect(hunterCounts({ wolves: 2, sharks: 3, terrain: "meadow" })).toEqual({ wolf: 2, bear: 0, shark: 0 });
+    expect(hunterCounts({ wolves: 0, sharks: 3, terrain: "coast" })).toEqual({ wolf: 1, bear: 0, shark: 3 });
+    expect(hunterCounts({ wolves: 6, bears: 4, sharks: 4, terrain: "islands" })).toEqual({ wolf: 6, bear: 2, shark: 0 });
+    expect(hunterCounts({ wolves: 0, terrain: "meadow" })).toEqual({ wolf: 1, bear: 0, shark: 0 });
+  });
+
+  it("puts sharks in the sea, with room to swim, on every map with water", () => {
+    for (const terrain of TERRAIN_IDS.filter((t) => TERRAINS[t].sea))
+      for (const seed of [1, 2]) {
+        const f = createFlock({ sheep: 8, wolves: 2, sharks: 3, side: "sheep", minutes: 3, terrain }, seeded(seed));
+        const sharks = f.wolves.filter((w) => w.kind === "shark");
+        expect(sharks, terrain).toHaveLength(3);
+        for (const w of sharks) {
+          expect(seaFits(f, w.x, w.y), terrain).toBe(true);
+          // Where it can swim from there.
+          const seen = new Set([w.y * f.w + w.x]);
+          const q = [[w.x, w.y]];
+          for (let i = 0; i < q.length && seen.size < 200; i++)
+            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+              const [x, y] = [q[i][0] + dx, q[i][1] + dy];
+              if (seen.has(y * f.w + x) || !seaFits(f, x, y)) continue;
+              seen.add(y * f.w + x);
+              q.push([x, y]);
+            }
+          expect(seen.size, terrain).toBeGreaterThanOrEqual(50);
+        }
+      }
+  });
+
+  it("plays a round on the islands by itself, sharks staying in the water", () => {
+    const f = createFlock({ ...levelOptions(8), watch: true }, seeded(11));
+    for (let i = 0; i < 1200 && !f.over; i++) {
+      stepFlock(f, 0.05, idle(), seeded(i));
+      for (const w of f.wolves) if (w.kind === "shark") expect(seaFits(f, w.x, w.y)).toBe(true);
+    }
+    expect(f.wolves.reduce((n, w) => n + w.caught, 0) + f.sheep.filter((s) => s.alive).length).toBeGreaterThan(0);
+  });
+
+  it("sells dear upgrades for your own farms: stone walls, an electric fence, a gold mine", () => {
+    for (const id of UPGRADE_IDS) expect(UPGRADES[id].cost).toBeGreaterThan(FARMS.stone.cost * 1.5);
+    const f = bare();
+    const s = f.sheep[0];
+    place(s, 10, 10);
+    s.gold = 200;
+    expect(build(f, s, "right", "medium")).toBe(true);
+    s.buildReady = 0;
+    const farm = f.farms.get(f.farmAt[10 * f.w + 11])!;
+    expect(whyNotUpgrade(f, s, "left", "fortify")).toMatch(/one of your farms/);
+    expect(upgradeFarm(f, s, "right", "fortify")).toBe(true);
+    expect([farm.hp, farm.maxHp]).toEqual([1 + FORTIFY_HP, 1 + FORTIFY_HP]);
+    expect(s.gold).toBe(200 - UPGRADES.fortify.cost);
+    expect(whyNotUpgrade(f, s, "right", "fortify")).toMatch(/already/);
+    s.gold = 10;
+    expect(whyNotUpgrade(f, s, "right", "shock")).toBe(`Needs ${UPGRADES.shock.cost} gold`);
+    s.gold = 200;
+    expect(upgradeFarm(f, s, "right", "shock") && upgradeFarm(f, s, "right", "gold")).toBe(true);
+    // The gold mine pays, a gold a second on top.
+    const before = s.gold;
+    stepFlock(f, 1, idle(), seeded(1));
+    expect(s.gold - before).toBeCloseTo(BASE_GOLD + GOLD_MINE, 5);
+    // Another sheep's farm can't be upgraded.
+    farm.owner = 1;
+    expect(whyNotUpgrade(f, s, "right", "fortify")).toMatch(/another sheep/);
+    farm.owner = 0;
+    // A bite at an electric fence stuns the biter.
+    f.t = RELEASE + 1;
+    const w = f.wolves[0];
+    place(w, 12, 10);
+    Object.assign(w, { player: true, pilot: "w" });
+    stepFlock(f, 0.05, { me: idle(), w: { ...idle(), act: "left" } }, seeded(2));
+    expect(farm.hp).toBe(FORTIFY_HP);
+    expect(w.stunUntil).toBeGreaterThan(f.t + SHOCK_STUN - 0.2);
+    expect(s.alive).toBe(true);
+  });
+
+  it("upgrades a farm with one press when an upgrade is picked", () => {
+    const f = bare();
+    const s = f.sheep[0];
+    place(s, 10, 10);
+    s.gold = 100;
+    stepFlock(f, 0.05, { ...idle(), act: "up" }, seeded(1));
+    const farm = f.farms.get(f.farmAt[9 * f.w + 10])!;
+    expect(farm.kind).toBe("medium");
+    f.t += 1;
+    stepFlock(f, 0.05, { ...idle(), act: "up", farm: "fortify" }, seeded(2));
+    expect(farm.upgrades).toEqual(["fortify"]);
+    expect(f.farms.size).toBe(1);
+  });
+
+  it("sends a round from the host's screen to the others", () => {
+    const opts = { sheep: 6, wolves: 2, bears: 1, sharks: 1, minutes: 3, terrain: "coast" as const, pilots: { s0: "ann", h1: "bob" } };
+    const host = createFlock({ ...opts, side: "sheep" }, seeded(4));
+    const guest = createFlock({ ...opts, side: "wolf" }, seeded(4));
+    expect([...guest.ground]).toEqual([...host.ground]);
+    expect(host.sheep[0]).toMatchObject({ pilot: "ann", player: true });
+    expect(host.wolves[1]).toMatchObject({ pilot: "bob", player: true });
+    expect(host.sheep[1].player).toBe(false);
+    for (let i = 0; i < 500; i++) stepFlock(host, 0.05, { ann: idle(), bob: idle() }, seeded(i));
+    expect(host.farms.size).toBeGreaterThan(0);
+    applySnapshot(guest, JSON.parse(JSON.stringify(snapshotOf(host, true))));
+    expect(guest.t).toBeCloseTo(host.t, 1);
+    expect(guest.sheep.map((s) => [s.x, s.y, s.alive, s.built])).toEqual(host.sheep.map((s) => [s.x, s.y, s.alive, s.built]));
+    expect(guest.wolves.map((w) => [w.x, w.y, w.caught])).toEqual(host.wolves.map((w) => [w.x, w.y, w.caught]));
+    expect([...guest.farmAt]).toEqual([...host.farmAt]);
+    expect([...guest.farms.values()]).toEqual([...host.farms.values()]);
+    expect(Math.abs(flockScore(guest, "bob") - flockScore(host, "bob"))).toBeLessThanOrEqual(1);
+    // Without the farms, the guest keeps the ones it has.
+    applySnapshot(guest, snapshotOf(host, false));
+    expect(guest.farms.size).toBe(host.farms.size);
+  });
+
+  it("plans an online round: everyone plays what they picked, the computer the rest", () => {
+    const people: { id: string; name: string; role: FlockRole }[] = [
+      { id: "a", name: "Ann", role: "sheep" },
+      { id: "b", name: "Bo", role: "bear" },
+      { id: "c", name: "Cy", role: "shark" },
+      { id: "d", name: "Di", role: "sheep" },
+    ];
+    const setup = { sheep: 1, wolves: 2, bears: 0, sharks: 0, minutes: 3, terrain: "coast" as const };
+    const g = planRound(people, setup, 42, 1);
+    expect(g.options).toMatchObject({ sheep: 2, wolves: 2, bears: 1, sharks: 1, terrain: "coast", level: null });
+    expect(g.options.pilots).toEqual({ s0: "a", s1: "d", h2: "b", h3: "c" });
+    expect(g.names).toMatchObject({ a: "Ann", b: "Bo" });
+    expect([sideIn(g, "a"), sideIn(g, "c"), sideIn(g, "zz")]).toEqual(["sheep", "wolf", null]);
+    const f = createFlock({ ...g.options, side: "wolf" }, roomSeeded(g.seed));
+    expect(f.wolves[2]).toMatchObject({ kind: "bear", pilot: "b" });
+    expect(f.wolves[3]).toMatchObject({ kind: "shark", pilot: "c" });
+    // No water: whoever wanted a shark plays a wolf.
+    const dry = planRound(people, { ...setup, terrain: "meadow" }, 1, 2);
+    expect(dry.options).toMatchObject({ wolves: 2, bears: 1, sharks: 0 });
+    expect(dry.options.pilots).toEqual({ s0: "a", s1: "d", h0: "c", h2: "b" });
+    // Eight hunters at most, keeping everyone's.
+    const many = planRound(people, { ...setup, wolves: 8, bears: 4, sharks: 4, terrain: "islands" }, 1, 3);
+    expect(many.options).toMatchObject({ wolves: 6, bears: 1, sharks: 1 });
+    expect(hunterCounts(many.options)).toEqual({ wolf: 6, bear: 1, shark: 1 });
+    // Codes, and the same numbers from the same seed.
+    expect(cleanRoomCode(" ab-cd ")).toBe("ABCD");
+    expect(cleanRoomCode("abc")).toBeNull();
+    expect(newRoomCode()).toMatch(/^[A-HJ-NP-Z]{4}$/);
+    const [r1, r2] = [roomSeeded(7), roomSeeded(7)];
+    expect([r1(), r1(), r1()]).toEqual([r2(), r2(), r2()]);
   });
 });
