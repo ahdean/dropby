@@ -3,9 +3,7 @@ import {
   BASE_GOLD,
   FARMS,
   FLOCK_LEVELS,
-  FORTIFY_HP,
   FREED_SAFE,
-  GOLD_MINE,
   GROUND,
   HUNTERS,
   RELEASE,
@@ -13,12 +11,12 @@ import {
   START_GOLD,
   TERRAINS,
   TERRAIN_IDS,
-  UPGRADES,
-  UPGRADE_IDS,
+  BUILD_IDS,
   applySnapshot,
   build,
   clearFarm,
   createFlock,
+  hasWorkshop,
   hunterCounts,
   levelOptions,
   flockOdds,
@@ -56,11 +54,11 @@ function bare(side: "sheep" | "wolf" = "sheep"): Flock {
   return f;
 }
 
-/** Put a farm on a tile, as if the first sheep had built it. */
-function hay(f: Flock, x: number, y: number, kind: FarmId = "medium") {
+/** Put a farm on a tile, as if a sheep (the first, unless said) had built it. */
+function hay(f: Flock, x: number, y: number, kind: FarmId = "medium", owner = 0) {
   const id = f.nextFarm++;
   const hp = FARMS[kind].hp;
-  f.farms.set(id, { id, kind, x, y, size: 1, hp, maxHp: hp, owner: 0, upgrades: [] });
+  f.farms.set(id, { id, kind, x, y, size: 1, hp, maxHp: hp, owner, spent: FARMS[kind].cost });
   f.farmAt[y * f.w + x] = id;
   return f.farms.get(id)!;
 }
@@ -252,17 +250,39 @@ describe("Flock & Fangs", () => {
     expect(f.farmAt[10 * f.w + 9]).toBeGreaterThan(0);
   });
 
-  it("never clears another sheep's farm", () => {
-    const f = bare();
-    const s = f.sheep[0];
-    Object.assign(s, { x: 10, y: 10 });
-    hay(f, 10, 9);
-    f.farms.get(f.farmAt[9 * f.w + 10])!.owner = 7;
+  it("lets your sheep clear another sheep's farm too (half back to whoever built it); the computer's sheep don't", () => {
+    const f = createFlock({ sheep: 2, wolves: 1, side: "sheep", minutes: 3 }, seeded(5));
+    f.rock.fill(0);
+    const [s, other] = f.sheep;
+    place(s, 10, 10);
+    place(other, 30, 20, 999);
+    other.gold = 0;
+    hay(f, 10, 9, "hard", 1);
     expect(clearFarm(f, s, "up")).toBe(false);
     stepFlock(f, 0.05, { ...idle(), act: "up" }, seeded(1));
+    expect(f.events.at(-1)?.text).toMatch(/Tap again to clear this sheep's farm/);
     stepFlock(f, 0.05, { ...idle(), act: "up" }, seeded(1));
-    expect(f.farmAt[9 * f.w + 10]).toBeGreaterThan(0);
-    expect(f.events.at(-1)?.text).toMatch(/another sheep's farm/);
+    expect(f.farmAt[9 * f.w + 10]).toBe(-1);
+    expect(other.gold).toBeGreaterThanOrEqual(Math.floor(FARMS.hard.cost / 2));
+    expect(f.events.at(-1)?.text).toMatch(/Cleared another sheep's hard farm/);
+  });
+
+  it("takes a caught sheep's farms away with it", () => {
+    const f = createFlock({ sheep: 2, wolves: 1, side: "wolf", minutes: 3 }, seeded(5));
+    f.rock.fill(0);
+    f.t = RELEASE + 1;
+    const [a, b] = f.sheep;
+    a.player = b.player = false;
+    place(a, 14, 10, 999);
+    place(b, 30, 20, 999);
+    a.buildReady = b.buildReady = 999;
+    hay(f, 20, 5, "stone", 0);
+    hay(f, 21, 5, "medium", 0);
+    hay(f, 30, 25, "hard", 1);
+    place(f.wolves[0], 12, 10);
+    stepFlock(f, 0.05, { ...idle(), move: "right" }, seeded(1));
+    expect(a.alive).toBe(false);
+    expect([...f.farms.values()].map((m) => m.owner)).toEqual([1]);
   });
 
   it("drags a caught sheep to the wolf's pen, where another sheep can set it free", () => {
@@ -366,9 +386,10 @@ describe("Flock & Fangs", () => {
     expect(createFlock(levelOptions(6), seeded(1)).wolves.filter((w) => w.kind === "shark")).toHaveLength(FLOCK_LEVELS[6].sharks!);
   });
 
-  it("has bears: slower than wolves, but they smash farms in half the bites", () => {
+  it("has bears: slower than wolves, but they tear through farms", () => {
     expect(HUNTERS.bear.step).toBeGreaterThan(HUNTERS.wolf.step);
-    expect(HUNTERS.bear.damage).toBe(2 * HUNTERS.wolf.damage);
+    expect(HUNTERS.bear.damage).toBe(3 * HUNTERS.wolf.damage);
+    expect(HUNTERS.bear.bite).toBeLessThan(HUNTERS.wolf.bite / 3 + 0.01);
     const f = createFlock({ sheep: 1, wolves: 0, bears: 1, side: "wolf", as: "bear", minutes: 3 }, seeded(5));
     f.rock.fill(0);
     f.t = RELEASE + 1;
@@ -382,6 +403,11 @@ describe("Flock & Fangs", () => {
     stepFlock(f, 0.05, { ...idle(), act: "right" }, seeded(1));
     expect(f.farmAt[10 * f.w + 12]).toBe(-1);
     expect(bear.broken).toBe(1);
+    // A stone fold (four bites for a wolf) goes in two, a third of a second apart.
+    hay(f, 12, 10, "stone");
+    for (let i = 0; i < 15; i++) stepFlock(f, 0.05, { ...idle(), act: "right" }, seeded(2 + i));
+    expect(f.farmAt[10 * f.w + 12]).toBe(-1);
+    expect(bear.broken).toBe(2);
     const g = bare("wolf");
     g.t = RELEASE + 1;
     place(g.wolves[0], 10, 10);
@@ -397,6 +423,24 @@ describe("Flock & Fangs", () => {
       return h.x - 4;
     };
     expect(run(g)).toBeGreaterThan(run(f));
+  });
+
+  it("sends the computer's bears after a sheep that camps in one place", () => {
+    const f = createFlock({ sheep: 2, wolves: 0, bears: 1, side: "sheep", minutes: 5, watch: true }, seeded(5));
+    f.rock.fill(0);
+    f.t = RELEASE + 30;
+    f.thinkAt = 0;
+    const bear = f.wolves[0];
+    place(bear, 25, 10);
+    const [camper, mover] = f.sheep;
+    // The camper is further off (20 steps against 12), but has sat still all along.
+    place(camper, 4, 10, 999);
+    camper.camp = { x: 4, y: 10, since: 0 };
+    place(mover, 38, 10, 999);
+    mover.camp = { x: 38, y: 10, since: f.t };
+    camper.buildReady = mover.buildReady = 999;
+    stepFlock(f, 0.05, idle(), seeded(1));
+    expect(bear.x).toBe(24);
   });
 
   it("keeps a shark in the water, but it leaps a square out to catch a sheep", () => {
@@ -467,55 +511,82 @@ describe("Flock & Fangs", () => {
     expect(f.wolves.reduce((n, w) => n + w.caught, 0) + f.sheep.filter((s) => s.alive).length).toBeGreaterThan(0);
   });
 
-  it("sells dear upgrades for your own farms: stone walls, an electric fence, a gold mine", () => {
-    for (const id of UPGRADE_IDS) expect(UPGRADES[id].cost).toBeGreaterThan(FARMS.stone.cost * 1.5);
+  it("opens upgrades with a workshop, and upgrades each farm into the next kind along its line", () => {
+    expect(BUILD_IDS).toEqual(["medium", "small", "hard", "thorn", "stone", "large", "workshop", "upgrade"]);
     const f = bare();
     const s = f.sheep[0];
     place(s, 10, 10);
     s.gold = 200;
-    expect(build(f, s, "right", "medium")).toBe(true);
-    s.buildReady = 0;
+    const go = (dir: "up" | "down" | "left" | "right", kind: FarmId) => {
+      s.buildReady = 0;
+      return build(f, s, dir, kind);
+    };
+    expect(go("right", "medium")).toBe(true);
     const farm = f.farms.get(f.farmAt[10 * f.w + 11])!;
-    expect(whyNotUpgrade(f, s, "left", "fortify")).toMatch(/one of your farms/);
-    expect(upgradeFarm(f, s, "right", "fortify")).toBe(true);
-    expect([farm.hp, farm.maxHp]).toEqual([1 + FORTIFY_HP, 1 + FORTIFY_HP]);
-    expect(s.gold).toBe(200 - UPGRADES.fortify.cost);
-    expect(whyNotUpgrade(f, s, "right", "fortify")).toMatch(/already/);
+    expect(whyNotUpgrade(f, s, "right")).toMatch(/workshop first/);
+    expect(go("down", "workshop")).toBe(true);
+    expect(hasWorkshop(f, s)).toBe(true);
+    expect(whyNotUpgrade(f, s, "left")).toMatch(/one of your farms/);
+    // Hay → hedge → stone → fortress, and no further.
+    for (const [kind, hp] of [["hard", 2], ["stone", 4], ["fortress", 8]] as const) {
+      s.buildReady = 0;
+      expect(upgradeFarm(f, s, "right")).toBe(true);
+      expect([farm.kind, farm.hp, farm.maxHp]).toEqual([kind, hp, hp]);
+    }
+    expect(whyNotUpgrade(f, s, "right")).toMatch(/can't be upgraded/);
+    expect(s.gold).toBe(200 - FARMS.workshop.cost - FARMS.medium.upgrade!.cost - FARMS.hard.upgrade!.cost - FARMS.stone.upgrade!.cost);
+    expect(whyNotBuild(f, s, "up", "fortress")).toMatch(/made by upgrading/);
+    // Thorns → an electric fence; clover → a gold mine.
+    expect(go("up", "thorn")).toBe(true);
+    s.buildReady = 0;
+    expect(upgradeFarm(f, s, "up")).toBe(true);
+    const fence = f.farms.get(f.farmAt[9 * f.w + 10])!;
+    expect([fence.kind, fence.hp]).toEqual(["electric", FARMS.electric.hp]);
+    expect(go("left", "small")).toBe(true);
+    s.buildReady = 0;
     s.gold = 10;
-    expect(whyNotUpgrade(f, s, "right", "shock")).toBe(`Needs ${UPGRADES.shock.cost} gold`);
-    s.gold = 200;
-    expect(upgradeFarm(f, s, "right", "shock") && upgradeFarm(f, s, "right", "gold")).toBe(true);
-    // The gold mine pays, a gold a second on top.
+    expect(whyNotUpgrade(f, s, "left")).toMatch(/Needs 40 gold/);
+    s.gold = 100;
+    expect(upgradeFarm(f, s, "left")).toBe(true);
+    expect(f.farms.get(f.farmAt[10 * f.w + 9])!.kind).toBe("goldmine");
     const before = s.gold;
     stepFlock(f, 1, idle(), seeded(1));
-    expect(s.gold - before).toBeCloseTo(BASE_GOLD + GOLD_MINE, 5);
-    // Another sheep's farm can't be upgraded.
-    farm.owner = 1;
-    expect(whyNotUpgrade(f, s, "right", "fortify")).toMatch(/another sheep/);
-    farm.owner = 0;
-    // A bite at an electric fence stuns the biter.
+    expect(s.gold - before).toBeCloseTo(BASE_GOLD + FARMS.goldmine.earns!, 5);
+    // Not another sheep's farm.
+    fence.owner = 1;
+    expect(whyNotUpgrade(f, s, "up")).toMatch(/another sheep/);
+    fence.owner = 0;
+    // A bite at the electric fence stuns the biter.
     f.t = RELEASE + 1;
     const w = f.wolves[0];
-    place(w, 12, 10);
+    place(w, 10, 7);
     Object.assign(w, { player: true, pilot: "w" });
-    stepFlock(f, 0.05, { me: idle(), w: { ...idle(), act: "left" } }, seeded(2));
-    expect(farm.hp).toBe(FORTIFY_HP);
+    stepFlock(f, 0.05, { me: idle(), w: { ...idle(), act: "down" } }, seeded(2));
+    expect(fence.hp).toBe(FARMS.electric.hp - 1);
     expect(w.stunUntil).toBeGreaterThan(f.t + SHOCK_STUN - 0.2);
     expect(s.alive).toBe(true);
+    // With the workshop gone, upgrades close again.
+    s.buildReady = 0;
+    expect(clearFarm(f, s, "down")).toBe(true);
+    expect(go("down", "medium")).toBe(true);
+    expect(whyNotUpgrade(f, s, "down")).toMatch(/workshop first/);
   });
 
-  it("upgrades a farm with one press when an upgrade is picked", () => {
+  it("upgrades the farm you face with one press when Upgrade is picked", () => {
     const f = bare();
     const s = f.sheep[0];
     place(s, 10, 10);
     s.gold = 100;
+    build(f, s, "down", "workshop");
+    f.t += 1;
     stepFlock(f, 0.05, { ...idle(), act: "up" }, seeded(1));
     const farm = f.farms.get(f.farmAt[9 * f.w + 10])!;
     expect(farm.kind).toBe("medium");
     f.t += 1;
-    stepFlock(f, 0.05, { ...idle(), act: "up", farm: "fortify" }, seeded(2));
-    expect(farm.upgrades).toEqual(["fortify"]);
-    expect(f.farms.size).toBe(1);
+    stepFlock(f, 0.05, { ...idle(), act: "up", farm: "upgrade" }, seeded(2));
+    expect(farm.kind).toBe("hard");
+    expect(f.farms.size).toBe(2);
+    expect(f.events.at(-1)?.text).toMatch(/Now a hard farm/);
   });
 
   it("sends a round from the host's screen to the others", () => {

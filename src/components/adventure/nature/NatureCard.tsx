@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { PixelArt } from "@/components/mara/PixelArt";
 import { ALPACA } from "@/components/mara/sprites";
 import { Switch } from "@/components/ui/Switch";
@@ -9,7 +10,7 @@ import { useSession } from "@/lib/data/session";
 import { ENNEA_STATEMENTS, OWL_QUESTIONS, TYPE_QUESTIONS, type EnneaType } from "@/lib/personality/questions";
 import { ALIGNMENT_BLURBS, AXES, ENNEA_NAMES, TYPE_BLURBS, alignment, enneagram, fourLetters, noAnswers, type Answers } from "@/lib/personality/score";
 import { HERO_PALETTES, heroSprite } from "../hero-art";
-import { callVisitor } from "./Visitors";
+import { NatureQuestions } from "./Questions";
 
 const ORDERS = ["Lawful", "Neutral", "Chaotic"] as const;
 const MORALS = ["Good", "Neutral", "Evil"] as const;
@@ -139,8 +140,9 @@ function Enneagram({ answers }: { answers: Answers }) {
 /**
  * Someone's nature, from the owl's and the alpaca's questions: where they sit
  * on the alignment chart, their four-letter type and their Enneagram type.
- * Your own comes with buttons to call the owl or the alpaca, to share your
- * results with your adventure friends, and to start a set of questions again.
+ * Your own comes with the owl's and the alpaca's questions to answer right
+ * here, a switch to share your results with your adventure friends, and
+ * links to start a set of questions again.
  */
 export function NatureCard({ userId, name }: { userId: string; name?: string }) {
   const { userId: me } = useSession();
@@ -148,6 +150,8 @@ export function NatureCard({ userId, name }: { userId: string; name?: string }) 
   const { data, isLoading } = usePersonality(userId);
   const save = useSavePersonality();
   const { toastError } = useFeedback();
+  /** Answers just given (shown at once, while they're saved). */
+  const [local, setLocal] = useState<Answers | null>(null);
   if (isLoading) return null;
   if (!own && !data) {
     return (
@@ -156,9 +160,10 @@ export function NatureCard({ userId, name }: { userId: string; name?: string }) 
       </section>
     );
   }
-  const answers = data?.answers ?? noAnswers();
+  const answers = (own ? local : null) ?? data?.answers ?? noAnswers();
   const shared = data?.shared ?? false;
   const update = async (next: { answers?: Answers; shared?: boolean }) => {
+    if (next.answers) setLocal(next.answers);
     try {
       await save.mutateAsync({ answers: next.answers ?? answers, shared: next.shared ?? shared });
     } catch (error) {
@@ -196,14 +201,7 @@ export function NatureCard({ userId, name }: { userId: string; name?: string }) 
 
       {own && (
         <div className="space-y-2 border-t-2 border-black/20 pt-2">
-          <div className="flex flex-wrap gap-1">
-            <button type="button" onClick={() => callVisitor("owl")} className="btn btn-sm tile tile-dark" disabled={Object.keys(answers.owl).length >= OWL_QUESTIONS.length}>
-              🦉 Ask me a question
-            </button>
-            <button type="button" onClick={() => callVisitor("alpaca")} className="btn btn-sm tile tile-dark" disabled={Object.keys(answers.type).length + Object.keys(answers.ennea).length >= TYPE_QUESTIONS.length + ENNEA_STATEMENTS.length}>
-              🦙 Ask me a question
-            </button>
-          </div>
+          <NatureQuestions answers={answers} onAnswer={(next) => void update({ answers: next })} />
           <Switch
             checked={shared}
             onChange={(on) => void update({ shared: on })}

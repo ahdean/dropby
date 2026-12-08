@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { useSession } from "@/lib/data/session";
 import { useMe } from "@/lib/data/profiles";
 import {
+  BUILDABLE,
   BUILD_IDS,
   FARMS,
   FARM_IDS,
@@ -16,14 +17,12 @@ import {
   SHEEP_STEP,
   SPRINT_TIME,
   TERRAINS,
-  UPGRADES,
-  UPGRADE_IDS,
   applySnapshot,
-  buildCost,
   createFlock,
   eventGood,
   flockOdds,
   flockScore,
+  hasWorkshop,
   hunterStrength,
   isUpgrade,
   levelEmoji,
@@ -72,6 +71,8 @@ interface Hud {
   total: number;
   gold: number;
   built: number;
+  /** You have a workshop standing (upgrades are open). */
+  workshop: boolean;
   caught: number;
   broken: number;
   meAlive: boolean;
@@ -104,6 +105,7 @@ function hudOf(f: Flock, me: string): Hud {
     total: f.sheep.length,
     gold: sheep ? Math.floor(sheep.gold) : 0,
     built: sheep?.built ?? 0,
+    workshop: sheep ? hasWorkshop(f, sheep) : false,
     caught: hunter?.caught ?? 0,
     broken: hunter?.broken ?? 0,
     meAlive: sheep ? sheep.alive : true,
@@ -198,8 +200,8 @@ const freeOptions = (o: FreeSetup): FlockOptions => ({
  * Flock & Fangs on screen. Pick a level (played as a sheep; winning opens
  * the next), set up free play (what you play, how many sheep, wolves, bears
  * and sharks, the map, how long), or play online with friends. A sheep walks
- * with WASD and builds with IJKL (1–9 picks the farm or upgrade; tap twice
- * at one of your farms to clear it); a hunter runs with WASD, bites with
+ * with WASD and builds with IJKL (1–7 picks the farm, 8 Upgrade; tap twice
+ * at a farm to clear it); a hunter runs with WASD, bites with
  * IJKL and sprints with Space. On a phone: hold the arrows to walk and tap
  * the build (or bite) pad. F (or the ⛶ button) goes full screen.
  */
@@ -474,7 +476,7 @@ export function FlockGame({
 
   const playing = Boolean(round && hud && !hud.over);
 
-  // Keys: WASD (or arrows) to walk, IJKL to build or bite, 1–9 for the farm or upgrade, Space to sprint, F full screen.
+  // Keys: WASD (or arrows) to walk, IJKL to build or bite, 1–8 for the farm or Upgrade, Space to sprint, F full screen.
   useEffect(() => {
     if (!round) return;
     const down = (e: KeyboardEvent) => {
@@ -507,7 +509,7 @@ export function FlockGame({
           input.current.act = act;
           pushInput();
         }
-      } else if (key >= "1" && key <= "9" && latest.current.sheep) {
+      } else if (key >= "1" && key <= String(BUILD_IDS.length) && latest.current.sheep) {
         e.preventDefault();
         const id = BUILD_IDS[Number(key) - 1];
         setFarm(id);
@@ -575,7 +577,7 @@ export function FlockGame({
       <div className="text-[15px] text-ink-dim">
         {role === "sheep" ? (
           <p>
-            <b className="text-ink">Keys:</b> WASD to walk · I J K L to build a farm up, left, down or right (tap twice at one of your own farms to clear it, half the cost back) · 1–6 to pick the farm, 7–9 an upgrade (face one of your farms and press I J K L) · F for full screen.{" "}
+            <b className="text-ink">Keys:</b> WASD to walk · I J K L to build a farm up, left, down or right (tap twice at a farm to clear it: yours or another sheep&apos;s; half what went into it goes back to whoever built it) · 1–7 to pick the farm, 8 to ⬆ Upgrade (needs a 🔨 workshop standing: face one of your farms and press I J K L) · F for full screen.{" "}
             <b className="text-ink">Phone:</b> hold the arrows to walk; tap the build pad.
           </p>
         ) : (
@@ -665,19 +667,28 @@ export function FlockGame({
           )}
           <div className="grid gap-3 sm:grid-cols-2">
             <ul className="grid gap-1 text-[14px] text-ink-dim" aria-label="Farms">
-              {FARM_IDS.map((id) => (
+              {BUILDABLE.map((id) => (
                 <li key={id}>
                   {FARMS[id].emoji} <span className="text-ink">{FARMS[id].name}</span> · {FARMS[id].cost ? `${FARMS[id].cost} gold` : "free"}: {FARMS[id].blurb}
                 </li>
               ))}
             </ul>
             <div className="space-y-2">
+              <p className="text-[14px] text-ink-dim">
+                <span className="text-ink">⬆ Upgrades</span> (with a 🔨 workshop standing): each farm turns into the next kind along its line.
+              </p>
               <ul className="grid gap-1 text-[14px] text-ink-dim" aria-label="Upgrades">
-                {UPGRADE_IDS.map((id) => (
-                  <li key={id}>
-                    ⬆ {UPGRADES[id].emoji} <span className="text-ink">{UPGRADES[id].name}</span> · {UPGRADES[id].cost} gold: {UPGRADES[id].blurb}
-                  </li>
-                ))}
+                {FARM_IDS.filter((id) => FARMS[id].upgradeOnly).map((id) => {
+                  const from = FARM_IDS.find((k) => FARMS[k].upgrade?.to === id)!;
+                  return (
+                    <li key={id}>
+                      {FARMS[from].emoji} → {FARMS[id].emoji} <span className="text-ink">{FARMS[id].name}</span> · {FARMS[from].upgrade!.cost} gold: {FARMS[id].blurb}
+                    </li>
+                  );
+                })}
+                <li>
+                  🌾 → 🧱 {FARMS.medium.upgrade!.cost} gold · 🧱 → 🪨 {FARMS.hard.upgrade!.cost} gold
+                </li>
               </ul>
               <ul className="grid gap-1 text-[14px] text-ink-dim" aria-label="Hunters">
                 {HUNTER_KINDS.map((id) => (
@@ -738,7 +749,7 @@ export function FlockGame({
         )}
       </div>
       <div className={`flex flex-col items-center gap-1 ${full ? "pointer-events-auto opacity-80" : ""}`}>
-        {!full && <span className="text-[13px] text-ink-dim">{sheepSide ? `Build ${isUpgrade(farm) ? UPGRADES[farm].emoji : FARMS[farm].emoji}` : canBite ? "Bite" : "Sprint"}</span>}
+        {!full && <span className="text-[13px] text-ink-dim">{sheepSide ? (isUpgrade(farm) ? "⬆ Upgrade" : `Build ${FARMS[farm].emoji}`) : canBite ? "Bite" : "Sprint"}</span>}
         <div className="grid grid-cols-3 gap-1" aria-label={sheepSide ? "Build" : canBite ? "Bite" : "Sprint"}>
           {PAD.map((d, i) =>
             d && canBite ? (
@@ -824,6 +835,7 @@ export function FlockGame({
           <>
             <span title="Your gold">💰 {hud.gold}</span>
             <span title="Farms you've built">🌾 {hud.built}</span>
+            {hud.workshop && <span title="You have a workshop: upgrades are open">🔨</span>}
           </>
         ) : (
           <>
@@ -865,8 +877,7 @@ export function FlockGame({
         <div className="flex shrink-0 gap-1 overflow-x-auto pb-1 sm:flex-wrap sm:pb-0" role="radiogroup" aria-label="Farm or upgrade to build">
           {BUILD_IDS.map((id, i) => {
             const up = isUpgrade(id);
-            const def = up ? UPGRADES[id] : FARMS[id];
-            const cost = buildCost(id);
+            const can = up ? hud.workshop : hud.gold >= FARMS[id].cost;
             return (
               <button
                 key={id}
@@ -874,12 +885,17 @@ export function FlockGame({
                 role="radio"
                 aria-checked={farm === id}
                 onClick={() => pickFarm(id)}
-                title={def.blurb}
-                className={`tile shrink-0 px-2 py-1 text-[14px] ${farm === id ? "tile-locked" : "tile-dark"} ${hud.gold >= cost ? "" : "opacity-50"} ${up && i === FARM_IDS.length ? "sm:ml-2" : ""}`}
+                title={up ? (hud.workshop ? "Face one of your farms and press I J K L to turn it into the next kind" : "Build a 🔨 workshop first: it unlocks upgrades") : FARMS[id].blurb}
+                className={`tile shrink-0 px-2 py-1 text-[14px] ${farm === id ? "tile-locked" : "tile-dark"} ${can ? "" : "opacity-50"} ${up ? "sm:ml-2" : ""}`}
               >
                 <span className="hidden text-ink-faint sm:inline">{i + 1} </span>
-                {up ? "⬆" : ""}
-                {def.emoji} {up ? def.name : def.name.replace(" farm", "")} {cost ? `${cost}💰` : "free"}
+                {up ? (
+                  <>⬆ Upgrade{hud.workshop ? "" : " 🔒"}</>
+                ) : (
+                  <>
+                    {FARMS[id].emoji} {FARMS[id].name.replace(" farm", "")} {FARMS[id].cost ? `${FARMS[id].cost}💰` : "free"}
+                  </>
+                )}
               </button>
             );
           })}
@@ -963,7 +979,11 @@ export function FlockGame({
       )}
       {sheepSide && !full && (
         <p className="hidden text-center text-[14px] text-ink-faint sm:block">
-          {isUpgrade(farm) ? `⬆ ${UPGRADES[farm].emoji} ${UPGRADES[farm].blurb} Face one of your farms and press I J K L.` : `${FARMS[farm].emoji} ${FARMS[farm].blurb}`}
+          {isUpgrade(farm)
+            ? hud.workshop
+              ? "⬆ Face one of your farms and press I J K L: 🌾→🧱→🪨→🏰, 🌵→⚡, 🌱→💰, 🏚️→🏯. The outline shows what it becomes."
+              : "⬆ Upgrades need a 🔨 workshop: build one first (and keep the hunters off it)."
+            : `${FARMS[farm].emoji} ${FARMS[farm].blurb}`}
         </p>
       )}
 
@@ -971,7 +991,7 @@ export function FlockGame({
       {!coarse && !narrow && !hud.over && !full && (
         <p className="text-center text-[14px] text-ink-faint">
           {sheepSide
-            ? `WASD walk · IJKL build · 1–9 farm or upgrade · F full screen${online ? "" : " · P pause"}`
+            ? `WASD walk · IJKL build · 1–7 farm · 8 upgrade · F full screen${online ? "" : " · P pause"}`
             : `WASD ${hud.kind === "shark" ? "swim" : "run"}${canBite ? " · IJKL bite" : ""}${canSprint ? " · Space sprint" : ""} · F full screen${online ? "" : " · P pause"}`}
         </p>
       )}

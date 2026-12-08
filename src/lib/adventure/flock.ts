@@ -17,11 +17,13 @@
  * is still free when the time is up; the hunters win by penning them all.
  *
  * Farms: medium (free), small (cheap, and earns its owner gold), hard (two
- * bites), thorn (stings the hunter that breaks it), stone (four bites) and
- * large (a 2 × 2 barn, three bites). Upgrades, built onto one of your own
- * farms, cost a lot more: Fortify (three more bites), Electric fence (every
- * bite stuns the biter) and Gold mine (it earns a gold a second). Sheep earn
- * gold slowly all the time, and can clear their own farms (half back).
+ * bites), thorn (stings the hunter that breaks it), stone (four bites),
+ * large (a 2 × 2 barn, three bites) and a workshop. While a sheep's
+ * workshop stands it can upgrade its farms, each into the next kind along
+ * its line: hay → hedge → stone → fortress, thorns → electric fence (every
+ * bite stuns the biter), clover → gold mine, barn → stronghold. Sheep earn
+ * gold slowly all the time. A person's sheep can clear any farm (half what
+ * went into it back to whoever built it); a caught sheep's farms vanish.
  *
  * Eight terrains, each its own size, from the meadow to the Great Plains;
  * Two Rivers, Shark Bay and the Archipelago have water for sharks. The
@@ -37,11 +39,12 @@ export type Dir = "up" | "down" | "left" | "right";
 export const DIRS: Dir[] = ["up", "down", "left", "right"];
 export const DV: Record<Dir, [number, number]> = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 
-export type FarmId = "medium" | "small" | "hard" | "thorn" | "stone" | "large";
+export type FarmId = "medium" | "small" | "hard" | "thorn" | "stone" | "large" | "workshop" | "fortress" | "electric" | "goldmine" | "stronghold";
 
 export interface FarmKind {
   name: string;
   emoji: string;
+  /** Gold to build it (upgrade-only kinds: 0). */
   cost: number;
   hp: number;
   /** Tiles across (and down). */
@@ -51,44 +54,39 @@ export interface FarmKind {
   earns?: number;
   /** Seconds a hunter stops for when it breaks this. */
   stun?: number;
+  /** Seconds a hunter stops for every time it bites this (an electric fence). */
+  shock?: number;
+  /** Only made by upgrading another farm, never built from scratch. */
+  upgradeOnly?: boolean;
+  /** What upgrading it turns it into, and for how much gold (needs a workshop standing). */
+  upgrade?: { to: FarmId; cost: number };
 }
+
+/** Seconds an electric fence stuns a hunter for, every bite. */
+export const SHOCK_STUN = 2.5;
 
 export const FARMS: Record<FarmId, FarmKind> = {
-  medium: { name: "Medium farm", emoji: "🌾", cost: 0, hp: 1, size: 1, blurb: "A hay field that blocks the way. One bite breaks it." },
-  small: { name: "Small farm", emoji: "🌱", cost: 3, hp: 1, size: 1, blurb: "A clover patch that earns you gold while it stands.", earns: 0.34 },
-  hard: { name: "Hard farm", emoji: "🧱", cost: 6, hp: 2, size: 1, blurb: "A thick hedge: takes two bites." },
-  thorn: { name: "Thorn farm", emoji: "🌵", cost: 8, hp: 1, size: 1, blurb: "Brambles: the hunter that breaks it stops, stung, for two seconds.", stun: 2 },
-  stone: { name: "Stone farm", emoji: "🪨", cost: 16, hp: 4, size: 1, blurb: "A stone fold: takes four bites." },
-  large: { name: "Large farm", emoji: "🏚️", cost: 12, hp: 3, size: 2, blurb: "A barn two tiles by two: blocks a lot at once, takes three bites." },
+  medium: { name: "Medium farm", emoji: "🌾", cost: 0, hp: 1, size: 1, blurb: "A hay field that blocks the way. One bite breaks it.", upgrade: { to: "hard", cost: 6 } },
+  small: { name: "Small farm", emoji: "🌱", cost: 3, hp: 1, size: 1, blurb: "A clover patch that earns you gold while it stands.", earns: 0.34, upgrade: { to: "goldmine", cost: 40 } },
+  hard: { name: "Hard farm", emoji: "🧱", cost: 6, hp: 2, size: 1, blurb: "A thick hedge: takes two bites.", upgrade: { to: "stone", cost: 14 } },
+  thorn: { name: "Thorn farm", emoji: "🌵", cost: 8, hp: 1, size: 1, blurb: "Brambles: the hunter that breaks it stops, stung, for two seconds.", stun: 2, upgrade: { to: "electric", cost: 30 } },
+  stone: { name: "Stone farm", emoji: "🪨", cost: 16, hp: 4, size: 1, blurb: "A stone fold: takes four bites.", upgrade: { to: "fortress", cost: 30 } },
+  large: { name: "Large farm", emoji: "🏚️", cost: 12, hp: 3, size: 2, blurb: "A barn two tiles by two: blocks a lot at once, takes three bites.", upgrade: { to: "stronghold", cost: 35 } },
+  workshop: { name: "Workshop", emoji: "🔨", cost: 20, hp: 3, size: 1, blurb: "Unlocks upgrades: while one of your workshops stands, ⬆ Upgrade turns the farm you face into a stronger kind. Takes three bites." },
+  fortress: { name: "Fortress", emoji: "🏰", cost: 0, hp: 8, size: 1, upgradeOnly: true, blurb: "A stone fold made a fortress: takes eight bites." },
+  electric: { name: "Electric fence", emoji: "⚡", cost: 0, hp: 4, size: 1, upgradeOnly: true, shock: SHOCK_STUN, blurb: `Wired-up brambles: every bite stuns the biter for ${SHOCK_STUN} seconds. Takes four. Bears hate it.` },
+  goldmine: { name: "Gold mine", emoji: "💰", cost: 0, hp: 2, size: 1, upgradeOnly: true, earns: 1, blurb: "Clover dug for gold: earns you a gold a second while it stands. Takes two bites." },
+  stronghold: { name: "Stronghold", emoji: "🏯", cost: 0, hp: 9, size: 2, upgradeOnly: true, blurb: "A barn walled in stone, two tiles by two: takes nine bites." },
 };
+/** Every kind of farm (the order is fixed: online snapshots send farms by their place in it). */
 export const FARM_IDS = Object.keys(FARMS) as FarmId[];
+/** The farms that can be built from scratch. */
+export const BUILDABLE = FARM_IDS.filter((id) => !FARMS[id].upgradeOnly);
 
-/** Upgrades: built onto one of your own farms (face it and press the build key). Dear. */
-export type UpgradeId = "fortify" | "shock" | "gold";
-
-export interface UpgradeKind {
-  name: string;
-  emoji: string;
-  cost: number;
-  blurb: string;
-}
-
-export const FORTIFY_HP = 3;
-export const SHOCK_STUN = 2.5;
-export const GOLD_MINE = 1;
-
-export const UPGRADES: Record<UpgradeId, UpgradeKind> = {
-  fortify: { name: "Fortify", emoji: "🏰", cost: 30, blurb: `Stone walls round one of your farms: ${FORTIFY_HP} more bites to break it.` },
-  shock: { name: "Electric fence", emoji: "⚡", cost: 35, blurb: `Every bite at this farm stuns the biter for ${SHOCK_STUN} seconds. Bears hate it.` },
-  gold: { name: "Gold mine", emoji: "💰", cost: 45, blurb: `This farm earns you ${GOLD_MINE} gold a second while it stands.` },
-};
-export const UPGRADE_IDS = Object.keys(UPGRADES) as UpgradeId[];
-
-/** What the build key builds: a farm, or an upgrade to one. */
-export type BuildId = FarmId | UpgradeId;
-export const BUILD_IDS: BuildId[] = [...FARM_IDS, ...UPGRADE_IDS];
-export const isUpgrade = (id: BuildId): id is UpgradeId => id in UPGRADES;
-export const buildCost = (id: BuildId) => (isUpgrade(id) ? UPGRADES[id].cost : FARMS[id].cost);
+/** What the build key does: build a farm, or upgrade the one you face. */
+export type BuildId = FarmId | "upgrade";
+export const BUILD_IDS: BuildId[] = [...BUILDABLE, "upgrade"];
+export const isUpgrade = (id: BuildId): id is "upgrade" => id === "upgrade";
 
 /** Seconds a step takes. Sheep are a little quicker, until a wolf sprints. */
 export const SHEEP_STEP = 0.15;
@@ -143,13 +141,13 @@ export const HUNTERS: Record<HunterKind, HunterKindDef> = {
     name: "Bear",
     emoji: "🐻",
     step: 0.25,
-    bite: 0.5,
-    damage: 2,
+    bite: 0.3,
+    damage: 3,
     reach: 1,
     swims: false,
     sprints: false,
-    strength: 1.4,
-    blurb: "Slow, but smashes farms in no time (twice the damage, twice as often), and goes for a sheep that hides in one spot too long.",
+    strength: 2,
+    blurb: "Slow, but tears through farms (three bites' worth, three times a second), and hunts down any sheep that camps in one spot. Only an electric fence slows it.",
   },
   shark: {
     name: "Shark",
@@ -211,8 +209,8 @@ export const FLOCK_LEVELS: readonly FlockLevel[] = [
   { terrain: "river", sheep: 9, wolves: 4, minutes: 3 },
   { terrain: "snow", sheep: 8, wolves: 4, minutes: 3 },
   { terrain: "volcano", sheep: 7, wolves: 5, minutes: 3 },
-  { terrain: "forest", name: "Bear Woods", emoji: "🐻", sheep: 9, wolves: 3, bears: 1, minutes: 3 },
-  { terrain: "coast", sheep: 8, wolves: 3, sharks: 3, minutes: 3 },
+  { terrain: "forest", name: "Bear Woods", emoji: "🐻", sheep: 9, wolves: 2, bears: 1, minutes: 3 },
+  { terrain: "coast", sheep: 8, wolves: 3, sharks: 2, minutes: 3 },
   { terrain: "plains", sheep: 9, wolves: 4, bears: 1, minutes: 3 },
   { terrain: "islands", sheep: 8, wolves: 4, bears: 1, sharks: 2, minutes: 3 },
 ];
@@ -237,10 +235,11 @@ export interface Farm {
   y: number;
   size: 1 | 2;
   hp: number;
-  /** Bites it takes when whole (more once fortified). */
+  /** Bites it takes when whole. */
   maxHp: number;
   owner: number;
-  upgrades: UpgradeId[];
+  /** Gold put into it, building and upgrading (half comes back when it's cleared). */
+  spent: number;
 }
 
 interface Mover {
@@ -279,6 +278,8 @@ export interface Sheep extends Mover {
   home: { x: number; y: number; door: Dir };
   /** The penned sheep the computer is off to set free (-1: none). */
   rescuing: number;
+  /** Where it has stayed (within three tiles) since when: bears go for sheep that camp. */
+  camp: { x: number; y: number; since: number };
 }
 
 /** A hunter (the name is from when they were all wolves). */
@@ -932,6 +933,7 @@ export function createFlock(opts: FlockOptions, random: () => number): Flock {
       buildReady: 0,
       home: homes[i],
       rescuing: -1,
+      camp: { x: sx, y: sy, since: 0 },
     });
   }
   return f;
@@ -951,6 +953,7 @@ export function farmSpot(x: number, y: number, dir: Dir, size: 1 | 2): { x: numb
 export function whyNotBuild(f: Flock, s: Sheep, dir: Dir, kind: FarmId): string | null {
   if (!s.alive) return "Caught";
   const def = FARMS[kind];
+  if (def.upgradeOnly) return `A ${def.name.toLowerCase()} is made by upgrading`;
   if (s.gold < def.cost) return `Needs ${def.cost} gold`;
   const at = farmSpot(s.x, s.y, dir, def.size);
   for (let y = at.y; y < at.y + def.size; y++)
@@ -966,7 +969,7 @@ export function build(f: Flock, s: Sheep, dir: Dir, kind: FarmId): boolean {
   if (f.t < s.buildReady || whyNotBuild(f, s, dir, kind)) return false;
   const def = FARMS[kind];
   const at = farmSpot(s.x, s.y, dir, def.size);
-  const farm: Farm = { id: f.nextFarm++, kind, x: at.x, y: at.y, size: def.size, hp: def.hp, maxHp: def.hp, owner: s.id, upgrades: [] };
+  const farm: Farm = { id: f.nextFarm++, kind, x: at.x, y: at.y, size: def.size, hp: def.hp, maxHp: def.hp, owner: s.id, spent: def.cost };
   f.farms.set(farm.id, farm);
   for (let y = at.y; y < at.y + def.size; y++) for (let x = at.x; x < at.x + def.size; x++) f.farmAt[idx(f, x, y)] = farm.id;
   s.gold -= def.cost;
@@ -990,36 +993,45 @@ export function farmBeside(f: Flock, s: Sheep, dir: Dir): Farm | null {
   return id >= 0 ? (f.farms.get(id) ?? null) : null;
 }
 
-/** A sheep clears one of its own farms, next to it that way: half what the farm cost comes back. */
-export function clearFarm(f: Flock, s: Sheep, dir: Dir): boolean {
+/**
+ * A sheep clears a farm next to it that way: its own, or (a person's sheep)
+ * anyone's. Half the gold put into it goes back to whoever built it.
+ */
+export function clearFarm(f: Flock, s: Sheep, dir: Dir, anyone = false): boolean {
   const farm = farmBeside(f, s, dir);
-  if (!s.alive || !farm || farm.owner !== s.id) return false;
+  if (!s.alive || !farm || (farm.owner !== s.id && !anyone)) return false;
   removeFarm(f, farm);
-  s.gold += Math.floor(FARMS[farm.kind].cost / 2);
+  const owner = f.sheep[farm.owner];
+  if (owner) owner.gold += Math.floor(farm.spent / 2);
   return true;
 }
 
-/** Why a sheep can't put this upgrade on the farm beside it that way (null: it can). */
-export function whyNotUpgrade(f: Flock, s: Sheep, dir: Dir, id: UpgradeId): string | null {
+/** Does this sheep have a workshop standing (so it can upgrade)? */
+export const hasWorkshop = (f: Flock, s: Sheep) => [...f.farms.values()].some((m) => m.owner === s.id && m.kind === "workshop");
+
+/** Why a sheep can't upgrade the farm beside it that way (null: it can). */
+export function whyNotUpgrade(f: Flock, s: Sheep, dir: Dir): string | null {
   if (!s.alive) return "Caught";
   const farm = farmBeside(f, s, dir);
   if (!farm) return "Upgrades go on one of your farms: face it and press again";
   if (farm.owner !== s.id) return "That's another sheep's farm";
-  if (farm.upgrades.includes(id)) return `That farm is already ${id === "fortify" ? "fortified" : id === "shock" ? "electric" : "a gold mine"}`;
-  if (s.gold < UPGRADES[id].cost) return `Needs ${UPGRADES[id].cost} gold`;
+  const up = FARMS[farm.kind].upgrade;
+  if (!up) return `A ${FARMS[farm.kind].name.toLowerCase()} can't be upgraded`;
+  if (!hasWorkshop(f, s)) return "Build a 🔨 workshop first: it unlocks upgrades";
+  if (s.gold < up.cost) return `Needs ${up.cost} gold for a ${FARMS[up.to].name.toLowerCase()}`;
   return null;
 }
 
-/** A sheep upgrades its farm beside it that way. */
-export function upgradeFarm(f: Flock, s: Sheep, dir: Dir, id: UpgradeId): boolean {
-  if (whyNotUpgrade(f, s, dir, id)) return false;
+/** A sheep upgrades its farm beside it that way: it becomes the next kind (whole again). */
+export function upgradeFarm(f: Flock, s: Sheep, dir: Dir): boolean {
+  if (whyNotUpgrade(f, s, dir)) return false;
   const farm = farmBeside(f, s, dir)!;
-  farm.upgrades.push(id);
-  if (id === "fortify") {
-    farm.hp += FORTIFY_HP;
-    farm.maxHp += FORTIFY_HP;
-  }
-  s.gold -= UPGRADES[id].cost;
+  const up = FARMS[farm.kind].upgrade!;
+  farm.kind = up.to;
+  farm.hp = FARMS[up.to].hp;
+  farm.maxHp = FARMS[up.to].hp;
+  farm.spent += up.cost;
+  s.gold -= up.cost;
   s.buildReady = f.t + BUILD_WAIT;
   touchFarms(f);
   return true;
@@ -1040,8 +1052,9 @@ function bite(f: Flock, wolf: Wolf, dir: Dir): boolean {
     touchFarms(f);
     wolf.nextBite = f.t + kind.bite;
     wolf.ready = Math.max(wolf.ready, f.t + kind.bite * 0.6);
-    if (farm.upgrades.includes("shock")) {
-      wolf.stunUntil = f.t + SHOCK_STUN;
+    const shock = FARMS[farm.kind].shock;
+    if (shock) {
+      wolf.stunUntil = f.t + shock;
       if (wolf.player) say(f, "Zap! An electric fence.", "bad", pilotOf(wolf));
     }
     if (farm.hp <= 0) {
@@ -1079,6 +1092,8 @@ function sheepStep(f: Flock, s: Sheep, dir: Dir): boolean {
   const ny = s.y + dy;
   if (!open(f, nx, ny)) return false;
   stepTo(f, s, nx, ny, SHEEP_STEP * (slow(f, nx, ny) ? SLOW_PACE : 1));
+  // Gone more than three tiles from where it was staying: it isn't camping there any more.
+  if (Math.max(Math.abs(nx - s.camp.x), Math.abs(ny - s.camp.y)) > 3) s.camp = { x: nx, y: ny, since: f.t };
   for (const c of f.sheep) if (!c.alive && c.x === nx && c.y === ny) free(f, c, s);
   catches(f);
   return true;
@@ -1087,6 +1102,7 @@ function sheepStep(f: Flock, s: Sheep, dir: Dir): boolean {
 /** A penned sheep set free by another. */
 function free(f: Flock, c: Sheep, by: Sheep) {
   c.alive = true;
+  c.camp = { x: c.x, y: c.y, since: f.t };
   c.safeUntil = f.t + FREED_SAFE;
   c.ready = f.t + 0.2;
   c.rescuing = -1;
@@ -1137,6 +1153,8 @@ function catches(f: Flock) {
     const at = penSpot(f, wolf);
     Object.assign(s, { x: at.x, y: at.y, px: at.x, py: at.y, movedAt: f.t });
     wolf.caught++;
+    // A caught sheep's farms go with it.
+    for (const farm of [...f.farms.values()]) if (farm.owner === s.id) removeFarm(f, farm);
     const left = f.sheep.filter((o) => o.alive).length;
     const by = HUNTERS[wolf.kind].name.toLowerCase();
     if (s.player) say(f, `Caught by a ${by}! You're in its pen: wait for a friend to set you free.`, "hunters", pilotOf(s));
@@ -1224,11 +1242,12 @@ function spotCost(f: Flock, x: number, y: number, kind: HunterKind): number {
       const id = f.farmAt[k];
       if (id >= 0 && id !== first) {
         const farm = f.farms.get(id)!;
-        const shock = farm.upgrades.includes("shock");
+        const shock = FARMS[farm.kind].shock ? 1 : 0;
+        const bites = Math.ceil(farm.hp / HUNTERS[kind].damage);
         c +=
           kind === "bear"
-            ? Math.ceil(farm.hp / 2) * 1.2 + (FARMS[farm.kind].stun ? 3 : 0) + (shock ? 10 : 0)
-            : farm.hp * 4 + (FARMS[farm.kind].stun ? 6 : 0) + (shock ? 12 : 0);
+            ? bites * 0.6 + (FARMS[farm.kind].stun ? 2 : 0) + shock * bites * 8
+            : bites * 4 + (FARMS[farm.kind].stun ? 6 : 0) + shock * bites * 10;
         if (first < 0) first = id;
       }
     }
@@ -1277,8 +1296,8 @@ function mapChase(f: Flock, kind: HunterKind): Float64Array {
   const near = HUNTERS[kind].reach >= 2 ? NEAR2 : NEAR;
   for (const s of f.sheep) {
     if (!s.alive) continue;
-    // A bear goes for the campers: a sheep still for 40 seconds is as good as one 10 steps nearer.
-    const lure = kind === "bear" ? 10 - Math.min(10, Math.max(0, f.t - Math.max(s.movedAt, RELEASE)) / 4) : 0;
+    // A bear hunts down the campers: a sheep that has stayed in one place 20 seconds is as good as one 20 steps nearer.
+    const lure = kind === "bear" ? 20 - Math.min(20, Math.max(0, f.t - Math.max(s.camp.since, RELEASE))) : 0;
     for (const [ox, oy] of near) {
       const x = s.x + ox;
       const y = s.y + oy;
@@ -1469,28 +1488,40 @@ function rescueTarget(f: Flock, s: Sheep, dist: Int16Array): Sheep | null {
 }
 
 /**
- * With gold to spare and the walls up: walk to the inside of one of its own
- * inner-ring farms that isn't upgraded yet, and fortify it (or, richer
- * still, electrify it). Returns whether it did something.
+ * With gold to spare and the walls up: first a workshop in the middle of
+ * home (built from the doorway; with a farm there no hunter fits inside),
+ * then, while it stands, walk to the inside of its weakest inner-ring farm
+ * that can be upgraded and upgrade it. Returns whether it did something.
  */
 function upgradeWalls(f: Flock, s: Sheep, dist: Int16Array, prev: Int32Array): boolean {
   if (!awake(f)) return false;
-  const id: UpgradeId | null = s.gold >= UPGRADES.shock.cost + 8 ? "shock" : s.gold >= UPGRADES.fortify.cost + 8 ? "fortify" : null;
-  if (!id) return false;
-  let pick: { x: number; y: number; dir: Dir; d: number } | null = null;
+  const { x: hx, y: hy, door } = s.home;
+  if (!hasWorkshop(f, s)) {
+    if (s.gold < FARMS.workshop.cost + 2 || !open(f, hx, hy)) return false;
+    const [dx, dy] = DV[door];
+    const at = { x: hx + dx, y: hy + dy };
+    const back = DIRS.find((d) => DV[d][0] === -dx && DV[d][1] === -dy)!;
+    if (s.x === at.x && s.y === at.y) return f.t >= s.buildReady && build(f, s, back, "workshop");
+    if (!inside(f, at.x, at.y) || dist[idx(f, at.x, at.y)] >= FAR) return false;
+    const step = firstStep(f, s, prev, at.x, at.y);
+    return step ? sheepStep(f, s, step) : false;
+  }
+  let pick: { x: number; y: number; dir: Dir; score: number } | null = null;
   for (const spot of wallOf(s)) {
     if (spot.ring !== 2) continue;
     const farm = inside(f, spot.x, spot.y) ? f.farms.get(f.farmAt[idx(f, spot.x, spot.y)]) : undefined;
-    if (!farm || farm.owner !== s.id || farm.upgrades.includes(id) || (id === "shock" && !farm.upgrades.includes("fortify"))) continue;
+    const up = farm ? FARMS[farm.kind].upgrade : undefined;
+    if (!farm || farm.owner !== s.id || !up || s.gold < up.cost + 4) continue;
     for (const at of spot.from) {
       if (!inside(f, at.x, at.y)) continue;
       const d = dist[idx(f, at.x, at.y)];
-      if (Math.max(Math.abs(at.x - s.home.x), Math.abs(at.y - s.home.y)) > 1 || d >= FAR) continue;
-      if (!pick || d < pick.d) pick = { x: at.x, y: at.y, dir: at.dir, d };
+      if (Math.max(Math.abs(at.x - hx), Math.abs(at.y - hy)) > 1 || d >= FAR) continue;
+      const score = farm.hp * 10 + d;
+      if (!pick || score < pick.score) pick = { x: at.x, y: at.y, dir: at.dir, score };
     }
   }
   if (!pick) return false;
-  if (s.x === pick.x && s.y === pick.y) return f.t >= s.buildReady && upgradeFarm(f, s, pick.dir, id);
+  if (s.x === pick.x && s.y === pick.y) return f.t >= s.buildReady && upgradeFarm(f, s, pick.dir);
   const step = firstStep(f, s, prev, pick.x, pick.y);
   return step ? sheepStep(f, s, step) : false;
 }
@@ -1557,7 +1588,7 @@ function thinkSheep(f: Flock, s: Sheep, random: () => number) {
     const fx = hx + dx;
     const fy = hy + dy;
     const plug = inside(f, fx + dx, fy + dy) ? f.farms.get(f.farmAt[idx(f, fx + dx, fy + dy)]) : undefined;
-    if (plug && plug.owner === s.id && plug.size === 1 && plug.upgrades.length === 0) {
+    if (plug && plug.owner === s.id && (plug.kind === "medium" || plug.kind === "hard")) {
       if (s.x === fx && s.y === fy) {
         clearFarm(f, s, door);
         s.ready = f.t + 0.2;
@@ -1664,28 +1695,27 @@ function sheepAct(f: Flock, s: Sheep, input: FlockInput) {
   const choice = input.farm;
   if (isUpgrade(choice)) {
     input.act = null;
-    const why = whyNotUpgrade(f, s, dir, choice);
+    const farm = farmBeside(f, s, dir);
+    const why = whyNotUpgrade(f, s, dir);
     if (why) say(f, why, "bad", who);
-    else if (upgradeFarm(f, s, dir, choice)) say(f, `${UPGRADES[choice].emoji} ${UPGRADES[choice].name}: done.`, "good", who);
+    else if (farm && upgradeFarm(f, s, dir)) say(f, `${FARMS[farm.kind].emoji} Now a ${FARMS[farm.kind].name.toLowerCase()}.`, "good", who);
     return;
   }
   const farm = farmBeside(f, s, dir);
   if (farm) {
     input.act = null;
-    if (farm.owner !== s.id) {
-      say(f, "That's another sheep's farm.", "bad", who);
-      return;
-    }
+    const mine = farm.owner === s.id;
     const tap = f.taps[who];
     if (tap && tap.farm === farm.id && tap.dir === dir && f.t - tap.t <= TAP_GAP) {
       delete f.taps[who];
-      const back = Math.floor(FARMS[farm.kind].cost / 2);
-      clearFarm(f, s, dir);
-      say(f, `Cleared your ${FARMS[farm.kind].name.toLowerCase()}${back ? ` (+${back} gold)` : ""}.`, "good", who);
+      const back = Math.floor(farm.spent / 2);
+      clearFarm(f, s, dir, true);
+      const name = FARMS[farm.kind].name.toLowerCase();
+      say(f, mine ? `Cleared your ${name}${back ? ` (+${back} gold)` : ""}.` : `Cleared another sheep's ${name}${back ? ` (${back} gold back to them)` : ""}.`, "good", who);
     } else {
       f.taps[who] = { dir, farm: farm.id, t: f.t };
       const last = f.events.at(-1);
-      if (!(last?.text.startsWith("Tap again") && f.t - last.t < 1)) say(f, "Tap again to clear your farm.", "good", who);
+      if (!(last?.text.startsWith("Tap again") && f.t - last.t < 1)) say(f, mine ? "Tap again to clear your farm." : "Tap again to clear this sheep's farm.", "good", who);
     }
     return;
   }
@@ -1713,7 +1743,7 @@ export function stepFlock(f: Flock, dt: number, input: FlockInput | Record<strin
       s.freeTime += d;
     }
     for (const farm of f.farms.values()) {
-      const earns = (FARMS[farm.kind].earns ?? 0) + (farm.upgrades.includes("gold") ? GOLD_MINE : 0);
+      const earns = FARMS[farm.kind].earns ?? 0;
       const s = earns ? f.sheep[farm.owner] : null;
       if (s?.alive) {
         s.gold += earns * d;
@@ -1838,7 +1868,7 @@ export function snapshotOf(f: Flock, withFarms: boolean): FlockSnapshot {
     events: f.events,
   };
   if (withFarms)
-    snap.farms = [...f.farms.values()].map((m) => [m.id, FARM_IDS.indexOf(m.kind), m.x, m.y, m.size, m.hp, m.maxHp, m.owner, UPGRADE_IDS.reduce((bits, id, i) => bits | (m.upgrades.includes(id) ? 1 << i : 0), 0)]);
+    snap.farms = [...f.farms.values()].map((m) => [m.id, FARM_IDS.indexOf(m.kind), m.x, m.y, m.size, m.hp, m.maxHp, m.owner, m.spent]);
   return snap;
 }
 
@@ -1866,8 +1896,8 @@ export function applySnapshot(f: Flock, snap: FlockSnapshot) {
   if (snap.farms) {
     f.farms.clear();
     f.farmAt.fill(-1);
-    for (const [id, kind, x, y, size, hp, maxHp, owner, bits] of snap.farms) {
-      const farm: Farm = { id, kind: FARM_IDS[kind] ?? "medium", x, y, size: size === 2 ? 2 : 1, hp, maxHp, owner, upgrades: UPGRADE_IDS.filter((_, i) => bits & (1 << i)) };
+    for (const [id, kind, x, y, size, hp, maxHp, owner, spent] of snap.farms) {
+      const farm: Farm = { id, kind: FARM_IDS[kind] ?? "medium", x, y, size: size === 2 ? 2 : 1, hp, maxHp, owner, spent: spent ?? 0 };
       f.farms.set(id, farm);
       for (let yy = y; yy < y + farm.size; yy++) for (let xx = x; xx < x + farm.size; xx++) if (inside(f, xx, yy)) f.farmAt[idx(f, xx, yy)] = id;
     }

@@ -5,7 +5,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { AdventureGame, AdventurePicture } from "./AdventureGame";
 import { NatureCard } from "./nature/NatureCard";
-import { Visitors } from "./nature/Visitors";
 import { HeroPortrait } from "./HeroPortrait";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
@@ -39,12 +38,7 @@ export function AdventureScreen() {
   if (id) {
     const row = adventures.find((a) => a.id === id);
     if (row)
-      return (
-        <>
-          <AdventureGame row={row} />
-          <Visitors />
-        </>
-      );
+      return <AdventureGame row={row} />;
     return (
       <main className="mx-auto w-full max-w-3xl flex-1 space-y-3 px-3 py-4 sm:px-5 sm:py-6">
         <Link href="/adventure" className="btn-ghost">
@@ -199,7 +193,6 @@ export function AdventureScreen() {
         </>
       )}
       <NatureCard userId={userId} />
-      <Visitors />
     </main>
   );
 }

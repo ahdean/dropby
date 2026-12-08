@@ -6,7 +6,6 @@ import {
   RELEASE,
   SHEEP_STEP,
   SPRINT_PACE,
-  UPGRADES,
   farmBeside,
   farmSpot,
   isUpgrade,
@@ -329,46 +328,99 @@ function drawFarm(ctx: CanvasRenderingContext2D, farm: Farm, mine: boolean, t: n
         ctx.fillRect(x + i, y + s / 2 + 2, 1, s / 2 - 4);
       }
       break;
-  }
-  // Upgrades: stone round the rim; a fence that crackles; a gold seam that glints.
-  if (farm.upgrades.includes("fortify")) {
-    ctx.fillStyle = "#3b3f44";
-    ctx.fillRect(x, y, s, 2);
-    ctx.fillRect(x, y + s - 2, s, 2);
-    ctx.fillRect(x, y, 2, s);
-    ctx.fillRect(x + s - 2, y, 2, s);
-    ctx.fillStyle = "#b9bec4";
-    for (let i = 0; i < s; i += 4) {
-      ctx.fillRect(x + i, y, 2, 1);
-      ctx.fillRect(x + i + 2, y + s - 1, 2, 1);
-      ctx.fillRect(x, y + i + 2, 1, 2);
-      ctx.fillRect(x + s - 1, y + i, 1, 2);
-    }
-  }
-  if (farm.upgrades.includes("shock")) {
-    ctx.fillStyle = "#ffe14a";
-    const zig = [0, 1, 2, 1];
-    for (let i = 0; i < s - 2; i += 1) {
-      ctx.fillRect(x + 1 + i, y + 1 + zig[i % 4], 1, 1);
-      ctx.fillRect(x + 1 + i, y + s - 2 - zig[i % 4], 1, 1);
-    }
-    if (Math.floor(t * 6 + farm.id) % 3 === 0) {
-      ctx.fillStyle = "#ffffff";
-      const k = Math.floor(t * 6 + farm.id * 7) % (s - 4);
-      ctx.fillRect(x + 2 + k, y - 1, 2, 2);
-      ctx.fillRect(x + s - 3 - k, y + s - 1, 2, 2);
-    }
-  }
-  if (farm.upgrades.includes("gold")) {
-    ctx.fillStyle = "#7a5a10";
-    ctx.fillRect(x + 2, y + 2, 6, 5);
-    ctx.fillStyle = "#ffd23f";
-    ctx.fillRect(x + 3, y + 3, 4, 3);
-    if (Math.floor(t * 3 + farm.id) % 4 === 0) {
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(x + 4, y + 3, 1, 1);
-      ctx.fillRect(x + 1, y + 1, 1, 1);
-    }
+    case "workshop": // A plank roof, with an anvil and a hammer on it.
+      ctx.fillStyle = "#3e2412";
+      ctx.fillRect(x, y, s, s);
+      ctx.fillStyle = "#8a5a30";
+      ctx.fillRect(x + 1, y + 1, s - 2, s - 2);
+      ctx.fillStyle = "#6e4523";
+      for (let i = 3; i < s - 1; i += 3) ctx.fillRect(x + 1, y + i, s - 2, 1);
+      ctx.fillStyle = "#2b2e33";
+      ctx.fillRect(x + 3, y + 7, 9, 2);
+      ctx.fillRect(x + 5, y + 9, 5, 2);
+      ctx.fillRect(x + 4, y + 11, 7, 2);
+      ctx.fillStyle = "#8a8f96";
+      ctx.fillRect(x + 3, y + 7, 9, 1);
+      ctx.fillStyle = "#c8a46a";
+      ctx.fillRect(x + 10, y + 2, 1, 5);
+      ctx.fillStyle = "#5b6067";
+      ctx.fillRect(x + 8, y + 2, 5, 2);
+      break;
+    case "fortress": // Stone blocks with battlements round the rim and a dark keep in the middle.
+      ctx.fillStyle = "#2c3035";
+      ctx.fillRect(x, y, s, s);
+      ctx.fillStyle = "#a3a9b0";
+      ctx.fillRect(x + 1, y + 1, s - 2, s - 2);
+      ctx.fillStyle = "#c9ced3";
+      for (let i = 1; i < s - 1; i += 4) {
+        ctx.fillRect(x + i, y + 1, 2, 2);
+        ctx.fillRect(x + i, y + s - 3, 2, 2);
+        ctx.fillRect(x + 1, y + i, 2, 2);
+        ctx.fillRect(x + s - 3, y + i, 2, 2);
+      }
+      ctx.fillStyle = "#6d7379";
+      ctx.fillRect(x + 4, y + 4, s - 8, s - 8);
+      ctx.fillStyle = "#3d4045";
+      ctx.fillRect(x + 6, y + 6, s - 12, s - 12);
+      break;
+    case "electric": // Brambles strung with live wire: it crackles.
+      ctx.fillStyle = "#2a1a12";
+      ctx.fillRect(x, y, s, s);
+      ctx.fillStyle = "#5a3e30";
+      ctx.fillRect(x + 1, y + 1, s - 2, s - 2);
+      ctx.fillStyle = "#ffe14a";
+      for (let i = 0; i < s - 2; i++) {
+        const zig = [0, 1, 2, 1][i % 4];
+        ctx.fillRect(x + 1 + i, y + 3 + zig, 1, 1);
+        ctx.fillRect(x + 1 + i, y + s - 5 - zig, 1, 1);
+      }
+      ctx.fillStyle = "#9a9a9a";
+      ctx.fillRect(x + 2, y + 1, 2, s - 2);
+      ctx.fillRect(x + s - 4, y + 1, 2, s - 2);
+      if (Math.floor(t * 6 + farm.id) % 3 === 0) {
+        ctx.fillStyle = "#ffffff";
+        const k = Math.floor(t * 6 + farm.id * 7) % (s - 4);
+        ctx.fillRect(x + 2 + k, y + 2, 2, 2);
+        ctx.fillRect(x + s - 4 - k, y + s - 5, 2, 2);
+      }
+      break;
+    case "goldmine": // A dark mine mouth in the rock, gold heaped by it.
+      ctx.fillStyle = "#2e2620";
+      ctx.fillRect(x, y, s, s);
+      ctx.fillStyle = "#6b5a4a";
+      ctx.fillRect(x + 1, y + 1, s - 2, s - 2);
+      ctx.fillStyle = "#120d0a";
+      ctx.fillRect(x + 4, y + 3, 8, 7);
+      ctx.fillRect(x + 5, y + 2, 6, 1);
+      ctx.fillStyle = "#8a5a30";
+      ctx.fillRect(x + 3, y + 3, 1, 8);
+      ctx.fillRect(x + 12, y + 3, 1, 8);
+      ctx.fillRect(x + 3, y + 2, 10, 1);
+      ctx.fillStyle = "#ffd23f";
+      for (const [a, b] of [[3, 12], [6, 12], [9, 12], [12, 12], [5, 11], [10, 11]]) ctx.fillRect(x + a, y + b, 2, 2);
+      if (Math.floor(t * 3 + farm.id) % 4 === 0) {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(x + 7, y + 12, 1, 1);
+        ctx.fillRect(x + 11, y + 11, 1, 1);
+      }
+      break;
+    case "stronghold": // A stone keep two by two: walls, a tower at each corner, a slate roof.
+      ctx.fillStyle = "#2c3035";
+      ctx.fillRect(x, y, s, s);
+      ctx.fillStyle = "#a3a9b0";
+      ctx.fillRect(x + 1, y + 1, s - 2, s - 2);
+      ctx.fillStyle = "#4a5a6e";
+      ctx.fillRect(x + 6, y + 6, s - 12, s - 12);
+      ctx.fillStyle = "#5f7088";
+      for (let i = 8; i < s - 8; i += 3) ctx.fillRect(x + 6, y + i, s - 12, 1);
+      for (const [a, b] of [[1, 1], [s - 8, 1], [1, s - 8], [s - 8, s - 8]]) {
+        ctx.fillStyle = "#6d7379";
+        ctx.fillRect(x + a, y + b, 7, 7);
+        ctx.fillStyle = "#c9ced3";
+        ctx.fillRect(x + a + 1, y + b + 1, 2, 2);
+        ctx.fillRect(x + a + 4, y + b + 1, 2, 2);
+      }
+      break;
   }
   // Bitten: cracks, and what's left of it (in pips, or a bar when there's a lot).
   if (farm.hp < farm.maxHp) {
@@ -672,11 +724,14 @@ export function drawFlock(ctx: CanvasRenderingContext2D, f: Flock, ground: HTMLC
     for (const dir of ["up", "left", "down", "right"] as Dir[]) {
       let box: { x: number; y: number; size: number } | null = null;
       let ok = false;
+      let next: string | null = null;
       if (isUpgrade(view.choice)) {
         const farm = farmBeside(f, me, dir);
-        if (!farm || farm.owner !== me.id) continue;
+        const up = farm ? FARMS[farm.kind].upgrade : undefined;
+        if (!farm || farm.owner !== me.id || !up) continue;
         box = farm;
-        ok = !whyNotUpgrade(f, me, dir, view.choice);
+        next = FARMS[up.to].emoji;
+        ok = !whyNotUpgrade(f, me, dir);
       } else {
         const size = FARMS[view.choice].size;
         box = { ...farmSpot(me.x, me.y, dir, size), size };
@@ -686,7 +741,13 @@ export function drawFlock(ctx: CanvasRenderingContext2D, f: Flock, ground: HTMLC
       ctx.strokeRect(box.x * T + 1.5, box.y * T + 1.5, box.size * T - 3, box.size * T - 3);
       if (view.keys && ok) {
         ctx.fillStyle = "rgba(255,255,255,0.85)";
-        ctx.fillText(isUpgrade(view.choice) ? UPGRADES[view.choice].emoji : ACT_LETTER[dir], box.x * T + (box.size * T) / 2 - 3, box.y * T + (box.size * T) / 2 + 3);
+        ctx.fillText(ACT_LETTER[dir], box.x * T + (box.size * T) / 2 - 3, box.y * T + (box.size * T) / 2 + 3);
+      }
+      // An upgrade: what it would turn into, over the farm.
+      if (next) {
+        ctx.globalAlpha = ok ? 1 : 0.5;
+        ctx.fillText(next, box.x * T + (box.size * T) / 2 - 5, box.y * T - 1);
+        ctx.globalAlpha = 1;
       }
     }
   }
