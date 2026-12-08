@@ -6,7 +6,9 @@ import {
   FREED_SAFE,
   GROUND,
   HUNTERS,
+  MAX_HUNTERS,
   RELEASE,
+  ROUND_LENGTH,
   SHOCK_STUN,
   START_GOLD,
   TERRAINS,
@@ -16,9 +18,13 @@ import {
   build,
   clearFarm,
   createFlock,
+  harderLevel,
   hasWorkshop,
   hunterCounts,
+  levelName,
+  levelNumber,
   levelOptions,
+  levelRound,
   flockOdds,
   flockScore,
   open,
@@ -360,8 +366,8 @@ describe("Flock & Fangs", () => {
     expect([...a.ground]).toEqual([...b.ground]);
   });
 
-  it("has nine levels: five with more wolves or fewer sheep, then bears and sharks on new, bigger maps", () => {
-    expect(FLOCK_LEVELS).toHaveLength(9);
+  it("has nine levels: five with more wolves or fewer sheep, then bears and sharks on new, bigger maps; then two harder rounds of the same", () => {
+    expect(FLOCK_LEVELS).toHaveLength(27);
     const area = (t: Terrain) => TERRAINS[t].w * TERRAINS[t].h;
     for (let i = 1; i < 5; i++) {
       const [a, b] = [FLOCK_LEVELS[i - 1], FLOCK_LEVELS[i]];
@@ -370,19 +376,31 @@ describe("Flock & Fangs", () => {
     }
     // From the sixth on: bears or sharks (sharks only at sea), and the last has the worst odds of all.
     const odds = (l: FlockLevel) => (l.wolves + (l.bears ?? 0) * HUNTERS.bear.strength + (l.sharks ?? 0) * HUNTERS.shark.strength) / l.sheep;
-    for (let i = 5; i < FLOCK_LEVELS.length; i++) {
+    for (let i = 5; i < ROUND_LENGTH; i++) {
       const l = FLOCK_LEVELS[i];
       expect((l.bears ?? 0) + (l.sharks ?? 0)).toBeGreaterThan(0);
       if (l.sharks) expect(TERRAINS[l.terrain].sea).toBe(true);
     }
-    const lastOdds = odds(FLOCK_LEVELS[FLOCK_LEVELS.length - 1]);
-    for (const l of FLOCK_LEVELS.slice(0, -1)) expect(odds(l)).toBeLessThan(lastOdds);
+    // Rounds 2 and 3: the same places, each with worse odds than the round before, at most eight hunters.
+    for (let i = ROUND_LENGTH; i < FLOCK_LEVELS.length; i++) {
+      const [l, before] = [FLOCK_LEVELS[i], FLOCK_LEVELS[i - ROUND_LENGTH]];
+      expect(l.terrain).toBe(before.terrain);
+      expect(l.round).toBe(before.round + 1);
+      expect(odds(l)).toBeGreaterThan(odds(before));
+      expect(l.sheep).toBeLessThan(before.sheep);
+      expect(l.wolves + (l.bears ?? 0) + (l.sharks ?? 0)).toBeLessThanOrEqual(MAX_HUNTERS);
+    }
+    expect([levelName(9), levelNumber(9), levelRound(9)]).toEqual(["Meadow (round 2)", 1, 2]);
+    expect(harderLevel({ terrain: "islands", sheep: 8, wolves: 4, bears: 1, sharks: 2, minutes: 3 }, 3)).toMatchObject({ sheep: 5, wolves: 4, bears: 2, sharks: 2, round: 3 });
+    expect(harderLevel(FLOCK_LEVELS[8], 2)).toMatchObject({ sheep: FLOCK_LEVELS[8].sheep - 1, wolves: FLOCK_LEVELS[8].wolves + 1, round: 2 });
+    const lastOdds = odds(FLOCK_LEVELS[ROUND_LENGTH - 1]);
+    for (const l of FLOCK_LEVELS.slice(0, ROUND_LENGTH - 1)) expect(odds(l)).toBeLessThan(lastOdds);
     for (const t of ["coast", "plains", "islands"] as const) expect(area(t)).toBeGreaterThan(area("volcano"));
     const o = levelOptions(2);
     expect(o).toMatchObject({ side: "sheep", level: 2, terrain: FLOCK_LEVELS[2].terrain, wolves: FLOCK_LEVELS[2].wolves });
     expect(createFlock(o, seeded(1)).level).toBe(2);
     const last = createFlock(levelOptions(8), seeded(1));
-    expect(last.wolves.map((w) => w.kind).sort()).toEqual(["bear", "shark", "shark", "wolf", "wolf", "wolf", "wolf"]);
+    expect(last.wolves.map((w) => w.kind).sort()).toEqual(["bear", "shark", "shark", "wolf", "wolf", "wolf"]);
     expect(createFlock(levelOptions(6), seeded(1)).wolves.filter((w) => w.kind === "shark")).toHaveLength(FLOCK_LEVELS[6].sharks!);
   });
 
@@ -443,22 +461,22 @@ describe("Flock & Fangs", () => {
     expect(bear.x).toBe(24);
   });
 
-  it("keeps a shark in the water, but it leaps a square out to catch a sheep", () => {
+  it("keeps a shark in the water, and it catches a sheep right at the water's edge", () => {
     const f = pool();
     const shark = f.wolves.find((w) => w.kind === "shark")!;
     expect(shark.player).toBe(true);
-    expect(HUNTERS.shark.reach).toBe(2);
+    expect(HUNTERS.shark.reach).toBe(1);
     // At the pool's edge: it won't go ashore.
     place(shark, 18, 8);
     stepFlock(f, 0.05, { ...idle(), move: "right" }, seeded(1));
     expect(shark.x).toBe(18);
     expect(seaFits(f, shark.x, shark.y)).toBe(true);
-    // A sheep three squares from it is safe; two (one from the water's edge), it's caught.
+    // A sheep a step back from the water's edge is safe; at the edge, right beside it, it's caught.
     const s = f.sheep[0];
-    place(s, 22, 8, 999);
+    place(s, 21, 8, 999);
     stepFlock(f, 0.05, idle(), seeded(2));
     expect(s.alive).toBe(true);
-    place(s, 21, 8, 999);
+    place(s, 20, 8, 999);
     stepFlock(f, 0.05, idle(), seeded(3));
     expect(s.alive).toBe(false);
     expect(shark.caught).toBe(1);
@@ -500,6 +518,39 @@ describe("Flock & Fangs", () => {
           expect(seen.size, terrain).toBeGreaterThanOrEqual(50);
         }
       }
+  });
+
+  it("joins every island to every other with plank walks three wide, never blocked, for sheep and hunters alike", () => {
+    // The islands' middles, as fractions of the map (as in the engine).
+    const middles = [[0.13, 0.18], [0.87, 0.82], [0.87, 0.18], [0.13, 0.82], [0.5, 0.14], [0.5, 0.86], [0.11, 0.5], [0.89, 0.5], [0.5, 0.5]];
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const f = createFlock({ sheep: 8, wolves: 4, bears: 1, sharks: 2, side: "sheep", minutes: 3, terrain: "islands" }, seeded(seed));
+      // Where a sheep can walk, and where a land hunter can stand, from the middle island.
+      const walk = (fits: (x: number, y: number) => boolean) => {
+        const seen = new Uint8Array(f.w * f.h);
+        const start = [Math.floor(f.w / 2), Math.floor(f.h / 2)];
+        const q = [start];
+        seen[start[1] * f.w + start[0]] = 1;
+        for (let i = 0; i < q.length; i++)
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const [x, y] = [q[i][0] + dx, q[i][1] + dy];
+            if (x < 0 || y < 0 || x >= f.w || y >= f.h || seen[y * f.w + x] || !fits(x, y)) continue;
+            seen[y * f.w + x] = 1;
+            q.push([x, y]);
+          }
+        return seen;
+      };
+      const sheep = walk((x, y) => open(f, x, y));
+      const hunters = walk((x, y) => wolfFits(f, x, y));
+      for (const [mx, my] of middles) {
+        const near = (seen: Uint8Array) => {
+          for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) if (seen[(Math.round(my * f.h) + dy) * f.w + Math.round(mx * f.w) + dx]) return true;
+          return false;
+        };
+        expect(near(sheep), `sheep, seed ${seed}, island ${mx},${my}`).toBe(true);
+        expect(near(hunters), `hunters, seed ${seed}, island ${mx},${my}`).toBe(true);
+      }
+    }
   });
 
   it("plays a round on the islands by itself, sharks staying in the water", () => {

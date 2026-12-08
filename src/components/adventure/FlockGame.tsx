@@ -14,6 +14,7 @@ import {
   HUNTER_KINDS,
   MAX_HUNTERS,
   RELEASE,
+  ROUND_LENGTH,
   SHEEP_STEP,
   SPRINT_TIME,
   TERRAINS,
@@ -27,7 +28,9 @@ import {
   isUpgrade,
   levelEmoji,
   levelName,
+  levelNumber,
   levelOptions,
+  levelRound,
   pilotsAnimal,
   snapshotOf,
   stepFlock,
@@ -583,7 +586,7 @@ export function FlockGame({
         ) : (
           <p>
             <b className="text-ink">Keys:</b> WASD to {role === "shark" ? "swim" : "run"}
-            {HUNTERS[role].damage > 0 ? " · I J K L to bite (running into a farm bites it too)" : " · a shark leaps at any sheep a square from the water"}
+            {HUNTERS[role].damage > 0 ? " · I J K L to bite (running into a farm bites it too)" : " · a shark snaps up any sheep right at the water's edge"}
             {HUNTERS[role].sprints ? ` · Space to sprint for ${SPRINT_TIME} seconds` : ""} · F for full screen. <b className="text-ink">Phone:</b> hold the arrows{HUNTERS[role].damage > 0 ? "; tap the bite pad" : ""}
             {HUNTERS[role].sprints ? " and Sprint" : ""}.
           </p>
@@ -598,7 +601,7 @@ export function FlockGame({
         <div className="slot space-y-3 p-3">
           <p className="font-display text-[12px] text-ink">🐑 Flock & Fangs 🐺</p>
           <p className="text-[16px] text-ink-dim">
-            Sheep build farms to wall themselves in; wolves, bears and sharks hunt them. A sheep slips through a gap one tile wide, but a hunter is two tiles across and needs a gap of two, so leave yourself a one-tile door. Hunters break farms by biting them, and catch a sheep they run over or snap at one right beside them; a shark stays in the water but leaps a square out. Caught sheep are dragged to the pens: walk onto one there to set it free. The hunters wake after {RELEASE} seconds; the flock wins if any sheep is still free when time runs out.
+            Sheep build farms to wall themselves in; wolves, bears and sharks hunt them. A sheep slips through a gap one tile wide, but a hunter is two tiles across and needs a gap of two, so leave yourself a one-tile door. Hunters break farms by biting them, and catch a sheep they run over or snap at one right beside them; a shark stays in the water and snaps up sheep at its edge. Caught sheep are dragged to the pens: walk onto one there to set it free. The hunters wake after {RELEASE} seconds; the flock wins if any sheep is still free when time runs out.
           </p>
           <div className="flex flex-wrap gap-2" role="tablist" aria-label="How to play">
             {(
@@ -615,31 +618,50 @@ export function FlockGame({
           </div>
           {mode === "levels" && (
             <>
-              <p className="text-[15px] text-ink-dim">Play as a sheep. Each level is harder than the last: more hunters, worse ones, fewer sheep, or a bigger map. Keep the flock free till time&apos;s up to open the next.</p>
-              <ul className="grid gap-2" aria-label="Levels">
-                {FLOCK_LEVELS.map((l, i) => {
-                  const t = TERRAINS[l.terrain];
-                  const locked = i > opened;
-                  return (
-                    <li key={i}>
-                      <button type="button" disabled={locked} onClick={() => begin(levelOptions(i))} className={`slot flex w-full items-center gap-3 px-3 py-2 text-left ${locked ? "opacity-55" : "hover:bg-panel-3"}`}>
-                        <span className="text-[28px]" aria-hidden="true">
-                          {locked ? "🔒" : levelEmoji(i)}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-ink">
-                            {i + 1}. {levelName(i)}
-                          </span>
-                          <span className="block text-[14px] text-ink-dim">
-                            {lineUp(l)} · {l.minutes} min · {t.w} × {t.h}
-                          </span>
-                          <span className="block text-[14px] text-ink-faint">{locked ? `Win ${levelName(i - 1)} to open it.` : t.blurb}</span>
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+              <p className="text-[15px] text-ink-dim">
+                Play as a sheep. Each level is harder than the last: more hunters, worse ones, fewer sheep, or a bigger map. Keep the flock free till time&apos;s up to open the next. Finish all nine and they come round again, harder: round 2 has a wolf more and a sheep fewer, round 3 two more hunters and two sheep fewer.
+              </p>
+              {[1, 2, 3].map((round) => {
+                const first = (round - 1) * ROUND_LENGTH;
+                const shut = first > opened;
+                return (
+                  <section key={round} aria-label={`Round ${round}`} className="space-y-2">
+                    <div className="label">
+                      Round {round}
+                      {round === 2 ? " · ⭐ harder" : round === 3 ? " · ⭐⭐ hardest" : ""}
+                    </div>
+                    {shut ? (
+                      <p className="slot px-3 py-2 text-[15px] text-ink-faint">🔒 Win {levelName(first - 1)} to open round {round}: the same nine places, {round === 2 ? "a wolf more and a sheep fewer in each" : "two more hunters and two sheep fewer in each"}.</p>
+                    ) : (
+                      <ul className="grid gap-2" aria-label={`Levels, round ${round}`}>
+                        {FLOCK_LEVELS.slice(first, first + ROUND_LENGTH).map((l, k) => {
+                          const i = first + k;
+                          const t = TERRAINS[l.terrain];
+                          const locked = i > opened;
+                          return (
+                            <li key={i}>
+                              <button type="button" disabled={locked} onClick={() => begin(levelOptions(i))} className={`slot flex w-full items-center gap-3 px-3 py-2 text-left ${locked ? "opacity-55" : "hover:bg-panel-3"}`}>
+                                <span className="text-[28px]" aria-hidden="true">
+                                  {locked ? "🔒" : levelEmoji(i)}
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="block text-ink">
+                                    {levelNumber(i)}. {levelName(i).replace(/ \(round \d\)$/, "")}
+                                  </span>
+                                  <span className="block text-[14px] text-ink-dim">
+                                    {lineUp(l)} · {l.minutes} min · {t.w} × {t.h}
+                                  </span>
+                                  <span className="block text-[14px] text-ink-faint">{locked ? `Win ${levelName(i - 1)} to open it.` : t.blurb}</span>
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </section>
+                );
+              })}
               {keysHelp("sheep")}
             </>
           )}
@@ -820,8 +842,9 @@ export function FlockGame({
           </Button>
         )}
         {hud.level !== null && (
-          <span className="text-ink-dim" title={`Level ${hud.level + 1}: ${levelName(hud.level)}`}>
-            {levelEmoji(hud.level)} {hud.level + 1}
+          <span className="text-ink-dim" title={`Level ${levelNumber(hud.level)}: ${levelName(hud.level)}`}>
+            {levelEmoji(hud.level)} {levelRound(hud.level) > 1 ? `${"⭐".repeat(levelRound(hud.level) - 1)} ` : ""}
+            {levelNumber(hud.level)}
             <span className="hidden sm:inline">. {levelName(hud.level)}</span>
           </span>
         )}
@@ -957,7 +980,7 @@ export function FlockGame({
                 <>
                   {nextLevel !== null && (
                     <Button variant="join" icon="right" onClick={() => begin(levelOptions(nextLevel))}>
-                      {levelEmoji(nextLevel)} Level {nextLevel + 1}: {levelName(nextLevel)}
+                      {levelEmoji(nextLevel)} {levelRound(nextLevel) !== levelRound(nextLevel - 1) ? `Round ${levelRound(nextLevel)}! ` : ""}Level {levelNumber(nextLevel)}: {levelName(nextLevel)}
                     </Button>
                   )}
                   <Button variant={nextLevel !== null ? "dark" : "join"} onClick={() => begin(opts)}>

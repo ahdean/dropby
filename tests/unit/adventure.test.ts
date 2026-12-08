@@ -701,7 +701,7 @@ describe("playing: the rules for every move", () => {
     expect(r.state.players[A].flockLevels).toBe(1);
     expect(r.summary).toMatch(/The Pine Wood level is open!/);
     expect(r.state.players[A].antLevels).toBe(0);
-    expect(() => play(s, A, { type: "training", game: "flock", score: 1, map: 20 })).toThrow(/No such level/);
+    expect(() => play(s, A, { type: "training", game: "flock", score: 1, map: 40 })).toThrow(/No such level/);
   });
 
   it("rewards the arena, and stunning or helping your partner changes both heroes", () => {

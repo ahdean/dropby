@@ -7,12 +7,12 @@
  *
  * Three kinds of hunter:
  * - wolves: quick, sprint now and then, bite through farms;
- * - bears: slow, but smash farms (double damage, twice as often), and go
- *   after a sheep that has sat in one spot too long;
- * - sharks: only in the sea, quick there, and leap a
- *   square out to catch a sheep near the shore. They don't bite farms.
- * A hunter catches a sheep it runs over or one right beside it (two squares
- * off, for a shark's leap), and drags it to its den, a fenced pen; any free
+ * - bears: slow, but tear through farms (triple damage, three bites a
+ *   second), and hunt down a sheep that camps in one spot;
+ * - sharks: only in the sea, quick there, and snap up a sheep right at the
+ *   water's edge. They don't bite farms.
+ * A hunter catches a sheep it runs over or one right beside it, and drags
+ * it to its den, a fenced pen; any free
  * sheep that walks onto it there sets it free. The sheep win if any of them
  * is still free when the time is up; the hunters win by penning them all.
  *
@@ -155,11 +155,11 @@ export const HUNTERS: Record<HunterKind, HunterKindDef> = {
     step: 0.15,
     bite: 1,
     damage: 0,
-    reach: 2,
+    reach: 1,
     swims: true,
     sprints: true,
     strength: 0.8,
-    blurb: "Only in the water, but quick there, and it leaps a square out to catch a sheep near the shore.",
+    blurb: "Only in the water, but quick there, and it snaps up any sheep right at the water's edge (or on a bridge it's under).",
   },
 };
 export const HUNTER_KINDS = Object.keys(HUNTERS) as HunterKind[];
@@ -184,9 +184,9 @@ export const TERRAINS: Record<Terrain, TerrainKind> = {
   river: { name: "Two Rivers", emoji: "🏞️", w: 52, h: 36, blurb: "Wolves can't swim: plank bridges one tile wide are for sheep only; fords two wide let wolves across." },
   snow: { name: "Snowbound Hills", emoji: "❄️", w: 54, h: 38, blurb: "Frozen ponds, ice boulders, and deep snow that slows everyone down." },
   volcano: { name: "Ember Badlands", emoji: "🌋", w: 60, h: 40, blurb: "Rivers of lava, black rock, and ash that slows everyone down." },
-  coast: { name: "Shark Bay", emoji: "🦈", w: 64, h: 44, sea: true, blurb: "A coast with a deep bay and an inlet: sharks patrol the water and leap out at sheep near the shore." },
+  coast: { name: "Shark Bay", emoji: "🦈", w: 64, h: 44, sea: true, blurb: "A coast with a deep bay and an inlet: sharks patrol the water and snap at sheep on the shore." },
   plains: { name: "Great Plains", emoji: "🌾", w: 80, h: 56, blurb: "The biggest map: rolling grass, groves and ponds, and a long way to run." },
-  islands: { name: "Archipelago", emoji: "🏝️", w: 72, h: 50, sea: true, blurb: "Islands in a shark sea, joined by plank walks (sharks swim under them): most only wide enough for sheep." },
+  islands: { name: "Archipelago", emoji: "🏝️", w: 72, h: 50, sea: true, blurb: "Islands in a shark sea, joined by plank walks three wide (sharks swim under them)." },
 };
 export const TERRAIN_IDS = Object.keys(TERRAINS) as Terrain[];
 
@@ -201,21 +201,62 @@ export interface FlockLevel {
   bears?: number;
   sharks?: number;
   minutes: number;
+  /** Which time round the nine: 1, then the harder rounds 2 and 3. */
+  round: number;
 }
 
-export const FLOCK_LEVELS: readonly FlockLevel[] = [
+/** The nine levels of the first round. */
+const ROUND_ONE: Omit<FlockLevel, "round">[] = [
   { terrain: "meadow", sheep: 10, wolves: 2, minutes: 3 },
   { terrain: "forest", sheep: 9, wolves: 3, minutes: 3 },
   { terrain: "river", sheep: 9, wolves: 4, minutes: 3 },
   { terrain: "snow", sheep: 8, wolves: 4, minutes: 3 },
   { terrain: "volcano", sheep: 7, wolves: 5, minutes: 3 },
   { terrain: "forest", name: "Bear Woods", emoji: "🐻", sheep: 9, wolves: 2, bears: 1, minutes: 3 },
-  { terrain: "coast", sheep: 8, wolves: 3, sharks: 2, minutes: 3 },
+  { terrain: "coast", sheep: 9, wolves: 3, sharks: 2, minutes: 3 },
   { terrain: "plains", sheep: 9, wolves: 4, bears: 1, minutes: 3 },
-  { terrain: "islands", sheep: 8, wolves: 4, bears: 1, sharks: 2, minutes: 3 },
+  { terrain: "islands", sheep: 9, wolves: 3, bears: 1, sharks: 2, minutes: 3 },
 ];
+/** Levels in a round. */
+export const ROUND_LENGTH = ROUND_ONE.length;
+/** The fewest sheep a level has. */
+const LEAST_SHEEP = 3;
 
-export const levelName = (i: number) => FLOCK_LEVELS[i].name ?? TERRAINS[FLOCK_LEVELS[i].terrain].name;
+/**
+ * A level made harder for a later round: in round 2, a wolf more and a
+ * sheep fewer; in round 3, two hunters more (the second one the level's own
+ * kind: a bear in the bear levels, a shark in the shark ones) and two sheep
+ * fewer. Never more than eight hunters: past that, a sheep fewer instead.
+ */
+export function harderLevel(l: Omit<FlockLevel, "round">, round: number): FlockLevel {
+  const extra = round - 1;
+  let wolves = l.wolves;
+  let bears = l.bears ?? 0;
+  let sharks = l.sharks ?? 0;
+  let sheep = l.sheep - extra;
+  for (let k = 0; k < extra; k++) {
+    if (k === 1 && bears) bears++;
+    else if (k === 1 && sharks) sharks++;
+    else wolves++;
+  }
+  while (wolves + bears + sharks > MAX_HUNTERS && wolves > 1) {
+    wolves--;
+    sheep--;
+  }
+  return { ...l, sheep: Math.max(LEAST_SHEEP, sheep), wolves, bears, sharks, round };
+}
+
+/** All the levels: the nine, then the nine again harder (round 2), then harder still (round 3). */
+export const FLOCK_LEVELS: readonly FlockLevel[] = [1, 2, 3].flatMap((round) => ROUND_ONE.map((l) => harderLevel(l, round)));
+
+/** A level's place in its round (1–9). */
+export const levelNumber = (i: number) => (i % ROUND_LENGTH) + 1;
+export const levelRound = (i: number) => FLOCK_LEVELS[i].round;
+export const levelName = (i: number) => {
+  const l = FLOCK_LEVELS[i];
+  const base = l.name ?? TERRAINS[l.terrain].name;
+  return l.round > 1 ? `${base} (round ${l.round})` : base;
+};
 export const levelEmoji = (i: number) => FLOCK_LEVELS[i].emoji ?? TERRAINS[FLOCK_LEVELS[i].terrain].emoji;
 
 /** The options for playing a level. */
@@ -425,6 +466,8 @@ const touchFarms = (f: Flock) => {
 function setGround(f: Flock, x: number, y: number, g: number) {
   if (!inside(f, x, y)) return;
   const k = idx(f, x, y);
+  // Nothing in the way is ever put on a bridge: a crossing always stays a crossing.
+  if (g === GROUND.obstacle && f.ground[k] === GROUND.bridge) return;
   f.ground[k] = g;
   f.rock[k] = blocks(g) ? 1 : 0;
 }
@@ -468,8 +511,8 @@ function river(f: Flock, across: boolean, at: number, from: number, to: number, 
   return run;
 }
 
-/** Crossings over a river: planks one tile wide (sheep only), or fords three wide (wolves too). */
-function crossings(f: Flock, run: [number, number][], across: boolean, planks: number, fords: number, plank: number, ford: number, random: () => number, thick = 2) {
+/** Crossings over a river: planks one tile wide (sheep only) unless said, or fords three wide (wolves too). */
+function crossings(f: Flock, run: [number, number][], across: boolean, planks: number, fords: number, plank: number, ford: number, random: () => number, thick = 2, plankWide = 1) {
   const n = run.length;
   const spots: number[] = [];
   for (let i = 0; i < planks + fords; i++) spots.push(Math.floor(((i + 0.5 + (random() - 0.5) * 0.5) / (planks + fords)) * n));
@@ -477,7 +520,7 @@ function crossings(f: Flock, run: [number, number][], across: boolean, planks: n
   const fordAt = new Set<number>();
   for (let i = 0; i < fords; i++) fordAt.add(Math.floor(((i + 0.5) / fords) * (planks + fords)));
   spots.forEach((s, i) => {
-    const width = fordAt.has(i) ? 3 : 1;
+    const width = fordAt.has(i) ? 3 : plankWide;
     for (let w = 0; w < width; w++) {
       const p = run[Math.max(0, Math.min(n - 1, s + w))];
       if (!p) continue;
@@ -577,9 +620,9 @@ function makeTerrain(f: Flock, random: () => number) {
         for (let x = shore; x < w; x++) setGround(f, x, y, GROUND.water);
       }
       blob(f, w * 0.6, h * (0.4 + random() * 0.2), 7, 5, GROUND.water, random);
-      // The inlet is wide enough for a shark: it swims right up under the crossings.
+      // The inlet is wide enough for a shark: it swims right up under the crossings (three wide, so they're never a dead end).
       const inlet = river(f, true, h * (0.22 + random() * 0.1), Math.floor(w * 0.3), Math.floor(w * 0.66), GROUND.water, random, 4);
-      crossings(f, inlet, true, 2, 1, GROUND.bridge, GROUND.bridge, random, 4);
+      crossings(f, inlet, true, 2, 1, GROUND.bridge, GROUND.bridge, random, 4, 3);
       beaches(f, 2);
       clumps(f, Math.round(area / 130), 3, random);
       for (let k = 0; k < 6; k++) blob(f, 3 + random() * w * 0.5, 3 + random() * (h - 6), 1.2 + random() * 1.8, 1.2 + random() * 1.8, GROUND.obstacle, random, 0.55);
@@ -592,7 +635,7 @@ function makeTerrain(f: Flock, random: () => number) {
       clumps(f, Math.round(area / 120), 3, random);
       break;
     case "islands": {
-      // Sea everywhere, the islands on it, then plank walks between them: two wide to the middle, mostly one wide (sheep only) round the edge.
+      // Sea everywhere, the islands on it, then plank walks three wide between them: some to the middle, and a ring round the edge.
       for (let k = 0; k < area; k++) {
         f.ground[k] = GROUND.water;
         f.rock[k] = 1;
@@ -602,13 +645,13 @@ function makeTerrain(f: Flock, random: () => number) {
       const [cx, cy] = isles[8];
       for (let i = 0; i < 8; i++) {
         const [x, y] = isles[i];
-        if (i % 2 === 0 || i >= 4) bar(f, x, y, cx, cy, 2);
+        if (i % 2 === 0 || i >= 4) bar(f, x, y, cx, cy, 3);
       }
       const ring = [0, 4, 2, 7, 1, 5, 3, 6];
       for (let i = 0; i < ring.length; i++) {
         const [ax, ay] = isles[ring[i]];
         const [bx, by] = isles[ring[(i + 1) % ring.length]];
-        bar(f, ax, ay, bx, by, i % 3 === 0 ? 2 : 1);
+        bar(f, ax, ay, bx, by, 3);
       }
       beaches(f, 1);
       clumps(f, Math.round(area / 220), 3, random);
@@ -1140,7 +1183,7 @@ function penSpot(f: Flock, wolf: Wolf): { x: number; y: number } {
   return { x, y };
 }
 
-/** Any sheep a hunter is on, right beside (or, for a shark, a leap away from), is caught and dragged to that hunter's pen. */
+/** Any sheep a hunter is on or right beside is caught and dragged to that hunter's pen. */
 function catches(f: Flock) {
   if (!awake(f)) return;
   for (const s of f.sheep) {
@@ -1198,7 +1241,7 @@ function spotSteps(f: Flock, swims: boolean): Int16Array {
   return dist;
 }
 
-/** How many steps it would take a hunter to reach (or catch from) each tile: walking where land hunters fit, or swimming and leaping. */
+/** How many steps it would take a hunter to reach (or catch from) each tile: walking where land hunters fit, or swimming. */
 function mapReach(f: Flock) {
   const { w, h } = f;
   const land = spotSteps(f, false);
@@ -1214,7 +1257,7 @@ function mapReach(f: Flock) {
         if (px >= 0 && py >= 0 && px + 1 < w && py + 1 < h) best = Math.min(best, land[idx(f, px, py)]);
       }
       if (sea)
-        for (const [ox, oy] of NEAR2) {
+        for (const [ox, oy] of HUNTERS.shark.reach >= 2 ? NEAR2 : NEAR) {
           const px = x + ox;
           const py = y + oy;
           if (px >= 0 && py >= 0 && px + 1 < w && py + 1 < h) best = Math.min(best, sea[idx(f, px, py)]);
