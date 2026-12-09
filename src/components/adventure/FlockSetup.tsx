@@ -7,9 +7,9 @@ import { FLOCK_ROLES, ROOM_MAX, cleanRoomCode, roleOn, type FlockRole, type Room
 import type { FlockRoom } from "./useFlockRoom";
 
 /** Free play's and the online host's choices for a round. */
-export type Counts = Pick<RoomSetup, "sheep" | "wolves" | "bears" | "sharks" | "terrain">;
+export type Counts = Pick<RoomSetup, "sheep" | "wolves" | "bears" | "sharks" | "dragons" | "terrain">;
 
-export const ROLE_LABEL: Record<FlockRole, string> = { sheep: "🐑 Sheep", wolf: "🐺 Wolf", bear: "🐻 Bear", shark: "🦈 Shark" };
+export const ROLE_LABEL: Record<FlockRole, string> = { sheep: "🐑 Sheep", wolf: "🐺 Wolf", bear: "🐻 Bear", shark: "🦈 Shark", dragon: "🐉 Dragon" };
 
 function Counter({ label, emoji, value, min, max, onChange }: { label: string; emoji: string; value: number; min: number; max: number; onChange: (n: number) => void }) {
   return (
@@ -33,7 +33,8 @@ function Counter({ label, emoji, value, min, max, onChange }: { label: string; e
 /** How many sheep, wolves, bears and sharks (sharks only on a map with water; eight hunters at most). `least` keeps one of the kind someone plays. */
 export function AnimalCounts({ value, onChange, least }: { value: Counts; onChange: (patch: Partial<Counts>) => void; least?: Partial<Record<HunterKind | "sheep", number>> }) {
   const sea = TERRAINS[value.terrain].sea === true;
-  const hunters = value.wolves + value.bears + (sea ? value.sharks : 0);
+  const dragons = value.dragons ?? 0;
+  const hunters = value.wolves + value.bears + (sea ? value.sharks : 0) + dragons;
   const room = MAX_HUNTERS - hunters;
   return (
     <div className="space-y-2">
@@ -41,8 +42,9 @@ export function AnimalCounts({ value, onChange, least }: { value: Counts; onChan
       <Counter label="Wolves" emoji={HUNTERS.wolf.emoji} value={value.wolves} min={least?.wolf ?? 0} max={value.wolves + room} onChange={(n) => onChange({ wolves: n })} />
       <Counter label="Bears" emoji={HUNTERS.bear.emoji} value={value.bears} min={least?.bear ?? 0} max={Math.min(4, value.bears + room)} onChange={(n) => onChange({ bears: n })} />
       {sea && <Counter label="Sharks" emoji={HUNTERS.shark.emoji} value={value.sharks} min={least?.shark ?? 0} max={Math.min(4, value.sharks + room)} onChange={(n) => onChange({ sharks: n })} />}
+      <Counter label="Dragons" emoji={HUNTERS.dragon.emoji} value={dragons} min={least?.dragon ?? 0} max={Math.min(3, dragons + room)} onChange={(n) => onChange({ dragons: n })} />
       {hunters === 0 && <p className="text-[14px] text-ink-faint">No hunters picked: there&apos;ll be one wolf.</p>}
-      {sea && value.wolves + value.bears === 0 && value.sharks > 0 && <p className="text-[14px] text-ink-faint">Sharks can&apos;t go on land: there&apos;ll be a wolf too.</p>}
+      {sea && value.wolves + value.bears + dragons === 0 && value.sharks > 0 && <p className="text-[14px] text-ink-faint">Sharks can&apos;t go on land: there&apos;ll be a wolf too.</p>}
     </div>
   );
 }
@@ -105,10 +107,11 @@ export function RoleChoice({ value, terrain, onChange, label = "Play as" }: { va
 }
 
 /** A short line for a round's animals: 🐑 9 against 🐺 3 🐻 1. */
-export function lineUp(n: { sheep: number; wolves: number; bears?: number; sharks?: number }) {
+export function lineUp(n: { sheep: number; wolves: number; bears?: number; sharks?: number; dragons?: number }) {
   const parts = [`${HUNTERS.wolf.emoji} ${n.wolves}`];
   if (n.bears) parts.push(`${HUNTERS.bear.emoji} ${n.bears}`);
   if (n.sharks) parts.push(`${HUNTERS.shark.emoji} ${n.sharks}`);
+  if (n.dragons) parts.push(`${HUNTERS.dragon.emoji} ${n.dragons}`);
   return `🐑 ${n.sheep} against ${parts.join(" ")}`;
 }
 
@@ -209,7 +212,7 @@ export function FlockLobby({ room, myId }: { room: FlockRoom; myId: string }) {
       {room.hosting ? (
         <>
           <MapChoice value={s.terrain} onChange={(terrain) => room.changeSetup({ terrain })} />
-          <AnimalCounts value={s} onChange={room.changeSetup} least={{ sheep: Math.max(1, want("sheep")), wolf: want("wolf"), bear: want("bear"), shark: want("shark") }} />
+          <AnimalCounts value={s} onChange={room.changeSetup} least={{ sheep: Math.max(1, want("sheep")), wolf: want("wolf"), bear: want("bear"), shark: want("shark"), dragon: want("dragon") }} />
           <RoundChoice value={s.minutes} onChange={(minutes) => room.changeSetup({ minutes })} />
           <p className="text-[14px] text-ink-faint">Your screen runs the game for everyone: keep it open while you play.</p>
           <Button variant="join" onClick={room.start} disabled={room.people.length === 0}>
@@ -218,7 +221,7 @@ export function FlockLobby({ room, myId }: { room: FlockRoom; myId: string }) {
         </>
       ) : (
         <p className="text-[15px] text-ink-dim">
-          {TERRAINS[s.terrain].emoji} {TERRAINS[s.terrain].name} · {lineUp({ sheep: s.sheep, wolves: s.wolves, bears: s.bears, sharks: TERRAINS[s.terrain].sea ? s.sharks : 0 })} · {s.minutes} min
+          {TERRAINS[s.terrain].emoji} {TERRAINS[s.terrain].name} · {lineUp({ sheep: s.sheep, wolves: s.wolves, bears: s.bears, sharks: TERRAINS[s.terrain].sea ? s.sharks : 0, dragons: s.dragons })} · {s.minutes} min
           <br />
           {room.playing ? "A round is on: you'll be in the next one." : `Waiting for ${host?.name ?? "the host"} to start.`}
         </p>

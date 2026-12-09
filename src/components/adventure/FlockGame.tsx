@@ -13,8 +13,8 @@ import {
   HUNTERS,
   HUNTER_KINDS,
   MAX_HUNTERS,
+  FLOCK_ROUNDS,
   RELEASE,
-  ROUND_LENGTH,
   SHEEP_STEP,
   SPRINT_TIME,
   TERRAINS,
@@ -166,6 +166,7 @@ interface FreeSetup {
   wolves: number;
   bears: number;
   sharks: number;
+  dragons: number;
   minutes: number;
   terrain: Terrain;
 }
@@ -178,10 +179,12 @@ function fitFree(o: FreeSetup): FreeSetup {
   if (n.role === "wolf") n.wolves = Math.max(1, n.wolves);
   if (n.role === "bear") n.bears = Math.max(1, n.bears);
   if (n.role === "shark") n.sharks = Math.max(1, n.sharks);
+  if (n.role === "dragon") n.dragons = Math.max(1, n.dragons);
   const keep = (k: HunterKind) => (n.role === k ? 1 : 0);
-  while (n.wolves + n.bears + (sea ? n.sharks : 0) > MAX_HUNTERS) {
+  while (n.wolves + n.bears + n.dragons + (sea ? n.sharks : 0) > MAX_HUNTERS) {
     if (sea && n.sharks > keep("shark")) n.sharks--;
     else if (n.bears > keep("bear")) n.bears--;
+    else if (n.dragons > keep("dragon")) n.dragons--;
     else n.wolves--;
   }
   return n;
@@ -194,6 +197,7 @@ const freeOptions = (o: FreeSetup): FlockOptions => ({
   wolves: o.wolves,
   bears: o.bears,
   sharks: TERRAINS[o.terrain].sea ? o.sharks : 0,
+  dragons: o.dragons,
   minutes: o.minutes,
   terrain: o.terrain,
   level: null,
@@ -240,7 +244,7 @@ export function FlockGame({
   const coarse = useSyncExternalStore(subscribeCoarse, coarseNow, () => false);
   const [opts, setOpts] = useState<FlockOptions>({ side: "sheep", sheep: 10, wolves: 4, minutes: 3, terrain: "meadow" });
   /** Free play's own settings (kept while levels are played). */
-  const [free, setFree] = useState<FreeSetup>({ role: "sheep", sheep: 10, wolves: 4, bears: 0, sharks: 0, minutes: 3, terrain: "meadow" });
+  const [free, setFree] = useState<FreeSetup>({ role: "sheep", sheep: 10, wolves: 4, bears: 0, sharks: 0, dragons: 0, minutes: 3, terrain: "meadow" });
   const [mode, setMode] = useState<"levels" | "free" | "online">("levels");
   const [round, setRound] = useState(0);
   const [hud, setHud] = useState<Hud | null>(null);
@@ -585,8 +589,12 @@ export function FlockGame({
           </p>
         ) : (
           <p>
-            <b className="text-ink">Keys:</b> WASD to {role === "shark" ? "swim" : "run"}
-            {HUNTERS[role].damage > 0 ? " · I J K L to bite (running into a farm bites it too)" : " · a shark snaps up any sheep right at the water's edge"}
+            <b className="text-ink">Keys:</b> WASD to {role === "shark" ? "swim" : role === "dragon" ? "fly" : "run"}
+            {role === "dragon"
+              ? " · I J K L to breathe fire (it burns farms up to two tiles off; flying into a farm burns it too)"
+              : HUNTERS[role].damage > 0
+                ? " · I J K L to bite (running into a farm bites it too)"
+                : " · a shark snaps up any sheep right at the water's edge"}
             {HUNTERS[role].sprints ? ` · Space to sprint for ${SPRINT_TIME} seconds` : ""} · F for full screen. <b className="text-ink">Phone:</b> hold the arrows{HUNTERS[role].damage > 0 ? "; tap the bite pad" : ""}
             {HUNTERS[role].sprints ? " and Sprint" : ""}.
           </p>
@@ -601,7 +609,7 @@ export function FlockGame({
         <div className="slot space-y-3 p-3">
           <p className="font-display text-[12px] text-ink">🐑 Flock & Fangs 🐺</p>
           <p className="text-[16px] text-ink-dim">
-            Sheep build farms to wall themselves in; wolves, bears and sharks hunt them. A sheep slips through a gap one tile wide, but a hunter is two tiles across and needs a gap of two, so leave yourself a one-tile door. Hunters break farms by biting them, and catch a sheep they run over or snap at one right beside them; a shark stays in the water and snaps up sheep at its edge. Caught sheep are dragged to the pens: walk onto one there to set it free. The hunters wake after {RELEASE} seconds; the flock wins if any sheep is still free when time runs out.
+            Sheep build farms to wall themselves in; wolves, bears, sharks and dragons hunt them. A sheep slips through a gap one tile wide, but a hunter is two tiles across and needs a gap of two, so leave yourself a one-tile door. Hunters break farms by biting them, and catch a sheep they run over or snap at one right beside them; a shark stays in the water and snaps up sheep at its edge. Caught sheep are dragged to the pens: walk onto one there to set it free. The hunters wake after {RELEASE} seconds; the flock wins if any sheep is still free when time runs out.
           </p>
           <div className="flex flex-wrap gap-2" role="tablist" aria-label="How to play">
             {(
@@ -619,22 +627,32 @@ export function FlockGame({
           {mode === "levels" && (
             <>
               <p className="text-[15px] text-ink-dim">
-                Play as a sheep. Each level is harder than the last: more hunters, worse ones, fewer sheep, or a bigger map. Keep the flock free till time&apos;s up to open the next. Finish all nine and they come round again, harder: round 2 has a wolf more and a sheep fewer, round 3 two more hunters and two sheep fewer.
+                Play as a sheep. Each level is harder than the last: more hunters, worse ones, fewer sheep, or a bigger map. Keep the flock free till time&apos;s up to open the next. Finish all nine and they come round again, harder: round 2 has a wolf more and a sheep fewer, round 3 two more hunters and two sheep fewer, and round 4 takes you to seven new worlds (the clouds, a mountain top, a rainbow, a gold mountain, crystal caves, the Moon and a dragon&apos;s lair) with dragons.
               </p>
-              {[1, 2, 3].map((round) => {
-                const first = (round - 1) * ROUND_LENGTH;
+              {FLOCK_ROUNDS.map((round) => {
+                const first = FLOCK_LEVELS.findIndex((l) => l.round === round);
+                const count = FLOCK_LEVELS.filter((l) => l.round === round).length;
                 const shut = first > opened;
                 return (
                   <section key={round} aria-label={`Round ${round}`} className="space-y-2">
                     <div className="label">
                       Round {round}
-                      {round === 2 ? " · ⭐ harder" : round === 3 ? " · ⭐⭐ hardest" : ""}
+                      {round === 2 ? " · ⭐ harder" : round === 3 ? " · ⭐⭐ harder still" : round === 4 ? " · ⭐⭐⭐ new worlds, and dragons" : ""}
                     </div>
                     {shut ? (
-                      <p className="slot px-3 py-2 text-[15px] text-ink-faint">🔒 Win {levelName(first - 1)} to open round {round}: the same nine places, {round === 2 ? "a wolf more and a sheep fewer in each" : "two more hunters and two sheep fewer in each"}.</p>
+                      <p className="slot px-3 py-2 text-[15px] text-ink-faint">
+                        🔒 Win {levelName(first - 1)} to open round {round}:{" "}
+                        {round === 2
+                          ? "the same nine places, a wolf more and a sheep fewer in each."
+                          : round === 3
+                            ? "the same nine places, two more hunters and two sheep fewer in each."
+                            : `${count} new worlds (${FLOCK_LEVELS.slice(first, first + count)
+                                .map((l) => TERRAINS[l.terrain].emoji)
+                                .join(" ")}), harder again, with dragons.`}
+                      </p>
                     ) : (
                       <ul className="grid gap-2" aria-label={`Levels, round ${round}`}>
-                        {FLOCK_LEVELS.slice(first, first + ROUND_LENGTH).map((l, k) => {
+                        {FLOCK_LEVELS.slice(first, first + count).map((l, k) => {
                           const i = first + k;
                           const t = TERRAINS[l.terrain];
                           const locked = i > opened;
@@ -672,7 +690,7 @@ export function FlockGame({
               <AnimalCounts
                 value={free}
                 onChange={(patch) => setFreeFit(patch)}
-                least={{ wolf: free.role === "wolf" ? 1 : 0, bear: free.role === "bear" ? 1 : 0, shark: free.role === "shark" ? 1 : 0 }}
+                least={{ wolf: free.role === "wolf" ? 1 : 0, bear: free.role === "bear" ? 1 : 0, shark: free.role === "shark" ? 1 : 0, dragon: free.role === "dragon" ? 1 : 0 }}
               />
               <RoundChoice value={free.minutes} onChange={(minutes) => setFreeFit({ minutes })} />
               {keysHelp(free.role)}
@@ -1016,7 +1034,7 @@ export function FlockGame({
         <p className="text-center text-[14px] text-ink-faint">
           {sheepSide
             ? `WASD walk · IJKL build · 1–7 farm · 8 upgrade · F full screen${online ? "" : " · P pause"}`
-            : `WASD ${hud.kind === "shark" ? "swim" : "run"}${canBite ? " · IJKL bite" : ""}${canSprint ? " · Space sprint" : ""} · F full screen${online ? "" : " · P pause"}`}
+            : `WASD ${hud.kind === "shark" ? "swim" : hud.kind === "dragon" ? "fly" : "run"}${canBite ? (hud.kind === "dragon" ? " · IJKL fire" : " · IJKL bite") : ""}${canSprint ? " · Space sprint" : ""} · F full screen${online ? "" : " · P pause"}`}
         </p>
       )}
     </div>

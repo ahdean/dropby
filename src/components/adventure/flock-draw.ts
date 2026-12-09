@@ -33,8 +33,9 @@ export const ACT_LETTER: Record<Dir, string> = { up: "I", left: "J", down: "K", 
 
 type Three = [string, string, string];
 
-/** Each terrain's colours: its grass (two shades and a fleck), flowers, deep ground (snow, ash), water and sand. */
-const LOOK: Record<Terrain, { a: string; b: string; fleck: string; bloom: [string, string] | null; slow: Three; water: Three; sand: Three }> = {
+/** Each terrain's colours: its grass (two shades and a fleck), flowers, deep ground (snow, ash), water, sand, and open sky or a chasm (void). */
+type Look = { a: string; b: string; fleck: string; bloom: [string, string] | null; slow: Three; water: Three; sand: Three; void?: Three };
+const LOOK: Record<Terrain, Look> = {
   meadow: { a: "#7fb35a", b: "#78ac53", fleck: "#679a45", bloom: ["#f4f1ea", "#f2d04a"], slow: ["#8a7a5a", "#837354", "#6f6146"], water: ["#3f7fc4", "#3a76b8", "#6aa0dc"], sand: ["#e3cf93", "#dcc78b", "#c7ae6f"] },
   forest: { a: "#5f9447", b: "#5a8d43", fleck: "#4a7a36", bloom: ["#c9a46a", "#9a6b3f"], slow: ["#6b5a40", "#65553c", "#54462f"], water: ["#3f7fc4", "#3a76b8", "#6aa0dc"], sand: ["#d6c08a", "#cfb982", "#b89f66"] },
   river: { a: "#7db85c", b: "#76b056", fleck: "#5f9a45", bloom: ["#f4f1ea", "#9ad0f0"], slow: ["#8a7a5a", "#837354", "#6f6146"], water: ["#3f7fc4", "#3a76b8", "#7fb4e6"], sand: ["#e3cf93", "#dcc78b", "#c7ae6f"] },
@@ -43,7 +44,19 @@ const LOOK: Record<Terrain, { a: string; b: string; fleck: string; bloom: [strin
   coast: { a: "#86b85c", b: "#80b156", fleck: "#6c9d47", bloom: ["#f4f1ea", "#e86a8a"], slow: ["#8a7a5a", "#837354", "#6f6146"], water: ["#2f6fb3", "#2b68a8", "#8cc0ee"], sand: ["#ead79c", "#e4d094", "#cfb877"] },
   plains: { a: "#a1bf5c", b: "#9ab856", fleck: "#84a245", bloom: ["#f2d04a", "#e9e4d0"], slow: ["#86a83f", "#81a23b", "#5f7f26"], water: ["#3f7fc4", "#3a76b8", "#7fb4e6"], sand: ["#e3cf93", "#dcc78b", "#c7ae6f"] },
   islands: { a: "#72bb5c", b: "#6cb456", fleck: "#58a046", bloom: ["#ff8fb1", "#f2d04a"], slow: ["#8a7a5a", "#837354", "#6f6146"], water: ["#2a9bb5", "#2793ab", "#9fe8ef"], sand: ["#f0dfa8", "#eadaa0", "#d6c27f"] },
+  clouds: { a: "#f4f8ff", b: "#ecf2fb", fleck: "#d3e0f1", bloom: ["#ffe9a8", "#ffffff"], slow: ["#ffffff", "#fbfdff", "#cfdcee"], water: ["#3f7fc4", "#3a76b8", "#6aa0dc"], sand: ["#f9f3df", "#f4eed8", "#e2d8b8"], void: ["#86bdf0", "#80b7ea", "#ffffff"] },
+  summit: { a: "#eef3f7", b: "#e7eef4", fleck: "#cbd8e3", bloom: null, slow: ["#ffffff", "#fafcfe", "#b8cada"], water: ["#a9cfe8", "#a1c8e3", "#e8f4fc"], sand: ["#d9dde0", "#d2d7db", "#b9c0c6"], void: ["#a3cdf2", "#9cc6ec", "#ffffff"] },
+  rainbow: { a: "#f4f8ff", b: "#ecf2fb", fleck: "#d3e0f1", bloom: null, slow: ["#ffffff", "#fbfdff", "#cfdcee"], water: ["#3f7fc4", "#3a76b8", "#6aa0dc"], sand: ["#fbfcff", "#f1f5fc", "#d9e3f2"], void: ["#6fa9e8", "#69a3e2", "#ffffff"] },
+  goldmtn: { a: "#c9a35a", b: "#c29c53", fleck: "#a8843f", bloom: ["#ffe28a", "#8a6a2a"], slow: ["#b08a4a", "#a98444", "#8c6c33"], water: ["#3f7fc4", "#3a76b8", "#6aa0dc"], sand: ["#e3cf93", "#dcc78b", "#c7ae6f"], void: ["#3a2a1a", "#34261a", "#6a5238"] },
+  crystal: { a: "#3a3646", b: "#363242", fleck: "#2b2836", bloom: ["#7ff0e0", "#c48cff"], slow: ["#4a3f38", "#453a33", "#2f2722"], water: ["#1f4f7a", "#1c4970", "#6fd8ff"], sand: ["#5a5468", "#55506a", "#45405a"], void: ["#14121c", "#100e17", "#7ff0e0"] },
+  moon: { a: "#a9a9ae", b: "#a3a3a8", fleck: "#8c8c92", bloom: ["#d8d8de", "#6f6f76"], slow: ["#c4c4c9", "#bebec3", "#9a9aa0"], water: ["#3f7fc4", "#3a76b8", "#6aa0dc"], sand: ["#b9b9be", "#b3b3b8", "#9a9aa0"], void: ["#121220", "#0f0f1b", "#ffffff"] },
+  lair: { a: "#3b3134", b: "#372e31", fleck: "#2a2225", bloom: ["#e8dcc0", "#e2531d"], slow: ["#6d6466", "#676063", "#8a8285"], water: ["#d8461b", "#cc3f18", "#f59a23"], sand: ["#5d524c", "#574c46", "#463c37"], void: ["#120c0c", "#0e0909", "#e2531d"] },
 };
+
+/** Rainbow Road's stripes, red to violet. */
+const RAINBOW = ["#e8453c", "#f08a2c", "#f2cf3c", "#5cbf4a", "#3f8fe0", "#5a55c8", "#9a4fc4"];
+/** Light skies (wisps of cloud below) or dark chasms (specks: stars, gleams). */
+const SKY: Partial<Record<Terrain, true>> = { clouds: true, summit: true, rainbow: true };
 
 /** The ground, the pens and what's in the way: drawn once a round. */
 export function drawGround(f: Flock): HTMLCanvasElement {
@@ -64,7 +77,21 @@ export function drawGround(f: Flock): HTMLCanvasElement {
         if (hash % n === 0) ctx.fillRect(px + (hash % 11), py + ((hash >> 4) % 11) + 2, 2, 3);
         if (hash % (n + 2) === 0) ctx.fillRect(px + ((hash >> 3) % 12) + 1, py + ((hash >> 7) % 12), 1, 3);
       };
-      if (g === GROUND.water) {
+      if (g === GROUND.void) {
+        // Open sky far below, or a dark chasm: a drop shadow under the edge above.
+        const v = look.void ?? ["#14121c", "#100e17", "#ffffff"];
+        ctx.fillStyle = (x + y) % 2 ? v[0] : v[1];
+        ctx.fillRect(px, py, T, T);
+        ctx.fillStyle = v[2];
+        if (SKY[f.terrain]) {
+          if (hash % 4 === 0) ctx.fillRect(px + ((hash >> 2) % 7), py + ((hash >> 5) % 12) + 2, 6 + (hash % 4), 2);
+          if (hash % 9 === 0) ctx.fillRect(px + ((hash >> 3) % 8) + 2, py + ((hash >> 7) % 10) + 1, 4, 1);
+        } else if (hash % 5 === 0) ctx.fillRect(px + ((hash >> 2) % 14), py + ((hash >> 5) % 14), 1, 1);
+        if (y > 0 && f.ground[(y - 1) * f.w + x] !== GROUND.void) {
+          ctx.fillStyle = "rgba(0,0,0,0.28)";
+          ctx.fillRect(px, py, T, 4);
+        }
+      } else if (g === GROUND.water) {
         // Water (or a frozen pond); foam where it meets the land.
         ctx.fillStyle = (x + y) % 2 ? look.water[0] : look.water[1];
         ctx.fillRect(px, py, T, T);
@@ -122,6 +149,17 @@ export function drawGround(f: Flock): HTMLCanvasElement {
           ctx.fillStyle = "#e7a08a";
           ctx.fillRect(px + 7, py + 7, 1, 1);
         }
+      } else if (f.terrain === "rainbow" && g !== GROUND.obstacle) {
+        // Diagonal stripes of rainbow, a sparkle here and there.
+        const band = (((Math.floor((x - y) / 2) % 7) + 7) % 7) as number;
+        ctx.fillStyle = RAINBOW[band];
+        ctx.fillRect(px, py, T, T);
+        ctx.fillStyle = "rgba(255,255,255,0.22)";
+        if ((x + y) % 2) ctx.fillRect(px, py, T, 2);
+        if (hash % 13 === 0) {
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(px + ((hash >> 2) % 12) + 2, py + ((hash >> 5) % 12) + 2, 2, 2);
+        }
       } else {
         ctx.fillStyle = (x + y) % 2 ? look.a : look.b;
         ctx.fillRect(px, py, T, T);
@@ -175,6 +213,80 @@ export function drawGround(f: Flock): HTMLCanvasElement {
 
 /** A rock, a pine, an oak, a palm, an ice boulder or black rock, by terrain. */
 function drawObstacle(ctx: CanvasRenderingContext2D, terrain: Terrain, px: number, py: number, hash: number) {
+  if (terrain === "clouds" || terrain === "rainbow") {
+    // A storm cloud: grey puffs, darker underneath, now and then a spark.
+    ctx.fillStyle = "#5d6675";
+    ctx.fillRect(px + 1, py + 6, 14, 8);
+    ctx.fillRect(px + 3, py + 3, 6, 4);
+    ctx.fillRect(px + 8, py + 2, 6, 5);
+    ctx.fillStyle = "#8a93a3";
+    ctx.fillRect(px + 2, py + 6, 12, 5);
+    ctx.fillRect(px + 4, py + 4, 4, 3);
+    ctx.fillRect(px + 9, py + 3, 4, 3);
+    ctx.fillStyle = "#b3bcc9";
+    ctx.fillRect(px + 5, py + 4, 2, 1);
+    ctx.fillRect(px + 10, py + 3, 2, 1);
+    if (hash % 3 === 0) {
+      ctx.fillStyle = "#ffe14a";
+      ctx.fillRect(px + 7, py + 12, 2, 2);
+      ctx.fillRect(px + 6, py + 14, 2, 2);
+    }
+    return;
+  }
+  if (terrain === "crystal" && hash % 3 === 0) {
+    // A cluster of glowing crystals.
+    const [lite, mid, dark] = hash % 2 ? ["#c8fff6", "#5fe3d2", "#2a8f88"] : ["#f0d6ff", "#b07ef0", "#6a3fa8"];
+    ctx.fillStyle = "#26222e";
+    ctx.fillRect(px + 1, py + 10, 14, 5);
+    for (const [cx, w, h] of [[3, 3, 9], [7, 4, 13], [12, 3, 8]]) {
+      ctx.fillStyle = dark;
+      ctx.fillRect(px + cx, py + 15 - h, w, h);
+      ctx.fillStyle = mid;
+      ctx.fillRect(px + cx, py + 15 - h + 1, w - 1, h - 2);
+      ctx.fillStyle = lite;
+      ctx.fillRect(px + cx, py + 15 - h + 1, 1, h - 3);
+    }
+    return;
+  }
+  if (terrain === "goldmtn") {
+    // A golden crag: brown rock with a vein of gold.
+    ctx.fillStyle = "#4a3418";
+    ctx.fillRect(px + 1, py + 2, T - 2, T - 3);
+    ctx.fillStyle = "#8a6430";
+    ctx.fillRect(px + 2, py + 3, T - 4, T - 5);
+    ctx.fillStyle = "#a9803f";
+    ctx.fillRect(px + 3, py + 4, 6, 3);
+    ctx.fillStyle = "#ffd23f";
+    ctx.fillRect(px + 4 + (hash % 3), py + 9, 5, 1);
+    ctx.fillRect(px + 8 + (hash % 3), py + 10, 3, 1);
+    ctx.fillStyle = "#fff3b0";
+    ctx.fillRect(px + 5 + (hash % 3), py + 9, 1, 1);
+    return;
+  }
+  if (terrain === "summit") {
+    // A rock with a cap of snow.
+    ctx.fillStyle = "#3d4650";
+    ctx.fillRect(px + 1, py + 3, T - 2, T - 4);
+    ctx.fillStyle = "#6f7c88";
+    ctx.fillRect(px + 2, py + 5, T - 4, T - 7);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(px + 2, py + 3, T - 4, 3);
+    ctx.fillRect(px + 4, py + 6, 5, 1);
+    return;
+  }
+  if (terrain === "moon") {
+    // A moon boulder, pocked with little craters.
+    ctx.fillStyle = "#4e4e56";
+    ctx.fillRect(px + 2, py + 3, T - 4, T - 5);
+    ctx.fillStyle = "#86868e";
+    ctx.fillRect(px + 3, py + 4, T - 6, T - 7);
+    ctx.fillStyle = "#5e5e66";
+    ctx.fillRect(px + 5, py + 6, 2, 2);
+    ctx.fillRect(px + 9 + (hash % 2), py + 9, 2, 2);
+    ctx.fillStyle = "#b3b3ba";
+    ctx.fillRect(px + 4, py + 5, 3, 1);
+    return;
+  }
   if (terrain === "forest") {
     // A pine from above: a round crown of needles, darker at the rim, a lighter tip in the middle.
     const rows = [4, 8, 10, 12, 12, 14, 14, 14, 14, 12, 12, 10, 8, 4];
@@ -235,7 +347,13 @@ function drawObstacle(ctx: CanvasRenderingContext2D, terrain: Terrain, px: numbe
     return;
   }
   const [dark, mid, light, low] =
-    terrain === "snow" ? ["#5b7488", "#a9c3d6", "#e3f0f9", "#7f9bb0"] : terrain === "volcano" ? ["#121012", "#2e2a2c", "#4a4547", "#1f1c1e"] : ["#3d4045", "#8a8f96", "#b5bac0", "#62676d"];
+    terrain === "snow"
+      ? ["#5b7488", "#a9c3d6", "#e3f0f9", "#7f9bb0"]
+      : terrain === "volcano" || terrain === "lair"
+        ? ["#121012", "#2e2a2c", "#4a4547", "#1f1c1e"]
+        : terrain === "crystal"
+          ? ["#1a1722", "#3a3448", "#544c66", "#2a2534"]
+          : ["#3d4045", "#8a8f96", "#b5bac0", "#62676d"];
   ctx.fillStyle = dark;
   ctx.fillRect(px + 1, py + 2, T - 2, T - 3);
   ctx.fillStyle = mid;
@@ -245,7 +363,7 @@ function drawObstacle(ctx: CanvasRenderingContext2D, terrain: Terrain, px: numbe
   ctx.fillStyle = low;
   ctx.fillRect(px + 2, py + T - 5, T - 4, 2);
   ctx.fillRect(px + T - 5, py + 6, 2, T - 9);
-  if (terrain === "volcano" && hash % 2 === 0) {
+  if ((terrain === "volcano" || terrain === "lair") && hash % 2 === 0) {
     ctx.fillStyle = "#e2531d";
     ctx.fillRect(px + 5, py + 8, 4, 1);
     ctx.fillRect(px + 8, py + 9, 1, 2);
@@ -547,20 +665,20 @@ const ART: Record<HunterKind, string[]> = {
   ],
   bear: [
     "................",
-    ".kk..........kk.",
-    ".kgk.kkkkkk.kgk.",
-    "..kkkggggggkkk..",
-    "...kggggggggk...",
-    "..kgggddddgggk..",
-    "..kggddddddggk..",
-    "..kggddddddggk..",
-    "..kgggddddgggk..",
-    ".kgkggggggggkgk.",
-    ".kkkkggggggkkkk.",
-    "...kk.kkkk.kk...",
-    "...kgkggggkgk...",
-    "....kgeggegk....",
-    "....kgllllgk....",
+    ".kkk..kkkk..kkk.",
+    "kpppkkbbbbkkpppk",
+    "kcpkbbhhhhbbkpck",
+    ".kkbbhhddhhbbkk.",
+    "..kbbhhddhhbbk..",
+    "..kbbbbddbbbbk..",
+    ".kkokbbddbbkokk.",
+    ".koiokbddbkoiok.",
+    "kpkookkkkkkookpk",
+    "kppkkbbhhbbkkppk",
+    "kcpkbbbbbbbbkpck",
+    ".kkkbebbbbebkkk.",
+    "...kbbmmmmbbk...",
+    "....kbmnnmbk....",
     ".....kknnkk.....",
   ],
   shark: [
@@ -581,20 +699,64 @@ const ART: Record<HunterKind, string[]> = {
     ".....kggggk.....",
     "......kllk......",
   ],
+  dragon: [
+    ".......kk.......",
+    "......kyyk......",
+    ".......kk.......",
+    "kk.....kk.....kk",
+    "kwk...krrk...kwk",
+    "kwwk..krrk..kwwk",
+    "kwdwk.kyyk.kwdwk",
+    "kwwdwkrrrrkwdwwk",
+    ".kwwdrryyrrdwwk.",
+    "..kwwkrrrrkwwk..",
+    "...kk.kyyk.kk...",
+    "......krrk......",
+    ".....ckrrkc.....",
+    ".....krrrrk.....",
+    ".....reyyer.....",
+    "......kffk......",
+  ],
 };
+/** The dragon's other wing beat: wings drawn in. */
+const DRAGON_FLAP = [
+  ".......kk.......",
+  "......kyyk......",
+  ".......kk.......",
+  ".......kk.......",
+  "..kk..krrk..kk..",
+  ".kwwk.krrk.kwwk.",
+  ".kwdwkkyykkwdwk.",
+  "..kwdwrrrrwdwk..",
+  "..kwwdryyrdwwk..",
+  "...kwkrrrrkwk...",
+  "....k.kyyk.k....",
+  "......krrk......",
+  ".....ckrrkc.....",
+  ".....krrrrk.....",
+  ".....reyyer.....",
+  "......kffk......",
+];
 const COLOURS: Record<HunterKind, Record<string, string>> = {
   wolf: { k: "#25282c", g: "#858b92", d: "#5a6067", l: "#d0d3d6", e: "#ffd23f", n: "#111111" },
-  bear: { k: "#24160c", g: "#7a4a26", d: "#5c3518", l: "#c99a68", e: "#111111", n: "#111111" },
+  bear: { k: "#1e1209", b: "#7b4a25", d: "#5a3417", h: "#93602f", p: "#3a2210", c: "#efe3c6", o: "#4a2a12", i: "#d98f7a", e: "#0b0b0b", m: "#d2a774", n: "#0b0b0b" },
   shark: { k: "#1d2b33", g: "#6f8796", d: "#3e5260", l: "#a9bcc8", e: "#111111", n: "#111111" },
+  dragon: { k: "#2a0707", r: "#b3221f", d: "#6e0f0f", w: "#e0634f", y: "#f2c14e", c: "#efe3c6", e: "#ffe14a", f: "#ff8a1f" },
 };
 /** Asleep: darker, eyes shut. */
 const asleepOf = (c: Record<string, string>, k: HunterKind): Record<string, string> =>
-  k === "wolf" ? { ...c, g: "#646a71", d: "#474c52", l: "#a7abb0", e: c.k } : k === "bear" ? { ...c, g: "#5e3a1e", d: "#472912", l: "#9c7750", e: c.k } : { ...c, g: "#566a77", d: "#33434e", e: c.k };
+  k === "wolf"
+    ? { ...c, g: "#646a71", d: "#474c52", l: "#a7abb0", e: c.k }
+    : k === "bear"
+      ? { ...c, b: "#5e3a1e", h: "#6f4824", d: "#472912", m: "#a8865e", e: c.k }
+      : k === "dragon"
+        ? { ...c, r: "#7e1a18", w: "#a8483a", y: "#b8913a", e: c.k, f: c.k }
+        : { ...c, g: "#566a77", d: "#33434e", e: c.k };
 const sprites = new Map<string, HTMLCanvasElement>();
 
 /** A hunter turned to face a way (drawn once and kept). */
-function sprite(kind: HunterKind, dir: Dir, asleep: boolean): HTMLCanvasElement {
-  const key = kind + dir + (asleep ? "z" : "");
+function sprite(kind: HunterKind, dir: Dir, asleep: boolean, beat = 0): HTMLCanvasElement {
+  const key = kind + dir + (asleep ? "z" : "") + beat;
   const kept = sprites.get(key);
   if (kept) return kept;
   const c = document.createElement("canvas");
@@ -602,7 +764,7 @@ function sprite(kind: HunterKind, dir: Dir, asleep: boolean): HTMLCanvasElement 
   c.height = 32;
   const ctx = c.getContext("2d")!;
   const colours = asleep ? asleepOf(COLOURS[kind], kind) : COLOURS[kind];
-  const art = ART[kind];
+  const art = kind === "dragon" && beat ? DRAGON_FLAP : ART[kind];
   for (let y = 0; y < 16; y++)
     for (let x = 0; x < 16; x++) {
       // Which dot of the facing-down drawing lands here.
@@ -648,12 +810,26 @@ function drawHunter(ctx: CanvasRenderingContext2D, w: Wolf, f: Flock, mine: bool
       else ctx.fillRect(x + 9 + i * 6, y + (dy > 0 ? -7 : 2 * T + 1), 1, 6);
     }
   }
-  // A shadow (on land), then the hunter.
+  // A shadow (a flier's further off, below it), then the hunter.
   ctx.fillStyle = kind.swims ? "rgba(0,20,40,0.25)" : "rgba(0,0,0,0.18)";
-  ctx.fillRect(x + 6, y + 6, 22, 22);
-  ctx.drawImage(sprite(w.kind, dir, asleep), x, y);
-  // A bite: a white snap in front of it.
-  if (kind.damage > 0 && f.t < w.nextBite - kind.bite + 0.18) {
+  if (kind.flies) ctx.fillRect(x + 9, y + 12, 18, 16);
+  else ctx.fillRect(x + 6, y + 6, 22, 22);
+  const beat = kind.flies && !asleep ? Math.floor(f.t * 5 + w.id) % 2 : 0;
+  ctx.drawImage(sprite(w.kind, dir, asleep, beat), x, y - (kind.flies && !asleep ? 3 : 0));
+  // Fire: flames from its jaws, out to the length of its reach.
+  if (kind.range && kind.range > 1 && f.t < w.nextBite - kind.bite + 0.25) {
+    const reach = kind.range * T;
+    for (let i = 0; i < 10; i++) {
+      const along = 3 + ((i * 7 + Math.floor(f.t * 40)) % reach);
+      const side = ((i * 5) % 9) - 4;
+      ctx.fillStyle = i % 3 === 0 ? "#fff3b0" : i % 3 === 1 ? "#ffb02e" : "#e2531d";
+      const size = 4 - Math.floor((along / reach) * 2);
+      const fx2 = across ? (dx > 0 ? x + 2 * T + along - 3 : x - along) : x + T + side;
+      const fy2 = across ? y + T + side : dy > 0 ? y + 2 * T + along - 3 : y - along;
+      ctx.fillRect(fx2, fy2, size, size);
+    }
+  } else if (kind.damage > 0 && f.t < w.nextBite - kind.bite + 0.18) {
+    // A bite: a white snap in front of it.
     ctx.fillStyle = w.kind === "bear" ? "#ffe3b0" : "#ffffff";
     const bx = across ? (dx > 0 ? x + 2 * T : x - 5) : x + 10;
     const by = across ? y + 10 : dy > 0 ? y + 2 * T : y - 5;
@@ -693,6 +869,9 @@ export interface FlockView {
   keys: boolean;
 }
 
+/** Where each round's nuggets started (found once). */
+const nuggetSpots = new WeakMap<Flock, number[]>();
+
 export function drawFlock(ctx: CanvasRenderingContext2D, f: Flock, ground: HTMLCanvasElement, cam: { x: number; y: number }, view: FlockView) {
   ctx.imageSmoothingEnabled = false;
   ctx.save();
@@ -701,7 +880,7 @@ export function drawFlock(ctx: CanvasRenderingContext2D, f: Flock, ground: HTMLC
   ctx.translate(-Math.round(cam.x), -Math.round(cam.y));
   ctx.drawImage(ground, 0, 0);
   // Lava glows, a few bright spots moving about.
-  if (f.terrain === "volcano") {
+  if (f.terrain === "volcano" || f.terrain === "lair") {
     const beat = Math.floor(f.t * 3);
     ctx.fillStyle = "#ffe08a";
     for (let k = 0; k < f.ground.length; k++) {
@@ -712,6 +891,30 @@ export function drawFlock(ctx: CanvasRenderingContext2D, f: Flock, ground: HTMLC
   }
   const mine = (m: { pilot: string | null; player: boolean }) => m.player && (m.pilot ?? "me") === view.me;
   const nameOf = (m: { pilot: string | null; player: boolean }) => (m.player && m.pilot && m.pilot !== view.me ? (view.names[m.pilot] ?? null) : null);
+  // Gold nuggets still lying about (where they were at the start; picked ones are gone).
+  let spots = nuggetSpots.get(f);
+  if (!spots) {
+    spots = [];
+    for (let k = 0; k < f.ground.length; k++) if (f.ground[k] === GROUND.gold) spots.push(k);
+    nuggetSpots.set(f, spots);
+  }
+  for (const k of spots) {
+    if (f.ground[k] !== GROUND.gold) continue;
+    const nx = (k % f.w) * T;
+    const ny = Math.floor(k / f.w) * T;
+    ctx.fillStyle = "#6a4a10";
+    ctx.fillRect(nx + 4, ny + 6, 8, 6);
+    ctx.fillRect(nx + 5, ny + 5, 6, 8);
+    ctx.fillStyle = "#e8b31f";
+    ctx.fillRect(nx + 5, ny + 6, 6, 5);
+    ctx.fillStyle = "#ffe26a";
+    ctx.fillRect(nx + 6, ny + 6, 3, 2);
+    if (Math.floor(f.t * 2 + k) % 5 === 0) {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(nx + 6, ny + 6, 1, 1);
+      ctx.fillRect(nx + 11, ny + 4, 1, 1);
+    }
+  }
   for (const fm of f.farms.values()) {
     const owner = f.sheep[fm.owner];
     drawFarm(ctx, fm, Boolean(owner && mine(owner)), f.t);

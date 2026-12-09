@@ -8,11 +8,16 @@
  * life. Every answer says why, from real ecology: who eats whom. Survive
  * twenty encounters for a bonus.
  *
+ * Round 2 (in wild-2.ts) is wilder: a coral reef, packs and herds, a battle
+ * of bugs, a lost world of dinosaurs and Ice Age giants, unlikely rivals
+ * from every continent, and the creatures of myth.
+ *
  * This file is the game without drawing (components/adventure/WildGame).
  * Adding a habitat: add it to HABITATS, with its animals and what they meet.
  */
+import { ROUND_TWO, type RoundTwoId } from "./wild-2";
 
-export type HabitatId = "lake" | "jungle" | "mountains" | "plains" | "ice" | "desert";
+export type HabitatId = "lake" | "jungle" | "mountains" | "plains" | "ice" | "desert" | RoundTwoId;
 
 export interface Animal {
   id: string;
@@ -41,6 +46,8 @@ export interface Thing {
 
 export interface Habitat {
   id: HabitatId;
+  /** 1: real habitats; 2: wilder (groups, odd matchups, prehistory and myth). */
+  round?: number;
   name: string;
   emoji: string;
   blurb: string;
@@ -288,6 +295,7 @@ export const HABITATS: Record<HabitatId, Habitat> = {
       tortoise: t("a desert tortoise", "Desert tortoise", "🐢", "bottom", "Desert tortoises can live 50 years or more, and spend most of their lives in burrows."),
     },
   },
+  ...ROUND_TWO,
 };
 
 export type Choice = "eat" | "flee" | "ignore";

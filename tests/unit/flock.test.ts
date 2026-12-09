@@ -21,6 +21,8 @@ import {
   harderLevel,
   hasWorkshop,
   hunterCounts,
+  NUGGET,
+  skyFits,
   levelName,
   levelNumber,
   levelOptions,
@@ -367,7 +369,7 @@ describe("Flock & Fangs", () => {
   });
 
   it("has nine levels: five with more wolves or fewer sheep, then bears and sharks on new, bigger maps; then two harder rounds of the same", () => {
-    expect(FLOCK_LEVELS).toHaveLength(27);
+    expect(FLOCK_LEVELS).toHaveLength(34);
     const area = (t: Terrain) => TERRAINS[t].w * TERRAINS[t].h;
     for (let i = 1; i < 5; i++) {
       const [a, b] = [FLOCK_LEVELS[i - 1], FLOCK_LEVELS[i]];
@@ -375,14 +377,14 @@ describe("Flock & Fangs", () => {
       expect(area(b.terrain)).toBeGreaterThan(area(a.terrain));
     }
     // From the sixth on: bears or sharks (sharks only at sea), and the last has the worst odds of all.
-    const odds = (l: FlockLevel) => (l.wolves + (l.bears ?? 0) * HUNTERS.bear.strength + (l.sharks ?? 0) * HUNTERS.shark.strength) / l.sheep;
+    const odds = (l: FlockLevel) => (l.wolves + (l.bears ?? 0) * HUNTERS.bear.strength + (l.sharks ?? 0) * HUNTERS.shark.strength + (l.dragons ?? 0) * HUNTERS.dragon.strength) / l.sheep;
     for (let i = 5; i < ROUND_LENGTH; i++) {
       const l = FLOCK_LEVELS[i];
       expect((l.bears ?? 0) + (l.sharks ?? 0)).toBeGreaterThan(0);
       if (l.sharks) expect(TERRAINS[l.terrain].sea).toBe(true);
     }
     // Rounds 2 and 3: the same places, each with worse odds than the round before, at most eight hunters.
-    for (let i = ROUND_LENGTH; i < FLOCK_LEVELS.length; i++) {
+    for (let i = ROUND_LENGTH; i < ROUND_LENGTH * 3; i++) {
       const [l, before] = [FLOCK_LEVELS[i], FLOCK_LEVELS[i - ROUND_LENGTH]];
       expect(l.terrain).toBe(before.terrain);
       expect(l.round).toBe(before.round + 1);
@@ -391,6 +393,15 @@ describe("Flock & Fangs", () => {
       expect(l.wolves + (l.bears ?? 0) + (l.sharks ?? 0)).toBeLessThanOrEqual(MAX_HUNTERS);
     }
     expect([levelName(9), levelNumber(9), levelRound(9)]).toEqual(["Meadow (round 2)", 1, 2]);
+    // Round 4: seven new worlds, none used before, with dragons, and harder on average than round 3; its last is the hardest level of all.
+    const four = FLOCK_LEVELS.filter((l) => l.round === 4);
+    const three = FLOCK_LEVELS.filter((l) => l.round === 3);
+    expect(four.map((l) => l.terrain)).toEqual(["clouds", "summit", "rainbow", "goldmtn", "crystal", "moon", "lair"]);
+    expect(four.some((l) => (l.dragons ?? 0) > 0)).toBe(true);
+    const mean = (ls: FlockLevel[]) => ls.reduce((n, l) => n + odds(l), 0) / ls.length;
+    expect(mean(four)).toBeGreaterThan(mean(three));
+    for (const l of FLOCK_LEVELS.slice(0, -1)) expect(odds(l)).toBeLessThan(odds(FLOCK_LEVELS[FLOCK_LEVELS.length - 1]));
+    expect([levelNumber(27), levelRound(27), levelNumber(33)]).toEqual([1, 4, 7]);
     expect(harderLevel({ terrain: "islands", sheep: 8, wolves: 4, bears: 1, sharks: 2, minutes: 3 }, 3)).toMatchObject({ sheep: 5, wolves: 4, bears: 2, sharks: 2, round: 3 });
     expect(harderLevel(FLOCK_LEVELS[8], 2)).toMatchObject({ sheep: FLOCK_LEVELS[8].sheep - 1, wolves: FLOCK_LEVELS[8].wolves + 1, round: 2 });
     const lastOdds = odds(FLOCK_LEVELS[ROUND_LENGTH - 1]);
@@ -525,11 +536,72 @@ describe("Flock & Fangs", () => {
     expect(g.sheep[0].alive).toBe(true);
   });
 
+  it("has dragons: they fly over rocks, water and open sky (never farms) and their fire burns farms two tiles off", () => {
+    const f = createFlock({ sheep: 1, wolves: 0, dragons: 1, side: "wolf", as: "dragon", minutes: 3 }, seeded(5));
+    f.rock.fill(0);
+    f.ground.fill(GROUND.grass);
+    f.t = RELEASE + 1;
+    const dragon = f.wolves[0];
+    expect(dragon).toMatchObject({ kind: "dragon", player: true });
+    place(f.sheep[0], 40, 28, 999);
+    f.sheep[0].buildReady = 999;
+    // A rock, a pond and a strip of sky in its way: it flies straight over.
+    f.ground[10 * f.w + 13] = GROUND.obstacle;
+    f.rock[10 * f.w + 13] = 1;
+    f.ground[11 * f.w + 15] = GROUND.water;
+    f.rock[11 * f.w + 15] = 1;
+    f.ground[10 * f.w + 17] = GROUND.void;
+    f.rock[10 * f.w + 17] = 1;
+    place(dragon, 10, 10);
+    for (let i = 0; i < 40; i++) stepFlock(f, 0.05, { ...idle(), move: "right" }, seeded(i + 1));
+    expect(dragon.x).toBeGreaterThanOrEqual(18);
+    // But a farm stops it, and its fire reaches one two tiles off: a stone fold (4 bites) in one breath.
+    const g = createFlock({ sheep: 1, wolves: 0, dragons: 1, side: "wolf", as: "dragon", minutes: 3 }, seeded(5));
+    g.rock.fill(0);
+    g.t = RELEASE + 1;
+    const d2 = g.wolves[0];
+    place(g.sheep[0], 40, 28, 999);
+    g.sheep[0].buildReady = 999;
+    place(d2, 10, 10);
+    const stone = hay(g, 13, 10, "stone");
+    stepFlock(g, 0.05, { ...idle(), act: "right" }, seeded(1));
+    expect(g.farmAt[10 * g.w + 13]).toBe(-1);
+    expect(stone.hp).toBe(0);
+    hay(g, 12, 10, "hard");
+    expect(skyFits(g, 11, 10)).toBe(false);
+    stepFlock(g, 0.05, { ...idle(), move: "right" }, seeded(2));
+    expect(d2.x).toBe(10);
+    expect(HUNTERS.dragon.strength).toBeGreaterThan(HUNTERS.bear.strength);
+  });
+
+  it("gives a sheep 5 gold for stepping on a gold nugget, once, and tells the other screens", () => {
+    const f = bare();
+    const s = f.sheep[0];
+    place(s, 10, 10);
+    f.ground[10 * f.w + 11] = GROUND.gold;
+    const before = s.gold;
+    stepFlock(f, 0.05, { ...idle(), move: "right" }, seeded(1));
+    expect(s.x).toBe(11);
+    expect(s.gold - before).toBeGreaterThanOrEqual(NUGGET);
+    expect(f.ground[10 * f.w + 11]).toBe(GROUND.grass);
+    expect(f.picked).toEqual([10 * f.w + 11]);
+    // A guest's copy of the map gets the nugget taken away too.
+    const guest = bare();
+    guest.ground[10 * guest.w + 11] = GROUND.gold;
+    applySnapshot(guest, snapshotOf(f, true));
+    expect(guest.ground[10 * guest.w + 11]).toBe(GROUND.grass);
+    // Gold Mountain and the Dragon's Lair have plenty of them.
+    for (const terrain of ["goldmtn", "lair"] as const) expect(createFlock({ sheep: 6, wolves: 4, side: "sheep", minutes: 3, terrain }, seeded(3)).ground.filter((g) => g === GROUND.gold).length, terrain).toBeGreaterThan(20);
+  });
+
   it("counts the hunters: no sharks without water, eight at most, always one on land", () => {
-    expect(hunterCounts({ wolves: 2, sharks: 3, terrain: "meadow" })).toEqual({ wolf: 2, bear: 0, shark: 0 });
-    expect(hunterCounts({ wolves: 0, sharks: 3, terrain: "coast" })).toEqual({ wolf: 1, bear: 0, shark: 3 });
-    expect(hunterCounts({ wolves: 6, bears: 4, sharks: 4, terrain: "islands" })).toEqual({ wolf: 6, bear: 2, shark: 0 });
-    expect(hunterCounts({ wolves: 0, terrain: "meadow" })).toEqual({ wolf: 1, bear: 0, shark: 0 });
+    expect(hunterCounts({ wolves: 2, sharks: 3, terrain: "meadow" })).toEqual({ wolf: 2, bear: 0, shark: 0, dragon: 0 });
+    expect(hunterCounts({ wolves: 0, sharks: 3, terrain: "coast" })).toEqual({ wolf: 1, bear: 0, shark: 3, dragon: 0 });
+    expect(hunterCounts({ wolves: 6, bears: 4, sharks: 4, terrain: "islands" })).toEqual({ wolf: 6, bear: 2, shark: 0, dragon: 0 });
+    expect(hunterCounts({ wolves: 0, terrain: "meadow" })).toEqual({ wolf: 1, bear: 0, shark: 0, dragon: 0 });
+    // Dragons go after the sharks and bears when there are too many, and count as getting inland.
+    expect(hunterCounts({ wolves: 4, bears: 2, dragons: 4, terrain: "lair" })).toEqual({ wolf: 4, bear: 0, shark: 0, dragon: 4 });
+    expect(hunterCounts({ wolves: 0, sharks: 2, dragons: 1, terrain: "coast" })).toEqual({ wolf: 0, bear: 0, shark: 2, dragon: 1 });
   });
 
   it("puts sharks in the sea, with room to swim, on every map with water", () => {
@@ -720,7 +792,7 @@ describe("Flock & Fangs", () => {
     // Eight hunters at most, keeping everyone's.
     const many = planRound(people, { ...setup, wolves: 8, bears: 4, sharks: 4, terrain: "islands" }, 1, 3);
     expect(many.options).toMatchObject({ wolves: 6, bears: 1, sharks: 1 });
-    expect(hunterCounts(many.options)).toEqual({ wolf: 6, bear: 1, shark: 1 });
+    expect(hunterCounts(many.options)).toEqual({ wolf: 6, bear: 1, shark: 1, dragon: 0 });
     // Codes, and the same numbers from the same seed.
     expect(cleanRoomCode(" ab-cd ")).toBe("ABCD");
     expect(cleanRoomCode("abc")).toBeNull();

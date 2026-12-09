@@ -144,29 +144,38 @@ export function WildGame({ onDone, onBack, note, busy }: { onDone: (score: numbe
       <div className="space-y-3">
         {header}
         <p className="text-ink-dim">
-          Be a real animal in a real habitat. Things come by one at a time: eat what&apos;s food for you, flee (or hide) from what hunts you, and ignore the rest; watch out for poison and traps. Every answer
+          Be an animal in its habitat (or, in round 2, a whole group, an unlikely visitor or a creature of legend). Things come by one at a time: eat what&apos;s food for you, flee (or hide) from what hunts you, and ignore the rest; watch out for poison and traps. Every answer
           explains who eats whom. Survive {ENCOUNTERS} encounters for a bonus.
         </p>
-        <div className="label">Choose a habitat</div>
-        <ul className="grid gap-2 sm:grid-cols-2">
-          {(Object.keys(HABITATS) as HabitatId[]).map((id) => {
-            const h = HABITATS[id];
-            return (
-              <li key={id}>
-                <button type="button" onClick={() => setHabitat(id)} className="slot flex h-full w-full items-center gap-3 px-3 py-3 text-left hover:bg-panel-3" style={{ backgroundImage: `linear-gradient(90deg, ${h.colors[1]}55, transparent 60%)` }}>
-                  <span className="text-[34px]" aria-hidden="true">
-                    {h.emoji}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-ink">{h.name}</span>
-                    <span className="block text-[15px] text-ink-dim">{h.blurb}</span>
-                    <span className="block text-[14px] text-ink-faint">{h.animals.map((a) => a.emoji).join(" ")}</span>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        {[1, 2].map((round) => (
+          <section key={round} aria-label={`Round ${round}`} className="space-y-2">
+            <div className="label">{round === 1 ? "Round 1: real habitats" : "Round 2: wilder (groups, unlikely rivals, prehistory and myth)"}</div>
+            {round === 2 && (
+              <p className="text-[15px] text-ink-dim">Play a whole school, pack or swarm; meet animals from the other side of the world, or from tens of millions of years apart; or step into the old legends.</p>
+            )}
+            <ul className="grid gap-2 sm:grid-cols-2">
+              {(Object.keys(HABITATS) as HabitatId[])
+                .filter((id) => (HABITATS[id].round ?? 1) === round)
+                .map((id) => {
+                const h = HABITATS[id];
+                return (
+                  <li key={id}>
+                    <button type="button" onClick={() => setHabitat(id)} className="slot flex h-full w-full items-center gap-3 px-3 py-3 text-left hover:bg-panel-3" style={{ backgroundImage: `linear-gradient(90deg, ${h.colors[1]}55, transparent 60%)` }}>
+                      <span className="text-[34px]" aria-hidden="true">
+                        {h.emoji}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-ink">{h.name}</span>
+                        <span className="block text-[15px] text-ink-dim">{h.blurb}</span>
+                        <span className="block text-[14px] text-ink-faint">{h.animals.map((a) => a.emoji).join(" ")}</span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
       </div>
     );
   }

@@ -66,11 +66,13 @@ import { ENCOUNTERS, HABITATS, WILD_LIVES, createWild, decide, moveOn as carryOn
 describe("Wild Life", () => {
   const habitats = Object.keys(HABITATS) as HabitatId[];
 
-  it("has six habitats, each with four animals that have food and dangers", () => {
-    expect(habitats).toEqual(["lake", "jungle", "mountains", "plains", "ice", "desert"]);
+  it("has six real habitats, then six wilder ones (round 2), each with animals that have food and dangers", () => {
+    expect(habitats).toEqual(["lake", "jungle", "mountains", "plains", "ice", "desert", "reef", "packs", "bugs", "lostworld", "rivals", "myth"]);
+    expect(habitats.filter((h) => HABITATS[h].round === 2)).toEqual(["reef", "packs", "bugs", "lostworld", "rivals", "myth"]);
     for (const h of habitats) {
       const hab = HABITATS[h];
-      expect(hab.animals, h).toHaveLength(4);
+      if (hab.round === 2) expect(hab.animals.length, h).toBeGreaterThanOrEqual(4);
+      else expect(hab.animals, h).toHaveLength(4);
       const ids = Object.keys(hab.things);
       expect(ids.length, h).toBeGreaterThanOrEqual(17);
       for (const a of hab.animals) {
@@ -83,6 +85,43 @@ describe("Wild Life", () => {
         expect(th.fact.length, `${h}: ${id}`).toBeGreaterThan(30);
       }
     }
+  });
+
+  it("has groups, unlikely rivals, prehistory and myth in round 2, with food chains that make sense", () => {
+    // Groups you play as.
+    expect(HABITATS.reef.animals.map((a) => a.id)).toContain("sardines");
+    expect(HABITATS.bugs.animals.map((a) => a.id)).toEqual(expect.arrayContaining(["honeybees", "armyants", "locusts"]));
+    expect(rightChoice("reef", "sardines", "dolphins")).toBe("flee");
+    expect(rightChoice("reef", "octopus", "crab")).toBe("eat");
+    expect(rightChoice("reef", "mantisshrimp", "octopus")).toBe("flee");
+    expect(rightChoice("reef", "turtle", "plastic")).toBe("ignore"); // a bag, not a jellyfish
+    expect(rightChoice("packs", "wolfpack", "bison")).toBe("eat");
+    expect(rightChoice("packs", "ravens", "wolfpack")).toBe("ignore"); // ravens follow wolves
+    expect(rightChoice("packs", "beavers", "otter")).toBe("flee");
+    expect(rightChoice("bugs", "honeybees", "hornet")).toBe("flee");
+    expect(rightChoice("bugs", "mantis", "honeybees")).toBe("eat");
+    expect(rightChoice("bugs", "bombardier", "toad")).toBe("flee");
+    // Animals that would never meet.
+    expect(rightChoice("lostworld", "triceratops", "trex")).toBe("flee");
+    expect(rightChoice("lostworld", "mammoth", "trex")).toBe("flee");
+    expect(rightChoice("lostworld", "smilodon", "calf")).toBe("eat");
+    expect(rightChoice("rivals", "penguins", "polarbear")).toBe("flee");
+    expect(rightChoice("rivals", "honeybadger", "cobra")).toBe("eat");
+    expect(rightChoice("rivals", "komodo", "bigkomodo")).toBe("flee");
+    // Myth.
+    expect(rightChoice("myth", "phoenix", "frankincense")).toBe("eat");
+    expect(rightChoice("myth", "pixies", "goblins")).toBe("flee");
+    expect(rightChoice("myth", "griffin", "horse")).toBe("eat");
+    expect(rightChoice("myth", "kraken", "basilisk")).toBe("flee");
+    // A whole round can be played in each.
+    for (const h of habitats.filter((id) => HABITATS[id].round === 2))
+      for (const a of HABITATS[h].animals) {
+        let seed = 7;
+        const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+        let w = createWild(h, a.id, rand);
+        for (let i = 0; i < ENCOUNTERS * 2 && !w.over; i++) w = w.last ? carryOn(w, rand) : decide(w, rightChoice(h, a.id, w.thing));
+        expect(w.survived, `${h} ${a.id}`).toBe(true);
+      }
   });
 
   it("follows real food chains", () => {

@@ -10,7 +10,7 @@ import { MAX_HUNTERS, TERRAINS, type FlockOptions, type HunterKind, type Terrain
  */
 
 export type FlockRole = "sheep" | HunterKind;
-export const FLOCK_ROLES: FlockRole[] = ["sheep", "wolf", "bear", "shark"];
+export const FLOCK_ROLES: FlockRole[] = ["sheep", "wolf", "bear", "shark", "dragon"];
 
 /** The most people in one game. */
 export const ROOM_MAX = 6;
@@ -21,11 +21,12 @@ export interface RoomSetup {
   wolves: number;
   bears: number;
   sharks: number;
+  dragons?: number;
   minutes: number;
   terrain: Terrain;
 }
 
-export const DEFAULT_ROOM_SETUP: RoomSetup = { sheep: 10, wolves: 3, bears: 0, sharks: 0, minutes: 3, terrain: "meadow" };
+export const DEFAULT_ROOM_SETUP: RoomSetup = { sheep: 10, wolves: 3, bears: 0, sharks: 0, dragons: 0, minutes: 3, terrain: "meadow" };
 
 /** A round, as the host starts it: everyone builds the same map from the seed. */
 export interface RoomGame {
@@ -71,18 +72,20 @@ export const roleOn = (role: FlockRole, terrain: Terrain): FlockRole => (role ==
  */
 export function planRound(people: { id: string; name: string; role: FlockRole }[], setup: RoomSetup, seed: number, round: number): RoomGame {
   const sea = TERRAINS[setup.terrain].sea === true;
-  const by: Record<FlockRole, string[]> = { sheep: [], wolf: [], bear: [], shark: [] };
+  const by: Record<FlockRole, string[]> = { sheep: [], wolf: [], bear: [], shark: [], dragon: [] };
   for (const p of people.slice(0, ROOM_MAX)) by[roleOn(p.role, setup.terrain)].push(p.id);
-  const need: Record<HunterKind, number> = { wolf: by.wolf.length, bear: by.bear.length, shark: by.shark.length };
+  const need: Record<HunterKind, number> = { wolf: by.wolf.length, bear: by.bear.length, shark: by.shark.length, dragon: by.dragon.length };
   const counts: Record<HunterKind, number> = {
     wolf: Math.max(Math.max(0, Math.floor(setup.wolves)), need.wolf),
     bear: Math.max(Math.max(0, Math.floor(setup.bears)), need.bear),
     shark: sea ? Math.max(Math.max(0, Math.floor(setup.sharks)), need.shark) : 0,
+    dragon: Math.max(Math.max(0, Math.floor(setup.dragons ?? 0)), need.dragon),
   };
-  // Sharks can't reach a sheep inland: there's always a hunter on land.
-  if (counts.wolf + counts.bear === 0) counts.wolf = 1;
-  while (counts.wolf + counts.bear + counts.shark > MAX_HUNTERS) {
-    const spare = (["shark", "bear", "wolf"] as const).find((k) => counts[k] > need[k] && !(k !== "shark" && counts.wolf + counts.bear <= 1));
+  // Sharks can't reach a sheep inland: there's always a hunter that can.
+  const inland = () => counts.wolf + counts.bear + counts.dragon;
+  if (inland() === 0) counts.wolf = 1;
+  while (inland() + counts.shark > MAX_HUNTERS) {
+    const spare = (["shark", "bear", "dragon", "wolf"] as const).find((k) => counts[k] > need[k] && !(k !== "shark" && inland() <= 1));
     if (!spare) break;
     counts[spare]--;
   }
@@ -92,10 +95,11 @@ export function planRound(people: { id: string; name: string; role: FlockRole }[
   by.wolf.forEach((id, i) => (pilots[`h${i}`] = id));
   by.bear.forEach((id, i) => (pilots[`h${counts.wolf + i}`] = id));
   by.shark.forEach((id, i) => (pilots[`h${counts.wolf + counts.bear + i}`] = id));
+  by.dragon.forEach((id, i) => (pilots[`h${counts.wolf + counts.bear + counts.shark + i}`] = id));
   return {
     round,
     seed,
-    options: { side: "sheep", sheep, wolves: counts.wolf, bears: counts.bear, sharks: counts.shark, minutes: setup.minutes, terrain: setup.terrain, level: null, pilots },
+    options: { side: "sheep", sheep, wolves: counts.wolf, bears: counts.bear, sharks: counts.shark, dragons: counts.dragon, minutes: setup.minutes, terrain: setup.terrain, level: null, pilots },
     names: Object.fromEntries(people.map((p) => [p.id, p.name])),
   };
 }

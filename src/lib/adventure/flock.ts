@@ -114,7 +114,7 @@ export const MAX_HUNTERS = 8;
 
 // --- Hunters ------------------------------------------------------------------------------------
 
-export type HunterKind = "wolf" | "bear" | "shark";
+export type HunterKind = "wolf" | "bear" | "shark" | "dragon";
 
 export interface HunterKindDef {
   name: string;
@@ -129,6 +129,12 @@ export interface HunterKindDef {
   reach: number;
   /** Only in the water. */
   swims: boolean;
+  /** Flies over rocks, trees, water, lava and open sky (never over a farm). */
+  flies?: boolean;
+  /** How far ahead its bite reaches farms (1: right in front; a dragon's fire, 2). */
+  range?: number;
+  /** Goes after sheep that camp in one place. */
+  campers?: boolean;
   sprints: boolean;
   blurb: string;
   /** How much harder a round is with one of these (a wolf is 1), for scores. */
@@ -146,6 +152,7 @@ export const HUNTERS: Record<HunterKind, HunterKindDef> = {
     reach: 1,
     swims: false,
     sprints: false,
+    campers: true,
     strength: 2,
     blurb: "Slow, but tears through farms (three bites' worth, three times a second), and hunts down any sheep that camps in one spot. Only an electric fence slows it.",
   },
@@ -161,12 +168,27 @@ export const HUNTERS: Record<HunterKind, HunterKindDef> = {
     strength: 0.8,
     blurb: "Only in the water, but quick there, and it snaps up any sheep right at the water's edge (or on a bridge it's under). It can't get past a farm built on a bridge.",
   },
+  dragon: {
+    name: "Dragon",
+    emoji: "🐉",
+    step: 0.19,
+    bite: 0.3,
+    damage: 4,
+    reach: 1,
+    swims: false,
+    flies: true,
+    range: 2,
+    campers: true,
+    sprints: false,
+    strength: 3,
+    blurb: "A mystical beast, worse than any bear: it flies over rocks, water, lava and open sky, its fire burns farms two tiles off (four bites' worth, three times a second), and it hunts down campers. Only farms stop it, and an electric fence stuns it.",
+  },
 };
 export const HUNTER_KINDS = Object.keys(HUNTERS) as HunterKind[];
 
 // --- Terrains and levels ------------------------------------------------------------------------
 
-export type Terrain = "meadow" | "forest" | "river" | "snow" | "volcano" | "coast" | "plains" | "islands";
+export type Terrain = "meadow" | "forest" | "river" | "snow" | "volcano" | "coast" | "plains" | "islands" | "clouds" | "summit" | "rainbow" | "goldmtn" | "crystal" | "moon" | "lair";
 
 export interface TerrainKind {
   name: string;
@@ -187,6 +209,14 @@ export const TERRAINS: Record<Terrain, TerrainKind> = {
   coast: { name: "Shark Bay", emoji: "🦈", w: 64, h: 44, sea: true, blurb: "A coast with a deep bay and an inlet: sharks patrol the water and snap at sheep on the shore." },
   plains: { name: "Great Plains", emoji: "🌾", w: 80, h: 56, blurb: "The biggest map: rolling grass, groves and ponds, and a long way to run." },
   islands: { name: "Archipelago", emoji: "🏝️", w: 72, h: 50, sea: true, blurb: "Islands in a shark sea, joined by plank walks three wide (sharks swim under them)." },
+  // Round 4's worlds.
+  clouds: { name: "Cloud Kingdom", emoji: "☁️", w: 70, h: 48, blurb: "Cloud islands high in the sky, joined by cloud bridges three wide. Only fliers can cross the open sky." },
+  summit: { name: "Mountain Summit", emoji: "🏔️", w: 66, h: 46, blurb: "The snowy top of a mountain: sheer drops all round, crevasses with ice bridges, rocky outcrops and deep snow." },
+  rainbow: { name: "Rainbow Road", emoji: "🌈", w: 72, h: 50, blurb: "Rainbows arch between cloud platforms over the open sky: stay on the colours." },
+  goldmtn: { name: "Gold Mountain", emoji: "🪙", w: 66, h: 46, blurb: "Golden crags, a canyon with bridges, and gold nuggets lying about: step on one for 5 gold." },
+  crystal: { name: "Crystal Caverns", emoji: "💎", w: 64, h: 44, blurb: "Winding caves lit by glowing crystals, with underground lakes and muddy pools." },
+  moon: { name: "Moon Craters", emoji: "🌙", w: 70, h: 48, blurb: "Grey moon dust, crater rims to shelter behind, and a deep rille across the plain." },
+  lair: { name: "Dragon's Lair", emoji: "🐉", w: 72, h: 50, blurb: "A dragon's hoard of gold in the middle, ringed by a lava moat with four crossings." },
 };
 export const TERRAIN_IDS = Object.keys(TERRAINS) as Terrain[];
 
@@ -200,8 +230,9 @@ export interface FlockLevel {
   wolves: number;
   bears?: number;
   sharks?: number;
+  dragons?: number;
   minutes: number;
-  /** Which time round the nine: 1, then the harder rounds 2 and 3. */
+  /** Which round: 1, the harder rounds 2 and 3 (the same nine again), then round 4 on new maps. */
   round: number;
 }
 
@@ -246,11 +277,23 @@ export function harderLevel(l: Omit<FlockLevel, "round">, round: number): FlockL
   return { ...l, sheep: Math.max(LEAST_SHEEP, sheep), wolves, bears, sharks, round };
 }
 
-/** All the levels: the nine, then the nine again harder (round 2), then harder still (round 3). */
-export const FLOCK_LEVELS: readonly FlockLevel[] = [1, 2, 3].flatMap((round) => ROUND_ONE.map((l) => harderLevel(l, round)));
+/** Round 4: new worlds, harder again, with dragons. */
+const ROUND_FOUR: FlockLevel[] = [
+  { terrain: "clouds", sheep: 7, wolves: 4, dragons: 1, minutes: 3, round: 4 },
+  { terrain: "summit", sheep: 7, wolves: 4, bears: 2, minutes: 3, round: 4 },
+  { terrain: "rainbow", sheep: 7, wolves: 5, dragons: 1, minutes: 3, round: 4 },
+  { terrain: "goldmtn", sheep: 6, wolves: 4, bears: 2, dragons: 1, minutes: 3, round: 4 },
+  { terrain: "crystal", sheep: 6, wolves: 5, bears: 2, minutes: 3, round: 4 },
+  { terrain: "moon", sheep: 6, wolves: 4, bears: 1, dragons: 2, minutes: 3, round: 4 },
+  { terrain: "lair", sheep: 5, wolves: 3, bears: 1, dragons: 3, minutes: 3, round: 4 },
+];
 
-/** A level's place in its round (1–9). */
-export const levelNumber = (i: number) => (i % ROUND_LENGTH) + 1;
+/** All the levels: the nine, then the nine again harder (round 2), then harder still (round 3), then round 4's new worlds. */
+export const FLOCK_LEVELS: readonly FlockLevel[] = [...[1, 2, 3].flatMap((round) => ROUND_ONE.map((l) => harderLevel(l, round))), ...ROUND_FOUR];
+export const FLOCK_ROUNDS = [...new Set(FLOCK_LEVELS.map((l) => l.round))];
+
+/** A level's place in its round (from 1). */
+export const levelNumber = (i: number) => i - FLOCK_LEVELS.findIndex((l) => l.round === FLOCK_LEVELS[i].round) + 1;
 export const levelRound = (i: number) => FLOCK_LEVELS[i].round;
 export const levelName = (i: number) => {
   const l = FLOCK_LEVELS[i];
@@ -262,12 +305,14 @@ export const levelEmoji = (i: number) => FLOCK_LEVELS[i].emoji ?? TERRAINS[FLOCK
 /** The options for playing a level. */
 export function levelOptions(i: number): FlockOptions {
   const l = FLOCK_LEVELS[i];
-  return { side: "sheep", sheep: l.sheep, wolves: l.wolves, bears: l.bears ?? 0, sharks: l.sharks ?? 0, minutes: l.minutes, terrain: l.terrain, level: i };
+  return { side: "sheep", sheep: l.sheep, wolves: l.wolves, bears: l.bears ?? 0, sharks: l.sharks ?? 0, dragons: l.dragons ?? 0, minutes: l.minutes, terrain: l.terrain, level: i };
 }
 
 /** What the ground is, tile by tile. Water, lava and obstacles (rocks, pines, boulders) block the way on land. */
-export const GROUND = { grass: 0, water: 1, lava: 2, slow: 3, bridge: 4, dirt: 5, obstacle: 6, sand: 7 } as const;
-const blocks = (g: number) => g === GROUND.water || g === GROUND.lava || g === GROUND.obstacle;
+export const GROUND = { grass: 0, water: 1, lava: 2, slow: 3, bridge: 4, dirt: 5, obstacle: 6, sand: 7, void: 8, gold: 9 } as const;
+const blocks = (g: number) => g === GROUND.water || g === GROUND.lava || g === GROUND.obstacle || g === GROUND.void;
+/** Gold a sheep picks up from a nugget. */
+export const NUGGET = 5;
 
 export interface Farm {
   id: number;
@@ -342,6 +387,7 @@ export interface FlockOptions {
   wolves: number;
   bears?: number;
   sharks?: number;
+  dragons?: number;
   /** Your side: the sheep, or the hunters ("wolf"). */
   side: "sheep" | "wolf";
   /** On the hunters' side, which kind you are (a wolf if not given). */
@@ -381,8 +427,10 @@ export interface Flock {
   farmAt: Int32Array;
   farms: Map<number, Farm>;
   nextFarm: number;
-  /** Goes up whenever a farm is built, bitten, upgraded or cleared (online: when to send the farms again). */
+  /** Goes up whenever a farm is built, bitten, upgraded or cleared, or a nugget picked up (online: when to send them again). */
   farmsVersion: number;
+  /** The gold nuggets picked up so far (tiles). */
+  picked: number[];
   sheep: Sheep[];
   /** The hunters: wolves, bears and sharks. */
   wolves: Wolf[];
@@ -426,7 +474,16 @@ const swim = (f: Flock, x: number, y: number) => inside(f, x, y) && (f.ground[id
 /** Can a shark be here (all four tiles water, or bridges over it with no farm on them)? */
 export const seaFits = (f: Flock, x: number, y: number) => swim(f, x, y) && swim(f, x + 1, y) && swim(f, x, y + 1) && swim(f, x + 1, y + 1);
 
-const fits = (f: Flock, kind: HunterKind, x: number, y: number) => (HUNTERS[kind].swims ? seaFits(f, x, y) : wolfFits(f, x, y));
+/** Can a flier be here (all four tiles on the map, none with a farm)? */
+export const skyFits = (f: Flock, x: number, y: number) => {
+  for (let yy = y; yy < y + 2; yy++) for (let xx = x; xx < x + 2; xx++) if (!inside(f, xx, yy) || f.farmAt[idx(f, xx, yy)] >= 0) return false;
+  return true;
+};
+
+type Way = "land" | "sea" | "air";
+const wayOf = (kind: HunterKind): Way => (HUNTERS[kind].swims ? "sea" : HUNTERS[kind].flies ? "air" : "land");
+const FITS: Record<Way, (f: Flock, x: number, y: number) => boolean> = { land: wolfFits, sea: seaFits, air: skyFits };
+const fits = (f: Flock, kind: HunterKind, x: number, y: number) => FITS[wayOf(kind)](f, x, y);
 
 /** Steps a hunter is from a tile: 0 standing on it, 1 right beside it, 2 a leap away. */
 function gap(w: { x: number; y: number }, x: number, y: number) {
@@ -490,7 +547,8 @@ function clumps(f: Flock, count: number, most: number, random: () => number) {
     for (let i = 0; i < n; i++) {
       const x = cx + Math.floor(random() * 3) - 1;
       const y = cy + Math.floor(random() * 3) - 1;
-      if (inside(f, x, y) && !wet(f, x, y)) setGround(f, x, y, GROUND.obstacle);
+      const g = inside(f, x, y) ? f.ground[idx(f, x, y)] : -1;
+      if (g === GROUND.grass || g === GROUND.sand || g === GROUND.slow) setGround(f, x, y, GROUND.obstacle);
     }
   }
 }
@@ -553,14 +611,42 @@ function denSlots(terrain: Terrain, w: number, h: number): [number, number][] {
     const b = Math.floor(w * 0.42);
     return [[1, 1], [1, h - 3], [a, 1], [a, h - 3], [1, my], [b, 1], [b, h - 3], [a, my]];
   }
-  // On each outer island, toward the map's edge (leaving the inner side for homes).
-  if (terrain === "islands")
-    return ISLANDS.slice(0, 8).map(([x, y]) => [
+  // On each outer island (or cloud, or rainbow platform), toward the map's edge (leaving the inner side for homes).
+  const layout = terrain === "islands" ? ISLANDS : terrain === "clouds" ? CLOUD_ISLES : terrain === "rainbow" ? RAINBOW_PADS : null;
+  if (terrain === "summit") return [[4, 4], [w - 6, h - 6], [w - 6, 4], [4, h - 6], [mx, 3], [mx, h - 5], [3, my], [w - 5, my]];
+  if (layout)
+    return layout.slice(0, 8).map(([x, y]) => [
       Math.max(1, Math.min(w - 3, Math.round(x * w) - 1 + Math.sign(x - 0.5) * 4)),
       Math.max(1, Math.min(h - 3, Math.round(y * h) - 1 + Math.sign(y - 0.5) * 3)),
     ] as [number, number]);
   return [[1, 1], [w - 3, h - 3], [w - 3, 1], [1, h - 3], [mx, 1], [mx, h - 3], [1, my], [w - 3, my]];
 }
+
+/** Cloud Kingdom's islands: like the Archipelago's, but looser and of more varied sizes. */
+const CLOUD_ISLES: [number, number, number][] = [
+  [0.14, 0.2, 0.13],
+  [0.86, 0.8, 0.13],
+  [0.85, 0.19, 0.12],
+  [0.15, 0.8, 0.12],
+  [0.4, 0.13, 0.1],
+  [0.6, 0.87, 0.1],
+  [0.1, 0.5, 0.1],
+  [0.9, 0.5, 0.11],
+  [0.5, 0.5, 0.2],
+];
+
+/** Rainbow Road's cloud platforms: eight in a ring, one in the middle. */
+const RAINBOW_PADS: [number, number, number][] = [
+  [0.12, 0.16, 0.09],
+  [0.88, 0.84, 0.09],
+  [0.88, 0.16, 0.09],
+  [0.12, 0.84, 0.09],
+  [0.5, 0.1, 0.085],
+  [0.5, 0.9, 0.085],
+  [0.08, 0.5, 0.085],
+  [0.92, 0.5, 0.085],
+  [0.5, 0.5, 0.15],
+];
 
 /** The Archipelago's islands (as fractions of the map): eight round the edge, each with a den, and the big one in the middle. */
 const ISLANDS: [number, number, number][] = [
@@ -657,13 +743,165 @@ function makeTerrain(f: Flock, random: () => number) {
       clumps(f, Math.round(area / 220), 3, random);
       break;
     }
+    case "clouds": {
+      // Open sky; cloud islands on it, fluffier in places; cloud bridges three wide between them; a few storm clouds.
+      fillGround(f, GROUND.void);
+      const isles = CLOUD_ISLES.map(([x, y, r]) => [Math.round(x * w), Math.round(y * h), r * Math.min(w, h)] as [number, number, number]);
+      for (const [x, y, r] of isles) blob(f, x, y, r * 1.35, r, GROUND.grass, random);
+      const [cx, cy] = isles[8];
+      for (let i = 0; i < 8; i++) if (i % 2 === 1 || i >= 6) bar(f, isles[i][0], isles[i][1], cx, cy, 3);
+      const ring = [0, 4, 2, 7, 1, 5, 3, 6];
+      for (let i = 0; i < ring.length; i++) if (i !== 5) bar(f, isles[ring[i]][0], isles[ring[i]][1], isles[ring[(i + 1) % 8]][0], isles[ring[(i + 1) % 8]][1], 3);
+      for (const [x, y, r] of isles) if (random() < 0.7) blobOn(f, x + (random() - 0.5) * r, y + (random() - 0.5) * r, r * 0.45, r * 0.35, GROUND.slow, GROUND.grass, random);
+      clumps(f, Math.round(area / 260), 2, random);
+      break;
+    }
+    case "summit": {
+      // The flat top of a mountain: a drop to the sky all round (rounded at the corners), crevasses across it with ice bridges, rocky outcrops and drifts of deep snow.
+      const R = 7;
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) {
+          const edge = 1 + Math.round(1 + Math.sin(x * 0.55 + y * 0.31) + Math.sin(x * 0.17 - y * 0.43));
+          const dx = Math.max(0, R - x, x - (w - 1 - R));
+          const dy = Math.max(0, R - y, y - (h - 1 - R));
+          const out = Math.min(x, y, w - 1 - x, h - 1 - y) < edge || Math.hypot(dx, dy) > R;
+          setGround(f, x, y, out ? GROUND.void : GROUND.grass);
+        }
+      for (let k = 0; k < 2; k++) {
+        const across = k === 0;
+        const run = river(f, across, across ? h * (0.3 + random() * 0.1) : w * (0.62 + random() * 0.1), across ? 3 : 3, across ? w - 4 : h - 4, GROUND.void, random);
+        crossings(f, run, across, 3, 1, GROUND.bridge, GROUND.bridge, random, 2, 3);
+      }
+      for (let k = 0; k < Math.round(area / 170); k++) blobOn(f, 4 + random() * (w - 8), 4 + random() * (h - 8), 1 + random() * 2.2, 1 + random() * 1.8, GROUND.obstacle, GROUND.grass, random, 0.7);
+      for (let k = 0; k < 8; k++) blobOn(f, 4 + random() * (w - 8), 4 + random() * (h - 8), 2 + random() * 3.5, 1.5 + random() * 2.5, GROUND.slow, GROUND.grass, random, 0.85);
+      break;
+    }
+    case "rainbow": {
+      // Open sky; cloud platforms in a ring and one in the middle; rainbows five wide arching between them.
+      fillGround(f, GROUND.void);
+      const pads = RAINBOW_PADS.map(([x, y, r]) => [Math.round(x * w), Math.round(y * h), r * Math.min(w, h)] as [number, number, number]);
+      const arc = (a: [number, number, number], b: [number, number, number], bulge: number) => {
+        const [mx, my] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        // Bow outward, away from the middle of the map.
+        let [px, py] = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
+        if (px * (mx - w / 2) + py * (my - h / 2) < 0) [px, py] = [-px, -py];
+        const [qx, qy] = [mx + px * len * bulge, my + py * len * bulge];
+        for (let t = 0; t <= 1; t += 0.5 / len) {
+          const x = (1 - t) ** 2 * a[0] + 2 * (1 - t) * t * qx + t * t * b[0];
+          const y = (1 - t) ** 2 * a[1] + 2 * (1 - t) * t * qy + t * t * b[1];
+          for (let yy = Math.floor(y - 2.5); yy <= y + 2.5; yy++) for (let xx = Math.floor(x - 2.5); xx <= x + 2.5; xx++) if ((xx - x) ** 2 + (yy - y) ** 2 <= 6.5) setGround(f, xx, yy, GROUND.grass);
+        }
+      };
+      const ring = [0, 4, 2, 7, 1, 5, 3, 6];
+      for (let i = 0; i < 8; i++) arc(pads[ring[i]], pads[ring[(i + 1) % 8]], 0.28);
+      for (const i of [4, 5, 6, 7]) arc(pads[i], pads[8], 0.12);
+      for (const [x, y, r] of pads) blob(f, x, y, r * 1.3, r, GROUND.sand, random);
+      break;
+    }
+    case "goldmtn": {
+      // Golden gravel, big crags, a canyon (to the sky below) with three bridges, scree, and nuggets.
+      for (let k = 0; k < Math.round(area / 120); k++) blob(f, 3 + random() * (w - 6), 3 + random() * (h - 6), 1.5 + random() * 2.8, 1.2 + random() * 2.2, GROUND.obstacle, random, 0.65);
+      const canyon = river(f, false, w * (0.42 + random() * 0.16), 0, h - 1, GROUND.void, random, 3);
+      crossings(f, canyon, false, 2, 1, GROUND.bridge, GROUND.bridge, random, 3, 3);
+      for (let k = 0; k < 7; k++) blobOn(f, 4 + random() * (w - 8), 4 + random() * (h - 8), 2 + random() * 3, 1.5 + random() * 2.5, GROUND.slow, GROUND.grass, random, 0.8);
+      nuggets(f, Math.round(area / 55), random);
+      break;
+    }
+    case "crystal": {
+      // Caves grown like a living thing: start random, then each tile copies most of its neighbours (cellular automaton).
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) setGround(f, x, y, x < 1 || y < 1 || x >= w - 1 || y >= h - 1 || random() < 0.42 ? GROUND.obstacle : GROUND.grass);
+      for (let round = 0; round < 4; round++) {
+        const walls = f.ground.map((g, k) => {
+          const x = k % w;
+          const y = (k - x) / w;
+          let n = 0;
+          for (let yy = y - 1; yy <= y + 1; yy++) for (let xx = x - 1; xx <= x + 1; xx++) if (!inside(f, xx, yy) || f.ground[idx(f, xx, yy)] === GROUND.obstacle) n++;
+          return n >= 5 ? 1 : 0;
+        });
+        walls.forEach((wall, k) => setGround(f, k % w, (k - (k % w)) / w, wall ? GROUND.obstacle : GROUND.grass));
+      }
+      for (let k = 0; k < 3; k++) blobOn(f, 6 + random() * (w - 12), 6 + random() * (h - 12), 2 + random() * 2.5, 1.5 + random() * 2, GROUND.water, GROUND.grass, random);
+      for (let k = 0; k < 6; k++) blobOn(f, 4 + random() * (w - 8), 4 + random() * (h - 8), 1.5 + random() * 2.5, 1.5 + random() * 2, GROUND.slow, GROUND.grass, random, 0.8);
+      break;
+    }
+    case "moon": {
+      // Dust, craters (a rim with a way in, and soft dust inside), a rille (a deep trench) with bridges, and boulders.
+      for (let k = 0; k < Math.round(area / 330); k++) {
+        const cx = 6 + random() * (w - 12);
+        const cy = 6 + random() * (h - 12);
+        const r = 3 + random() * 3;
+        const gap = random() * Math.PI * 2;
+        blobOn(f, cx, cy, r - 0.8, r - 0.8, GROUND.slow, GROUND.grass, random, 0.9);
+        for (let a = 0; a < Math.PI * 2; a += 0.5 / r) {
+          const off = Math.abs(((a - gap + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+          if (off < 0.55 || Math.abs(off - Math.PI) < 0.4) continue;
+          setGround(f, Math.round(cx + Math.cos(a) * r), Math.round(cy + Math.sin(a) * r), GROUND.obstacle);
+        }
+      }
+      const rille = river(f, true, h * (0.62 + random() * 0.12), 0, w - 1, GROUND.void, random);
+      crossings(f, rille, true, 3, 1, GROUND.bridge, GROUND.bridge, random, 2, 3);
+      clumps(f, Math.round(area / 140), 3, random);
+      break;
+    }
+    case "lair": {
+      // Dark rock; a lava moat round the hoard in the middle (four crossings); lava streams, ash and black rocks outside; gold in the hoard.
+      const cx = w / 2;
+      const cy = h / 2;
+      const R = Math.min(w, h) * 0.27;
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) {
+          const d = Math.hypot((x - cx) / 1.3, y - cy);
+          if (d >= R && d < R + 2.6) setGround(f, x, y, GROUND.lava);
+        }
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]])
+        for (let t = R - 2; t < R + 4; t++) for (let j = -1; j <= 1; j++) setGround(f, Math.round(cx + dx * t * 1.3 + (dy ? j : 0)), Math.round(cy + dy * t + (dx ? j : 0)), GROUND.dirt);
+      for (let k = 0; k < 2; k++) {
+        const run = river(f, false, k ? w * 0.12 : w * 0.88, 0, h - 1, GROUND.lava, random);
+        crossings(f, run, false, 0, 3, GROUND.dirt, GROUND.dirt, random);
+      }
+      for (let k = 0; k < 8; k++) blobOn(f, 4 + random() * (w - 8), 4 + random() * (h - 8), 2 + random() * 3, 1.5 + random() * 2.5, GROUND.slow, GROUND.grass, random, 0.8);
+      clumps(f, Math.round(area / 110), 4, random);
+      // The hoard.
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) if (Math.hypot((x - cx) / 1.3, y - cy) < R - 2 && f.ground[idx(f, x, y)] === GROUND.grass && random() < 0.16) setGround(f, x, y, GROUND.gold);
+      break;
+    }
+  }
+}
+
+/** Every tile one kind of ground. */
+function fillGround(f: Flock, g: number) {
+  for (let k = 0; k < f.ground.length; k++) {
+    f.ground[k] = g;
+    f.rock[k] = blocks(g) ? 1 : 0;
+  }
+}
+
+/** Like blob, but only over one kind of ground (deep snow only on snow, a lake only on the cave floor). */
+function blobOn(f: Flock, cx: number, cy: number, rx: number, ry: number, g: number, on: number, random: () => number, fill = 1) {
+  for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++)
+    for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
+      const d = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2;
+      if (inside(f, x, y) && f.ground[idx(f, x, y)] === on && d <= 1 - random() * 0.25 && random() < fill) setGround(f, x, y, g);
+    }
+}
+
+/** Gold nuggets scattered on open ground. */
+function nuggets(f: Flock, count: number, random: () => number) {
+  for (let n = 0, tries = 0; n < count && tries < count * 40; tries++) {
+    const x = 2 + Math.floor(random() * (f.w - 4));
+    const y = 2 + Math.floor(random() * (f.h - 4));
+    if (f.ground[idx(f, x, y)] !== GROUND.grass) continue;
+    setGround(f, x, y, GROUND.gold);
+    n++;
   }
 }
 
 /** A plank walk across the water, so wide, from one place to another (an L shape): sharks swim under it. */
 function bar(f: Flock, ax: number, ay: number, bx: number, by: number, wide: number) {
   const lay = (x: number, y: number) => {
-    if (inside(f, x, y) && wet(f, x, y)) setGround(f, x, y, GROUND.bridge);
+    if (inside(f, x, y) && (wet(f, x, y) || f.ground[idx(f, x, y)] === GROUND.void)) setGround(f, x, y, GROUND.bridge);
   };
   const sx = Math.sign(bx - ax);
   for (let x = ax; x !== bx + sx && sx !== 0; x += sx) for (let j = 0; j < wide; j++) lay(x, ay + j);
@@ -676,7 +914,7 @@ function carve(f: Flock, ax: number, ay: number, bx: number, by: number, wide: n
   const clear = (x: number, y: number) => {
     if (!inside(f, x, y) || !f.rock[idx(f, x, y)]) return;
     const g = f.ground[idx(f, x, y)];
-    setGround(f, x, y, g === GROUND.water ? GROUND.bridge : g === GROUND.lava ? GROUND.dirt : GROUND.grass);
+    setGround(f, x, y, g === GROUND.water || g === GROUND.void ? GROUND.bridge : g === GROUND.lava ? GROUND.dirt : GROUND.grass);
   };
   const sx = Math.sign(bx - ax);
   for (let x = ax; x !== bx + sx && sx !== 0; x += sx) for (let j = 0; j < wide; j++) clear(x, ay + j);
@@ -818,25 +1056,27 @@ function nearestSea(f: Flock, x0: number, y0: number, taken: { x: number; y: num
 }
 
 /** How many hunters of each kind a round will have (no sharks without water; at most eight in all; at least one). */
-export function hunterCounts(opts: Pick<FlockOptions, "wolves" | "bears" | "sharks" | "terrain">): Record<HunterKind, number> {
+export function hunterCounts(opts: Pick<FlockOptions, "wolves" | "bears" | "sharks" | "dragons" | "terrain">): Record<HunterKind, number> {
   const sea = TERRAINS[opts.terrain ?? "meadow"].sea === true;
   const clamp = (n: number | undefined) => Math.max(0, Math.floor(n ?? 0));
   let wolves = clamp(opts.wolves);
   let bears = clamp(opts.bears);
   let sharks = sea ? clamp(opts.sharks) : 0;
-  if (wolves + bears + sharks === 0) wolves = 1;
-  // Too many: fewest sharks first, then bears, then wolves.
-  while (wolves + bears + sharks > MAX_HUNTERS) {
+  let dragons = clamp(opts.dragons);
+  if (wolves + bears + sharks + dragons === 0) wolves = 1;
+  // Too many: fewest sharks first, then bears, then dragons, then wolves.
+  while (wolves + bears + sharks + dragons > MAX_HUNTERS) {
     if (sharks > 0) sharks--;
     else if (bears > 0) bears--;
+    else if (dragons > 0) dragons--;
     else wolves--;
   }
-  // A round with sharks still needs a land hunter to go after sheep inland.
-  if (wolves + bears === 0 && sharks > 0) {
+  // A round with sharks still needs a hunter that can go inland.
+  if (wolves + bears + dragons === 0 && sharks > 0) {
     wolves = 1;
     if (sharks + 1 > MAX_HUNTERS) sharks--;
   }
-  return { wolf: wolves, bear: bears, shark: sharks };
+  return { wolf: wolves, bear: bears, shark: sharks, dragon: dragons };
 }
 
 export function createFlock(opts: FlockOptions, random: () => number): Flock {
@@ -856,6 +1096,7 @@ export function createFlock(opts: FlockOptions, random: () => number): Flock {
     farms: new Map(),
     nextFarm: 1,
     farmsVersion: 0,
+    picked: [],
     sheep: [],
     wolves: [],
     over: false,
@@ -869,7 +1110,7 @@ export function createFlock(opts: FlockOptions, random: () => number): Flock {
   };
   makeTerrain(f, random);
   const counts = hunterCounts(opts);
-  const kinds: HunterKind[] = [...Array(counts.wolf).fill("wolf"), ...Array(counts.bear).fill("bear"), ...Array(counts.shark).fill("shark")];
+  const kinds: HunterKind[] = [...Array(counts.wolf).fill("wolf"), ...Array(counts.bear).fill("bear"), ...Array(counts.shark).fill("shark"), ...Array(counts.dragon).fill("dragon")];
   // The dens: one for each hunter (a pen of 4 × 4, on bare earth). Only the dens in use are cleared, so a river isn't cut short by an empty one.
   const dens = denSlots(terrain, w, h).slice(0, kinds.length);
   dens.forEach(([dx, dy]) => {
@@ -887,7 +1128,7 @@ export function createFlock(opts: FlockOptions, random: () => number): Flock {
   // Homes for the sheep, spread out, away from the dens, on dry land (rocks and trees are cleared from them); away from the water too, with sharks about.
   const sheepCount = Math.max(1, Math.min(16, Math.floor(opts.sheep)));
   const homes: { x: number; y: number; door: Dir }[] = [];
-  const damp = (x: number, y: number) => !inside(f, x, y) || [GROUND.water, GROUND.lava, GROUND.dirt].includes(f.ground[idx(f, x, y)] as 1 | 2 | 5);
+  const damp = (x: number, y: number) => !inside(f, x, y) || [GROUND.water, GROUND.lava, GROUND.dirt, GROUND.void].includes(f.ground[idx(f, x, y)] as 1 | 2 | 5 | 8);
   const waterNear = (x: number, y: number, r: number) => {
     for (let yy = y - r; yy <= y + r; yy++) for (let xx = x - r; xx <= x + r; xx++) if (wet(f, xx, yy)) return true;
     return false;
@@ -1085,7 +1326,14 @@ function bite(f: Flock, wolf: Wolf, dir: Dir): boolean {
   const kind = HUNTERS[wolf.kind];
   if (kind.damage === 0 || f.t < wolf.nextBite || f.t < wolf.stunUntil) return false;
   const [dx, dy] = DV[dir];
-  const tiles = dx ? [[wolf.x + (dx > 0 ? 2 : -1), wolf.y], [wolf.x + (dx > 0 ? 2 : -1), wolf.y + 1]] : [[wolf.x, wolf.y + (dy > 0 ? 2 : -1)], [wolf.x + 1, wolf.y + (dy > 0 ? 2 : -1)]];
+  // The tiles in front of it, nearest first (a dragon's fire reaches further).
+  const tiles: number[][] = [];
+  for (let d = 1; d <= (kind.range ?? 1); d++) {
+    const ax = dx > 0 ? wolf.x + 1 + d : wolf.x - d;
+    const ay = dy > 0 ? wolf.y + 1 + d : wolf.y - d;
+    if (dx) tiles.push([ax, wolf.y], [ax, wolf.y + 1]);
+    else tiles.push([wolf.x, ay], [wolf.x + 1, ay]);
+  }
   for (const [x, y] of tiles) {
     if (!inside(f, x, y)) continue;
     const id = f.farmAt[idx(f, x, y)];
@@ -1135,6 +1383,16 @@ function sheepStep(f: Flock, s: Sheep, dir: Dir): boolean {
   const ny = s.y + dy;
   if (!open(f, nx, ny)) return false;
   stepTo(f, s, nx, ny, SHEEP_STEP * (slow(f, nx, ny) ? SLOW_PACE : 1));
+  // A gold nugget: picked up on the way.
+  const k = idx(f, nx, ny);
+  if (f.ground[k] === GROUND.gold) {
+    f.ground[k] = GROUND.grass;
+    f.picked.push(k);
+    s.gold += NUGGET;
+    s.earned += NUGGET;
+    touchFarms(f);
+    if (s.player) say(f, `A gold nugget! +${NUGGET} gold.`, "good", pilotOf(s));
+  }
   // Gone more than three tiles from where it was staying: it isn't camping there any more.
   if (Math.max(Math.abs(nx - s.camp.x), Math.abs(ny - s.camp.y)) > 3) s.camp = { x: nx, y: ny, since: f.t };
   for (const c of f.sheep) if (!c.alive && c.x === nx && c.y === ny) free(f, c, s);
@@ -1165,7 +1423,7 @@ function wolfStep(f: Flock, wolf: Wolf, dir: Dir): boolean {
   const ny = wolf.y + dy;
   if (nx < 0 || ny < 0 || nx + 1 >= f.w || ny + 1 >= f.h) return false;
   if (!fits(f, wolf.kind, nx, ny)) return kind.swims ? false : bite(f, wolf, dir);
-  const deep = !kind.swims && (slow(f, nx, ny) || slow(f, nx + 1, ny) || slow(f, nx, ny + 1) || slow(f, nx + 1, ny + 1));
+  const deep = wayOf(wolf.kind) === "land" && (slow(f, nx, ny) || slow(f, nx + 1, ny) || slow(f, nx, ny + 1) || slow(f, nx + 1, ny + 1));
   stepTo(f, wolf, nx, ny, kind.step * (f.t < wolf.sprintUntil ? SPRINT_PACE : 1) * (deep ? SLOW_PACE : 1));
   catches(f);
   return true;
@@ -1209,12 +1467,12 @@ function catches(f: Flock) {
 // --- The computer's maps ------------------------------------------------------------------------
 
 /** Steps from each kind of hunter (land ones walking where they fit, sharks swimming) to every spot. */
-function spotSteps(f: Flock, swims: boolean): Int16Array {
+function spotSteps(f: Flock, way: Way): Int16Array {
   const { w, h } = f;
   const dist = new Int16Array(w * h).fill(FAR);
   const queue: number[] = [];
   for (const wolf of f.wolves) {
-    if (HUNTERS[wolf.kind].swims !== swims) continue;
+    if (wayOf(wolf.kind) !== way) continue;
     const k = idx(f, wolf.x, wolf.y);
     const extra = awake(f) ? 0 : Math.min(FAR - 100, Math.ceil((RELEASE - f.t) / HUNTERS[wolf.kind].step));
     if (dist[k] > extra) {
@@ -1223,7 +1481,7 @@ function spotSteps(f: Flock, swims: boolean): Int16Array {
     }
   }
   queue.sort((a, b) => dist[a] - dist[b]);
-  const ok = swims ? seaFits : wolfFits;
+  const ok = FITS[way];
   for (let q = 0; q < queue.length; q++) {
     const k = queue[q];
     const x = k % w;
@@ -1244,9 +1502,9 @@ function spotSteps(f: Flock, swims: boolean): Int16Array {
 /** How many steps it would take a hunter to reach (or catch from) each tile: walking where land hunters fit, or swimming. */
 function mapReach(f: Flock) {
   const { w, h } = f;
-  const land = spotSteps(f, false);
-  const sharks = f.wolves.some((wolf) => wolf.kind === "shark");
-  const sea = sharks ? spotSteps(f, true) : null;
+  const land = spotSteps(f, "land");
+  const sea = f.wolves.some((wolf) => wayOf(wolf.kind) === "sea") ? spotSteps(f, "sea") : null;
+  const air = f.wolves.some((wolf) => wayOf(wolf.kind) === "air") ? spotSteps(f, "air") : null;
   f.reach.fill(FAR);
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
@@ -1256,12 +1514,13 @@ function mapReach(f: Flock) {
         const py = y + oy;
         if (px >= 0 && py >= 0 && px + 1 < w && py + 1 < h) best = Math.min(best, land[idx(f, px, py)]);
       }
-      if (sea)
-        for (const [ox, oy] of HUNTERS.shark.reach >= 2 ? NEAR2 : NEAR) {
-          const px = x + ox;
-          const py = y + oy;
-          if (px >= 0 && py >= 0 && px + 1 < w && py + 1 < h) best = Math.min(best, sea[idx(f, px, py)]);
-        }
+      for (const more of [sea, air])
+        if (more)
+          for (const [ox, oy] of NEAR) {
+            const px = x + ox;
+            const py = y + oy;
+            if (px >= 0 && py >= 0 && px + 1 < w && py + 1 < h) best = Math.min(best, more[idx(f, px, py)]);
+          }
       f.reach[idx(f, x, y)] = best;
     }
 }
@@ -1275,20 +1534,21 @@ function mapReach(f: Flock) {
 function spotCost(f: Flock, x: number, y: number, kind: HunterKind): number {
   if (x < 0 || y < 0 || x + 1 >= f.w || y + 1 >= f.h) return Infinity;
   if (HUNTERS[kind].swims) return seaFits(f, x, y) ? 1 : Infinity;
+  const flies = HUNTERS[kind].flies === true;
   let c = 1;
   let first = -1;
   for (let yy = y; yy < y + 2; yy++)
     for (let xx = x; xx < x + 2; xx++) {
       const k = idx(f, xx, yy);
-      if (f.rock[k]) return Infinity;
-      if (f.ground[k] === GROUND.slow) c += 0.35;
+      if (f.rock[k] && !flies) return Infinity;
+      if (f.ground[k] === GROUND.slow && !flies) c += 0.35;
       const id = f.farmAt[k];
       if (id >= 0 && id !== first) {
         const farm = f.farms.get(id)!;
         const shock = FARMS[farm.kind].shock ? 1 : 0;
         const bites = Math.ceil(farm.hp / HUNTERS[kind].damage);
         c +=
-          kind === "bear"
+          HUNTERS[kind].damage >= 3
             ? bites * 0.6 + (FARMS[farm.kind].stun ? 2 : 0) + shock * bites * 8
             : bites * 4 + (FARMS[farm.kind].stun ? 6 : 0) + shock * bites * 10;
         if (first < 0) first = id;
@@ -1340,7 +1600,7 @@ function mapChase(f: Flock, kind: HunterKind): Float64Array {
   for (const s of f.sheep) {
     if (!s.alive) continue;
     // A bear hunts down the campers: a sheep that has stayed in one place 20 seconds is as good as one 20 steps nearer.
-    const lure = kind === "bear" ? 20 - Math.min(20, Math.max(0, f.t - Math.max(s.camp.since, RELEASE))) : 0;
+    const lure = HUNTERS[kind].campers ? 20 - Math.min(20, Math.max(0, f.t - Math.max(s.camp.since, RELEASE))) : 0;
     for (const [ox, oy] of near) {
       const x = s.x + ox;
       const y = s.y + oy;
@@ -1894,6 +2154,8 @@ export interface FlockSnapshot {
   sheep: number[][];
   hunters: number[][];
   farms?: number[][];
+  /** Nuggets picked up so far (sent with the farms). */
+  picked?: number[];
   farmsVersion: number;
   events: FlockEvent[];
 }
@@ -1910,6 +2172,7 @@ export function snapshotOf(f: Flock, withFarms: boolean): FlockSnapshot {
     farmsVersion: f.farmsVersion,
     events: f.events,
   };
+  if (withFarms) snap.picked = [...f.picked];
   if (withFarms)
     snap.farms = [...f.farms.values()].map((m) => [m.id, FARM_IDS.indexOf(m.kind), m.x, m.y, m.size, m.hp, m.maxHp, m.owner, m.spent]);
   return snap;
@@ -1936,6 +2199,11 @@ export function applySnapshot(f: Flock, snap: FlockSnapshot) {
     if (!w) return;
     [w.x, w.y, w.px, w.py, w.movedAt, w.stunUntil, w.sprintUntil, w.sprintReady, w.nextBite, w.caught, w.broken] = v;
   });
+  for (const k of snap.picked ?? [])
+    if (f.ground[k] === GROUND.gold) {
+      f.ground[k] = GROUND.grass;
+      if (!f.picked.includes(k)) f.picked.push(k);
+    }
   if (snap.farms) {
     f.farms.clear();
     f.farmAt.fill(-1);
