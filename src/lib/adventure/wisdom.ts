@@ -6,9 +6,12 @@
  * which opens the decks that grow from it: general knowledge first, then
  * routes into maths, statistics, medicine and machine learning, science into
  * physics, biology and immunology, and the arts into literature, film,
- * music and philosophy. Harder decks are worth more.
+ * music and philosophy. Deeper down, ten science decks after free university
+ * courses (MIT OpenCourseWare, Yale): classical mechanics, thermodynamics,
+ * quantum mechanics, cosmology, geology, climate, materials, evolution,
+ * ecology and microbiology. Harder decks are worth more.
  *
- * The questions are in wisdom-decks.ts and wisdom-decks-2.ts (with lines for
+ * The questions are in wisdom-decks.ts, wisdom-decks-2.ts and wisdom-decks-3.ts (with lines for
  * the older cards in wisdom-why.ts and their pictures in wisdom-pics.ts).
  * Adding a deck: add its cards there and its place in the tree here.
  */
@@ -42,6 +45,7 @@ import {
   type RawCard,
 } from "./wisdom-decks";
 import { BIOSTAT, DRAMA, EPIDEMIOLOGY, FILM, IMMUNOLOGY, LLMS, ML, MUSIC, NOVELS, PHILOSOPHY, POETRY, WORLDLIT } from "./wisdom-decks-2";
+import { CLIMATE, COSMOLOGY, ECOLOGY, EVOLUTION, GEOLOGY, MATERIALS, MECHANICS, MICROBIO, QUANTUM, THERMO } from "./wisdom-decks-3";
 import { CARD_PICS, type PicId } from "./wisdom-pics";
 import { CARD_WHY } from "./wisdom-why";
 
@@ -83,7 +87,17 @@ export type DeckId =
   | "worldlit"
   | "film"
   | "philosophy"
-  | "music";
+  | "music"
+  | "mechanics"
+  | "thermo"
+  | "quantum"
+  | "cosmology"
+  | "geology"
+  | "climate"
+  | "materials"
+  | "evolution"
+  | "ecology"
+  | "microbio";
 
 export interface Card {
   id: string;
@@ -166,6 +180,17 @@ export const DECKS: readonly Deck[] = [
   { id: "drama", name: "Plays & Drama", emoji: "🎭", blurb: "From the Greeks and Shakespeare to Ibsen, Beckett and Miller.", tier: 4, needs: ["novels"], worth: 3, cards: cards("drama", DRAMA) },
   { id: "philosophy", name: "Philosophy", emoji: "🤔", blurb: "Socrates to Sartre: knowledge, right and wrong, and the big questions.", tier: 4, needs: ["gk3"], worth: 3, cards: cards("philosophy", PHILOSOPHY) },
   { id: "worldlit", name: "World Literature", emoji: "🌏", blurb: "Epics and novels from every corner of the world.", tier: 5, needs: ["poetry", "drama"], worth: 4, cards: cards("worldlit", WORLDLIT) },
+  // Deeper science, after free university courses.
+  { id: "thermo", name: "Thermodynamics", emoji: "🔥", blurb: "Heat, entropy, engines and the statistics of atoms (after MIT's 8.044).", tier: 5, needs: ["physics", "chemistry"], worth: 4, cards: cards("thermo", THERMO) },
+  { id: "materials", name: "Materials Science", emoji: "🔩", blurb: "Metals, semiconductors, crystals and polymers (after MIT's 3.091).", tier: 5, needs: ["chemistry", "physics"], worth: 4, cards: cards("materials", MATERIALS) },
+  { id: "geology", name: "Geology", emoji: "🌋", blurb: "Plate tectonics, rocks, earthquakes and deep time (after MIT's 12.001).", tier: 5, needs: ["space", "chemistry"], worth: 4, cards: cards("geology", GEOLOGY) },
+  { id: "ecology", name: "Ecology", emoji: "🐝", blurb: "Food webs, populations, niches and ecosystems (after Yale's open course on evolution and ecology).", tier: 5, needs: ["science", "geography"], worth: 4, cards: cards("ecology", ECOLOGY) },
+  { id: "mechanics", name: "Classical Mechanics", emoji: "⚙️", blurb: "Newton's laws, energy, momentum, orbits and beyond (after MIT's 8.01).", tier: 6, needs: ["physics", "calculus"], worth: 5, cards: cards("mechanics", MECHANICS) },
+  { id: "climate", name: "Climate Science", emoji: "🌡️", blurb: "The greenhouse effect, feedbacks, oceans and ice ages (after MIT's Global Warming Science).", tier: 6, needs: ["geology", "thermo"], worth: 5, cards: cards("climate", CLIMATE) },
+  { id: "evolution", name: "Evolution", emoji: "🦕", blurb: "Natural selection, drift, speciation and the tree of life (after Yale's open course on evolution).", tier: 6, needs: ["genetics"], worth: 5, cards: cards("evolution", EVOLUTION) },
+  { id: "microbio", name: "Microbiology", emoji: "🦠", blurb: "Bacteria, viruses, antibiotics and the microbes living in us.", tier: 6, needs: ["cells"], worth: 5, cards: cards("microbio", MICROBIO) },
+  { id: "quantum", name: "Quantum Mechanics", emoji: "🌀", blurb: "Wavefunctions, uncertainty, tunnelling and entanglement (after MIT's 8.04).", tier: 7, needs: ["modern"], worth: 6, cards: cards("quantum", QUANTUM) },
+  { id: "cosmology", name: "Cosmology", emoji: "🌌", blurb: "The Big Bang, the cosmic background, dark matter and dark energy (after MIT's 8.286).", tier: 7, needs: ["space", "modern"], worth: 6, cards: cards("cosmology", COSMOLOGY) },
 ];
 
 export const isDeckId = (v: unknown): v is DeckId => typeof v === "string" && DECKS.some((d) => d.id === v);

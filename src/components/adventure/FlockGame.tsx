@@ -810,13 +810,19 @@ export function FlockGame({
     </div>
   );
 
+  // What just happened: in its own row above the map (never over it), the same height whether or not there's news.
+  const news = hud.events.slice(-2);
   const events = (
-    <div className="pointer-events-none absolute inset-x-0 top-2 flex flex-col items-center gap-1" role="status">
-      {hud.events.slice(-2).map((e) => (
-        <span key={e.key} className={`bg-black/70 px-2 py-0.5 text-[15px] ${e.good ? "text-[#bff0a8]" : "text-[#ffc2b8]"}`}>
-          {e.text}
-        </span>
-      ))}
+    <div className="flex h-7 shrink-0 items-center justify-center gap-2 overflow-hidden" role="status" aria-live="polite">
+      {news.length ? (
+        news.map((e, i) => (
+          <span key={e.key} className={`min-w-0 truncate bg-[#16181d] px-2 py-0.5 text-[15px] ${e.good ? "text-[#bff0a8]" : "text-[#ffc2b8]"} ${i < news.length - 1 ? "hidden sm:inline" : ""}`}>
+            {e.text}
+          </span>
+        ))
+      ) : !hud.meAlive && sheepSide && !hud.over ? (
+        <span className="truncate text-[14px] text-ink-dim">{online ? "In a pen: wait for a friend" : "In a pen: wait for a friend, or ⏩"}</span>
+      ) : null}
     </div>
   );
 
@@ -925,6 +931,7 @@ export function FlockGame({
         </div>
       )}
 
+      {events}
       <div ref={stageRef} className={full ? "relative min-h-0 flex-1 bg-black" : "relative mx-auto w-full"} style={full ? undefined : { maxWidth: narrow ? 480 : 900 }}>
         <canvas
           ref={canvas}
@@ -935,7 +942,6 @@ export function FlockGame({
           aria-label={`${TERRAINS[hud.terrain].name}: ${sheepSide ? "your sheep has the yellow marker" : `your ${kind?.name.toLowerCase() ?? "hunter"} has the red marker`}`}
         />
         {/* What just happened: over the top of the map (on a phone, under it, so it never hides you). */}
-        {(!narrow || full) && events}
         {full && pads}
         {paused && !hud.over && (
           <button type="button" className="absolute inset-0 flex items-center justify-center bg-black/50 font-display text-[12px] text-white" onClick={() => setPaused(false)}>
@@ -995,11 +1001,6 @@ export function FlockGame({
           </div>
         )}
       </div>
-      {narrow && !full && (
-        <p className={`min-h-[1.3em] truncate text-center text-[14px] ${hud.events.at(-1)?.good === false ? "text-[#c0392b]" : "text-ink-dim"}`} role="status">
-          {hud.events.at(-1)?.text ?? (!hud.meAlive && sheepSide ? (online ? "In a pen: wait for a friend" : "In a pen: wait for a friend, or ⏩") : "")}
-        </p>
-      )}
       {sheepSide && !full && (
         <p className="hidden text-center text-[14px] text-ink-faint sm:block">
           {isUpgrade(farm)

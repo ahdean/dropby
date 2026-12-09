@@ -14,7 +14,7 @@ const B = "player-b";
 
 describe("the decks", () => {
   it("are a tree from general knowledge out to maths, science and ever more specialist decks", () => {
-    expect(DECKS).toHaveLength(38);
+    expect(DECKS).toHaveLength(48);
     expect(DECKS.slice(0, 9).map((d) => d.id)).toEqual(["gk1", "gk2", "gk3", "maths", "science", "stats", "physics", "molbio", "anatomy"]);
     for (const d of DECKS) {
       for (const n of d.needs) expect(deck(n).tier, `${d.id} needs ${n}`).toBeLessThan(d.tier);
@@ -28,6 +28,15 @@ describe("the decks", () => {
     expect(deck("worldlit").needs.sort()).toEqual(["drama", "poetry"]);
     expect(deck("biochem").needs.sort()).toEqual(["cells", "organic"]);
     expect(deck("physics").needs.sort()).toEqual(["maths", "science"]);
+    // The deeper science decks.
+    expect(deck("quantum").needs).toEqual(["modern"]);
+    expect(deck("climate").needs.sort()).toEqual(["geology", "thermo"]);
+    expect(deck("evolution").needs).toEqual(["genetics"]);
+    for (const id of ["mechanics", "thermo", "quantum", "cosmology", "geology", "climate", "materials", "evolution", "ecology", "microbio"] as const) {
+      expect(deck(id).cards.length, id).toBeGreaterThanOrEqual(16);
+      expect(deck(id).tier, id).toBeGreaterThanOrEqual(5);
+      for (const c of deck(id).cards) expect(c.look, c.id).toBeTruthy();
+    }
     // Harder decks are worth more.
     expect(deck("gk1").worth).toBeLessThan(deck("gk3").worth);
     expect(deck("gk3").worth).toBeLessThan(deck("molbio").worth);
