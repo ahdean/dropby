@@ -490,6 +490,41 @@ describe("Flock & Fangs", () => {
     expect(g.sheep[0].alive).toBe(true);
   });
 
+  it("stops a shark at a farm built on a bridge (it swims under bare planks)", () => {
+    const f = pool();
+    const shark = f.wolves.find((w) => w.kind === "shark")!;
+    // Planks across the pool, on row 9.
+    for (let x = 10; x < 20; x++) {
+      f.ground[9 * f.w + x] = GROUND.bridge;
+      f.rock[9 * f.w + x] = 0;
+    }
+    place(shark, 14, 7);
+    const farm = hay(f, 15, 9);
+    expect(seaFits(f, 14, 8)).toBe(false);
+    stepFlock(f, 0.05, { ...idle(), move: "down" }, seeded(1));
+    expect(shark.y).toBe(7);
+    // With the farm gone, it swims on under the planks.
+    f.farms.delete(farm.id);
+    f.farmAt[9 * f.w + 15] = -1;
+    stepFlock(f, 0.05, { ...idle(), move: "down" }, seeded(2));
+    expect(shark.y).toBe(8);
+    // The computer's sharks can't get past a bridge lined with farms either.
+    const g = pool();
+    const s2 = g.wolves.find((w) => w.kind === "shark")!;
+    Object.assign(s2, { player: false, pilot: null });
+    for (let x = 10; x < 20; x++) {
+      g.ground[9 * g.w + x] = GROUND.bridge;
+      g.rock[9 * g.w + x] = 0;
+      hay(g, x, 9);
+    }
+    place(s2, 14, 5);
+    // A sheep at the water's edge below the bridge.
+    place(g.sheep[0], 14, 15, 999);
+    for (let i = 0; i < 200; i++) stepFlock(g, 0.05, idle(), seeded(i + 1));
+    expect(s2.y).toBeLessThanOrEqual(7);
+    expect(g.sheep[0].alive).toBe(true);
+  });
+
   it("counts the hunters: no sharks without water, eight at most, always one on land", () => {
     expect(hunterCounts({ wolves: 2, sharks: 3, terrain: "meadow" })).toEqual({ wolf: 2, bear: 0, shark: 0 });
     expect(hunterCounts({ wolves: 0, sharks: 3, terrain: "coast" })).toEqual({ wolf: 1, bear: 0, shark: 3 });

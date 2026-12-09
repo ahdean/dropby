@@ -159,7 +159,7 @@ export const HUNTERS: Record<HunterKind, HunterKindDef> = {
     swims: true,
     sprints: true,
     strength: 0.8,
-    blurb: "Only in the water, but quick there, and it snaps up any sheep right at the water's edge (or on a bridge it's under).",
+    blurb: "Only in the water, but quick there, and it snaps up any sheep right at the water's edge (or on a bridge it's under). It can't get past a farm built on a bridge.",
   },
 };
 export const HUNTER_KINDS = Object.keys(HUNTERS) as HunterKind[];
@@ -421,9 +421,9 @@ export const open = (f: Flock, x: number, y: number) => inside(f, x, y) && !f.ro
 export const wolfFits = (f: Flock, x: number, y: number) => open(f, x, y) && open(f, x + 1, y) && open(f, x, y + 1) && open(f, x + 1, y + 1);
 
 const wet = (f: Flock, x: number, y: number) => inside(f, x, y) && f.ground[idx(f, x, y)] === GROUND.water;
-/** Water a shark can swim in: open water, and under plank bridges. */
-const swim = (f: Flock, x: number, y: number) => inside(f, x, y) && (f.ground[idx(f, x, y)] === GROUND.water || f.ground[idx(f, x, y)] === GROUND.bridge);
-/** Can a shark be here (all four tiles water, or bridges over it)? */
+/** Water a shark can swim in: open water, and under plank bridges, but not under a farm built on a bridge. */
+const swim = (f: Flock, x: number, y: number) => inside(f, x, y) && (f.ground[idx(f, x, y)] === GROUND.water || f.ground[idx(f, x, y)] === GROUND.bridge) && f.farmAt[idx(f, x, y)] < 0;
+/** Can a shark be here (all four tiles water, or bridges over it with no farm on them)? */
 export const seaFits = (f: Flock, x: number, y: number) => swim(f, x, y) && swim(f, x + 1, y) && swim(f, x, y + 1) && swim(f, x + 1, y + 1);
 
 const fits = (f: Flock, kind: HunterKind, x: number, y: number) => (HUNTERS[kind].swims ? seaFits(f, x, y) : wolfFits(f, x, y));
