@@ -643,8 +643,8 @@ function drawSheep(ctx: CanvasRenderingContext2D, s: Sheep, t: number, mine: boo
   } else if (name) nameTag(ctx, name, x + 8, y - 1, "#ffffff");
 }
 
-/** Each hunter from above, facing down (its tail at the top): two canvas pixels a dot. */
-const ART: Record<HunterKind, string[]> = {
+/** Each hunter from above, facing down (its tail at the top): two canvas pixels a dot (the dragon, one). */
+export const ART: Record<HunterKind, string[]> = {
   wolf: [
     "................",
     ".......kk.......",
@@ -699,64 +699,100 @@ const ART: Record<HunterKind, string[]> = {
     ".....kggggk.....",
     "......kllk......",
   ],
+  // The dragon at twice the detail: 32 dots across, one canvas pixel each.
   dragon: [
-    ".......kk.......",
-    "......kyyk......",
-    ".......kk.......",
-    "kk.....kk.....kk",
-    "kwk...krrk...kwk",
-    "kwwk..krrk..kwwk",
-    "kwdwk.kyyk.kwdwk",
-    "kwwdwkrrrrkwdwwk",
-    ".kwwdrryyrrdwwk.",
-    "..kwwkrrrrkwwk..",
-    "...kk.kyyk.kk...",
-    "......krrk......",
-    ".....ckrrkc.....",
-    ".....krrrrk.....",
-    ".....reyyer.....",
-    "......kffk......",
+    "...............kdrk.............",
+    ".......k.......kdrrk....k.......",
+    "...k..kdk.....kdrrrrk..kdk..k...",
+    "..kdkkkdk......kkdrk...kdkkkdk..",
+    "..kdkmdk........kdrk....kdmkdk..",
+    "..kdkmdmkk.kk..kdrrkk.kkmdmkdk..",
+    "..kdmwdwmmkmmk.kdrrmmkmmwdwmdk..",
+    ".kkdwwdwwwmwmkkdrrkmwmwwwdwwdkk.",
+    "kmmdwwdwwwwwmrrrrrrmwwwwwdwwdmmk",
+    "kdwdwdwwwwwwmrryyhrmwwwwwwdwdwdk",
+    "kdwdwdwwwwwwrrroohrrwwwwwwdwdwdk",
+    ".kddwdwwwwwwrrrrrhrrwwwwwwdwddk.",
+    ".kdddwwwwwrrrrryyhrrrrwwwwwdddk.",
+    ".kmddwwmrrddrrroohrrddrrmwwddmk.",
+    ".kmddmrrddkkdrrrrhrrkkddrrmddmk.",
+    "..kmdrddkk.kdrryyhrrk.kkddrdmk..",
+    ".kckddkk...kdrroohrrk...kkddkck.",
+    "..k.kk......kdrrrhrk......kk.k..",
+    "..........k.kdryyhrk.k..........",
+    ".........kck.kdoork.kck.........",
+    "..........kckkdrrrkkck..........",
+    "...........kckdyyrkck...........",
+    "...........kcorrrrock...........",
+    "............kdrrrrrk............",
+    "...........kdddrrddrk...........",
+    "..........kdrerrrrerrk..........",
+    "..........kdkdrrrrrkdk..........",
+    "...........k.kdrrrk.k...........",
+    ".............kdrrrk.............",
+    ".............kdnnrk.............",
+    "..............kkkk..............",
+    "................................",
   ],
 };
-/** The dragon's other wing beat: wings drawn in. */
-const DRAGON_FLAP = [
-  ".......kk.......",
-  "......kyyk......",
-  ".......kk.......",
-  ".......kk.......",
-  "..kk..krrk..kk..",
-  ".kwwk.krrk.kwwk.",
-  ".kwdwkkyykkwdwk.",
-  "..kwdwrrrrwdwk..",
-  "..kwwdryyrdwwk..",
-  "...kwkrrrrkwk...",
-  "....k.kyyk.k....",
-  "......krrk......",
-  ".....ckrrkc.....",
-  ".....krrrrk.....",
-  ".....reyyer.....",
-  "......kffk......",
+/** The dragon's other wing beat: wings raised and drawn in. */
+export const DRAGON_FLAP = [
+  "...............kdrk.............",
+  ".....k...k.....kdrrk..k...k.....",
+  "....kdkkkdk...kdrrrrkkdkkkdk....",
+  "....kdkmkdk....kkdrk.kdkmkdk....",
+  "....kdkmmdk.....kdrk.kdmmkdk....",
+  "....kkdwdmkkk..kdrrkkkmdwdkk....",
+  "...kmmdwdwmmmk.kdrrmmmwdwdmmk...",
+  "...kdwdwdwwwmkkdrrkmwwwdwdwdk...",
+  "...kdwdwdwwwmrrrrrrmwwwdwdwdk...",
+  "....kddwdwwwmrryyhrmwwwdwddk....",
+  "....kmdwdwwwrrroohrrwwwdwdmk....",
+  "....kmdwdwwwrrrrrhrrwwwdwdmk....",
+  ".....kddwrrdrrryyhrrdrrwddk.....",
+  ".....kmdrkdkdrroohrrkdkddmk.....",
+  ".....kcdddkkdrrrrhrrkkdddck.....",
+  "......kkkk.kdrryyhrrk.kkkk......",
+  "...........kdrroohrrk...........",
+  "............kdrrrhrk............",
+  "..........k.kdryyhrk.k..........",
+  ".........kck.kdoork.kck.........",
+  "..........kckkdrrrkkck..........",
+  "...........kckdyyrkck...........",
+  "...........kcorrrrock...........",
+  "............kdrrrrrk............",
+  "...........kdddrrddrk...........",
+  "..........kdrerrrrerrk..........",
+  "..........kdkdrrrrrkdk..........",
+  "...........k.kdrrrk.k...........",
+  ".............kdrrrk.............",
+  ".............kdnnrk.............",
+  "..............kkkk..............",
+  "................................",
 ];
-const COLOURS: Record<HunterKind, Record<string, string>> = {
+export const COLOURS: Record<HunterKind, Record<string, string>> = {
   wolf: { k: "#25282c", g: "#858b92", d: "#5a6067", l: "#d0d3d6", e: "#ffd23f", n: "#111111" },
   bear: { k: "#1e1209", b: "#7b4a25", d: "#5a3417", h: "#93602f", p: "#3a2210", c: "#efe3c6", o: "#4a2a12", i: "#d98f7a", e: "#0b0b0b", m: "#d2a774", n: "#0b0b0b" },
   shark: { k: "#1d2b33", g: "#6f8796", d: "#3e5260", l: "#a9bcc8", e: "#111111", n: "#111111" },
-  dragon: { k: "#2a0707", r: "#b3221f", d: "#6e0f0f", w: "#e0634f", y: "#f2c14e", c: "#efe3c6", e: "#ffe14a", f: "#ff8a1f" },
+  dragon: { k: "#24060a", r: "#b3221f", d: "#701012", h: "#e2483a", y: "#f2c14e", o: "#c98a2a", c: "#efe3c6", e: "#ffe14a", w: "#f0904e", m: "#c4552f", n: "#140204" },
 };
 /** Asleep: darker, eyes shut. */
-const asleepOf = (c: Record<string, string>, k: HunterKind): Record<string, string> =>
+export const asleepOf = (c: Record<string, string>, k: HunterKind): Record<string, string> =>
   k === "wolf"
     ? { ...c, g: "#646a71", d: "#474c52", l: "#a7abb0", e: c.k }
     : k === "bear"
       ? { ...c, b: "#5e3a1e", h: "#6f4824", d: "#472912", m: "#a8865e", e: c.k }
       : k === "dragon"
-        ? { ...c, r: "#7e1a18", w: "#a8483a", y: "#b8913a", e: c.k, f: c.k }
+        ? { ...c, r: "#7e1a18", h: "#9a2c24", d: "#4f0b0d", w: "#b0623a", m: "#8a3b22", y: "#b8913a", o: "#8f6420", e: c.k }
         : { ...c, g: "#566a77", d: "#33434e", e: c.k };
 const sprites = new Map<string, HTMLCanvasElement>();
 
-/** A hunter turned to face a way (drawn once and kept). */
-function sprite(kind: HunterKind, dir: Dir, asleep: boolean, beat = 0): HTMLCanvasElement {
-  const key = kind + dir + (asleep ? "z" : "") + beat;
+/**
+ * A hunter turned to face a way (drawn once and kept); with `shade`, just its
+ * outline in see-through black, for the shadow a flier casts.
+ */
+function sprite(kind: HunterKind, dir: Dir, asleep: boolean, beat = 0, shade = false): HTMLCanvasElement {
+  const key = kind + dir + (asleep ? "z" : "") + beat + (shade ? "s" : "");
   const kept = sprites.get(key);
   if (kept) return kept;
   const c = document.createElement("canvas");
@@ -765,14 +801,17 @@ function sprite(kind: HunterKind, dir: Dir, asleep: boolean, beat = 0): HTMLCanv
   const ctx = c.getContext("2d")!;
   const colours = asleep ? asleepOf(COLOURS[kind], kind) : COLOURS[kind];
   const art = kind === "dragon" && beat ? DRAGON_FLAP : ART[kind];
-  for (let y = 0; y < 16; y++)
-    for (let x = 0; x < 16; x++) {
+  // 16 dots across at two pixels a dot, or 32 at one.
+  const n = art.length;
+  const dot = 32 / n;
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
       // Which dot of the facing-down drawing lands here.
-      const [row, col] = dir === "down" ? [y, x] : dir === "up" ? [15 - y, x] : dir === "right" ? [x, y] : [15 - x, y];
+      const [row, col] = dir === "down" ? [y, x] : dir === "up" ? [n - 1 - y, x] : dir === "right" ? [x, y] : [n - 1 - x, y];
       const ch = art[row][col];
       if (ch === ".") continue;
-      ctx.fillStyle = colours[ch];
-      ctx.fillRect(x * 2, y * 2, 2, 2);
+      ctx.fillStyle = shade ? "rgba(0,0,0,0.24)" : colours[ch];
+      ctx.fillRect(x * dot, y * dot, dot, dot);
     }
   sprites.set(key, c);
   return c;
@@ -810,11 +849,13 @@ function drawHunter(ctx: CanvasRenderingContext2D, w: Wolf, f: Flock, mine: bool
       else ctx.fillRect(x + 9 + i * 6, y + (dy > 0 ? -7 : 2 * T + 1), 1, 6);
     }
   }
-  // A shadow (a flier's further off, below it), then the hunter.
-  ctx.fillStyle = kind.swims ? "rgba(0,20,40,0.25)" : "rgba(0,0,0,0.18)";
-  if (kind.flies) ctx.fillRect(x + 9, y + 12, 18, 16);
-  else ctx.fillRect(x + 6, y + 6, 22, 22);
+  // A shadow (a flier's is its own shape, cast on the ground below it), then the hunter.
   const beat = kind.flies && !asleep ? Math.floor(f.t * 5 + w.id) % 2 : 0;
+  if (kind.flies) ctx.drawImage(sprite(w.kind, dir, asleep, beat, true), x + 4, y + (asleep ? 2 : 6));
+  else {
+    ctx.fillStyle = kind.swims ? "rgba(0,20,40,0.25)" : "rgba(0,0,0,0.18)";
+    ctx.fillRect(x + 6, y + 6, 22, 22);
+  }
   ctx.drawImage(sprite(w.kind, dir, asleep, beat), x, y - (kind.flies && !asleep ? 3 : 0));
   // Fire: flames from its jaws, out to the length of its reach.
   if (kind.range && kind.range > 1 && f.t < w.nextBite - kind.bite + 0.25) {

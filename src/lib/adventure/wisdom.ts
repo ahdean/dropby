@@ -46,6 +46,7 @@ import {
 } from "./wisdom-decks";
 import { BIOSTAT, DRAMA, EPIDEMIOLOGY, FILM, IMMUNOLOGY, LLMS, ML, MUSIC, NOVELS, PHILOSOPHY, POETRY, WORLDLIT } from "./wisdom-decks-2";
 import { CLIMATE, COSMOLOGY, ECOLOGY, EVOLUTION, GEOLOGY, MATERIALS, MECHANICS, MICROBIO, QUANTUM, THERMO } from "./wisdom-decks-3";
+import { ARCHITECTURE, ART, CS, ECONOMICS, LINALG, MYTHOLOGY, OCEANOGRAPHY, PHARMACOLOGY, PSYCHOLOGY, THEORY } from "./wisdom-decks-4";
 import { CARD_PICS, type PicId } from "./wisdom-pics";
 import { CARD_WHY } from "./wisdom-why";
 
@@ -97,7 +98,17 @@ export type DeckId =
   | "materials"
   | "evolution"
   | "ecology"
-  | "microbio";
+  | "microbio"
+  | "art"
+  | "architecture"
+  | "theory"
+  | "cs"
+  | "linalg"
+  | "economics"
+  | "psychology"
+  | "mythology"
+  | "oceanography"
+  | "pharmacology";
 
 export interface Card {
   id: string;
@@ -191,10 +202,112 @@ export const DECKS: readonly Deck[] = [
   { id: "microbio", name: "Microbiology", emoji: "🦠", blurb: "Bacteria, viruses, antibiotics and the microbes living in us.", tier: 6, needs: ["cells"], worth: 5, cards: cards("microbio", MICROBIO) },
   { id: "quantum", name: "Quantum Mechanics", emoji: "🌀", blurb: "Wavefunctions, uncertainty, tunnelling and entanglement (after MIT's 8.04).", tier: 7, needs: ["modern"], worth: 6, cards: cards("quantum", QUANTUM) },
   { id: "cosmology", name: "Cosmology", emoji: "🌌", blurb: "The Big Bang, the cosmic background, dark matter and dark energy (after MIT's 8.286).", tier: 7, needs: ["space", "modern"], worth: 6, cards: cards("cosmology", COSMOLOGY) },
+  // Ten more, filling out the branches.
+  { id: "art", name: "Art History", emoji: "🎨", blurb: "Cave paintings to Pop Art: the great painters, movements and masterpieces (after Smarthistory's free course).", tier: 3, needs: ["gk2"], worth: 2, cards: cards("art", ART) },
+  { id: "architecture", name: "Architecture", emoji: "🏗️", blurb: "Columns, arches, domes and skyscrapers, and who built them (after MIT's A Global History of Architecture).", tier: 4, needs: ["art"], worth: 3, cards: cards("architecture", ARCHITECTURE) },
+  { id: "theory", name: "Music Theory", emoji: "🎼", blurb: "Scales, intervals, chords, keys and rhythm: how music works (after MIT's 21M.051).", tier: 4, needs: ["music"], worth: 3, cards: cards("theory", THEORY) },
+  { id: "cs", name: "Computer Science", emoji: "💻", blurb: "Binary, algorithms, data structures and what computers can't do (after Harvard's CS50).", tier: 4, needs: ["maths"], worth: 3, cards: cards("cs", CS) },
+  { id: "linalg", name: "Linear Algebra", emoji: "🧮", blurb: "Vectors, matrices, determinants and eigenvalues (after MIT's 18.06 with Gilbert Strang).", tier: 5, needs: ["algebra", "geometry"], worth: 4, cards: cards("linalg", LINALG) },
+  { id: "economics", name: "Economics", emoji: "💰", blurb: "Supply and demand, money, trade and game theory (after MIT's 14.01 and 14.02).", tier: 5, needs: ["history"], worth: 4, cards: cards("economics", ECONOMICS) },
+  { id: "psychology", name: "Psychology", emoji: "💭", blurb: "Learning, memory, biases and how minds grow (after Yale's open Introduction to Psychology).", tier: 5, needs: ["philosophy"], worth: 4, cards: cards("psychology", PSYCHOLOGY) },
+  { id: "mythology", name: "Myths & Legends", emoji: "🔱", blurb: "Gods, heroes and monsters of Greek, Norse, Egyptian and other myths (after Harvard's The Ancient Greek Hero).", tier: 5, needs: ["history"], worth: 4, cards: cards("mythology", MYTHOLOGY) },
+  { id: "oceanography", name: "Oceanography", emoji: "🌊", blurb: "Tides, currents, the deep sea and a warming ocean (after MIT's courses on the oceans).", tier: 6, needs: ["geology", "geography"], worth: 5, cards: cards("oceanography", OCEANOGRAPHY) },
+  { id: "pharmacology", name: "Pharmacology", emoji: "💊", blurb: "How medicines work: receptors, doses, half-lives and interactions (after Harvard and MIT's HST.151).", tier: 7, needs: ["biochem", "physiology"], worth: 6, cards: cards("pharmacology", PHARMACOLOGY) },
 ];
 
 export const isDeckId = (v: unknown): v is DeckId => typeof v === "string" && DECKS.some((d) => d.id === v);
 export const deck = (id: DeckId) => DECKS.find((d) => d.id === id)!;
+
+/** Where a deck sits in the tree: its column (by tier) and its row (may be fractional). */
+export interface TreeSpot {
+  col: number;
+  row: number;
+}
+
+/**
+ * The tree's main branches, top to bottom. A deck belongs to the branch its
+ * first need grows from (Physics, from Maths and Science, is on the Maths
+ * branch, next to Science).
+ */
+const BRANCHES: string[] = ["maths", "science", "gk3", "novels", "film", "music", "art"];
+/** Extra room between two branches, in rows. */
+const BRANCH_GAP = 0.4;
+
+/**
+ * Lays the decks out as a tree growing left to right: one column per tier,
+ * each branch kept together, and each deck between the decks it grows from
+ * and the ones that grow from it (centred on its branches, like a tree), a
+ * row apart at least. Rows
+ * settle over repeated sweeps; each column is spread out as little as it
+ * can be.
+ */
+export function deckTree(decks: readonly Deck[] = DECKS): { spots: Record<string, TreeSpot>; cols: number; rows: number } {
+  const byId = new Map(decks.map((d) => [d.id as string, d]));
+  const tiers = [...new Set(decks.map((d) => d.tier))].sort((a, b) => a - b);
+  const columns = tiers.map((t) => decks.filter((d) => d.tier === t));
+  const kids = new Map<string, string[]>();
+  for (const d of decks) for (const n of d.needs) kids.set(n, [...(kids.get(n) ?? []), d.id]);
+  // Each deck's branch: follow first needs back to one of the main branches (the trunk is -1).
+  const branch = new Map<string, number>();
+  const branchOf = (id: string): number => {
+    const known = branch.get(id);
+    if (known !== undefined) return known;
+    const at = BRANCHES.indexOf(id);
+    const first = byId.get(id)?.needs[0];
+    const b = at >= 0 ? at : first ? branchOf(first) : -1;
+    branch.set(id, b);
+    return b;
+  };
+  const row = new Map<string, number>();
+  columns.forEach((col) => col.forEach((d, i) => row.set(d.id, i)));
+  const mean = (ids: string[]) => ids.reduce((sum, id) => sum + (row.get(id) ?? 0), 0) / ids.length;
+  for (let pass = 0; pass < 40; pass++) {
+    for (const col of pass % 2 === 0 ? columns : [...columns].reverse()) {
+      const wants = col.map((d, i) => {
+        const up = d.needs.length ? mean(d.needs) : null;
+        const below = kids.get(d.id);
+        const down = below?.length ? mean(below) : null;
+        return { d, i, b: branchOf(d.id), want: up === null ? (down ?? row.get(d.id)!) : down === null ? up : up * 0.35 + down * 0.65 };
+      });
+      wants.sort((a, b) => a.b - b.b || a.want - b.want || a.i - b.i);
+      const placed = spreadOut(
+        wants.map((w) => w.want),
+        wants.map((w, i) => (i > 0 && wants[i - 1].b !== w.b ? 1 + BRANCH_GAP : 1)),
+      );
+      wants.forEach((w, i) => {
+        col[i] = w.d;
+        row.set(w.d.id, placed[i]);
+      });
+    }
+  }
+  const low = Math.min(...row.values());
+  const spots: Record<string, TreeSpot> = {};
+  columns.forEach((col, c) => col.forEach((d) => (spots[d.id] = { col: c, row: row.get(d.id)! - low })));
+  return { spots, cols: columns.length, rows: Math.max(...Object.values(spots).map((s) => s.row)) + 1 };
+}
+
+/**
+ * The rows closest to those wanted (in this order) with at least `gap[i]`
+ * between row i - 1 and row i: least squares under that rule, by pooling
+ * neighbours that collide.
+ */
+function spreadOut(want: number[], gap: number[]): number[] {
+  // Measured from where each would sit if packed tight (z = row - offset), the rule is just that z never goes down.
+  const offset: number[] = [];
+  gap.forEach((g, i) => offset.push(i === 0 ? 0 : offset[i - 1] + g));
+  const blocks: { sum: number; n: number }[] = [];
+  want.forEach((w, i) => {
+    blocks.push({ sum: w - offset[i], n: 1 });
+    while (blocks.length > 1 && blocks[blocks.length - 2].sum / blocks[blocks.length - 2].n > blocks[blocks.length - 1].sum / blocks[blocks.length - 1].n) {
+      const last = blocks.pop()!;
+      blocks[blocks.length - 1].sum += last.sum;
+      blocks[blocks.length - 1].n += last.n;
+    }
+  });
+  const out: number[] = [];
+  for (const b of blocks) for (let k = 0; k < b.n; k++) out.push(b.sum / b.n + offset[out.length]);
+  return out;
+}
 
 /** Best scores so far (right answers out of ROUND), by deck. */
 export type DeckBests = Partial<Record<DeckId, number>>;

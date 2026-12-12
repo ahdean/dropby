@@ -801,3 +801,36 @@ describe("Flock & Fangs", () => {
     expect([r1(), r1(), r1()]).toEqual([r2(), r2(), r2()]);
   });
 });
+
+import { ART, COLOURS, DRAGON_FLAP, asleepOf } from "@/components/adventure/flock-draw";
+
+describe("the hunters' pictures", () => {
+  it("are square, every dot has a colour (awake or asleep), and the dragon flaps its wings", () => {
+    for (const kind of Object.keys(ART) as (keyof typeof ART)[]) {
+      const frames = kind === "dragon" ? [ART[kind], DRAGON_FLAP] : [ART[kind]];
+      for (const art of frames) {
+        // 16 dots across at two pixels a dot, or 32 at one: either way, 32 pixels.
+        expect([16, 32], kind).toContain(art.length);
+        for (const row of art) {
+          expect(row, kind).toHaveLength(art.length);
+          for (const ch of row.replace(/\./g, "")) {
+            expect(COLOURS[kind][ch], `${kind} '${ch}'`).toBeTruthy();
+            expect(asleepOf(COLOURS[kind], kind)[ch], `${kind} asleep '${ch}'`).toBeTruthy();
+          }
+        }
+      }
+    }
+    // The dragon is drawn in twice the detail of the others, wings spread nearly edge to edge, and drawn in on the other beat.
+    expect(ART.dragon).toHaveLength(32);
+    expect(DRAGON_FLAP).toHaveLength(32);
+    const span = (art: string[]) =>
+      Math.max(
+        ...art.map((r) => {
+          const filled = [...r].flatMap((ch, x) => (ch === "." ? [] : [x]));
+          return filled.length ? filled[filled.length - 1] - filled[0] + 1 : 0;
+        }),
+      );
+    expect(span(ART.dragon)).toBeGreaterThanOrEqual(30);
+    expect(span(DRAGON_FLAP)).toBeLessThan(span(ART.dragon));
+  });
+});

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
-import { DECKS, MASTERY, ROUND, choices, dealRound, deck as deckOf, mastered, readMore, roundScore, whyLocked, type Card, type DeckBests, type DeckId } from "@/lib/adventure/wisdom";
+import { DECKS, MASTERY, ROUND, choices, dealRound, deckTree, deck as deckOf, mastered, readMore, roundScore, whyLocked, type Card, type DeckBests, type DeckId } from "@/lib/adventure/wisdom";
 import { WisdomPic } from "./WisdomPic";
 
 /** What this device remembers of each deck: cards missed last time (they come back first) and cards seen. */
@@ -64,8 +64,79 @@ export function WisdomCards({
   return <Play round={round} setRound={setRound} bests={bests} onDone={onDone} onAgain={() => start(round.deck)} onDecks={() => setRound(null)} note={note} busy={busy} />;
 }
 
+/** The tree's shape (it never changes), and its sizes on screen in pixels. */
+const TREE = deckTree();
+const COL_W = 104;
+const NODE_W = 84;
+const ROW_H = 58;
+const NODE_H = 50;
+const TREE_W = TREE.cols * COL_W - (COL_W - NODE_W);
+const TREE_H = Math.ceil((TREE.rows - 1) * ROW_H + NODE_H);
+const at = (id: DeckId) => ({ x: TREE.spots[id].col * COL_W, y: Math.round(TREE.spots[id].row * ROW_H) });
+/**
+ * The line from a deck to one that grows from it: a curve across the gap
+ * between columns, or, when it skips columns, along a gap between the decks
+ * it passes (so it never seems to join them).
+ */
+function branchPath(from: DeckId, to: DeckId): string {
+  const a = at(from);
+  const b = at(to);
+  const x1 = a.x + NODE_W;
+  const y1 = a.y + NODE_H / 2;
+  const x2 = b.x;
+  const y2 = b.y + NODE_H / 2;
+  const gap = COL_W - NODE_W;
+  const curve = (xa: number, ya: number, xb: number, yb: number) => `C ${(xa + xb) / 2} ${ya}, ${(xa + xb) / 2} ${yb}, ${xb} ${yb}`;
+  const [ca, cb] = [TREE.spots[from].col, TREE.spots[to].col];
+  if (cb - ca < 2) return `M ${x1} ${y1} ${curve(x1, y1, x2, y2)}`;
+  // A level that's clear of every deck in the columns passed, as near the end as can be.
+  const boxes = DECKS.filter((d) => TREE.spots[d.id].col > ca && TREE.spots[d.id].col < cb).map((d) => at(d.id).y);
+  const clear = (y: number) => boxes.every((top) => y < top - 3 || y > top + NODE_H + 3);
+  let lane = y2;
+  for (let k = 0; k < TREE_H; k++) {
+    if (clear(y2 + k)) {
+      lane = y2 + k;
+      break;
+    }
+    if (clear(y2 - k)) {
+      lane = y2 - k;
+      break;
+    }
+  }
+  const into = (ca + 1) * COL_W;
+  const outOf = cb * COL_W - gap;
+  return `M ${x1} ${y1} ${curve(x1, y1, into, lane)} L ${outOf} ${lane} ${curve(outOf, lane, x2, y2)}`;
+}
+
+const BRANCH_PATHS: Record<string, string> = Object.fromEntries(DECKS.flatMap((d) => d.needs.map((n) => [`${n}>${d.id}`, branchPath(n, d.id)])));
+/** A deck's name, with soft hyphens where long words can break (Thermo-dynamics), for the narrow tiles. */
+const breakable = (name: string) => name.replace(/\B(dynamics|statistics|graphy|ology|chemistry)\b/g, "\u00AD$1");
+
+/** Points a right answer is worth in each column. */
+const COLUMN_WORTH = Array.from({ length: TREE.cols }, (_, c) => Math.max(...DECKS.filter((d) => TREE.spots[d.id].col === c).map((d) => d.worth)));
+
+/**
+ * The decks as a tree growing left to right, from General Knowledge I at its
+ * root: each deck sits level with the decks it grows from, and lines join
+ * them (green once the deck they grow from is mastered). Tap a deck to play
+ * it; tap a locked one to see what opens it.
+ */
 function DeckTree({ bests, onBack, onPick }: { bests: DeckBests; onBack: () => void; onPick: (id: DeckId) => void }) {
-  const tiers = [...new Set(DECKS.map((d) => d.tier))].sort((a, b) => a - b);
+  const [peek, setPeek] = useState<DeckId | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const done = DECKS.filter((d) => mastered(bests, d.id)).length;
+
+  // Open where you're up to: the furthest deck that's open and not yet mastered.
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box) return;
+    const next = [...DECKS].reverse().find((d) => !mastered(bests, d.id) && !whyLocked(d, bests));
+    if (next) box.scrollLeft = Math.max(0, at(next.id).x - (box.clientWidth - NODE_W) / 2);
+    // Only on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const peeked = peek ? deckOf(peek) : null;
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
@@ -75,37 +146,86 @@ function DeckTree({ bests, onBack, onPick }: { bests: DeckBests; onBack: () => v
         <span className="ml-auto text-[16px] text-ink-dim">🃏 Wisdom Cards · trains 🧠 Clever and ⚖️ Honesty</span>
       </div>
       <p className="text-[16px] text-ink-dim">
-        Ten cards a round. Get {MASTERY} or more right to master a deck ⭐ and open the decks that grow from it. Harder decks score more.
+        Ten cards a round. Get {MASTERY} or more right to master a deck ⭐ and open the decks that grow from it. Further along the tree, decks score more. {done} of {DECKS.length} mastered.
       </p>
-      {/* The tree grows upward on wide screens; on a phone, the first deck comes first. */}
-      <div className="flex flex-col gap-3 sm:flex-col-reverse">
-        {tiers.map((tier) => (
-          <ul key={tier} className="flex flex-wrap justify-center gap-2">
-            {DECKS.filter((d) => d.tier === tier).map((d) => {
-              const locked = whyLocked(d, bests);
-              const best = bests[d.id];
-              return (
-                <li key={d.id} className="w-[min(100%,15rem)]">
-                  <button
-                    type="button"
-                    disabled={Boolean(locked)}
-                    onClick={() => onPick(d.id)}
-                    className={`tile flex h-full w-full flex-col items-start gap-0.5 px-3 py-2 text-left ${mastered(bests, d.id) ? "tile-join" : locked ? "tile-dark opacity-60" : "tile-locked"}`}
-                  >
-                    <span className="text-ink">
-                      <span aria-hidden="true">{d.emoji}</span> {d.name}
-                      {mastered(bests, d.id) && " ⭐"}
-                    </span>
-                    <span className="text-[14px] leading-snug text-ink-dim">{locked ? `🔒 ${locked}` : d.blurb}</span>
-                    <span className="text-[13px] text-ink-faint">
-                      {best !== undefined ? `Best ${best} of ${ROUND}` : "Not tried yet"} · {d.worth}× points
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        ))}
+      <div ref={scroller} className="slot overflow-x-auto px-2 pb-3 pt-2" onClick={(e) => e.target === e.currentTarget && setPeek(null)}>
+        <div className="relative mx-auto" style={{ width: TREE_W }}>
+          {/* What each column's right answers are worth. */}
+          <div className="relative mb-2 h-5" aria-hidden="true">
+            {COLUMN_WORTH.map((w, c) => (
+              <span key={c} className="absolute top-0 text-center text-[13px] text-ink-faint" style={{ left: c * COL_W, width: NODE_W }}>
+                {w}× points
+              </span>
+            ))}
+          </div>
+          <div className="relative" style={{ height: TREE_H }} onClick={(e) => e.target === e.currentTarget && setPeek(null)}>
+            {/* The branches. */}
+            <svg className="pointer-events-none absolute inset-0" width={TREE_W} height={TREE_H} aria-hidden="true">
+              {DECKS.flatMap((d) =>
+                d.needs.map((n) => {
+                  const lit = mastered(bests, n);
+                  return (
+                    <path
+                      key={`${n}-${d.id}`}
+                      d={BRANCH_PATHS[`${n}>${d.id}`]}
+                      fill="none"
+                      strokeWidth={lit ? 3 : 2}
+                      opacity={lit ? 1 : 0.55}
+                      style={{ stroke: lit ? "var(--color-join)" : "var(--color-ink-faint)" }}
+                    />
+                  );
+                }),
+              )}
+            </svg>
+            {/* The decks. */}
+            <ul>
+              {DECKS.map((d) => {
+                const locked = whyLocked(d, bests);
+                const best = bests[d.id];
+                const star = mastered(bests, d.id);
+                const { x, y } = at(d.id);
+                return (
+                  <li key={d.id} className="absolute" style={{ left: x, top: y, width: NODE_W, height: NODE_H }}>
+                    <button
+                      type="button"
+                      title={`${d.name}: ${locked ?? d.blurb}`}
+                      aria-disabled={Boolean(locked)}
+                      onClick={() => (locked ? setPeek(peek === d.id ? null : d.id) : onPick(d.id))}
+                      className={`tile flex h-full w-full flex-col justify-between px-1.5 py-1 text-left ${star ? "tile-join" : locked ? "tile-dark opacity-60" : "tile-locked"}`}
+                    >
+                      <span className="flex w-full items-center justify-between text-[15px] leading-none">
+                        <span aria-hidden="true">{d.emoji}</span>
+                        <span className="text-[12px] text-ink-faint">{star ? "⭐" : locked ? "🔒" : best !== undefined ? `${best}/${ROUND}` : "new"}</span>
+                      </span>
+                      <span className="line-clamp-2 hyphens-auto text-[12.5px] leading-[0.95] text-ink [overflow-wrap:anywhere]">{breakable(d.name)}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            {/* What a locked deck needs (and what it's about). */}
+            {peeked && (
+              <div
+                className="slot absolute z-10 w-[min(15rem,calc(100vw-3rem))] space-y-1 px-3 py-2 text-[14px] shadow-lg"
+                style={{ left: Math.min(at(peeked.id).x, TREE_W - 240), top: at(peeked.id).y + NODE_H + 6 }}
+                role="status"
+              >
+                <div className="text-ink">
+                  {peeked.emoji} {peeked.name}
+                </div>
+                <div className="text-ink-dim">{peeked.blurb}</div>
+                <div className="text-ink">🔒 {whyLocked(peeked, bests)}</div>
+                {peeked.needs
+                  .filter((n) => !mastered(bests, n) && !whyLocked(deckOf(n), bests))
+                  .map((n) => (
+                    <button key={n} type="button" className="block text-join-lo underline" onClick={() => onPick(n)}>
+                      Play {deckOf(n).emoji} {deckOf(n).name}
+                    </button>
+                  ))}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

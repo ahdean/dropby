@@ -58,6 +58,9 @@ export interface Habitat {
   things: Record<string, Thing>;
 }
 
+/** A group (a school, a pack, a herd, a swarm…) rather than one animal: drawn as a few together. */
+export const isGroup = (name: string) => /\b(school|pack|herd|colony|swarm|troop|unkindness|flock|pod|pride|shoal)\b/i.test(name);
+
 const t = (name: string, short: string, emoji: string, zone: Thing["zone"], fact: string, food: string[] = [], hunts: string[] | "all" = [], trap?: string): Thing => ({ name, short, emoji, zone, fact, food, hunts, trap });
 /** A danger that isn't an animal: to everyone, or to those listed. */
 const hz = (name: string, short: string, emoji: string, zone: Thing["zone"], fact: string, hits: string[] | "all" = "all"): Thing => ({ name, short, emoji, zone, fact, food: [], hunts: hits, hazard: true });

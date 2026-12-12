@@ -61,7 +61,8 @@ describe("Number Crunch", () => {
   });
 });
 
-import { ENCOUNTERS, HABITATS, WILD_LIVES, createWild, decide, moveOn as carryOn, nextThing, rightChoice, type HabitatId } from "@/lib/adventure/wild";
+import { ENCOUNTERS, HABITATS, WILD_LIVES, createWild, decide, isGroup, moveOn as carryOn, nextThing, rightChoice, type HabitatId } from "@/lib/adventure/wild";
+import { SCENE_H, SCENE_W, paintBackdrop, paintMotion } from "@/components/adventure/wild-scene";
 
 describe("Wild Life", () => {
   const habitats = Object.keys(HABITATS) as HabitatId[];
@@ -472,5 +473,51 @@ describe("The Long Road's map", () => {
       const xs = piece.split(/[LZ]/).filter(Boolean).map((p) => Number(p.split(" ")[0]));
       for (let i = 1; i < xs.length; i++) expect(Math.abs(xs[i] - xs[i - 1])).toBeLessThan(540);
     }
+  });
+});
+
+/** A stand-in for a canvas: records which dots get solid paint, and anything drawn out of bounds. */
+function paperFor(w: number, h: number) {
+  const solid = new Uint8Array(w * h);
+  let outside = 0;
+  const c = {
+    fillStyle: "",
+    globalAlpha: 1,
+    imageSmoothingEnabled: true,
+    fillRect(x: number, y: number, rw: number, rh: number) {
+      for (let yy = y; yy < y + rh; yy++)
+        for (let xx = x; xx < x + rw; xx++) {
+          if (xx < 0 || yy < 0 || xx >= w || yy >= h) {
+            outside++;
+            continue;
+          }
+          if (c.globalAlpha === 1 && !/rgba|#[0-9a-f]{8}$/i.test(String(c.fillStyle))) solid[yy * w + xx] = 1;
+        }
+    },
+  };
+  return { c, solid, outside: () => outside };
+}
+
+describe("Wild Life's look", () => {
+  it("paints every dot of every habitat's backdrop (no gaps showing through)", () => {
+    for (const id of Object.keys(HABITATS) as HabitatId[]) {
+      const paper = paperFor(SCENE_W, SCENE_H);
+      paintBackdrop(paper.c as unknown as CanvasRenderingContext2D, id);
+      const gaps = paper.solid.reduce((n, v) => n + (v ? 0 : 1), 0);
+      expect(gaps, id).toBe(0);
+      // And the moving things draw without trouble at any moment.
+      for (const t of [0, 1.7, 33.3]) paintMotion(paper.c as unknown as CanvasRenderingContext2D, id, t);
+    }
+  });
+
+  it("knows a group (drawn as several together) from a lone animal", () => {
+    const names = Object.values(HABITATS).flatMap((h) => h.animals.map((a) => a.name));
+    for (const group of ["school of sardines", "wolf pack", "bison herd", "army ant swarm", "penguin colony", "chimpanzee troop", "unkindness of ravens", "swarm of pixies"]) {
+      expect(names, group).toContain(group);
+      expect(isGroup(group), group).toBe(true);
+    }
+    for (const lone of ["pike", "jaguar", "polar bear", "octopus", "unicorn", "woolly mammoth"]) expect(isGroup(lone), lone).toBe(false);
+    // Words that only contain a group word don't count.
+    expect(isGroup("a packed burrow")).toBe(false);
   });
 });
