@@ -19,6 +19,9 @@ export interface CardExtras {
 
 export type RawCard = [question: string, answer: string, wrong1: string, wrong2: string, wrong3: string, why?: string, extras?: CardExtras];
 
+/** A topic's second and third decks (II and III): for each, a line on what it covers, and its cards. */
+export type NextLevels = [[blurb: string, cards: RawCard[]], [blurb: string, cards: RawCard[]]];
+
 export const GK1: RawCard[] = [
   ["How many legs does a spider have?", "8", "6", "10", "4", "Spiders are arachnids, with eight legs. Insects have six."],
   ["What is the largest ocean on Earth?", "The Pacific", "The Atlantic", "The Indian", "The Arctic", "The Pacific covers about a third of the whole planet."],

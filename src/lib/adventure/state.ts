@@ -583,7 +583,7 @@ export function applyAction(
       const village = bring(s, gameResources(action.game, score));
       const raised = trained.raised.length ? `: ${describeChange(Object.fromEntries(trained.raised.map((id) => [id, 1])) as AttributeChange)}` : "";
       if (cards) {
-        const opened = cards.mastered ? DECKS.filter((d) => d.needs.includes(cards.deck.id) && !whyLocked(d, decks)).map((d) => d.name) : [];
+        const opened = cards.mastered ? DECKS.filter((d) => d.needs.includes(cards.deck.id) && whyLocked(d, self.decks) !== null && !whyLocked(d, decks)).map((d) => d.name) : [];
         const news = cards.mastered ? ` Mastered ${cards.deck.name}!${opened.length ? ` Opened ${opened.join(", ")}.` : ""}` : "";
         return {
           state: s,

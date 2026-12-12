@@ -1,11 +1,12 @@
 /**
- * Wisdom Cards (src/lib/adventure/wisdom.ts): the decks and their tree,
+ * Wisdom Cards (src/lib/adventure/wisdom.ts): the topics, their three levels
+ * of deck and the tree they make,
  * dealing a round, and saving a round through the training move.
  */
 import { describe, expect, it } from "vitest";
 import { randomFrom } from "@/lib/adventure/arena";
 import { applyAction, initialState } from "@/lib/adventure/state";
-import { DECKS, MASTERY, ROUND, choices, dealRound, deck, deckTree, readMore, roundScore, whyLocked } from "@/lib/adventure/wisdom";
+import { DECKS, MASTERY, ROUND, TOPICS, choices, dealRound, deck, discovered, mastered, nextDeck, readMore, roundScore, topic, topicOf, topicTree, whyLocked, type DeckBests } from "@/lib/adventure/wisdom";
 import { CARD_PICS, PIC_IDS } from "@/lib/adventure/wisdom-pics";
 import { CARD_WHY } from "@/lib/adventure/wisdom-why";
 
@@ -13,51 +14,51 @@ const A = "player-a";
 const B = "player-b";
 
 describe("the decks", () => {
-  it("are a tree from general knowledge out to maths, science and ever more specialist decks", () => {
-    expect(DECKS).toHaveLength(58);
-    expect(DECKS.slice(0, 9).map((d) => d.id)).toEqual(["gk1", "gk2", "gk3", "maths", "science", "stats", "physics", "molbio", "anatomy"]);
-    for (const d of DECKS) {
-      for (const n of d.needs) expect(deck(n).tier, `${d.id} needs ${n}`).toBeLessThan(d.tier);
-      expect(d.cards.length, d.id).toBeGreaterThanOrEqual(16);
+  it("are topics, each with three levels, growing from general knowledge out to ever more specialist ones", () => {
+    expect(TOPICS).toHaveLength(56);
+    expect(DECKS).toHaveLength(168);
+    expect(TOPICS.slice(0, 4).map((t) => t.id)).toEqual(["gk", "maths", "science", "geography"]);
+    for (const t of TOPICS) {
+      expect(t.decks.map((d) => d.level), t.id).toEqual([1, 2, 3]);
+      expect(t.decks.map((d) => d.name), t.id).toEqual([`${t.name} I`, `${t.name} II`, `${t.name} III`]);
+      expect(t.decks.map((d) => topicOf(d.id)), t.id).toEqual([t.id, t.id, t.id]);
+      expect(topic(t.id)).toBe(t);
+      // Level I needs what the topic needs; each level after that needs the one before.
+      expect(t.decks[0].needs).toEqual(t.needs);
+      expect(t.decks[1].needs).toEqual([t.decks[0].id]);
+      expect(t.decks[2].needs).toEqual([t.decks[1].id]);
+      // A topic sits one column past the furthest topic it grows from.
+      if (t.id !== "gk") expect(t.tier, t.id).toBe(Math.max(...t.needs.map((n) => topic(topicOf(n)).tier)) + 1);
+      for (const d of t.decks) {
+        expect(d.tier).toBe(t.tier);
+        // Harder levels are worth half a column more each.
+        expect(d.worth, d.id).toBe(t.tier + (d.level - 1) / 2);
+        expect(d.cards.length, d.id).toBeGreaterThanOrEqual(d.level === 1 ? 16 : 12);
+        // The new levels all link to a page to read more.
+        if (d.level > 1 && t.id !== "gk") for (const c of d.cards) expect(c.look, c.id).toBeTruthy();
+      }
     }
-    // Every deck can be reached from the first, and the tree goes seven deep (language models at the top).
-    expect(Math.max(...DECKS.map((d) => d.tier))).toBe(7);
-    expect(deck("llms").needs).toEqual(["ml"]);
-    expect(deck("ml").needs.sort()).toEqual(["calculus", "probability"]);
-    expect(deck("epidemiology").needs).toEqual(["biostat"]);
-    expect(deck("worldlit").needs.sort()).toEqual(["drama", "poetry"]);
-    expect(deck("biochem").needs.sort()).toEqual(["cells", "organic"]);
-    expect(deck("physics").needs.sort()).toEqual(["maths", "science"]);
-    // The deeper science decks.
-    expect(deck("quantum").needs).toEqual(["modern"]);
-    expect(deck("climate").needs.sort()).toEqual(["geology", "thermo"]);
-    expect(deck("evolution").needs).toEqual(["genetics"]);
-    for (const id of ["mechanics", "thermo", "quantum", "cosmology", "geology", "climate", "materials", "evolution", "ecology", "microbio"] as const) {
-      expect(deck(id).cards.length, id).toBeGreaterThanOrEqual(16);
-      expect(deck(id).tier, id).toBeGreaterThanOrEqual(5);
-      for (const c of deck(id).cards) expect(c.look, c.id).toBeTruthy();
-    }
-    // Ten more, filling out the branches.
-    expect(deck("art").needs).toEqual(["gk2"]);
-    expect(deck("architecture").needs).toEqual(["art"]);
-    expect(deck("theory").needs).toEqual(["music"]);
-    expect(deck("cs").needs).toEqual(["maths"]);
-    expect(deck("linalg").needs.sort()).toEqual(["algebra", "geometry"]);
-    expect(deck("economics").needs).toEqual(["history"]);
-    expect(deck("psychology").needs).toEqual(["philosophy"]);
-    expect(deck("mythology").needs).toEqual(["history"]);
-    expect(deck("oceanography").needs.sort()).toEqual(["geography", "geology"]);
-    expect(deck("pharmacology").needs.sort()).toEqual(["biochem", "physiology"]);
-    for (const id of ["art", "architecture", "theory", "cs", "linalg", "economics", "psychology", "mythology", "oceanography", "pharmacology"] as const) {
-      expect(deck(id).cards.length, id).toBeGreaterThanOrEqual(16);
-      for (const c of deck(id).cards) expect(c.look, c.id).toBeTruthy();
-      // Each sits one tier past the furthest deck it needs, and is worth what that tier is worth.
-      expect(deck(id).tier, id).toBe(Math.max(...deck(id).needs.map((n) => deck(n).tier)) + 1);
-      expect(deck(id).worth, id).toBe(DECKS.find((d) => d.tier === deck(id).tier && d.id !== id)!.worth);
-    }
-    // Harder decks are worth more.
-    expect(deck("gk1").worth).toBeLessThan(deck("gk3").worth);
-    expect(deck("gk3").worth).toBeLessThan(deck("molbio").worth);
+    expect(deck("gk1").id).toBe("gk1");
+    expect(deck("maths").name).toBe("Maths I");
+    expect(deck("calculus3").name).toBe("Calculus III");
+    // General Knowledge III opens every first branch.
+    expect(TOPICS.filter((t) => t.needs.includes("gk3")).map((t) => t.id)).toEqual(["maths", "science", "geography", "history", "philosophy", "novels", "film", "music", "art"]);
+    expect(topic("physics").needs.sort()).toEqual(["maths", "science"]);
+    expect(topic("worldlit").needs.sort()).toEqual(["drama", "poetry"]);
+    // The more advanced topics need a level II.
+    expect(topic("calculus").needs).toEqual(["algebra2"]);
+    expect(topic("linalg").needs.sort()).toEqual(["algebra2", "geometry"]);
+    expect(topic("organic").needs).toEqual(["chemistry2"]);
+    expect(topic("ml").needs.sort()).toEqual(["calculus2", "probability2"]);
+    expect(topic("llms").needs).toEqual(["ml2"]);
+    expect(topic("quantum").needs).toEqual(["modern2"]);
+    expect(topic("cosmology").needs.sort()).toEqual(["modern2", "space2"]);
+    expect(topic("pharmacology").needs.sort()).toEqual(["biochem2", "physiology2"]);
+    // Six columns deep, Language Models III at the top worth 7.
+    expect(Math.max(...TOPICS.map((t) => t.tier))).toBe(6);
+    expect(deck("gk1").worth).toBe(1);
+    expect(deck("gk3").worth).toBe(2);
+    expect(deck("llms3").worth).toBe(7);
   });
 
   it("has well-formed cards: a question, four different answers, unique ids", () => {
@@ -72,8 +73,7 @@ describe("the decks", () => {
       }
       // No two questions the same within a deck.
       expect(new Set(d.cards.map((c) => c.question)).size, d.id).toBe(d.cards.length);
-      // At least 16 cards, and every card explains itself on the back.
-      expect(d.cards.length, d.id).toBeGreaterThanOrEqual(16);
+      // Every card explains itself on the back.
       for (const c of d.cards) expect(c.why?.length ?? 0, c.id).toBeGreaterThan(10);
     }
   });
@@ -93,14 +93,45 @@ describe("the decks", () => {
     expect(readMore(deck("maths").cards[0])).toContain("search=7%20%C3%97%208%20%3D");
   });
 
-  it("opens a deck once everything it grows from is mastered", () => {
+  it("opens a deck once everything it grows from is mastered, and keeps a played deck open", () => {
     expect(whyLocked(deck("gk1"), {})).toBeNull();
     expect(whyLocked(deck("gk2"), { gk1: MASTERY - 1 })).toBe("Master General Knowledge I first (8 of 10 right).");
     expect(whyLocked(deck("gk2"), { gk1: MASTERY })).toBeNull();
-    expect(whyLocked(deck("physics"), { maths: 9 })).toBe("Master Science first (8 of 10 right).");
-    expect(whyLocked(deck("physics"), {})).toBe("Master Maths and Science first (8 of 10 right).");
+    expect(whyLocked(deck("maths"), { gk1: 9, gk2: 9 })).toBe("Master General Knowledge III first (8 of 10 right).");
+    expect(whyLocked(deck("physics"), { maths: 9 })).toBe("Master Science I first (8 of 10 right).");
+    expect(whyLocked(deck("physics"), {})).toBe("Master Maths I and Science I first (8 of 10 right).");
+    expect(whyLocked(deck("calculus"), { algebra: 9 })).toBe("Master Algebra II first (8 of 10 right).");
+    expect(whyLocked(deck("maths2"), { maths: 9 })).toBeNull();
+    // Played before the tree grew round it: still open.
+    expect(whyLocked(deck("calculus"), { calculus: 4 })).toBeNull();
     expect(roundScore(deck("gk2"), 7)).toBe(11); // 7 × 1.5, rounded
     expect(roundScore(deck("anatomy"), 99)).toBe(30);
+    expect(roundScore(deck("anatomy3"), 10)).toBe(40);
+  });
+
+  it("shows only the next locked layer of the tree, and finds the deck to play next", () => {
+    const shown = (bests: DeckBests) => TOPICS.filter((t) => discovered(t, bests)).map((t) => t.id);
+    // A new player sees General Knowledge alone.
+    expect(shown({})).toEqual(["gk"]);
+    expect(shown({ gk1: 9 })).toEqual(["gk"]);
+    // With General Knowledge III open, the first branches show (still locked).
+    expect(shown({ gk1: 9, gk2: 8 })).toEqual(["gk", "maths", "science", "geography", "history", "philosophy", "novels", "film", "music", "art"]);
+    // Mastering it opens them, and the layer after shows: Statistics, but not yet Calculus (which needs Algebra II).
+    const after = shown({ gk1: 9, gk2: 8, gk3: 8 });
+    expect(after).toHaveLength(27);
+    expect(after).toContain("stats");
+    expect(after).not.toContain("calculus");
+    expect(shown({ gk1: 9, gk2: 8, gk3: 8, maths: 9, algebra: 9 })).toContain("calculus");
+    // A topic once played always shows, and stays open, so the layer after it shows too.
+    expect(shown({ stats: 3 })).toEqual(["gk", "stats", "probability", "biostat"]);
+    expect(TOPICS.every((t) => discovered(t, Object.fromEntries(DECKS.map((d) => [d.id, 10]))))).toBe(true);
+
+    expect(nextDeck(topic("gk"), {})?.id).toBe("gk1");
+    expect(nextDeck(topic("gk"), { gk1: 9 })?.id).toBe("gk2");
+    expect(nextDeck(topic("gk"), { gk1: 9, gk2: 5 })?.id).toBe("gk2");
+    expect(nextDeck(topic("gk"), { gk1: 9, gk2: 9, gk3: 9 })?.id).toBe("gk3");
+    expect(nextDeck(topic("maths"), {})).toBeNull();
+    expect(mastered({ gk1: MASTERY }, "gk1")).toBe(true);
   });
 });
 
@@ -123,7 +154,7 @@ describe("a round", () => {
     let s = initialState([A, B]);
     s = applyAction(s, A, B, { type: "choose-hero", hero: "owl-sage" }).state;
     s = applyAction(s, B, A, { type: "choose-hero", hero: "fox-tinkerer" }).state;
-    expect(() => applyAction(s, A, B, { type: "training", game: "cards", score: 999, deck: "stats", right: 10 })).toThrow(/Master Maths first/);
+    expect(() => applyAction(s, A, B, { type: "training", game: "cards", score: 999, deck: "stats", right: 10 })).toThrow(/Master Maths I first/);
     expect(() => applyAction(s, A, B, { type: "training", game: "cards", score: 5 })).toThrow(/Choose a deck/);
     const first = applyAction(s, A, B, { type: "training", game: "cards", score: 999, deck: "gk1", right: 6 });
     expect(first.summary).toMatch(/^\{me\} answered 6 of 10 Wisdom Cards on General Knowledge I \(score 6\)/);
@@ -136,49 +167,61 @@ describe("a round", () => {
     expect(s.players[A].decks.gk1).toBe(9);
     s = applyAction(s, A, B, { type: "training", game: "cards", score: 0, deck: "gk1", right: 3 }).state;
     expect(s.players[A].decks.gk1).toBe(9); // the best is kept
-    expect(applyAction(s, A, B, { type: "training", game: "cards", score: 0, deck: "gk2", right: 8 }).summary).toMatch(/Opened General Knowledge III, Maths, Science, Classic Novels, Film, Music, Art History\./);
+    const third = applyAction(s, A, B, { type: "training", game: "cards", score: 0, deck: "gk2", right: 8 });
+    expect(third.summary).toMatch(/Mastered General Knowledge II! Opened General Knowledge III\. /);
+    expect(applyAction(third.state, A, B, { type: "training", game: "cards", score: 0, deck: "gk3", right: 8 }).summary).toMatch(
+      /Opened Maths I, Science I, Geography I, World History I, Philosophy I, Classic Novels I, Film I, Music I, Art History I\./,
+    );
   });
 });
 
-describe("the deck tree on screen", () => {
-  const { spots, cols, rows } = deckTree();
+describe("the topic tree on screen", () => {
+  const { spots, cols, rows } = topicTree();
 
-  it("puts each tier in its own column, every deck to the right of the decks it needs", () => {
-    expect(cols).toBe(7);
-    for (const d of DECKS) {
-      expect(spots[d.id], d.id).toBeTruthy();
-      for (const n of d.needs) expect(spots[n].col, `${d.id} after ${n}`).toBeLessThan(spots[d.id].col);
+  it("puts each column of topics in its own column, every topic to the right of the topics it needs", () => {
+    expect(cols).toBe(6);
+    for (const t of TOPICS) {
+      expect(spots[t.id], t.id).toBeTruthy();
+      expect(spots[t.id].col, t.id).toBe(t.tier - 1);
+      for (const n of t.needs) expect(spots[topicOf(n)].col, `${t.id} after ${n}`).toBeLessThan(spots[t.id].col);
     }
-    // Same tier, same column.
-    for (const a of DECKS) for (const b of DECKS) if (a.tier === b.tier) expect(spots[a.id].col).toBe(spots[b.id].col);
   });
 
-  it("keeps decks in a column a row apart, and the whole tree a sensible height", () => {
+  it("keeps topics in a column a row apart, and the whole tree a sensible height", () => {
     for (let c = 0; c < cols; c++) {
-      const here = DECKS.filter((d) => spots[d.id].col === c)
-        .map((d) => spots[d.id].row)
+      const here = TOPICS.filter((t) => spots[t.id].col === c)
+        .map((t) => spots[t.id].row)
         .sort((a, b) => a - b);
       for (let i = 1; i < here.length; i++) expect(here[i] - here[i - 1]).toBeGreaterThanOrEqual(1 - 1e-9);
       for (const r of here) expect(r).toBeGreaterThanOrEqual(-1e-9);
     }
-    const tallest = Math.max(...Array.from({ length: cols }, (_, c) => DECKS.filter((d) => spots[d.id].col === c).length));
+    const tallest = Math.max(...Array.from({ length: cols }, (_, c) => TOPICS.filter((t) => spots[t.id].col === c).length));
     expect(rows).toBeGreaterThanOrEqual(tallest);
     expect(rows).toBeLessThan(tallest * 1.6);
   });
 
   it("keeps each branch together, in order: maths, science, the wider world, then the arts", () => {
     const order = (col: number) =>
-      DECKS.filter((d) => spots[d.id].col === col)
+      TOPICS.filter((t) => spots[t.id].col === col)
         .sort((a, b) => spots[a.id].row - spots[b.id].row)
-        .map((d) => d.id);
-    expect(order(2)).toEqual(["maths", "science", "gk3", "novels", "film", "music", "art"]);
-    // A deck sits within its branch: Algebra above Chemistry above History above Poetry.
-    const tier4 = order(3);
-    expect(tier4.indexOf("algebra")).toBeLessThan(tier4.indexOf("chemistry"));
-    expect(tier4.indexOf("chemistry")).toBeLessThan(tier4.indexOf("history"));
-    expect(tier4.indexOf("history")).toBeLessThan(tier4.indexOf("poetry"));
+        .map((t) => t.id);
+    expect(order(1)).toEqual(["maths", "science", "geography", "history", "philosophy", "novels", "film", "music", "art"]);
+    // A topic sits within its branch: Algebra above Chemistry above Economics above Poetry.
+    const third = order(2);
+    expect(third.indexOf("algebra")).toBeLessThan(third.indexOf("chemistry"));
+    expect(third.indexOf("chemistry")).toBeLessThan(third.indexOf("economics"));
+    expect(third.indexOf("economics")).toBeLessThan(third.indexOf("poetry"));
     // The root sits level with the middle of the tree, like a trunk.
-    expect(spots.gk1.row).toBeGreaterThan(rows * 0.3);
-    expect(spots.gk1.row).toBeLessThan(rows * 0.7);
+    expect(spots.gk.row).toBeGreaterThan(rows * 0.3);
+    expect(spots.gk.row).toBeLessThan(rows * 0.7);
+  });
+
+  it("lays out just the topics found so far, each in the column it will always have", () => {
+    const found = TOPICS.filter((t) => discovered(t, { gk1: 9, gk2: 8, gk3: 8 }));
+    const part = topicTree(found);
+    expect(part.cols).toBe(3);
+    expect(Object.keys(part.spots).sort()).toEqual(found.map((t) => t.id).sort());
+    for (const t of found) expect(part.spots[t.id].col, t.id).toBe(spots[t.id].col);
+    expect(topicTree(TOPICS.filter((t) => discovered(t, {}))).spots.gk).toEqual({ col: 0, row: 0 });
   });
 });

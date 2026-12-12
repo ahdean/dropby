@@ -1,0 +1,192 @@
+/**
+ * Levels II and III for Classic Novels, Poetry, Plays & Drama, World
+ * Literature and Film.
+ */
+import type { NextLevels } from "./wisdom-decks";
+
+export const LEVELS_9: Record<string, NextLevels> = {
+  novels: [
+    [
+      "More classics: famous openings, heroes and the writers behind them.",
+      [
+        ["'Happy families are all alike; every unhappy family is unhappy in its own way' opens…", "Anna Karenina", "War and Peace", "Madame Bovary", "Middlemarch", "Leo Tolstoy, 1878.", { look: "Anna Karenina" }],
+        ["In Dickens's Great Expectations, the orphan hero is…", "Pip", "Oliver", "David", "Tiny Tim", "His secret benefactor turns out to be the convict Magwitch.", { look: "Great Expectations" }],
+        ["Elizabeth Bennet's proud suitor in Pride and Prejudice is…", "Mr Darcy", "Mr Rochester", "Mr Knightley", "Heathcliff", "Rochester is from Jane Eyre, and Knightley from Emma.", { look: "Fitzwilliam Darcy" }],
+        ["Who wrote Middlemarch, under a man's pen name?", "George Eliot (Mary Ann Evans)", "George Sand (Aurore Dupin)", "Currer Bell (Charlotte Brontë)", "Acton Bell (Anne Brontë)", "Virginia Woolf called it 'one of the few English novels written for grown-up people'.", { look: "Middlemarch" }],
+        ["Emma Bovary's romantic dreams lead to ruin in a novel by…", "Gustave Flaubert", "Émile Zola", "Victor Hugo", "Honoré de Balzac", "Madame Bovary (1857) was put on trial for obscenity; Flaubert was acquitted.", { look: "Madame Bovary" }],
+        ["Holden Caulfield narrates…", "The Catcher in the Rye", "On the Road", "The Great Gatsby", "Of Mice and Men", "J. D. Salinger, 1951: a teenager's three days adrift in New York.", { look: "The Catcher in the Rye" }],
+        ["George and Lennie dream of a farm of their own in…", "Of Mice and Men", "The Grapes of Wrath", "East of Eden", "Cannery Row", "John Steinbeck, 1937. The title comes from a poem by Robert Burns.", { look: "Of Mice and Men" }],
+        ["Bram Stoker's Dracula (1897) is told mostly through…", "Letters, diaries and newspaper cuttings", "A single narrator looking back years later", "Dracula's own diary, found after his death", "Poems written by Jonathan Harker", "The count travels from Transylvania to England, and is hunted by Van Helsing.", { look: "Dracula" }],
+        ["Who wrote Mrs Dalloway, set over a single day in London?", "Virginia Woolf", "Jane Austen", "Doris Lessing", "Iris Murdoch", "A pioneer of 'stream of consciousness' writing.", { look: "Mrs Dalloway" }],
+        ["Winston Smith's job in Nineteen Eighty-Four is…", "Rewriting old newspapers at the Ministry of Truth", "Spying on his neighbours for the Thought Police", "Teaching history to children at a party school", "Writing songs for the proles at the Ministry of Love", "Orwell's warning about how power controls even the past.", { look: "Nineteen Eighty-Four" }],
+        ["The narrator of The Great Gatsby is…", "Nick Carraway", "Jay Gatsby", "Tom Buchanan", "Daisy Buchanan", "F. Scott Fitzgerald, 1925, set on Long Island in the Jazz Age.", { look: "The Great Gatsby" }],
+        ["Sherlock Holmes first appeared in…", "A Study in Scarlet (1887)", "The Hound of the Baskervilles", "The Sign of the Four", "The Speckled Band", "Arthur Conan Doyle's detective lived at 221B Baker Street.", { look: "A Study in Scarlet" }],
+      ],
+    ],
+    [
+      "How novels work, literary movements, and more great novelists.",
+      [
+        ["An unreliable narrator is one who…", "Can't be fully trusted, so readers must see past their version", "Always lies, so everything they say is the opposite of the truth", "Speaks in the third person, so we never learn who they are", "Is the author, speaking directly to the reader as themselves", "Ishiguro's butler Stevens, in The Remains of the Day, fools himself as much as us.", { look: "Unreliable narrator" }],
+        ["Stream-of-consciousness writing tries to show…", "The flow of a character's thoughts and feelings as they happen", "The flow of a river, described through a whole year", "Only what characters say aloud, with no thoughts at all", "Events in strict date order, like a diary or a log", "James Joyce's Ulysses ends with Molly Bloom's long monologue, almost without punctuation.", { look: "Stream of consciousness" }],
+        ["James Joyce's Ulysses takes place over one day in…", "Dublin, 16 June 1904", "London, 1 January 1900", "Paris, 14 July 1789", "New York, 4 July 1926", "Fans celebrate 16 June as 'Bloomsday'.", { look: "Ulysses (novel)" }],
+        ["A Bildungsroman is a novel about…", "A young person growing up and learning their way in the world", "Building a great house, and the family who live in it", "A war, told through the eyes of an old general", "A detective solving one crime after another", "Great Expectations and Jane Eyre are examples; the word is German.", { look: "Bildungsroman" }],
+        ["Robinson Crusoe (1719), often called one of the first English novels, was written by…", "Daniel Defoe", "Jonathan Swift", "Samuel Richardson", "Henry Fielding", "Inspired partly by a real castaway, Alexander Selkirk.", { look: "Robinson Crusoe" }],
+        ["Magic realism mixes…", "Magical happenings into otherwise realistic stories", "Science fiction with romantic love stories", "Poetry with prose, alternating by chapter", "Comedy with tragedy, on the stage only", "García Márquez's One Hundred Years of Solitude is the classic example.", { look: "Magic realism" }],
+        ["Dostoevsky's The Brothers Karamazov centres on…", "A father's murder, and his sons' guilt and faith", "A long sea voyage, and the sailors' mutiny", "The war against Napoleon, seen by five families", "A love affair in Paris, and the duel it causes", "It contains the famous chapter 'The Grand Inquisitor'.", { look: "The Brothers Karamazov" }],
+        ["Toni Morrison was the first Black woman to win…", "The Nobel Prize in Literature, in 1993", "The Booker Prize, in 1983", "An Oscar for a screenplay, in 1989", "A Pulitzer Prize for poetry, in 1950", "Her novels include Beloved and Song of Solomon.", { look: "Toni Morrison" }],
+        ["The Victorian 'three-decker' was a novel…", "Published in three volumes, often for lending libraries", "Made of three shorter novels bound into one book", "Printed on three-layered paper so it lasted longer", "Written in three acts, so it could be staged", "Dickens, by contrast, often came out in monthly parts.", { look: "Three-volume novel" }],
+        ["Kazuo Ishiguro's Never Let Me Go is about…", "Young people cloned to give their organs", "A detective hunting a killer in post-war Tokyo", "A long sea voyage from England to Japan", "A war between two colonies in deep space", "Ishiguro won the Nobel Prize in Literature in 2017.", { look: "Never Let Me Go (novel)" }],
+        ["The 'Lost Generation' of writers included…", "Ernest Hemingway and F. Scott Fitzgerald", "Charles Dickens and Thomas Hardy", "Jane Austen and the Brontës", "Tolstoy and Chekhov", "Gertrude Stein's name for those who came of age in the First World War.", { look: "Lost Generation" }],
+        ["Thomas Hardy set most of his novels in his imagined…", "Wessex", "Middle-earth", "Yoknapatawpha", "Barsetshire", "Based on southwest England. Yoknapatawpha is Faulkner's Mississippi county, and Barsetshire Trollope's.", { look: "Wessex (Thomas Hardy)" }],
+      ],
+    ],
+  ],
+
+  poetry: [
+    [
+      "Great poets, poetic forms and lines everyone knows.",
+      [
+        ["Who wrote 'The Rime of the Ancient Mariner'?", "Samuel Taylor Coleridge", "William Wordsworth", "John Keats", "Lord Byron", "The mariner shoots an albatross and is cursed: 'Water, water, everywhere, / Nor any drop to drink'.", { look: "The Rime of the Ancient Mariner" }],
+        ["'A thing of beauty is a joy for ever' was written by…", "John Keats", "Percy Bysshe Shelley", "Robert Burns", "William Blake", "The first line of Endymion (1818). Keats died at 25.", { look: "Endymion (poem)" }],
+        ["'Tyger Tyger, burning bright' is by…", "William Blake", "Alfred Tennyson", "Christina Rossetti", "W. B. Yeats", "From Songs of Experience (1794), which Blake illustrated himself.", { look: "The Tyger" }],
+        ["A villanelle is a 19-line poem with…", "Two lines that keep coming back, and only two rhymes", "No rhyme at all, and lines of any length", "Fourteen lines and a twist in the final couplet", "Three lines of five, seven and five syllables", "'Do not go gentle into that good night' is a villanelle.", { look: "Villanelle" }],
+        ["Walt Whitman's Leaves of Grass is famous for…", "Free verse celebrating America and the self", "Strict sonnets about English country gardens", "Haiku about the seasons in New England", "Limericks poking fun at Washington politics", "'Song of Myself' opens: 'I celebrate myself, and sing myself'.", { look: "Leaves of Grass" }],
+        ["Who wrote 'Ozymandias', about a broken statue in the desert?", "Percy Bysshe Shelley", "Lord Byron", "John Keats", "William Wordsworth", "'Look on my Works, ye Mighty, and despair!', yet nothing else remains.", { look: "Ozymandias" }],
+        ["The Harlem Renaissance poet who wrote 'The Negro Speaks of Rivers' was…", "Langston Hughes", "Robert Frost", "Ezra Pound", "Walt Whitman", "He wrote it at 17.", { look: "Langston Hughes" }],
+        ["An elegy is a poem…", "Mourning someone who has died", "About love, and nothing else", "Meant to make people laugh", "Only about the natural world", "Thomas Gray's 'Elegy Written in a Country Churchyard' is among the best known.", { look: "Elegy" }],
+        ["Enjambment is when…", "A sentence runs on from one line to the next without a pause", "Every line ends in a rhyme with the line before it", "A line repeats at the end of every single verse", "A poem has no title, only a number at the top", "It builds momentum, and surprise at the line breaks.", { look: "Enjambment" }],
+        ["Wilfred Owen's 'Dulce et Decorum Est' describes…", "A gas attack in the First World War", "Peaceful English countryside before the war", "A love affair between a soldier and a nurse", "A sea voyage home after the war had ended", "Owen calls the Latin motto 'the old Lie'; he was killed a week before the war ended.", { look: "Dulce et Decorum est" }],
+        ["Matsuo Bashō is famous for haiku such as…", "'An old pond / a frog jumps in / the sound of water'", "'Shall I compare thee to a summer's day?'", "'Tyger Tyger, burning bright'", "'I wandered lonely as a cloud'", "The 17th-century Japanese master of the form.", { look: "Matsuo Bashō" }],
+        ["Sylvia Plath's collection Ariel was published…", "After her death, in 1965", "When she was 12", "In 1800", "Before she wrote any poems", "Ted Hughes, her husband, edited it, and it made her famous.", { look: "Ariel (poetry collection)" }],
+      ],
+    ],
+    [
+      "Metre, poetic movements and close reading.",
+      [
+        ["A trochee is a pair of syllables that goes…", "Stressed then unstressed (DUM-da)", "Unstressed then stressed (da-DUM)", "Three stresses", "Two unstressed syllables", "'Tyger, tyger' is trochaic; an iamb goes da-DUM.", { look: "Trochee" }],
+        ["A dactyl is…", "One stressed syllable then two unstressed (DUM-da-da)", "Two stressed syllables side by side (DUM-DUM)", "One unstressed then one stressed (da-DUM)", "A rhyme scheme where every line ends alike", "'This is the forest primeval', in Longfellow's Evangeline, uses dactyls.", { look: "Dactyl (poetry)" }],
+        ["A Petrarchan sonnet is split into…", "An octave (8 lines) and a sestet (6 lines)", "Three quatrains and a couplet", "Seven couplets", "Two 7-line verses", "Its turn comes after line 8; a Shakespearean sonnet saves it for the final couplet.", { look: "Petrarchan sonnet" }],
+        ["The Metaphysical poets, like John Donne, are known for…", "Bold, far-fetched comparisons called conceits", "Gentle poems about nature and nothing else", "Free verse with no rhyme or regular metre", "Nonsense verse full of made-up words", "Donne compares two lovers to the legs of a drawing compass.", { look: "Metaphysical poets" }],
+        ["The Imagist poets, like Ezra Pound, prized…", "Sharp, precise images in few words", "Long, rhyming epics about heroes", "Vague feelings, left unspoken", "Comic verse, for reading aloud", "Pound's 'In a Station of the Metro' is just two lines long. His motto: 'Make it new'.", { look: "Imagism" }],
+        ["The ghazal, a form from Arabic and Persian poetry, uses…", "Couplets that end with the same repeated word", "No repetition at all, with every line new", "Fourteen lines with a turn in the middle", "Only three lines, with a seasonal word", "Hafez and Ghalib were masters; Agha Shahid Ali brought it into English.", { look: "Ghazal" }],
+        ["A caesura is…", "A pause in the middle of a line of poetry", "A rhyme at the end of a line", "A kind of verse", "A Roman emperor", "Old English poetry split every line in two around one.", { look: "Caesura" }],
+        ["Romantic poets valued…", "Feeling, nature and imagination", "Strict reason and rules", "City life above all", "Comic verse", "Wordsworth called poetry 'the spontaneous overflow of powerful feelings'.", { look: "Romanticism" }],
+        ["Homer's epics were composed in…", "Dactylic hexameter", "Iambic pentameter", "Free verse", "Alexandrines", "Six beats a line, which helped singers perform them from memory.", { look: "Dactylic hexameter" }],
+        ["An ekphrastic poem is about…", "A work of visual art", "The poet's childhood", "A battle", "Food", "Keats's 'Ode on a Grecian Urn' and Auden's 'Musée des Beaux Arts' are famous examples.", { look: "Ekphrasis" }],
+        ["Gerard Manley Hopkins invented a rhythm called…", "Sprung rhythm", "Blank verse", "Free verse", "Terza rima", "It counts stresses, not syllables, as in 'The Windhover'.", { look: "Sprung rhythm" }],
+        ["Terza rima, used in Dante's Divine Comedy, rhymes…", "ABA BCB CDC and so on", "AABB", "ABAB CDCD", "Not at all", "Each verse's middle line sets the next verse's rhyme, chaining the poem forward.", { look: "Terza rima" }],
+      ],
+    ],
+  ],
+
+  drama: [
+    [
+      "Shakespeare and the great playwrights in more depth.",
+      [
+        ["The jealous general deceived by Iago is the hero of…", "Othello", "Hamlet", "King Lear", "Julius Caesar", "Iago's lie about a handkerchief drives Othello to kill Desdemona.", { look: "Othello" }],
+        ["King Lear splits his kingdom between his daughters and disowns…", "Cordelia, the one who truly loves him", "Goneril, his eldest, who flatters him", "Regan, the cruelest of the three", "Ophelia, who later goes mad with grief", "She won't flatter him, and tragedy follows.", { look: "King Lear" }],
+        ["Puck and the fairy king Oberon appear in…", "A Midsummer Night's Dream", "The Tempest", "Twelfth Night", "Much Ado About Nothing", "Bottom ends up with a donkey's head.", { look: "A Midsummer Night's Dream" }],
+        ["Prospero, a magician on an island, is the hero of…", "The Tempest", "Macbeth", "The Winter's Tale", "As You Like It", "Probably the last play Shakespeare wrote alone; Prospero gives up his magic at the end.", { look: "The Tempest" }],
+        ["'Et tu, Brute?' comes from Shakespeare's…", "Julius Caesar", "Antony and Cleopatra", "Coriolanus", "Titus Andronicus", "Caesar's words as his friend Brutus joins his killers.", { look: "Julius Caesar (play)" }],
+        ["Christopher Marlowe, Shakespeare's rival, wrote…", "Doctor Faustus", "Volpone", "The Duchess of Malfi", "Tartuffe", "Faustus sells his soul to the Devil. Marlowe was killed in a fight at 29.", { look: "Doctor Faustus (play)" }],
+        ["Molière, France's great comic playwright, wrote…", "Tartuffe", "Phèdre", "Cyrano de Bergerac", "Le Cid", "About a religious hypocrite; it was banned for years.", { look: "Tartuffe" }],
+        ["Henrik Ibsen, with plays like Hedda Gabler, helped found…", "Modern realist drama", "Greek tragedy", "Musical theatre", "The theatre of the absurd", "He was Norwegian, writing in the late 1800s.", { look: "Henrik Ibsen" }],
+        ["George Bernard Shaw's Pygmalion became the musical…", "My Fair Lady", "Oliver!", "Cats", "Hamilton", "Professor Higgins teaches the flower seller Eliza Doolittle to speak like a duchess.", { look: "Pygmalion (play)" }],
+        ["Lorraine Hansberry's A Raisin in the Sun (1959) was…", "The first play by a Black woman put on on Broadway", "A Broadway musical about jazz musicians in Harlem", "A Greek tragedy retold and set in Chicago", "A silent film that was later adapted for stage", "Its title comes from a poem by Langston Hughes.", { look: "A Raisin in the Sun" }],
+        ["An aside is when a character…", "Says a quick word to the audience that the others on stage don't hear", "Leaves the stage for a while, so the others can talk about them", "Sings a song alone, while the rest of the cast stands still", "Dies on stage, usually at the end of the play", "Unlike a soliloquy, it's usually short, and others are present.", { look: "Aside" }],
+        ["Aeschylus, Sophocles and Euripides were the great writers of…", "Greek tragedy", "Roman comedy", "Medieval mystery plays", "Japanese Noh", "Aeschylus' Oresteia is the only Greek tragic trilogy to survive.", { look: "Greek tragedy" }],
+      ],
+    ],
+    [
+      "Theatre history, theory and modern drama.",
+      [
+        ["Aristotle's Poetics says tragedy brings about…", "Catharsis: a purging of pity and fear", "Laughter: a release of joy and relief", "Boredom: a dulling of the passions", "Revolution: a call to change the city", "He also described the hero's 'hamartia', a fatal mistake.", { look: "Catharsis" }],
+        ["Bertolt Brecht's 'alienation effect' aimed to…", "Stop audiences losing themselves in the story, so they'd think critically", "Make audiences cry as much as possible, so they'd feel deeply moved", "Hide all the stage machinery, so the illusion was never broken", "Put aliens and strange creatures on stage, to frighten audiences", "Signs, songs and actors stepping out of character keep the audience aware it's a play.", { look: "Distancing effect" }],
+        ["The theatre of the absurd, with Beckett and Ionesco, showed…", "Human life as meaningless, often through illogical situations", "Realistic family life in ordinary homes, just as it really is", "Historical events, faithfully re-enacted from records", "Musical comedy, with songs and dances in every scene", "In Ionesco's Rhinoceros, people turn into rhinoceroses.", { look: "Theatre of the Absurd" }],
+        ["Stanislavski's system trained actors to…", "Build truthful performances from a character's inner life", "Wear masks, so their faces never showed", "Shout every line, so the back row could hear", "Never rehearse, so each night felt fresh", "It inspired 'method acting' in America.", { look: "Stanislavski's system" }],
+        ["Noh, a classical Japanese theatre, is known for…", "Masks, slow, stylised movement and music", "Slapstick fights and loud, fast-paced jokes", "Realistic sets, built to look like real homes", "Made-up plots, improvised fresh every night", "It took shape in the 1300s; Kabuki came later and is more flamboyant.", { look: "Noh" }],
+        ["Medieval mystery plays told…", "Bible stories, acted by town guilds on wagons", "Detective stories, solved by a monk on stage", "Greek myths, acted by priests in Latin", "Royal histories, performed at the king's court", "The York cycle has 48 short plays, from the Creation to the Last Judgement.", { look: "Mystery play" }],
+        ["Commedia dell'arte was…", "Italian improvised comedy with masked stock characters like Harlequin", "Italian opera, sung by great stars in grand theatres", "Italian tragedy, about kings and gods of ancient Rome", "Puppet theatre only, with no human actors at all", "It influenced Molière, Shakespeare and pantomime.", { look: "Commedia dell'arte" }],
+        ["Harold Pinter's plays are known for…", "Menacing pauses and what's left unsaid", "Long speeches and big debates", "Songs and big dance numbers", "Happy endings and weddings", "The 'Pinter pause' became a phrase; he won the Nobel Prize in Literature in 2005.", { look: "Harold Pinter" }],
+        ["The 'fourth wall' is…", "The imaginary wall between the stage and the audience", "A real wall built at the back of old theatres", "The back of the stage, behind the scenery", "A heavy curtain that drops at the interval", "'Breaking' it means talking straight to the audience.", { look: "Fourth wall" }],
+        ["Wole Soyinka, Africa's first Nobel laureate in Literature (1986), wrote…", "Death and the King's Horseman", "Things Fall Apart, a novel", "Waiting for Godot, a play", "The Cherry Orchard, a play", "Based on real events in colonial Nigeria.", { look: "Death and the King's Horseman" }],
+        ["Tom Stoppard's Rosencrantz and Guildenstern Are Dead retells…", "Hamlet, from the view of two minor characters", "Macbeth, from the witches' side", "Romeo and Juliet in space", "A Greek myth", "Its heroes keep tossing coins that always come up heads.", { look: "Rosencrantz and Guildenstern Are Dead" }],
+        ["A proscenium arch frames…", "The stage like a picture, apart from the audience", "The orchestra pit, in front of the stage", "The foyer, where the audience gathers", "The dressing rooms, behind the stage", "Thrust stages and theatre in the round bring the actors closer to the audience.", { look: "Proscenium" }],
+      ],
+    ],
+  ],
+
+  worldlit: [
+    [
+      "Great books, poets and storytellers from every continent.",
+      [
+        ["Who wrote Don Quixote?", "Miguel de Cervantes", "Lope de Vega", "Federico García Lorca", "Jorge Luis Borges", "Published in two parts, in 1605 and 1615, and often called the first modern novel.", { look: "Miguel de Cervantes" }],
+        ["Goethe's Faust is about a scholar who…", "Makes a pact with the devil Mephistopheles", "Travels to the Moon in a balloon", "Becomes king after a long war", "Discovers America before Columbus", "Germany's best-known drama, finished just before Goethe died in 1832.", { look: "Goethe's Faust" }],
+        ["Jorge Luis Borges, from Argentina, wrote stories about…", "Labyrinths, endless libraries and mirrors", "Cowboys, cattle drives and the open pampas", "Love affairs in grand houses in Buenos Aires", "Football, and the great matches of his youth", "'The Library of Babel' imagines a library holding every possible book.", { look: "Jorge Luis Borges" }],
+        ["Dream of the Red Chamber is one of the four great classic novels of…", "China", "Japan", "Korea", "India", "Written by Cao Xueqin in the 1700s, about a great family's decline.", { look: "Dream of the Red Chamber" }],
+        ["Naguib Mahfouz, author of The Cairo Trilogy, came from…", "Egypt", "Lebanon", "Morocco", "Iran", "In 1988 he became the first writer in Arabic to win the Nobel Prize in Literature.", { look: "Naguib Mahfouz" }],
+        ["Rabindranath Tagore, the first non-European to win the Nobel Prize in Literature (1913), came from…", "India (Bengal)", "China", "Japan", "Persia", "He also wrote the national anthems of both India and Bangladesh.", { look: "Rabindranath Tagore" }],
+        ["Haruki Murakami is a novelist from…", "Japan", "Korea", "China", "Taiwan", "Known for Norwegian Wood and Kafka on the Shore.", { look: "Haruki Murakami" }],
+        ["The Shahnameh, the 'Book of Kings', is the national epic of…", "Iran (Persia)", "Turkey", "India", "Greece", "Written by Ferdowsi around 1010, it runs to about 50,000 couplets.", { look: "Shahnameh" }],
+        ["The epic of Sundiata tells of the founder of…", "The Mali Empire", "Ancient Egypt", "The Zulu kingdom", "Ethiopia", "Handed down by griots, West Africa's storytellers and musicians.", { look: "Epic of Sundiata" }],
+        ["Pablo Neruda, who wrote Twenty Love Poems and a Song of Despair, came from…", "Chile", "Argentina", "Spain", "Mexico", "He won the Nobel Prize in Literature in 1971.", { look: "Pablo Neruda" }],
+        ["The Russian master of short stories like 'The Lady with the Dog' was…", "Anton Chekhov", "Leo Tolstoy", "Nikolai Gogol", "Ivan Turgenev", "He was a doctor too: 'Medicine is my lawful wife, and literature my mistress.'", { look: "The Lady with the Dog" }],
+        ["The Kenyan writer Ngũgĩ wa Thiong'o switched from English to writing in…", "Gĩkũyũ, his first language", "French, the language of diplomacy", "Latin, the language of the Church", "Arabic, the language of coastal trade", "African writers should 'decolonise the mind', he argued, by writing in African languages.", { look: "Ngũgĩ wa Thiong'o" }],
+      ],
+    ],
+    [
+      "Literary traditions, classics in depth, and recent Nobel laureates.",
+      [
+        ["In the Ramayana, Prince Rama rescues his wife Sita from…", "The demon king Ravana", "The Monkey King", "Krishna", "A dragon", "Hanuman, the monkey god, helps him; Diwali celebrates Rama's homecoming.", { look: "Ramayana" }],
+        ["Hafez, whose poems many Iranians still open at random for guidance, wrote mainly…", "Ghazals, in Persian", "Sonnets, in Italian", "Haiku, in Japanese", "Epics, in Greek", "His tomb in Shiraz is visited by crowds.", { look: "Hafez" }],
+        ["The Kalevala is the national epic of…", "Finland", "Norway", "Hungary", "Estonia", "Elias Lönnrot put it together from folk songs in 1835; Tolkien drew on it.", { look: "Kalevala" }],
+        ["Latin America's 'Boom' of the 1960s made stars of…", "Gabriel García Márquez, Julio Cortázar and Mario Vargas Llosa", "Charles Dickens, William Thackeray and George Eliot", "Leo Tolstoy, Fyodor Dostoevsky and Anton Chekhov", "Johann Goethe, Friedrich Schiller and Heinrich Heine", "Vargas Llosa won the Nobel Prize in Literature in 2010.", { look: "Latin American Boom" }],
+        ["Sei Shōnagon's The Pillow Book is…", "A collection of lists, sharp observations and stories from Japan's court around 1000 CE", "A novel about a pillow maker and her rivals in a Kyoto market around 1600 CE", "A Chinese epic about warring kingdoms, written for the emperor around 200 CE", "A history of Korea's kings, compiled by court scholars around 1400 CE", "She was a contemporary, and rival, of Murasaki Shikibu.", { look: "The Pillow Book" }],
+        ["Tolstoy's Anna Karenina ends with Anna…", "Throwing herself under a train", "Happily marrying Vronsky", "Moving to Paris", "Becoming a nun", "Alongside her story runs Levin's search for meaning on his estate.", { look: "Anna Karenina" }],
+        ["The Canterbury Tales are told by pilgrims travelling to…", "Thomas Becket's shrine in Canterbury", "St Peter's tomb in Rome", "The holy sites of Jerusalem", "Westminster Abbey in London", "Geoffrey Chaucer, late 1300s, in Middle English.", { look: "The Canterbury Tales" }],
+        ["Italo Calvino's Invisible Cities imagines conversations between…", "Marco Polo and Kublai Khan", "Dante and Virgil", "Napoleon and Josephine", "Two robots", "Polo describes 55 imaginary cities to the emperor.", { look: "Invisible Cities" }],
+        ["Olga Tokarczuk, who won the Nobel Prize in Literature for 2018, is from…", "Poland", "Turkey", "Germany", "Hungary", "Her novels include Flights and Drive Your Plow Over the Bones of the Dead.", { look: "Olga Tokarczuk" }],
+        ["Orhan Pamuk's novels, like My Name Is Red, are mostly set in…", "Istanbul", "Cairo", "Tehran", "Athens", "He won the Nobel Prize in Literature in 2006.", { look: "Orhan Pamuk" }],
+        ["Chinua Achebe took the title Things Fall Apart from…", "W. B. Yeats's poem 'The Second Coming'", "The Book of Psalms in the Bible", "Shakespeare's tragedy King Lear", "An old Igbo proverb about rain", "'Things fall apart; the centre cannot hold.'", { look: "The Second Coming (poem)" }],
+        ["Han Kang, who won the Nobel Prize in Literature in 2024, is from…", "South Korea", "Japan", "China", "Vietnam", "Her novels include The Vegetarian and Human Acts.", { look: "Han Kang" }],
+      ],
+    ],
+  ],
+
+  film: [
+    [
+      "Directors, genres, movements and the craft of film.",
+      [
+        ["Who directed Pulp Fiction (1994)?", "Quentin Tarantino", "Martin Scorsese", "David Lynch", "Spike Lee", "Its stories are told out of order.", { look: "Pulp Fiction" }],
+        ["Film noir is known for…", "Dark crime stories, cynical heroes and shadowy lighting", "Bright, cheerful musicals with big dance numbers", "Cartoon animals and slapstick chases", "Science fiction about rockets and space travel", "Classics include Double Indemnity and The Maltese Falcon, from the 1940s.", { look: "Film noir" }],
+        ["The French New Wave of the late 1950s included…", "Jean-Luc Godard and François Truffaut", "Steven Spielberg and George Lucas", "Fellini and Antonioni", "Kurosawa and Ozu", "Breathless and The 400 Blows broke film's rules, with jump cuts and handheld cameras.", { look: "French New Wave" }],
+        ["A 'MacGuffin' is…", "Something the characters chase that hardly matters to the audience", "A kind of camera used to film fast action scenes", "A film award given each year in Scotland", "A villain who appears only in the final reel", "Hitchcock's word; the glowing briefcase in Pulp Fiction is a famous one.", { look: "MacGuffin" }],
+        ["Which film won 11 Oscars, tying Titanic and Ben-Hur for the record?", "The Lord of the Rings: The Return of the King", "Gone with the Wind, by Victor Fleming", "The Godfather Part II, by Coppola", "Lawrence of Arabia, by David Lean", "It won every one of the 11 awards it was up for.", { look: "The Lord of the Rings: The Return of the King" }],
+        ["Italian neorealism, as in Bicycle Thieves (1948), used…", "Real places and non-professional actors to show ordinary lives", "Grand studio sets and big stars to show the lives of the rich", "Animation and puppets to tell old folk tales in a new way", "Musical numbers and dances to lift audiences after the war", "A response to the poverty after the Second World War.", { look: "Italian neorealism" }],
+        ["Eisenstein's Battleship Potemkin (1925) is famous for…", "Its Odessa Steps sequence", "Being the first film with sound", "Being in colour", "Its special effects", "Soviet montage: meaning made by how shots are cut together.", { look: "Battleship Potemkin" }],
+        ["A tracking shot is when…", "The camera moves along with the action", "The camera stays still while the actors move", "The picture freezes for a moment, then carries on", "Two shots are joined together by a fade to black", "Goodfellas follows its characters through a nightclub's back corridors in one long tracking shot.", { look: "Tracking shot" }],
+        ["Bollywood is the Hindi-language film industry based in…", "Mumbai", "Delhi", "Kolkata", "Chennai", "India makes more films than any other country.", { look: "Bollywood" }],
+        ["The Kuleshov effect shows that…", "Viewers read a different feeling into the same face depending on what it's cut with", "Viewers prefer black-and-white films, finding them more serious and real", "Sound matters more than pictures, so a film can work with the screen dark", "Short films hold attention best, so no scene should last over a minute", "Lev Kuleshov's experiment, in the 1910s, used one blank face.", { look: "Kuleshov effect" }],
+        ["Diegetic sound is…", "Sound from inside the film's world, like dialogue or a radio playing", "The background music added to set the film's mood", "A narrator's voice, explaining the story over the top", "Silence, used to build tension before a big moment", "Music the characters can't hear is non-diegetic.", { look: "Diegesis" }],
+        ["Who wrote and directed Get Out (2017), winning an Oscar for its screenplay?", "Jordan Peele", "Spike Lee", "Barry Jenkins", "Ryan Coogler", "He was the first Black writer to win the Oscar for best original screenplay.", { look: "Get Out" }],
+      ],
+    ],
+    [
+      "Film history, theory and technique in depth.",
+      [
+        ["The 180-degree rule says…", "Keep the camera on one side of the line between two characters, so directions stay consistent", "Every shot must last at least 180 seconds, so viewers have time to take it in", "A feature film needs at least 180 cuts, or audiences grow bored", "The camera must spin round once in each scene to show the whole room", "Crossing the line can leave viewers unsure which way characters face.", { look: "180-degree rule" }],
+        ["Auteur theory holds that…", "The director is a film's main author", "Films are made by committee", "The actors are the real authors", "The writer matters most", "French critics championed it in the 1950s, writing about directors like Hitchcock.", { look: "Auteur" }],
+        ["Laura Mulvey's 'male gaze' (1975) argues that classic films…", "Frame women as things for men to look at", "Are mostly watched by men", "Need more close-ups", "Should be in black and white", "From her essay 'Visual Pleasure and Narrative Cinema'.", { look: "Male gaze" }],
+        ["Three-strip Technicolor came into wide use in the…", "1930s", "1900s", "1970s", "1990s", "The Wizard of Oz (1939) switches from sepia Kansas to colourful Oz.", { look: "Technicolor" }],
+        ["The Hays Code (1934–68) was…", "A set of rules on what Hollywood films could show", "A brand of camera used across Hollywood studios", "A famous film school in Los Angeles", "An award for the year's best screenplay", "It banned, for example, showing crime paying off.", { look: "Hays Code" }],
+        ["Deep focus, as used in Citizen Kane, keeps…", "The foreground and background both sharp", "Only the actors' faces sharp", "Everything slightly blurry", "Only the far background sharp", "Gregg Toland's camerawork let viewers choose where to look.", { look: "Deep focus" }],
+        ["The Dogme 95 movement, led by Lars von Trier and Thomas Vinterberg, demanded…", "Real locations, handheld cameras and no added music or effects", "Big budgets, star actors and grand Hollywood-style special effects", "Only animation, drawn by hand, with no live actors at all", "Studio sets and careful lighting, with every shot storyboarded", "A 'vow of chastity' against Hollywood's tricks.", { look: "Dogme 95" }],
+        ["The Japanese director Yasujirō Ozu is known for…", "Quiet family dramas filmed from a low, still camera", "Samurai battles filmed with sweeping, fast cameras", "Monster films with giant creatures attacking cities", "Fast action thrillers full of chases and explosions", "Tokyo Story (1953) is often voted one of the greatest films ever made.", { look: "Yasujirō Ozu" }],
+        ["The Bechdel test asks whether a film has…", "Two women who talk to each other about something other than a man", "A woman as its director, writer and producer all at once", "A happy ending, where the heroine gets what she wants", "More than ten named characters who all have lines", "From Alison Bechdel's 1985 comic strip: a low bar many films still fail.", { look: "Bechdel test" }],
+        ["Motion capture records…", "Actors' movements to animate digital characters", "Sound on set, for the dialogue track", "Lighting set-ups, so scenes match", "Script changes made during shooting", "Andy Serkis's Gollum in The Lord of the Rings made it famous.", { look: "Motion capture" }],
+        ["An aspect ratio of about 2.39 : 1 is common for…", "Widescreen cinema films", "Old square televisions", "Videos filmed on phones", "Silent films of the 1910s", "Old TV was 4 : 3, and most HD TV is 16 : 9.", { look: "Aspect ratio (image)" }],
+        ["Agnès Varda, a pioneer of the French New Wave, made…", "Cléo from 5 to 7", "Breathless", "Jules and Jim", "Amélie", "She was given an honorary Oscar in 2017, at 89.", { look: "Agnès Varda" }],
+      ],
+    ],
+  ],
+};

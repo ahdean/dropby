@@ -2,18 +2,20 @@
  * Wisdom Cards: a training game of flashcards, like a quiz book. Pick a
  * deck, answer ten cards (four answers each), and turn each card over to see
  * the answer and a line about it (with a picture on some, and a longer
- * explanation and a link to read more). Eight or more right masters a deck,
- * which opens the decks that grow from it: general knowledge first, then
- * routes into maths, statistics, medicine and machine learning, science into
- * physics, biology and immunology, and the arts into literature, film,
- * music and philosophy. Deeper down, ten science decks after free university
- * courses (MIT OpenCourseWare, Yale): classical mechanics, thermodynamics,
- * quantum mechanics, cosmology, geology, climate, materials, evolution,
- * ecology and microbiology. Harder decks are worth more.
+ * explanation and a link to read more). Eight or more right masters a deck.
  *
- * The questions are in wisdom-decks.ts, wisdom-decks-2.ts and wisdom-decks-3.ts (with lines for
- * the older cards in wisdom-why.ts and their pictures in wisdom-pics.ts).
- * Adding a deck: add its cards there and its place in the tree here.
+ * The decks grow on a tree of topics. Each topic has three decks, I, II and
+ * III, each opening the next. General Knowledge is the trunk; its third deck
+ * opens the first branches (maths, science, geography, history, philosophy,
+ * novels, film, music and art), and mastering a topic's first deck (or, for
+ * the more advanced topics, its second) opens the topics that grow from it.
+ * Further along the tree, and higher up a topic, decks are worth more.
+ *
+ * Questions: each topic's first deck in wisdom-decks.ts to wisdom-decks-4.ts
+ * (with lines for the older cards in wisdom-why.ts and their pictures in
+ * wisdom-pics.ts), its second and third in wisdom-levels-1.ts to -10.ts.
+ * Adding a topic: add its id to TOPIC_IDS and its place in TOPIC_DEFS, its
+ * first deck's cards, and its next two decks in a levels file.
  */
 import {
   ALGEBRA,
@@ -42,73 +44,96 @@ import {
   SCIENCE,
   SPACE,
   STATS,
+  type NextLevels,
   type RawCard,
 } from "./wisdom-decks";
 import { BIOSTAT, DRAMA, EPIDEMIOLOGY, FILM, IMMUNOLOGY, LLMS, ML, MUSIC, NOVELS, PHILOSOPHY, POETRY, WORLDLIT } from "./wisdom-decks-2";
 import { CLIMATE, COSMOLOGY, ECOLOGY, EVOLUTION, GEOLOGY, MATERIALS, MECHANICS, MICROBIO, QUANTUM, THERMO } from "./wisdom-decks-3";
 import { ARCHITECTURE, ART, CS, ECONOMICS, LINALG, MYTHOLOGY, OCEANOGRAPHY, PHARMACOLOGY, PSYCHOLOGY, THEORY } from "./wisdom-decks-4";
+import { LEVELS_1 } from "./wisdom-levels-1";
+import { LEVELS_2 } from "./wisdom-levels-2";
+import { LEVELS_3 } from "./wisdom-levels-3";
+import { LEVELS_4 } from "./wisdom-levels-4";
+import { LEVELS_5 } from "./wisdom-levels-5";
+import { LEVELS_6 } from "./wisdom-levels-6";
+import { LEVELS_7 } from "./wisdom-levels-7";
+import { LEVELS_8 } from "./wisdom-levels-8";
+import { LEVELS_9 } from "./wisdom-levels-9";
+import { LEVELS_10 } from "./wisdom-levels-10";
 import { CARD_PICS, type PicId } from "./wisdom-pics";
 import { CARD_WHY } from "./wisdom-why";
 
-export type DeckId =
-  | "gk1"
-  | "gk2"
-  | "gk3"
-  | "maths"
-  | "science"
-  | "stats"
-  | "physics"
-  | "molbio"
-  | "anatomy"
-  | "geography"
-  | "history"
-  | "algebra"
-  | "geometry"
-  | "chemistry"
-  | "space"
-  | "calculus"
-  | "probability"
-  | "organic"
-  | "electro"
-  | "genetics"
-  | "cells"
-  | "physiology"
-  | "inference"
-  | "modern"
-  | "biochem"
-  | "neuro"
-  | "biostat"
-  | "epidemiology"
-  | "immunology"
-  | "ml"
-  | "llms"
-  | "novels"
-  | "poetry"
-  | "drama"
-  | "worldlit"
-  | "film"
-  | "philosophy"
-  | "music"
-  | "mechanics"
-  | "thermo"
-  | "quantum"
-  | "cosmology"
-  | "geology"
-  | "climate"
-  | "materials"
-  | "evolution"
-  | "ecology"
-  | "microbio"
-  | "art"
-  | "architecture"
-  | "theory"
-  | "cs"
-  | "linalg"
-  | "economics"
-  | "psychology"
-  | "mythology"
-  | "oceanography"
-  | "pharmacology";
+/**
+ * The tree's topics. Each holds three decks, I, II and III, and each deck
+ * opens the next; a topic's first deck opens once what it grows from is
+ * mastered.
+ */
+export const TOPIC_IDS = [
+  "gk",
+  "maths",
+  "science",
+  "geography",
+  "history",
+  "philosophy",
+  "novels",
+  "film",
+  "music",
+  "art",
+  "stats",
+  "algebra",
+  "geometry",
+  "cs",
+  "physics",
+  "chemistry",
+  "space",
+  "molbio",
+  "anatomy",
+  "ecology",
+  "economics",
+  "mythology",
+  "psychology",
+  "poetry",
+  "drama",
+  "theory",
+  "architecture",
+  "calculus",
+  "linalg",
+  "probability",
+  "biostat",
+  "electro",
+  "thermo",
+  "materials",
+  "organic",
+  "geology",
+  "genetics",
+  "cells",
+  "physiology",
+  "worldlit",
+  "inference",
+  "ml",
+  "mechanics",
+  "modern",
+  "climate",
+  "oceanography",
+  "biochem",
+  "neuro",
+  "epidemiology",
+  "immunology",
+  "evolution",
+  "microbio",
+  "llms",
+  "quantum",
+  "cosmology",
+  "pharmacology",
+] as const;
+export type TopicId = (typeof TOPIC_IDS)[number];
+type Leveled = Exclude<TopicId, "gk">;
+export type Level = 1 | 2 | 3;
+/** A deck: a topic at a level. General Knowledge's are gk1 to gk3; any other topic's first deck has the topic's id, then id2 and id3. */
+export type DeckId = `gk${Level}` | Leveled | `${Leveled}${2 | 3}`;
+export const deckIdOf = (topic: TopicId, level: Level): DeckId => (topic === "gk" ? `gk${level}` : level === 1 ? topic : (`${topic}${level}` as DeckId));
+/** The topic a deck belongs to. */
+export const topicOf = (id: DeckId): TopicId => id.replace(/\d$/, "") as TopicId;
 
 export interface Card {
   id: string;
@@ -127,16 +152,32 @@ export interface Card {
 
 export interface Deck {
   id: DeckId;
+  /** Its topic, and which of the topic's three decks it is. */
+  topic: TopicId;
+  level: Level;
   name: string;
   emoji: string;
+  /** What this deck covers. */
   blurb: string;
-  /** How far along the tree (1 = the start); decks are drawn in rows by tier. */
+  /** How far along the tree its topic is (1 = the start): one column of the tree per tier. */
   tier: number;
-  /** Decks that must all be mastered first. */
+  /** Decks that must all be mastered first: for a first deck, what its topic grows from; after that, the deck before. */
   needs: DeckId[];
   /** Points for each right answer. */
   worth: number;
   cards: Card[];
+}
+
+/** A topic on the tree: up to three decks, one after another. */
+export interface Topic {
+  id: TopicId;
+  name: string;
+  emoji: string;
+  blurb: string;
+  tier: number;
+  /** What opens its first deck. */
+  needs: DeckId[];
+  decks: Deck[];
 }
 
 /** Cards in a round, and how many right masters a deck. */
@@ -149,100 +190,147 @@ const cards = (deck: DeckId, raw: RawCard[]): Card[] =>
     return { id, question, answer, wrong: [w1, w2, w3], why: why ?? CARD_WHY[id], more: extras?.more, pic: extras?.pic ?? CARD_PICS[id], look: extras?.look };
   });
 
-export const DECKS: readonly Deck[] = [
-  { id: "gk1", name: "General Knowledge I", emoji: "🌱", blurb: "Animals, colours, the world and the sky: the basics.", tier: 1, needs: [], worth: 1, cards: cards("gk1", GK1) },
-  { id: "gk2", name: "General Knowledge II", emoji: "🌿", blurb: "Capitals, famous books and paintings, planets and more.", tier: 2, needs: ["gk1"], worth: 1.5, cards: cards("gk2", GK2) },
-  { id: "gk3", name: "General Knowledge III", emoji: "🌳", blurb: "Harder questions from all over: history, science, the world.", tier: 3, needs: ["gk2"], worth: 2, cards: cards("gk3", GK3) },
-  { id: "maths", name: "Maths", emoji: "➗", blurb: "Sums, fractions, algebra, shapes and a taste of calculus.", tier: 3, needs: ["gk2"], worth: 2, cards: cards("maths", MATHS) },
-  { id: "science", name: "Science", emoji: "🔬", blurb: "Atoms, cells, rocks, weather and the solar system.", tier: 3, needs: ["gk2"], worth: 2, cards: cards("science", SCIENCE) },
-  { id: "stats", name: "Statistics", emoji: "📊", blurb: "Averages, chance, spread and what data can (and can't) tell you.", tier: 4, needs: ["maths"], worth: 3, cards: cards("stats", STATS) },
-  { id: "physics", name: "Physics", emoji: "⚛️", blurb: "Forces, energy, waves and light.", tier: 4, needs: ["maths", "science"], worth: 3, cards: cards("physics", PHYSICS) },
-  { id: "molbio", name: "Molecular Biology", emoji: "🧬", blurb: "DNA, RNA, proteins and how cells read their genes.", tier: 4, needs: ["science"], worth: 3, cards: cards("molbio", MOLBIO) },
-  { id: "anatomy", name: "Anatomy", emoji: "🫀", blurb: "Bones, muscles, organs and how the body fits together.", tier: 4, needs: ["science"], worth: 3, cards: cards("anatomy", ANATOMY) },
-  { id: "geography", name: "Geography", emoji: "🗺️", blurb: "Rivers, mountains, deserts, capitals and the lines on the globe.", tier: 4, needs: ["gk3"], worth: 3, cards: cards("geography", GEOGRAPHY) },
-  { id: "history", name: "World History", emoji: "🏛️", blurb: "From the first writing to the fall of the Berlin Wall.", tier: 4, needs: ["gk3"], worth: 3, cards: cards("history", HISTORY) },
-  { id: "algebra", name: "Algebra", emoji: "🔣", blurb: "Equations, factoring, slopes and functions.", tier: 4, needs: ["maths"], worth: 3, cards: cards("algebra", ALGEBRA) },
-  { id: "geometry", name: "Geometry", emoji: "📐", blurb: "Angles, areas, volumes and Pythagoras.", tier: 4, needs: ["maths"], worth: 3, cards: cards("geometry", GEOMETRY) },
-  { id: "chemistry", name: "Chemistry", emoji: "⚗️", blurb: "Elements, bonds, acids and reactions.", tier: 4, needs: ["science"], worth: 3, cards: cards("chemistry", CHEMISTRY) },
-  { id: "space", name: "Earth & Space", emoji: "🔭", blurb: "Planets, stars, galaxies and the age of everything.", tier: 4, needs: ["science"], worth: 3, cards: cards("space", SPACE) },
-  { id: "calculus", name: "Calculus", emoji: "∫", blurb: "Derivatives, integrals and limits.", tier: 5, needs: ["algebra"], worth: 4, cards: cards("calculus", CALCULUS) },
-  { id: "probability", name: "Probability", emoji: "🎲", blurb: "Dice, cards, counting and Bayes.", tier: 5, needs: ["stats"], worth: 4, cards: cards("probability", PROBABILITY) },
-  { id: "organic", name: "Organic Chemistry", emoji: "🧪", blurb: "Carbon's chains and rings: alcohols, acids, polymers.", tier: 5, needs: ["chemistry"], worth: 4, cards: cards("organic", ORGANIC) },
-  { id: "electro", name: "Electricity & Magnetism", emoji: "⚡", blurb: "Circuits, magnets, motors and induction.", tier: 5, needs: ["physics"], worth: 4, cards: cards("electro", ELECTRO) },
-  { id: "genetics", name: "Genetics", emoji: "🧬", blurb: "Genes, alleles, inheritance and mutation.", tier: 5, needs: ["molbio"], worth: 4, cards: cards("genetics", GENETICS) },
-  { id: "cells", name: "Cell Biology", emoji: "🦠", blurb: "Organelles, membranes and how cells live and die.", tier: 5, needs: ["molbio"], worth: 4, cards: cards("cells", CELLS) },
-  { id: "physiology", name: "Physiology", emoji: "❤️", blurb: "How the body works: blood, hormones, breathing and digestion.", tier: 5, needs: ["anatomy"], worth: 4, cards: cards("physiology", PHYSIOLOGY) },
-  { id: "inference", name: "Statistical Inference", emoji: "📈", blurb: "Confidence intervals, tests, errors and experiments.", tier: 6, needs: ["probability"], worth: 5, cards: cards("inference", INFERENCE) },
-  { id: "modern", name: "Modern Physics", emoji: "⚛️", blurb: "Relativity, quanta and the nucleus.", tier: 6, needs: ["electro"], worth: 5, cards: cards("modern", MODERN) },
-  { id: "biochem", name: "Biochemistry", emoji: "🧫", blurb: "Enzymes, energy and the molecules of life.", tier: 6, needs: ["organic", "cells"], worth: 5, cards: cards("biochem", BIOCHEM) },
-  { id: "neuro", name: "Neuroscience", emoji: "🧠", blurb: "Neurons, synapses and the brain.", tier: 6, needs: ["physiology"], worth: 5, cards: cards("neuro", NEURO) },
-  // Medicine and data.
-  { id: "biostat", name: "Biostatistics", emoji: "🩺", blurb: "Tests, trials, survival curves and the numbers behind medicine.", tier: 5, needs: ["stats"], worth: 4, cards: cards("biostat", BIOSTAT) },
-  { id: "epidemiology", name: "Epidemiology", emoji: "😷", blurb: "How diseases spread, and how we track down their causes.", tier: 6, needs: ["biostat"], worth: 5, cards: cards("epidemiology", EPIDEMIOLOGY) },
-  { id: "immunology", name: "Immunology", emoji: "💉", blurb: "Antibodies, T cells, vaccines and allergies.", tier: 6, needs: ["cells"], worth: 5, cards: cards("immunology", IMMUNOLOGY) },
-  // Machine learning.
-  { id: "ml", name: "Machine Learning", emoji: "🤖", blurb: "Training, testing, overfitting and neural networks.", tier: 6, needs: ["probability", "calculus"], worth: 5, cards: cards("ml", ML) },
-  { id: "llms", name: "Language Models", emoji: "💬", blurb: "Tokens, transformers, attention: how chatbots (LLMs) work.", tier: 7, needs: ["ml"], worth: 6, cards: cards("llms", LLMS) },
-  // The arts.
-  { id: "novels", name: "Classic Novels", emoji: "📚", blurb: "Austen, Dickens, Tolstoy, Orwell and more.", tier: 3, needs: ["gk2"], worth: 2, cards: cards("novels", NOVELS) },
-  { id: "film", name: "Film", emoji: "🎬", blurb: "Great directors, classic films and how movies are made.", tier: 3, needs: ["gk2"], worth: 2, cards: cards("film", FILM) },
-  { id: "music", name: "Music", emoji: "🎵", blurb: "Notes, scales, instruments and great composers.", tier: 3, needs: ["gk2"], worth: 2, cards: cards("music", MUSIC) },
-  { id: "poetry", name: "Poetry", emoji: "🪶", blurb: "Sonnets, haiku, metre and the poets who made them.", tier: 4, needs: ["novels"], worth: 3, cards: cards("poetry", POETRY) },
-  { id: "drama", name: "Plays & Drama", emoji: "🎭", blurb: "From the Greeks and Shakespeare to Ibsen, Beckett and Miller.", tier: 4, needs: ["novels"], worth: 3, cards: cards("drama", DRAMA) },
-  { id: "philosophy", name: "Philosophy", emoji: "🤔", blurb: "Socrates to Sartre: knowledge, right and wrong, and the big questions.", tier: 4, needs: ["gk3"], worth: 3, cards: cards("philosophy", PHILOSOPHY) },
-  { id: "worldlit", name: "World Literature", emoji: "🌏", blurb: "Epics and novels from every corner of the world.", tier: 5, needs: ["poetry", "drama"], worth: 4, cards: cards("worldlit", WORLDLIT) },
-  // Deeper science, after free university courses.
-  { id: "thermo", name: "Thermodynamics", emoji: "🔥", blurb: "Heat, entropy, engines and the statistics of atoms (after MIT's 8.044).", tier: 5, needs: ["physics", "chemistry"], worth: 4, cards: cards("thermo", THERMO) },
-  { id: "materials", name: "Materials Science", emoji: "🔩", blurb: "Metals, semiconductors, crystals and polymers (after MIT's 3.091).", tier: 5, needs: ["chemistry", "physics"], worth: 4, cards: cards("materials", MATERIALS) },
-  { id: "geology", name: "Geology", emoji: "🌋", blurb: "Plate tectonics, rocks, earthquakes and deep time (after MIT's 12.001).", tier: 5, needs: ["space", "chemistry"], worth: 4, cards: cards("geology", GEOLOGY) },
-  { id: "ecology", name: "Ecology", emoji: "🐝", blurb: "Food webs, populations, niches and ecosystems (after Yale's open course on evolution and ecology).", tier: 5, needs: ["science", "geography"], worth: 4, cards: cards("ecology", ECOLOGY) },
-  { id: "mechanics", name: "Classical Mechanics", emoji: "⚙️", blurb: "Newton's laws, energy, momentum, orbits and beyond (after MIT's 8.01).", tier: 6, needs: ["physics", "calculus"], worth: 5, cards: cards("mechanics", MECHANICS) },
-  { id: "climate", name: "Climate Science", emoji: "🌡️", blurb: "The greenhouse effect, feedbacks, oceans and ice ages (after MIT's Global Warming Science).", tier: 6, needs: ["geology", "thermo"], worth: 5, cards: cards("climate", CLIMATE) },
-  { id: "evolution", name: "Evolution", emoji: "🦕", blurb: "Natural selection, drift, speciation and the tree of life (after Yale's open course on evolution).", tier: 6, needs: ["genetics"], worth: 5, cards: cards("evolution", EVOLUTION) },
-  { id: "microbio", name: "Microbiology", emoji: "🦠", blurb: "Bacteria, viruses, antibiotics and the microbes living in us.", tier: 6, needs: ["cells"], worth: 5, cards: cards("microbio", MICROBIO) },
-  { id: "quantum", name: "Quantum Mechanics", emoji: "🌀", blurb: "Wavefunctions, uncertainty, tunnelling and entanglement (after MIT's 8.04).", tier: 7, needs: ["modern"], worth: 6, cards: cards("quantum", QUANTUM) },
-  { id: "cosmology", name: "Cosmology", emoji: "🌌", blurb: "The Big Bang, the cosmic background, dark matter and dark energy (after MIT's 8.286).", tier: 7, needs: ["space", "modern"], worth: 6, cards: cards("cosmology", COSMOLOGY) },
-  // Ten more, filling out the branches.
-  { id: "art", name: "Art History", emoji: "🎨", blurb: "Cave paintings to Pop Art: the great painters, movements and masterpieces (after Smarthistory's free course).", tier: 3, needs: ["gk2"], worth: 2, cards: cards("art", ART) },
-  { id: "architecture", name: "Architecture", emoji: "🏗️", blurb: "Columns, arches, domes and skyscrapers, and who built them (after MIT's A Global History of Architecture).", tier: 4, needs: ["art"], worth: 3, cards: cards("architecture", ARCHITECTURE) },
-  { id: "theory", name: "Music Theory", emoji: "🎼", blurb: "Scales, intervals, chords, keys and rhythm: how music works (after MIT's 21M.051).", tier: 4, needs: ["music"], worth: 3, cards: cards("theory", THEORY) },
-  { id: "cs", name: "Computer Science", emoji: "💻", blurb: "Binary, algorithms, data structures and what computers can't do (after Harvard's CS50).", tier: 4, needs: ["maths"], worth: 3, cards: cards("cs", CS) },
-  { id: "linalg", name: "Linear Algebra", emoji: "🧮", blurb: "Vectors, matrices, determinants and eigenvalues (after MIT's 18.06 with Gilbert Strang).", tier: 5, needs: ["algebra", "geometry"], worth: 4, cards: cards("linalg", LINALG) },
-  { id: "economics", name: "Economics", emoji: "💰", blurb: "Supply and demand, money, trade and game theory (after MIT's 14.01 and 14.02).", tier: 5, needs: ["history"], worth: 4, cards: cards("economics", ECONOMICS) },
-  { id: "psychology", name: "Psychology", emoji: "💭", blurb: "Learning, memory, biases and how minds grow (after Yale's open Introduction to Psychology).", tier: 5, needs: ["philosophy"], worth: 4, cards: cards("psychology", PSYCHOLOGY) },
-  { id: "mythology", name: "Myths & Legends", emoji: "🔱", blurb: "Gods, heroes and monsters of Greek, Norse, Egyptian and other myths (after Harvard's The Ancient Greek Hero).", tier: 5, needs: ["history"], worth: 4, cards: cards("mythology", MYTHOLOGY) },
-  { id: "oceanography", name: "Oceanography", emoji: "🌊", blurb: "Tides, currents, the deep sea and a warming ocean (after MIT's courses on the oceans).", tier: 6, needs: ["geology", "geography"], worth: 5, cards: cards("oceanography", OCEANOGRAPHY) },
-  { id: "pharmacology", name: "Pharmacology", emoji: "💊", blurb: "How medicines work: receptors, doses, half-lives and interactions (after Harvard and MIT's HST.151).", tier: 7, needs: ["biochem", "physiology"], worth: 6, cards: cards("pharmacology", PHARMACOLOGY) },
+/** A topic's name, picture, what it's about, what it grows from, and its first deck's cards. */
+type TopicDef = [name: string, emoji: string, blurb: string, needs: DeckId[], first: RawCard[]];
+
+/**
+ * The tree. General Knowledge is the trunk, and its third deck opens every
+ * first branch. Most topics need only the first deck of what they grow
+ * from; the more advanced need the second (Calculus needs Algebra II,
+ * Quantum Mechanics needs Modern Physics II, Language Models need Machine
+ * Learning II).
+ */
+const TOPIC_DEFS: Record<TopicId, TopicDef> = {
+  gk: ["General Knowledge", "🌳", "The trunk of the tree: the basics first, then harder questions from all over.", [], GK1],
+  maths: ["Maths", "➗", "Sums, fractions, algebra, shapes and a taste of calculus.", ["gk3"], MATHS],
+  science: ["Science", "🔬", "Atoms, cells, rocks, weather and the solar system.", ["gk3"], SCIENCE],
+  geography: ["Geography", "🗺️", "Rivers, mountains, deserts, capitals and the lines on the globe.", ["gk3"], GEOGRAPHY],
+  history: ["World History", "🏛️", "From the first writing to the fall of the Berlin Wall.", ["gk3"], HISTORY],
+  philosophy: ["Philosophy", "🤔", "Socrates to Sartre: knowledge, right and wrong, and the big questions.", ["gk3"], PHILOSOPHY],
+  novels: ["Classic Novels", "📚", "Austen, Dickens, Tolstoy, Orwell and more.", ["gk3"], NOVELS],
+  film: ["Film", "🎬", "Great directors, classic films and how movies are made.", ["gk3"], FILM],
+  music: ["Music", "🎵", "Notes, scales, instruments and great composers.", ["gk3"], MUSIC],
+  art: ["Art History", "🎨", "Cave paintings to Pop Art: the great painters, movements and masterpieces (after Smarthistory's free course).", ["gk3"], ART],
+  stats: ["Statistics", "📊", "Averages, chance, spread and what data can (and can't) tell you.", ["maths"], STATS],
+  algebra: ["Algebra", "🔣", "Equations, factoring, slopes and functions.", ["maths"], ALGEBRA],
+  geometry: ["Geometry", "📐", "Angles, areas, volumes and Pythagoras.", ["maths"], GEOMETRY],
+  cs: ["Computer Science", "💻", "Binary, algorithms, data structures and what computers can't do (after Harvard's CS50).", ["maths"], CS],
+  physics: ["Physics", "⚛️", "Forces, energy, waves and light.", ["maths", "science"], PHYSICS],
+  chemistry: ["Chemistry", "⚗️", "Elements, bonds, acids and reactions.", ["science"], CHEMISTRY],
+  space: ["Earth & Space", "🔭", "Planets, stars, galaxies and the age of everything.", ["science"], SPACE],
+  molbio: ["Molecular Biology", "🧬", "DNA, RNA, proteins and how cells read their genes.", ["science"], MOLBIO],
+  anatomy: ["Anatomy", "🫀", "Bones, muscles, organs and how the body fits together.", ["science"], ANATOMY],
+  ecology: ["Ecology", "🐝", "Food webs, populations, niches and ecosystems (after Yale's open course on evolution and ecology).", ["science", "geography"], ECOLOGY],
+  economics: ["Economics", "💰", "Supply and demand, money, trade and game theory (after MIT's 14.01 and 14.02).", ["history"], ECONOMICS],
+  mythology: ["Myths & Legends", "🔱", "Gods, heroes and monsters of Greek, Norse, Egyptian and other myths (after Harvard's The Ancient Greek Hero).", ["history"], MYTHOLOGY],
+  psychology: ["Psychology", "💭", "Learning, memory, biases and how minds grow (after Yale's open Introduction to Psychology).", ["philosophy"], PSYCHOLOGY],
+  poetry: ["Poetry", "🪶", "Sonnets, haiku, metre and the poets who made them.", ["novels"], POETRY],
+  drama: ["Plays & Drama", "🎭", "From the Greeks and Shakespeare to Ibsen, Beckett and Miller.", ["novels"], DRAMA],
+  theory: ["Music Theory", "🎼", "Scales, intervals, chords, keys and rhythm: how music works (after MIT's 21M.051).", ["music"], THEORY],
+  architecture: ["Architecture", "🏗️", "Columns, arches, domes and skyscrapers, and who built them (after MIT's A Global History of Architecture).", ["art"], ARCHITECTURE],
+  calculus: ["Calculus", "∫", "Derivatives, integrals and limits.", ["algebra2"], CALCULUS],
+  linalg: ["Linear Algebra", "🧮", "Vectors, matrices, determinants and eigenvalues (after MIT's 18.06 with Gilbert Strang).", ["algebra2", "geometry"], LINALG],
+  probability: ["Probability", "🎲", "Dice, cards, counting and Bayes.", ["stats"], PROBABILITY],
+  biostat: ["Biostatistics", "🩺", "Tests, trials, survival curves and the numbers behind medicine.", ["stats"], BIOSTAT],
+  electro: ["Electricity & Magnetism", "⚡", "Circuits, magnets, motors and induction.", ["physics"], ELECTRO],
+  thermo: ["Thermodynamics", "🔥", "Heat, entropy, engines and the statistics of atoms (after MIT's 8.044).", ["physics", "chemistry"], THERMO],
+  materials: ["Materials Science", "🔩", "Metals, semiconductors, crystals and polymers (after MIT's 3.091).", ["chemistry", "physics"], MATERIALS],
+  organic: ["Organic Chemistry", "🧪", "Carbon's chains and rings: alcohols, acids, polymers.", ["chemistry2"], ORGANIC],
+  geology: ["Geology", "🌋", "Plate tectonics, rocks, earthquakes and deep time (after MIT's 12.001).", ["space", "chemistry"], GEOLOGY],
+  genetics: ["Genetics", "🧬", "Genes, alleles, inheritance and mutation.", ["molbio"], GENETICS],
+  cells: ["Cell Biology", "🦠", "Organelles, membranes and how cells live and die.", ["molbio"], CELLS],
+  physiology: ["Physiology", "❤️", "How the body works: blood, hormones, breathing and digestion.", ["anatomy"], PHYSIOLOGY],
+  worldlit: ["World Literature", "🌏", "Epics and novels from every corner of the world.", ["poetry", "drama"], WORLDLIT],
+  inference: ["Statistical Inference", "📈", "Confidence intervals, tests, errors and experiments.", ["probability2"], INFERENCE],
+  ml: ["Machine Learning", "🤖", "Training, testing, overfitting and neural networks.", ["probability2", "calculus2"], ML],
+  mechanics: ["Classical Mechanics", "⚙️", "Newton's laws, energy, momentum, orbits and beyond (after MIT's 8.01).", ["physics2", "calculus"], MECHANICS],
+  modern: ["Modern Physics", "⚛️", "Relativity, quanta and the nucleus.", ["electro2"], MODERN],
+  climate: ["Climate Science", "🌡️", "The greenhouse effect, feedbacks, oceans and ice ages (after MIT's Global Warming Science).", ["geology", "thermo2"], CLIMATE],
+  oceanography: ["Oceanography", "🌊", "Tides, currents, the deep sea and a warming ocean (after MIT's courses on the oceans).", ["geology", "geography2"], OCEANOGRAPHY],
+  biochem: ["Biochemistry", "🧫", "Enzymes, energy and the molecules of life.", ["organic2", "cells"], BIOCHEM],
+  neuro: ["Neuroscience", "🧠", "Neurons, synapses and the brain.", ["physiology2"], NEURO],
+  epidemiology: ["Epidemiology", "😷", "How diseases spread, and how we track down their causes.", ["biostat2"], EPIDEMIOLOGY],
+  immunology: ["Immunology", "💉", "Antibodies, T cells, vaccines and allergies.", ["cells2"], IMMUNOLOGY],
+  evolution: ["Evolution", "🦕", "Natural selection, drift, speciation and the tree of life (after Yale's open course on evolution).", ["genetics"], EVOLUTION],
+  microbio: ["Microbiology", "🦠", "Bacteria, viruses, antibiotics and the microbes living in us.", ["cells"], MICROBIO],
+  llms: ["Language Models", "💬", "Tokens, transformers, attention: how chatbots (LLMs) work.", ["ml2"], LLMS],
+  quantum: ["Quantum Mechanics", "🌀", "Wavefunctions, uncertainty, tunnelling and entanglement (after MIT's 8.04).", ["modern2"], QUANTUM],
+  cosmology: ["Cosmology", "🌌", "The Big Bang, the cosmic background, dark matter and dark energy (after MIT's 8.286).", ["space2", "modern2"], COSMOLOGY],
+  pharmacology: ["Pharmacology", "💊", "How medicines work: receptors, doses, half-lives and interactions (after Harvard and MIT's HST.151).", ["biochem2", "physiology2"], PHARMACOLOGY],
+};
+
+/** Every topic's second and third decks. */
+const NEXT_LEVELS: Record<string, NextLevels> = { ...LEVELS_1, ...LEVELS_2, ...LEVELS_3, ...LEVELS_4, ...LEVELS_5, ...LEVELS_6, ...LEVELS_7, ...LEVELS_8, ...LEVELS_9, ...LEVELS_10 };
+/** General Knowledge already had three decks. */
+const GK_LEVELS: NextLevels = [
+  ["Capitals, famous books and paintings, planets and more.", GK2],
+  ["Harder questions from all over: history, science, the world.", GK3],
 ];
 
-export const isDeckId = (v: unknown): v is DeckId => typeof v === "string" && DECKS.some((d) => d.id === v);
-export const deck = (id: DeckId) => DECKS.find((d) => d.id === id)!;
+const ROMAN = ["I", "II", "III"];
 
-/** Where a deck sits in the tree: its column (by tier) and its row (may be fractional). */
+/** A topic's column on the tree: one past the furthest topic it needs (General Knowledge is 0). */
+const columns = new Map<TopicId, number>();
+function columnOf(id: TopicId): number {
+  const known = columns.get(id);
+  if (known !== undefined) return known;
+  const needs = TOPIC_DEFS[id][3];
+  const col = needs.length ? 1 + Math.max(...needs.map((n) => columnOf(topicOf(n)))) : 0;
+  columns.set(id, col);
+  return col;
+}
+
+/**
+ * The topics and their decks. A deck is worth one point a right answer more
+ * for each column along the tree, and half a point more for each level up
+ * (General Knowledge I is worth 1, II 1.5 and III 2; Language Models III, 7).
+ */
+export const TOPICS: readonly Topic[] = TOPIC_IDS.map((id) => {
+  const [name, emoji, blurb, needs, first] = TOPIC_DEFS[id];
+  const tier = columnOf(id) + 1;
+  const levels: [string, RawCard[]][] = [[id === "gk" ? "Animals, colours, the world and the sky: the basics." : blurb, first], ...(id === "gk" ? GK_LEVELS : (NEXT_LEVELS[id] ?? []))];
+  const decks: Deck[] = levels.map(([about, raw], i) => {
+    const level = (i + 1) as Level;
+    const did = deckIdOf(id, level);
+    return { id: did, topic: id, level, name: `${name} ${ROMAN[i]}`, emoji, blurb: about, tier, needs: level === 1 ? needs : [deckIdOf(id, (level - 1) as Level)], worth: tier + 0.5 * i, cards: cards(did, raw) };
+  });
+  return { id, name, emoji, blurb, tier, needs, decks };
+});
+
+export const DECKS: readonly Deck[] = TOPICS.flatMap((t) => t.decks);
+const DECK_BY_ID = new Map<string, Deck>(DECKS.map((d) => [d.id, d]));
+export const isDeckId = (v: unknown): v is DeckId => typeof v === "string" && DECK_BY_ID.has(v);
+export const deck = (id: DeckId) => DECK_BY_ID.get(id)!;
+export const topic = (id: TopicId) => TOPICS.find((t) => t.id === id)!;
+
+/** Where a topic sits in the tree: its column (by tier) and its row (may be fractional). */
 export interface TreeSpot {
   col: number;
   row: number;
 }
 
 /**
- * The tree's main branches, top to bottom. A deck belongs to the branch its
+ * The tree's main branches, top to bottom. A topic belongs to the branch its
  * first need grows from (Physics, from Maths and Science, is on the Maths
  * branch, next to Science).
  */
-const BRANCHES: string[] = ["maths", "science", "gk3", "novels", "film", "music", "art"];
+const BRANCHES: string[] = ["maths", "science", "geography", "history", "philosophy", "novels", "film", "music", "art"];
 /** Extra room between two branches, in rows. */
 const BRANCH_GAP = 0.4;
 
 /**
- * Lays the decks out as a tree growing left to right: one column per tier,
- * each branch kept together, and each deck between the decks it grows from
- * and the ones that grow from it (centred on its branches, like a tree), a
- * row apart at least. Rows
- * settle over repeated sweeps; each column is spread out as little as it
- * can be.
+ * Lays topics out as a tree growing left to right: one column per tier,
+ * each branch kept together, and each topic between the topics it grows
+ * from and the ones that grow from it (centred on its branches, like a
+ * tree), a row apart at least. Rows settle over repeated sweeps; each
+ * column is spread out as little as it can be. Given just the topics found
+ * so far, it lays out the tree for those alone.
  */
-export function deckTree(decks: readonly Deck[] = DECKS): { spots: Record<string, TreeSpot>; cols: number; rows: number } {
-  const byId = new Map(decks.map((d) => [d.id as string, d]));
+export function topicTree(topics: readonly Topic[] = TOPICS): { spots: Record<string, TreeSpot>; cols: number; rows: number } {
+  // Each topic, with the topics it grows from (among these).
+  const here = new Set<string>(topics.map((t) => t.id));
+  const decks = topics.map((t) => ({ id: t.id as string, tier: t.tier, needs: [...new Set(t.needs.map(topicOf))].filter((n) => here.has(n)) as string[] }));
+  const byId = new Map(decks.map((d) => [d.id, d]));
   const tiers = [...new Set(decks.map((d) => d.tier))].sort((a, b) => a - b);
   const columns = tiers.map((t) => decks.filter((d) => d.tier === t));
   const kids = new Map<string, string[]>();
@@ -282,8 +370,9 @@ export function deckTree(decks: readonly Deck[] = DECKS): { spots: Record<string
   }
   const low = Math.min(...row.values());
   const spots: Record<string, TreeSpot> = {};
-  columns.forEach((col, c) => col.forEach((d) => (spots[d.id] = { col: c, row: row.get(d.id)! - low })));
-  return { spots, cols: columns.length, rows: Math.max(...Object.values(spots).map((s) => s.row)) + 1 };
+  // Columns stay put by tier, even while later ones are still hidden.
+  columns.forEach((col) => col.forEach((d) => (spots[d.id] = { col: d.tier - 1, row: row.get(d.id)! - low })));
+  return { spots, cols: Math.max(...decks.map((d) => d.tier)), rows: Math.max(...Object.values(spots).map((s) => s.row)) + 1 };
 }
 
 /**
@@ -316,8 +405,25 @@ export const mastered = (bests: DeckBests, id: DeckId) => (bests[id] ?? 0) >= MA
 
 /** Why a deck isn't open yet, or null when it is. */
 export function whyLocked(d: Deck, bests: DeckBests): string | null {
+  // A deck already played stays open, even if the tree has grown round it since.
+  if (bests[d.id] !== undefined) return null;
   const missing = d.needs.filter((id) => !mastered(bests, id));
   return missing.length ? `Master ${missing.map((id) => deck(id).name).join(" and ")} first (${MASTERY} of ${ROUND} right).` : null;
+}
+
+/**
+ * Whether a topic shows on the tree yet: once everything it grows from is
+ * open (so the next locked layer shows, but nothing further), or once any of
+ * its decks has been played. The rest of the tree stays hidden until then.
+ */
+export function discovered(t: Topic, bests: DeckBests): boolean {
+  return t.decks.some((d) => bests[d.id] !== undefined) || t.needs.every((id) => !whyLocked(deck(id), bests));
+}
+
+/** The deck a tap on a topic plays: the first open one not yet mastered, else the last one open (null: none is open). */
+export function nextDeck(t: Topic, bests: DeckBests): Deck | null {
+  const open = t.decks.filter((d) => !whyLocked(d, bests));
+  return open.find((d) => !mastered(bests, d.id)) ?? open[open.length - 1] ?? null;
 }
 
 /** What a round is worth: the right answers, times the deck's worth. */
