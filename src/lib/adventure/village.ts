@@ -15,7 +15,7 @@
  * Adding a field kind: add it to FIELDS.
  */
 import { PLOTS, building, resourceBoost, scaledCost, type BuildingId, type Cost, type Resource } from "./town";
-import { homesComfort, houseFromRooms, improvements, normalizeLot, type Lot } from "./home";
+import { MAX_STYLES, cleanStyle, homesComfort, houseFromRooms, improvements, normalizeLot, type CustomStyle, type Lot } from "./home";
 
 export const RESOURCES: { id: Resource; name: string; emoji: string }[] = [
   { id: "timber", name: "Timber", emoji: "🪵" },
@@ -265,6 +265,8 @@ export interface Village {
   levels: Partial<Record<BuildingId, number>>;
   /** The inside and yard of each building that has been changed, by the plot it stands on. */
   lots: Record<string, Lot>;
+  /** Wall and floor patterns made at a workbench (walls and floors name them by place in this list). */
+  styles: CustomStyle[];
 }
 
 /** A new village: a grove, a pasture, a beehive beside a meadow, and a crystal cave, and a little of everything. */
@@ -275,7 +277,7 @@ export function newVillage(): Village {
   fields[10] = { kind: "beehive", level: 1, since: 0 };
   fields[11] = { kind: "meadow", level: 1, since: 0 };
   fields[15] = { kind: "cave", level: 1, since: 0 };
-  return { stage: 0, resources: { timber: 150, wool: 100, honey: 80, crystal: 30 }, fields, levels: {}, lots: {} };
+  return { stage: 0, resources: { timber: 150, wool: 100, honey: 80, crystal: 30 }, fields, levels: {}, lots: {}, styles: [] };
 }
 
 /** What's missing to pay for something ("12 timber, 5 coins"), or null when it can be paid. */
@@ -357,5 +359,7 @@ export function normalizeVillage(raw: unknown, town: readonly (BuildingId | null
     if (max) levels[id as BuildingId] = Math.max(1, Math.min(max, Math.floor(num(level, 1))));
   }
   const stage = Math.max(0, Math.min(MAX_STAGE, Math.floor(num(v.stage, 0))));
-  return { stage, resources, fields, levels, lots };
+  // Patterns keep their places (walls and floors name them by place); one that's gone wrong becomes plain.
+  const styles = (Array.isArray(v.styles) ? v.styles : []).slice(0, MAX_STYLES).map((raw, i) => cleanStyle(raw) ?? { kind: "wall" as const, name: `Pattern ${i + 1}`, colors: [0, 0, 0] as [number, number, number], cells: "0".repeat(64) });
+  return { stage, resources, fields, levels, lots, styles };
 }

@@ -12,6 +12,7 @@ import {
   COLORS,
   GROUND,
   GROUNDS,
+  GROUND_IDS,
   ITEM,
   ITEM_IDS,
   LEVELS,
@@ -19,8 +20,11 @@ import {
   LOT_W,
   NEEDS,
   NEED_COMFORT,
+  TRIMS,
+  TRIM_COST,
   WALLS,
   WALL_COST,
+  WALL_IDS,
   canHang,
   canPlace,
   defaultLot,
@@ -37,6 +41,7 @@ import {
   standable,
   tileId,
   tilesOf,
+  trimCode,
   vEdge,
   wallCode,
   type Category,
@@ -46,6 +51,7 @@ import {
   type ItemId,
   type PlacedItem,
   type Spot,
+  type TrimId,
   type WallId,
 } from "@/lib/adventure/home";
 import type { HeroId } from "@/lib/adventure/heroes";
@@ -54,10 +60,11 @@ import { LotCanvas, walkerAt, type LotPoint, type WalkPlan } from "./LotCanvas";
 import type { Rot } from "./iso";
 import type { Overlay, WallsMode } from "./render";
 import { Thumb } from "./Thumb";
+import { ColourPicker, OwnPatterns, Workbench } from "./Workbench";
 
 type Mode = "build" | "live";
 type Tool = "things" | "room" | "walls" | "floors";
-type WallMode = "build" | "paint" | "erase";
+type WallMode = "build" | "paint" | "trim" | "erase";
 
 /** What a thing is for, in a few words. */
 export function itemTag(def: ItemDef): string {
@@ -169,6 +176,13 @@ export function LotView({
   const [wallColor, setWallColor] = useState(0);
   const [floorKind, setFloorKind] = useState<GroundId>("planks");
   const [floorColor, setFloorColor] = useState(16);
+  // The village's own patterns (from the workbench), when one is chosen instead.
+  const [ownWall, setOwnWall] = useState<number | null>(null);
+  const [ownFloor, setOwnFloor] = useState<number | null>(null);
+  const [bench, setBench] = useState<{ kind: "wall" | "floor"; slot: number | null } | null>(null);
+  const [trimStyle, setTrimStyle] = useState<TrimId>("both");
+  const [trimColor, setTrimColor] = useState(1);
+  const [untrim, setUntrim] = useState(false);
   const [unfloor, setUnfloor] = useState(false);
   const [drag, setDrag] = useState<{ start: LotPoint; cur: LotPoint } | null>(null);
   const [hover, setHover] = useState<LotPoint | null>(null);
@@ -179,6 +193,9 @@ export function LotView({
   const indoorOnly = tool === "room" || level !== GROUND;
   const floor = indoorOnly && GROUNDS[floorKind].outdoor ? "planks" : floorKind;
   const floorTint = floor === floorKind ? floorColor : (GROUNDS.planks.tint ?? 16);
+  const own = (slot: number | null, kind: "wall" | "floor") => (slot !== null && state.village.styles[slot]?.kind === kind ? slot : null);
+  const wallLook = own(ownWall, "wall") !== null ? wallCode("custom", ownWall!) : wallCode(wallStyle, wallColor);
+  const floorLook = own(ownFloor, "floor") !== null ? groundCode("custom", ownFloor!) : groundCode(floor, floorTint);
 
   // --- Walking about ----------------------------------------------------------------------------
 
@@ -312,16 +329,22 @@ export function LotView({
         if (there.length) await onAct({ type: "paint", plot, level, tool: "erase", edges: there });
         return;
       }
+      if (wallMode === "trim") {
+        const there = edges.filter((id) => grid.walls[level][id]);
+        if (there.length === 0) return toast("Drag along walls to put mouldings on them.", "error");
+        await onAct({ type: "paint", plot, level, tool: untrim ? "untrim" : "trim", edges: there, ...(untrim ? {} : { style: trimCode(trimStyle, trimColor) }) });
+        return;
+      }
       const list = wallMode === "paint" ? edges.filter((id) => grid.walls[level][id]) : edges;
       if (list.length === 0) return toast("Drag along walls to repaint them.", "error");
-      await onAct({ type: "paint", plot, level, tool: "wall", edges: list, style: wallCode(wallStyle, wallColor) });
+      await onAct({ type: "paint", plot, level, tool: "wall", edges: list, style: wallLook });
       return;
     }
     if (tool === "room" || tool === "floors") {
       if (!start.inside && !end.inside) return;
       const tiles = rectTiles(start, end);
       if (tool === "floors" && unfloor) await onAct({ type: "paint", plot, level, tool: "unfloor", tiles });
-      else await onAct({ type: "paint", plot, level, tool: tool === "room" ? "room" : "floor", tiles, style: groundCode(floor, floorTint), ...(tool === "room" ? { wall: wallCode(wallStyle, wallColor) } : {}) });
+      else await onAct({ type: "paint", plot, level, tool: tool === "room" ? "room" : "floor", tiles, style: floorLook, ...(tool === "room" ? { wall: wallLook } : {}) });
       return;
     }
     // Things.
@@ -351,7 +374,7 @@ export function LotView({
     if (tool === "things" && choice && at) overlay.ghost = placing(choice, at, turn);
     else if (tool === "things" && picked && drag && (drag.cur.x !== drag.start.x || drag.cur.y !== drag.start.y)) overlay.ghost = placing(picked.item, drag.cur, picked.r ?? 0, picked.uid);
     if (picked) overlay.selected = picked;
-    if (tool === "walls" && drag) overlay.edges = { lv: level, ids: lineEdges(drag.start, drag.cur), color: wallMode === "erase" ? "#d6453a" : COLORS[wallColor].hex };
+    if (tool === "walls" && drag) overlay.edges = { lv: level, ids: lineEdges(drag.start, drag.cur), color: wallMode === "erase" || (wallMode === "trim" && untrim) ? "#d6453a" : COLORS[wallMode === "trim" ? trimColor : wallColor].hex };
     if ((tool === "room" || tool === "floors") && drag) {
       const tiles = rectTiles(drag.start, drag.cur);
       overlay.tiles = { lv: level, ids: tiles, color: tool === "floors" && unfloor ? "#d6453a" : "#ffffff" };
@@ -368,7 +391,11 @@ export function LotView({
           ? `Drag along the lines between tiles to build a wall (${describeCost(WALL_COST)} a piece). Doors and windows go on walls.`
           : wallMode === "paint"
             ? "Drag along walls to repaint them."
-            : "Drag along walls to take them down."
+            : wallMode === "trim"
+              ? untrim
+                ? "Drag along walls to take their mouldings off."
+                : `Drag along walls to put up mouldings (${describeCost(TRIM_COST)} a piece; restyling is free). They show on the room side.`
+              : "Drag along walls to take them down."
         : tool === "room"
           ? "Drag over an area to make a room: a floor with walls all round."
           : tool === "floors"
@@ -519,6 +546,23 @@ export function LotView({
 
       {mode === "build" && tabs}
 
+      {mode === "build" && bench && (
+        <Workbench
+          key={`${bench.kind}:${bench.slot}`}
+          state={state}
+          kind={bench.kind}
+          slot={bench.slot}
+          onAct={onAct}
+          busy={busy}
+          onClose={() => setBench(null)}
+          onSaved={(slot) => {
+            if (bench.kind === "wall") setOwnWall(slot);
+            else setOwnFloor(slot);
+            setBench(null);
+          }}
+        />
+      )}
+
       {mode === "build" && tool === "things" && (
         <>
           {picked ? (
@@ -538,6 +582,7 @@ export function LotView({
                 [
                   ["build", "🧱 Build"],
                   ["paint", "🖌️ Repaint"],
+                  ["trim", "🪵 Mouldings"],
                   ["erase", "🧽 Take down"],
                 ] as [WallMode, string][]
               ).map(([id, text]) => (
@@ -547,28 +592,73 @@ export function LotView({
               ))}
             </div>
           )}
-          {(tool === "room" || wallMode !== "erase") && (
+          {tool === "walls" && wallMode === "trim" && (
+            <>
+              <div className="label">Moulding</div>
+              <div className="flex flex-wrap gap-1">
+                {(Object.keys(TRIMS) as TrimId[]).map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    title={TRIMS[id].name}
+                    aria-pressed={trimStyle === id && !untrim}
+                    onClick={() => {
+                      setTrimStyle(id);
+                      setUntrim(false);
+                    }}
+                    className={`flex w-[76px] flex-col items-center border-2 p-1 ${trimStyle === id && !untrim ? "border-locked" : "border-black"}`}
+                  >
+                    <TrimSwatch id={id} color={trimColor} />
+                    <span className="text-[12px] leading-tight text-ink">{TRIMS[id].name}</span>
+                  </button>
+                ))}
+              </div>
+              <ColourPicker label="Moulding colour" value={trimColor} onPick={setTrimColor} />
+              <button type="button" aria-pressed={untrim} onClick={() => setUntrim((u) => !u)} className={`btn btn-sm tile ${untrim ? "tile-locked" : "tile-dark"}`}>
+                🧽 Take mouldings off
+              </button>
+            </>
+          )}
+          {(tool === "room" || wallMode === "build" || wallMode === "paint") && (
             <>
               <div className="label">{tool === "room" ? "The room's walls" : "Wall style"}</div>
               <div className="flex flex-wrap gap-1">
-                {(Object.keys(WALLS) as WallId[]).map((id) => (
+                {WALL_IDS.map((id) => (
                   <button
                     key={id}
                     type="button"
                     title={WALLS[id].name}
-                    aria-pressed={wallStyle === id}
-                    onClick={() => setWallStyle(id)}
-                    className={`flex w-[68px] flex-col items-center border-2 p-1 ${wallStyle === id ? "border-locked" : "border-black"}`}
+                    aria-pressed={wallStyle === id && ownWall === null}
+                    onClick={() => {
+                      setWallStyle(id);
+                      setOwnWall(null);
+                    }}
+                    className={`flex w-[68px] flex-col items-center border-2 p-1 ${wallStyle === id && ownWall === null ? "border-locked" : "border-black"}`}
                   >
                     <WallSwatch id={id} color={WALLS[id].tint !== undefined ? wallColor : 0} />
                     <span className="text-[12px] leading-tight text-ink">{WALLS[id].name}</span>
                   </button>
                 ))}
               </div>
-              {WALLS[wallStyle].tint !== undefined && <ColourPicker label="Wall colour" value={wallColor} onPick={setWallColor} />}
+              {ownWall === null && WALLS[wallStyle].tint !== undefined && <ColourPicker label="Wall colour" value={wallColor} onPick={setWallColor} />}
+              <OwnPatterns state={state} kind="wall" chosen={own(ownWall, "wall")} onChoose={setOwnWall} onDesign={(slot) => setBench({ kind: "wall", slot })} />
             </>
           )}
-          {tool === "room" && <FloorPicker level={level} kind={floor} color={floorTint} onKind={setFloorKind} onColor={setFloorColor} indoorOnly />}
+          {tool === "room" && (
+            <FloorPicker
+              level={level}
+              kind={floor}
+              color={floorTint}
+              onKind={(k) => {
+                setFloorKind(k);
+                setOwnFloor(null);
+              }}
+              onColor={setFloorColor}
+              indoorOnly
+              ownChosen={own(ownFloor, "floor") !== null}
+            />
+          )}
+          {tool === "room" && <OwnPatterns state={state} kind="floor" chosen={own(ownFloor, "floor")} onChoose={setOwnFloor} onDesign={(slot) => setBench({ kind: "floor", slot })} />}
           {tool === "room" && <p className="text-[15px] text-ink-faint">Walls cost {describeCost(WALL_COST)} a piece; walls that are already there are repainted. Floors are free.</p>}
         </section>
       )}
@@ -582,9 +672,21 @@ export function LotView({
             onKind={(k) => {
               setFloorKind(k);
               setUnfloor(false);
+              setOwnFloor(null);
             }}
             onColor={setFloorColor}
             indoorOnly={indoorOnly}
+            ownChosen={own(ownFloor, "floor") !== null}
+          />
+          <OwnPatterns
+            state={state}
+            kind="floor"
+            chosen={own(ownFloor, "floor")}
+            onChoose={(slot) => {
+              setOwnFloor(slot);
+              setUnfloor(false);
+            }}
+            onDesign={(slot) => setBench({ kind: "floor", slot })}
           />
           {level !== GROUND && (
             <button type="button" aria-pressed={unfloor} onClick={() => setUnfloor((u) => !u)} className={`btn btn-sm tile ${unfloor ? "tile-locked" : "tile-dark"}`}>
@@ -639,7 +741,7 @@ export function LotView({
   );
 }
 
-function FloorPicker({ level, kind, color, onKind, onColor, indoorOnly }: { level: number; kind: GroundId; color: number; onKind: (k: GroundId) => void; onColor: (c: number) => void; indoorOnly?: boolean }) {
+function FloorPicker({ level, kind, color, onKind, onColor, indoorOnly, ownChosen = false }: { level: number; kind: GroundId; color: number; onKind: (k: GroundId) => void; onColor: (c: number) => void; indoorOnly?: boolean; ownChosen?: boolean }) {
   const groups: [string, boolean][] = indoorOnly ? [["Floors", false]] : [
     ["Floors", false],
     ["Yard", true],
@@ -651,19 +753,18 @@ function FloorPicker({ level, kind, color, onKind, onColor, indoorOnly }: { leve
         <div key={label}>
           <div className="label">{label}</div>
           <div className="flex flex-wrap gap-1">
-            {(Object.keys(GROUNDS) as GroundId[])
-              .filter((id) => GROUNDS[id].outdoor === outdoor)
+            {GROUND_IDS.filter((id) => GROUNDS[id].outdoor === outdoor)
               .map((id) => (
                 <button
                   key={id}
                   type="button"
                   title={GROUNDS[id].name}
-                  aria-pressed={kind === id}
+                  aria-pressed={kind === id && !ownChosen}
                   onClick={() => {
                     onKind(id);
                     if (GROUNDS[id].tint !== undefined && kind !== id) onColor(GROUNDS[id].tint!);
                   }}
-                  className={`flex w-[68px] flex-col items-center border-2 p-1 ${kind === id ? "border-locked" : "border-black"}`}
+                  className={`flex w-[68px] flex-col items-center border-2 p-1 ${kind === id && !ownChosen ? "border-locked" : "border-black"}`}
                 >
                   <FloorSwatch id={id} color={kind === id ? color : (GROUNDS[id].tint ?? 0)} />
                   <span className="text-[12px] leading-tight text-ink">{GROUNDS[id].name}</span>
@@ -672,7 +773,7 @@ function FloorPicker({ level, kind, color, onKind, onColor, indoorOnly }: { leve
           </div>
         </div>
       ))}
-      {GROUNDS[kind].tint !== undefined && <ColourPicker label="Floor colour" value={color} onPick={onColor} />}
+      {!ownChosen && GROUNDS[kind].tint !== undefined && <ColourPicker label="Floor colour" value={color} onPick={onColor} />}
     </div>
   );
 }
@@ -704,6 +805,21 @@ function FloorSwatch({ id, color }: { id: GroundId; color: number }) {
   return <span className="block h-9 w-9 border border-black/40" style={{ background: pattern }} aria-hidden="true" />;
 }
 
+/** A moulding's look on a little piece of wall. */
+function TrimSwatch({ id, color }: { id: TrimId; color: number }) {
+  const c = COLORS[color]?.hex ?? COLORS[1].hex;
+  const parts = TRIMS[id].parts;
+  return (
+    <span className="relative block h-9 w-9 border border-black/40 bg-[#c9b8a0]" aria-hidden="true">
+      {parts.includes("crown") && <span className="absolute inset-x-0 top-0 h-[5px]" style={{ background: c, boxShadow: "0 1px 0 #0004" }} />}
+      {parts.includes("picture") && <span className="absolute inset-x-0 top-[9px] h-[2px]" style={{ background: c }} />}
+      {parts.includes("panels") && <span className="absolute inset-x-[3px] bottom-[8px] top-[21px] border-2" style={{ borderColor: c }} />}
+      {parts.includes("chair") && <span className="absolute inset-x-0 top-[18px] h-[3px]" style={{ background: c }} />}
+      {parts.includes("skirting") && <span className="absolute inset-x-0 bottom-0 h-[6px]" style={{ background: c, boxShadow: "0 -1px 0 #0004" }} />}
+    </span>
+  );
+}
+
 function WallSwatch({ id, color }: { id: WallId; color: number }) {
   const c = id === "hedge" ? "#3f7a32" : (COLORS[color]?.hex ?? COLORS[0].hex);
   const lines: Partial<Record<WallId, string>> = {
@@ -718,28 +834,6 @@ function WallSwatch({ id, color }: { id: WallId; color: number }) {
     hedge: `radial-gradient(#6bbf59 2px, ${c} 3px) 0 0 / 8px 8px`,
   };
   return <span className="block h-9 w-9 border border-black/40" style={{ background: lines[id] ?? c }} aria-hidden="true" />;
-}
-
-function ColourPicker({ label, value, onPick }: { label: string; value: number; onPick: (i: number) => void }) {
-  return (
-    <div>
-      <div className="label">{label}</div>
-      <div className="flex flex-wrap gap-1">
-        {COLORS.map((c, i) => (
-          <button
-            key={c.name}
-            type="button"
-            title={c.name}
-            aria-label={c.name}
-            aria-pressed={value === i}
-            onClick={() => onPick(i)}
-            className={`h-7 w-7 border-2 ${value === i ? "border-locked outline outline-2 outline-white" : "border-black"}`}
-            style={{ background: c.hex }}
-          />
-        ))}
-      </div>
-    </div>
-  );
 }
 
 function Catalogue({ state, building: b, grid, cat, onCat, choice, onChoose }: { state: AdventureState; building: BuildingId; grid: Grid; cat: Category; onCat: (c: Category) => void; choice: ItemId | null; onChoose: (id: ItemId) => void }) {

@@ -5,6 +5,7 @@ import { useNow } from "./useNow";
 import { LotView } from "./lot/LotView";
 import { BUILDING_ART, WILD, fieldArt } from "./village-art";
 import { startingLot } from "./village-scene";
+import { setOwnStyles } from "./lot/render";
 import { TilePicture, VillageMap, type MapCell, type MapTile } from "./VillageMap";
 import { Button } from "@/components/ui/Button";
 import type { Action, AdventureState } from "@/lib/adventure/state";
@@ -166,6 +167,8 @@ export function Village({ state, me, onAct, busy }: { state: AdventureState; me:
   const [inside, setInside] = useState<number | null>(null);
   const [focus, setFocus] = useState<Group | null>(null);
   const v = state.village;
+  // The village's own patterns, for drawing the walls and floors that use them.
+  setOwnStyles(v.styles);
   const cap = capacity(v, state.town);
   const waiting = readyAll(v, state.town, now);
   const anyReady = RESOURCES.some((r) => Math.floor(waiting[r.id]) > 0);

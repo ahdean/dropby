@@ -1,7 +1,9 @@
 /**
  * Drawing a lot on a canvas, at an angle like The Sims: the ground and
  * floors textured, walls on the lines between tiles with their patterns
- * (cut down in front of rooms so you can see in, or all down, or all up),
+ * (cut down in front of rooms so you can see in, or all down, or all up)
+ * and their mouldings on the room side, the village's own patterns (from
+ * the workbench) where they're used,
  * things as shaded little 3D models (models.ts), heroes as their pixel
  * sprites, and the editing marks (what's being placed, chosen or drawn).
  *
@@ -22,10 +24,13 @@ import {
   groundOf,
   hEdge,
   inLot,
+  TRIMS,
   stairwell,
   tileId,
+  trimOf,
   vEdge,
   wallOf,
+  type CustomStyle,
   type Grid,
   type GroundId,
   type PlacedItem,
@@ -35,6 +40,47 @@ import { CUT_H, TH, TW, WALL_H, fromView, levelZ, project, toView, turnVector, v
 import { INK, WALL_ART, parseModel, prims, type Prim } from "./models";
 
 export type WallsMode = "up" | "cut" | "down";
+
+// --- The village's own patterns ------------------------------------------------------------
+
+let OWN: readonly CustomStyle[] = [];
+/** The patterns the village has made at the workbench, for drawing walls and floors that use them. */
+export function setOwnStyles(list: readonly CustomStyle[] | undefined) {
+  OWN = list ?? [];
+}
+/** Something that changes whenever the patterns do (for keeping pictures of lots). */
+export const ownStylesKey = () => OWN.map((p) => p.colors.join(".") + p.cells).join("|");
+const own = (slot: number) => OWN[slot] ?? null;
+const ownImages = new Map<string, HTMLCanvasElement | null>();
+/** A pattern as a little 8 × 8 picture (kept), or null where there's no canvas (tests). */
+function ownImage(p: CustomStyle): HTMLCanvasElement | null {
+  const key = p.colors.join(".") + p.cells;
+  if (ownImages.has(key)) return ownImages.get(key)!;
+  let img: HTMLCanvasElement | null = null;
+  if (typeof document !== "undefined") {
+    img = document.createElement("canvas");
+    img.width = 8;
+    img.height = 8;
+    const c = img.getContext("2d");
+    if (c)
+      for (let i = 0; i < 64; i++) {
+        c.fillStyle = COLORS[p.colors[Number(p.cells[i])]]?.hex ?? COLORS[0].hex;
+        c.fillRect(i % 8, Math.floor(i / 8), 1, 1);
+      }
+  }
+  if (ownImages.size > 200) ownImages.clear();
+  ownImages.set(key, img);
+  return img;
+}
+/** Fill an area (from 0, 0) with a pattern, a dot a unit, repeating every 8. */
+function fillOwn(ctx: Ctx, p: CustomStyle, w: number, h: number) {
+  const img = ownImage(p);
+  if (!img) return;
+  const smooth = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = false;
+  for (let v = 0; v < h; v += 8) for (let u = 0; u < w; u += 8) ctx.drawImage(img, 0, 0, Math.min(8, w - u), Math.min(8, h - v), u - 0.02, v - 0.02, Math.min(8, w - u) + 0.04, Math.min(8, h - v) + 0.04);
+  ctx.imageSmoothingEnabled = smooth;
+}
 
 /** A colour a little darker (amount < 0) or lighter, keeping any see-through. */
 export function shade(hex: string, amount: number): string {
@@ -501,6 +547,12 @@ function drawFloorTile(ctx: Ctx, code: string, vx: number, vy: number, z: number
   };
   const base = (fill: string) => R(-0.05, -0.05, 8.1, 8.1, fill);
   switch (id) {
+    case "custom": {
+      const p = own(color);
+      if (p) fillOwn(ctx, p, 8, 8);
+      else base(COLORS[0].hex);
+      break;
+    }
     case "grass":
       base(h % 7 === 0 ? "#79ad55" : "#7fb35a");
       R(1 + (h % 5), 2 + ((h >> 3) % 4), 0.8, 1.6, "#689c46");
@@ -649,6 +701,10 @@ export interface WallPiece {
   color: string;
   height: number;
   cut: boolean;
+  /** Which of the village's own patterns (for "custom"). */
+  slot?: number;
+  /** Its moulding, if it has one and there's a room on the side we see. */
+  trim?: string;
 }
 
 function wallPieces(g: Grid, lv: number, rot: Rot, mode: WallsMode, viewing: boolean, earthWalls: boolean): WallPiece[] {
@@ -666,7 +722,11 @@ function wallPieces(g: Grid, lv: number, rot: Rot, mode: WallsMode, viewing: boo
     const hides = indoors(g, lv, bx, by);
     const cut = viewing && (mode === "down" || (mode === "cut" && hides));
     const full = style === "fence" ? FENCE_H : style === "hedge" ? HEDGE_H : WALL_H;
-    out.push({ id, lv, along, a, c, style, color: code ? (style === "hedge" ? "#3f7a32" : COLORS[w.color]?.hex ?? COLORS[0].hex) : "#4a3424", height: cut ? Math.min(CUT_H, full) : full, cut });
+    const base = style === "custom" ? COLORS[own(w.color)?.colors[0] ?? 0]?.hex : style === "hedge" ? "#3f7a32" : COLORS[w.color]?.hex;
+    // Mouldings show on the face we see when there's a room on that side.
+    const [fx, fy] = along === "x" ? worldTile(a, c, rot) : worldTile(c, a, rot);
+    const trim = code && g.trim?.[lv]?.[id] && indoors(g, lv, fx, fy) ? g.trim[lv][id] : undefined;
+    out.push({ id, lv, along, a, c, style, color: code ? (base ?? COLORS[0].hex) : "#4a3424", height: cut ? Math.min(CUT_H, full) : full, cut, ...(style === "custom" ? { slot: w.color } : {}), ...(trim ? { trim } : {}) });
   };
   for (let id = 0; id < EDGES; id++) if (g.walls[lv][id]) add(id, g.walls[lv][id]);
   if (earthWalls) {
@@ -706,11 +766,17 @@ function faceOf(w: WallPiece): { pts: V[]; frame: [number, number, number, numbe
 }
 
 /** A wall's pattern on its face (u across 0–8, v down 0–h). */
-function drawWallPattern(ctx: Ctx, style: WallId, c: string, h: number, wx: number) {
+function drawWallPattern(ctx: Ctx, style: WallId, c: string, h: number, wx: number, slot?: number) {
   const R = (x: number, y: number, w: number, hh: number, fill: string) => {
     ctx.fillStyle = fill;
     ctx.fillRect(x, y, w, hh);
   };
+  if (style === "custom") {
+    const p = own(slot ?? 0);
+    // A tile's width of wall is one repeat across, so a long wall's pattern runs on.
+    if (p) fillOwn(ctx, p, 8, h);
+    return;
+  }
   const d = shade(c, -0.18);
   const l = shade(c, 0.22);
   switch (style) {
@@ -764,6 +830,60 @@ function drawWallPattern(ctx: Ctx, style: WallId, c: string, h: number, wx: numb
   }
 }
 
+/**
+ * A wall's mouldings on its face (u across 0–8, v down 0–h): a skirting
+ * board at the foot, a chair rail at hip height, a picture rail near the
+ * top, a crown moulding under the ceiling, and wainscoting's panels below
+ * the chair rail. A wall cut down shows only its skirting.
+ */
+function drawTrim(ctx: Ctx, code: string, h: number, cut: boolean) {
+  const { id, color } = trimOf(code);
+  const c = COLORS[color]?.hex ?? COLORS[1].hex;
+  const l = shade(c, 0.3);
+  const d = shade(c, -0.25);
+  const shadow = "rgba(20,14,10,0.28)";
+  const R = (x: number, y: number, w: number, hh: number, fill: string) => {
+    ctx.fillStyle = fill;
+    ctx.fillRect(x, y, w, hh);
+  };
+  const has = (part: (typeof TRIMS)[keyof typeof TRIMS]["parts"][number]) => TRIMS[id].parts.includes(part);
+  if (has("skirting")) {
+    const t = Math.min(2.6, h * 0.85);
+    R(0, h - t - 0.35, 8, 0.35, shadow);
+    R(0, h - t, 8, t, c);
+    R(0, h - t, 8, 0.5, l);
+    R(0, h - 0.5, 8, 0.5, d);
+  }
+  if (cut) return;
+  const rail = h * 0.55;
+  if (has("panels")) {
+    const top = rail + 1.4;
+    const bottom = h - 3;
+    R(0, top, 8, bottom - top, shade(c, -0.06));
+    for (const u0 of [0.6, 4.4]) {
+      R(u0, top + 0.7, 3, 0.4, d);
+      R(u0, top + 0.7, 0.4, bottom - top - 1.4, d);
+      R(u0, bottom - 1.1, 3, 0.4, l);
+      R(u0 + 2.6, top + 0.7, 0.4, bottom - top - 1.4, l);
+    }
+  }
+  if (has("chair")) {
+    R(0, rail, 8, 1.3, c);
+    R(0, rail, 8, 0.45, l);
+    R(0, rail + 1.3, 8, 0.35, shadow);
+  }
+  if (has("picture")) {
+    R(0, h * 0.2, 8, 0.75, c);
+    R(0, h * 0.2 + 0.75, 8, 0.3, shadow);
+  }
+  if (has("crown")) {
+    R(0, 0, 8, 2.2, c);
+    R(0, 0.6, 8, 0.5, l);
+    for (let u = 0.4; u < 8; u += 1.6) R(u, 1.4, 0.7, 0.6, d);
+    R(0, 2.2, 8, 0.45, shadow);
+  }
+}
+
 /** Things on walls, drawn flat on the face (u across from the art's left edge, v down from the wall's top). */
 function drawWallArt(ctx: Ctx, art: string, tint: string) {
   for (const part of art.split("|")) {
@@ -814,7 +934,8 @@ function drawWallPiece(ctx: Ctx, w: WallPiece, things: WallThing[], wx: number) 
   ctx.closePath();
   ctx.clip();
   ctx.transform(...face.frame);
-  if (!w.cut) drawWallPattern(ctx, w.style, w.color, w.height, wx);
+  if (!w.cut) drawWallPattern(ctx, w.style, w.color, w.height, wx, w.slot);
+  if (w.trim) drawTrim(ctx, w.trim, w.height, w.cut);
   for (const th of things) {
     const def = ITEM[th.p.item];
     const art = WALL_ART[th.p.item];
@@ -960,6 +1081,7 @@ const PLAIN: Partial<Record<GroundId, string>> = { grass: "#7fb35a", meadow: "#8
 /** A floor's colour, without its pattern. */
 export function floorColor(code: string): string {
   const { id, color } = groundOf(code);
+  if (id === "custom") return COLORS[own(color)?.colors[0] ?? 0]?.hex ?? COLORS[0].hex;
   const c = COLORS[color]?.hex ?? COLORS[0].hex;
   return PLAIN[id] ?? (id === "checks" ? shade(c, 0.4) : c);
 }

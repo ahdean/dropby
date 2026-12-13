@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { LOT_H, LOT_W, type Lot } from "@/lib/adventure/home";
 import { project, unproject } from "./lot/iso";
-import { drawModel, modelTop as modelTopOf, shade } from "./lot/render";
+import { drawModel, modelTop as modelTopOf, ownStylesKey, shade } from "./lot/render";
 import { CELL_TOP, GAP, PITCH_X, PITCH_Y, built, cellPicture, type CellArt, type CellPicture } from "./village-scene";
 
 export type MapTile = { kind: "field"; index: number } | { kind: "plot"; index: number } | { kind: "wild"; row: number; col: number };
@@ -50,6 +50,9 @@ function mix(a: string, b: string, k: number): string {
   const [x, y] = [p(a), p(b)];
   return `#${x.map((v, i) => Math.round(v + (y[i] - v) * k).toString(16).padStart(2, "0")).join("")}`;
 }
+
+/** A short fingerprint of some text. */
+const hashText = (t: string) => [...t].reduce((h, ch) => Math.imul(h ^ ch.charCodeAt(0), 16777619), 2166136261) >>> 0;
 
 /** Where a cell's lot starts (view tiles). */
 const origin = (r: number, c: number): [number, number] => [c * PITCH_X + GAP / 2, r * PITCH_Y + GAP / 2];
@@ -204,7 +207,9 @@ export function VillageMap({
   const queue = useRef<{ spot: Spot; bucket: number }[]>([]);
 
   // Throw away pictures drawn with or without roofs when that changes.
-  const roofsKey = roofs ? "R" : "N";
+  // Pictures are kept for a look: roofs on or off, and the village's own patterns as they are now.
+  const patterns = ownStylesKey();
+  const roofsKey = `${roofs ? "R" : "N"}${patterns ? hashText(patterns) : ""}`;
   useEffect(() => {
     for (const [, b] of bitmaps.current) b.canvas.width = 0;
     bitmaps.current.clear();

@@ -51,10 +51,16 @@ import {
   LEVELS,
   LOT_TILES,
   MAX_ITEMS,
+  MAX_STYLES,
+  STYLE_COST,
+  TRIM_COST,
+  TRIMS,
   WALL_COST,
   WORKOUT_HOURS,
   buildWalls,
+  cleanStyle,
   closeLot,
+  colorIndex,
   defaultLot,
   eraseWalls,
   fits,
@@ -67,8 +73,11 @@ import {
   openLot,
   perimeter,
   removeFloor,
+  setTrim,
   supported,
+  trimOf,
   validGround,
+  validTrim,
   validWall,
   workoutKey,
   type ItemId,
@@ -172,10 +181,13 @@ export type Action =
   /**
    * On one level of the lot of the building on `plot`: lay floor on tiles
    * (`style`: the two-character floor), take floor away, build or repaint
-   * walls on wall lines (`style`: the wall), take walls down, or make a room
-   * (floor on the tiles, `wall` all round them).
+   * walls on wall lines (`style`: the wall), take walls down, make a room
+   * (floor on the tiles, `wall` all round them), or put mouldings on walls
+   * (`style`: the moulding) or take them off.
    */
-  | { type: "paint"; plot: number; level: number; tool: "floor" | "unfloor" | "wall" | "erase" | "room"; tiles?: number[]; edges?: number[]; style?: string; wall?: string }
+  | { type: "paint"; plot: number; level: number; tool: "floor" | "unfloor" | "wall" | "erase" | "room" | "trim" | "untrim"; tiles?: number[]; edges?: number[]; style?: string; wall?: string }
+  /** Make a wall or floor pattern at a workbench (or change the one in `slot`). */
+  | { type: "style"; style: unknown; slot?: number }
   /**
    * Put something down on a level: on the floor (turned `r` quarter turns)
    * or on a wall (`e`, `s`), in colour `c`; move it (to another level too) or
@@ -733,6 +745,23 @@ export function applyAction(
       if (tool === "floor" || tool === "unfloor" || tool === "room") {
         if (tiles.length === 0 || tiles.length > LOT_TILES || !tiles.every((i) => Number.isInteger(i) && i >= 0 && i < LOT_TILES)) throw new RuleError("Those tiles aren't on the lot.");
       } else if (edges.length === 0 || edges.length > EDGES || !edges.every((i) => Number.isInteger(i) && i >= 0 && i < EDGES)) throw new RuleError("Those walls aren't on the lot.");
+      // A pattern of your own must be one the village has made, for the right thing.
+      const ownPattern = (code: string | undefined, kind: "wall" | "floor") => {
+        if (!code || code[0] !== (kind === "wall" ? "X" : "U")) return;
+        if (s.village.styles[colorIndex(code[1])]?.kind !== kind) throw new RuleError(`No such ${kind} pattern: make one at a workbench.`);
+      };
+      if (tool === "floor" || tool === "room") ownPattern(action.style, "floor");
+      if (tool === "wall") ownPattern(action.style, "wall");
+      if (tool === "room") ownPattern(action.wall, "wall");
+      if (tool === "trim" || tool === "untrim") {
+        const code = tool === "untrim" ? "" : (action.style ?? "");
+        if (tool === "trim" && !validTrim(code)) throw new RuleError("No such moulding.");
+        const done = setTrim(g, lv, edges, code);
+        if (done.skipped === edges.length) throw new RuleError("Mouldings go on walls (not fences or hedges): drag along a wall.");
+        if (done.added > 0) buy(s, { timber: (TRIM_COST.timber ?? 0) * done.added }, done.added === 1 ? "a piece of moulding" : `${done.added} pieces of moulding`);
+        setLot(s, action.plot, closeLot(done.grid));
+        return { state: s, summary: tool === "untrim" ? `{me} took mouldings off at ${where}.` : `{me} put up ${TRIMS[trimOf(code).id].name.toLowerCase()} at ${where}.`, quiet: true };
+      }
       if (tool === "floor" || tool === "room") {
         if (!action.style || !validGround(action.style)) throw new RuleError("No such floor.");
         if (lv !== GROUND && GROUNDS[groundOf(action.style).id].outdoor) throw new RuleError("That's for the yard, on the ground floor.");
@@ -770,6 +799,26 @@ export function applyAction(
         return { state: s, summary: `{me} took walls down at ${where}.`, quiet: true };
       }
       throw new RuleError("No such tool.");
+    }
+
+    case "style": {
+      const style = cleanStyle(action.style);
+      if (!style) throw new RuleError("That pattern isn't finished: give it a name, three colours and its dots.");
+      const benches = Object.values(s.village.lots).some((l) => l.items.some((p) => p.item === "workbench"));
+      if (!benches) throw new RuleError("Patterns are made at a workbench: put one in any building first (Things → Exercise).");
+      const styles = [...s.village.styles];
+      const slot = action.slot;
+      if (slot !== undefined) {
+        if (!Number.isInteger(slot) || !styles[slot]) throw new RuleError("There's no such pattern to change.");
+        if (styles[slot].kind !== style.kind) throw new RuleError("A wall pattern stays a wall pattern (and a floor a floor).");
+        styles[slot] = style;
+        s.village = { ...s.village, styles };
+        return { state: s, summary: `{me} changed the ${style.kind} pattern "${style.name}" at the workbench.`, quiet: true };
+      }
+      if (styles.length >= MAX_STYLES) throw new RuleError(`The village keeps ${MAX_STYLES} patterns at most: change one instead.`);
+      buy(s, STYLE_COST, `a new ${style.kind} pattern`);
+      s.village = { ...s.village, styles: [...styles, style] };
+      return { state: s, summary: `{me} made a new ${style.kind} pattern at the workbench: "${style.name}".` };
     }
 
     case "furnish": {

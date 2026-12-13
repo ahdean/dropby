@@ -9,7 +9,11 @@
  * air until a floor is laid, over rooms below). Walls stand on the lines
  * between tiles, so they join up into rooms, in ten styles and two dozen
  * colours (a timber a piece); the room tool lays a floor and walls all
- * round at once. Doors, archways and windows go through walls; pictures,
+ * round at once. Walls can have mouldings (skirting boards, chair rails,
+ * picture rails, crown mouldings, wainscoting), drawn on the room side, and
+ * walls and floors can have patterns the players design themselves at a
+ * workbench (CustomStyle: kept for the whole village, an 8 × 8 pattern in
+ * three colours). Doors, archways and windows go through walls; pictures,
  * shelves and lights hang on one side of a wall. Furniture and garden
  * things stand on tiles, rugs under them; most can be turned and come in
  * any colour. Stairs lead up a level.
@@ -22,8 +26,8 @@
  * stairs.
  *
  * A lot is only stored once someone changes it; until then it's the
- * building's starting layout (defaultLot). Stored, each level's floors and
- * walls are run-length coded strings (see openLot).
+ * building's starting layout (defaultLot). Stored, each level's floors,
+ * walls and mouldings are run-length coded strings (see openLot).
  *
  * Adding something: add it to ITEMS (and its model in components/adventure/lot/models.ts).
  */
@@ -84,7 +88,7 @@ export const isColor = (i: unknown): i is number => Number.isInteger(i) && (i as
 
 // --- Ground and walls ------------------------------------------------------------------
 
-export type GroundId = "grass" | "meadow" | "gravel" | "paving" | "soil" | "sand" | "water" | "deck" | "planks" | "parquet" | "tiles" | "checks" | "carpet" | "stone" | "marble" | "terrazzo";
+export type GroundId = "grass" | "meadow" | "gravel" | "paving" | "soil" | "sand" | "water" | "deck" | "planks" | "parquet" | "tiles" | "checks" | "carpet" | "stone" | "marble" | "terrazzo" | "custom";
 
 /** Ground: `tint` (a colour) for those that can be any colour. */
 export const GROUNDS: Record<GroundId, { name: string; code: string; outdoor: boolean; tint?: number }> = {
@@ -104,10 +108,12 @@ export const GROUNDS: Record<GroundId, { name: string; code: string; outdoor: bo
   stone: { name: "Flagstones", code: "S", outdoor: false, tint: 15 },
   marble: { name: "Marble", code: "M", outdoor: false, tint: 1 },
   terrazzo: { name: "Terrazzo", code: "Z", outdoor: false, tint: 3 },
+  /** One of the village's own patterns (made at a workbench): its "colour" says which. */
+  custom: { name: "Your own", code: "U", outdoor: false },
 };
 const GROUND_BY_CODE = Object.fromEntries(Object.entries(GROUNDS).map(([id, g]) => [g.code, id as GroundId]));
 
-export type WallId = "plain" | "stripes" | "dots" | "flowers" | "panels" | "brick" | "stone" | "logs" | "fence" | "hedge";
+export type WallId = "plain" | "stripes" | "dots" | "flowers" | "panels" | "brick" | "stone" | "logs" | "fence" | "hedge" | "custom";
 
 export const WALLS: Record<WallId, { name: string; code: string; tint?: number }> = {
   plain: { name: "Plaster", code: "a", tint: 0 },
@@ -120,6 +126,8 @@ export const WALLS: Record<WallId, { name: string; code: string; tint?: number }
   logs: { name: "Logs", code: "h", tint: 17 },
   fence: { name: "Picket fence", code: "i", tint: 1 },
   hedge: { name: "Hedge", code: "j" },
+  /** One of the village's own patterns (made at a workbench): its "colour" says which. */
+  custom: { name: "Your own", code: "X" },
 };
 const WALL_BY_CODE = Object.fromEntries(Object.entries(WALLS).map(([id, w]) => [w.code, id as WallId]));
 
@@ -132,6 +140,76 @@ export const wallCode = (id: WallId, color: number) => WALLS[id].code + colorCod
 /** Is a two-character tile code a valid ground (or wall)? */
 export const validGround = (code: string) => code.length === 2 && code[0] in GROUND_BY_CODE && CODES.includes(code[1]);
 export const validWall = (code: string) => code.length === 2 && code[0] in WALL_BY_CODE && CODES.includes(code[1]);
+/** The built-in kinds (not "Your own"), for pickers. */
+export const GROUND_IDS = (Object.keys(GROUNDS) as GroundId[]).filter((id) => id !== "custom");
+export const WALL_IDS = (Object.keys(WALLS) as WallId[]).filter((id) => id !== "custom");
+
+// --- Mouldings ---------------------------------------------------------------------------
+
+/** What a moulding style is made of, top to bottom of the wall. */
+export type TrimPart = "crown" | "picture" | "chair" | "panels" | "skirting";
+export type TrimId = "skirting" | "crown" | "both" | "chair" | "picture" | "full" | "wainscot";
+
+export const TRIMS: Record<TrimId, { name: string; code: string; parts: TrimPart[] }> = {
+  skirting: { name: "Skirting board", code: "a", parts: ["skirting"] },
+  crown: { name: "Crown moulding", code: "b", parts: ["crown"] },
+  both: { name: "Skirting & crown", code: "c", parts: ["crown", "skirting"] },
+  chair: { name: "Chair rail", code: "d", parts: ["chair", "skirting"] },
+  picture: { name: "Picture rail", code: "e", parts: ["crown", "picture", "skirting"] },
+  full: { name: "Full trim", code: "f", parts: ["crown", "chair", "skirting"] },
+  wainscot: { name: "Wainscoting", code: "g", parts: ["crown", "chair", "panels", "skirting"] },
+};
+const TRIM_BY_CODE = Object.fromEntries(Object.entries(TRIMS).map(([id, t]) => [t.code, id as TrimId]));
+/** What a new piece of moulding costs (on a wall line; changing its style or colour is free). */
+export const TRIM_COST: Cost = { timber: 1 };
+export const isTrimId = (v: unknown): v is TrimId => typeof v === "string" && v in TRIMS;
+export const trimCode = (id: TrimId, color: number) => TRIMS[id].code + colorCode(color);
+export const validTrim = (code: string) => code.length === 2 && code[0] in TRIM_BY_CODE && CODES.includes(code[1]);
+export const trimOf = (code: string): { id: TrimId; color: number } => ({ id: TRIM_BY_CODE[code[0]] ?? "skirting", color: colorIndex(code[1] ?? "0") });
+/** Mouldings go on walls (not on fences or hedges). */
+const takesTrim = (wall: string) => Boolean(wall) && wallOf(wall).id !== "fence" && wallOf(wall).id !== "hedge";
+
+// --- Patterns of your own (made at a workbench) --------------------------------------------
+
+/** A wall or floor pattern a player designed: 8 × 8 dots, each one of three colours. */
+export interface CustomStyle {
+  kind: "wall" | "floor";
+  name: string;
+  /** Three colours (indexes into COLORS). */
+  colors: [number, number, number];
+  /** 64 characters, row by row from the top left: "0", "1" or "2" (which colour). */
+  cells: string;
+}
+/** The most patterns a village can keep (one for each "colour" character). */
+export const MAX_STYLES = COLORS.length;
+/** What making a new pattern at the workbench costs. */
+export const STYLE_COST: Cost = { timber: 3, crystal: 1 };
+export const STYLE_SIZE = 8;
+
+/** A pattern made sound (null if it can't be). */
+export function cleanStyle(raw: unknown): CustomStyle | null {
+  const r = raw as Partial<CustomStyle> | null;
+  if (!r || typeof r !== "object" || (r.kind !== "wall" && r.kind !== "floor")) return null;
+  const name = typeof r.name === "string" ? r.name.replace(/\s+/g, " ").trim().slice(0, 24) : "";
+  if (!name) return null;
+  if (!Array.isArray(r.colors) || r.colors.length !== 3 || !r.colors.every(isColor)) return null;
+  if (typeof r.cells !== "string" || !new RegExp(`^[012]{${STYLE_SIZE * STYLE_SIZE}}$`).test(r.cells)) return null;
+  return { kind: r.kind, name, colors: [r.colors[0], r.colors[1], r.colors[2]], cells: r.cells };
+}
+
+/** Patterns to start from at the workbench (each row is 8 dots: 0, 1 or 2). */
+export const STYLE_STARTS: { name: string; cells: string }[] = [
+  { name: "Plain", cells: "0".repeat(64) },
+  { name: "Stripes", cells: "00110011".repeat(8) },
+  { name: "Checks", cells: ["00001111", "00001111", "00001111", "00001111", "11110000", "11110000", "11110000", "11110000"].join("") },
+  { name: "Diamonds", cells: ["00011000", "00122100", "01200210", "12000021", "12000021", "01200210", "00122100", "00011000"].join("") },
+  { name: "Herringbone", cells: ["11000110", "01100011", "00110001", "10011000", "11000110", "01100011", "00110001", "10011000"].join("") },
+  { name: "Bricks", cells: ["22222222", "00010000", "00010000", "22222222", "00000001", "00000001", "22222222", "00010000"].join("") },
+  { name: "Polka dots", cells: ["00000000", "01100000", "01100000", "00000000", "00000110", "00000110", "00000000", "00000000"].join("") },
+  { name: "Zigzag", cells: ["10000001", "01000010", "00100100", "00011000", "10000001", "01000010", "00100100", "00011000"].join("") },
+  { name: "Plaid", cells: ["01020010", "11121111", "01020010", "22222222", "01020010", "01020010", "11121111", "01020010"].join("") },
+  { name: "Flowers", cells: ["00000000", "00100000", "01210000", "00100000", "00000100", "00001210", "00000100", "00000000"].join("") },
+];
 
 // --- Things to put in -----------------------------------------------------------------
 
@@ -438,6 +516,8 @@ export interface PlacedItem {
 export interface StoredLevel {
   floor: string;
   walls: string;
+  /** Mouldings on the wall lines (left out when there are none). */
+  trim?: string;
 }
 
 /** A lot as stored: each level's floors (a tile each) and walls (a wall line each), run-length coded. */
@@ -454,6 +534,8 @@ export interface Grid {
   b: BuildingId;
   floor: string[][];
   walls: string[][];
+  /** Mouldings on the wall lines, by level ("" for none; missing for none at all). */
+  trim?: string[][];
   items: PlacedItem[];
 }
 
@@ -495,6 +577,7 @@ export function openLot(lot: Lot): Grid {
       b: lot.b,
       floor: lot.levels.map((l) => unrle(l.floor, LOT_TILES) ?? Array<string>(LOT_TILES).fill("")),
       walls: lot.levels.map((l) => unrle(l.walls, EDGES) ?? Array<string>(EDGES).fill("")),
+      ...(lot.levels.some((l) => l.trim) ? { trim: lot.levels.map((l) => (l.trim ? unrle(l.trim, EDGES) : null) ?? Array<string>(EDGES).fill("")) } : {}),
       items: lot.items,
     };
     opened.set(lot, g);
@@ -503,7 +586,7 @@ export function openLot(lot: Lot): Grid {
 }
 
 export function closeLot(g: Grid): Lot {
-  const lot: Lot = { v: 2, b: g.b, levels: g.floor.map((f, i) => ({ floor: rle(f), walls: rle(g.walls[i]) })), items: g.items };
+  const lot: Lot = { v: 2, b: g.b, levels: g.floor.map((f, i) => ({ floor: rle(f), walls: rle(g.walls[i]), ...(g.trim?.[i]?.some(Boolean) ? { trim: rle(g.trim[i]) } : {}) })), items: g.items };
   opened.set(lot, g);
   return lot;
 }
@@ -665,6 +748,7 @@ export const nextUid = (items: PlacedItem[]) => String(1 + items.reduce((m, p) =
 // --- Changing a lot ------------------------------------------------------------------------
 
 const copyLevel = (g: Grid, lv: number, part: "floor" | "walls") => g[part].map((l, i) => (i === lv ? [...l] : l));
+const copyTrim = (g: Grid, lv: number) => (g.trim ?? g.walls.map(() => Array<string>(EDGES).fill(""))).map((l, i) => (i === lv ? [...l] : l));
 
 /** Is a tile on an upper floor held up: over a room below (indoors), or over floor upstairs? */
 export function supported(g: Grid, lv: number, i: number): boolean {
@@ -726,7 +810,9 @@ export function buildWalls(g: Grid, lv: number, edges: number[], code: string): 
     if (!walls[lv][id]) added++;
     walls[lv][id] = code;
   }
-  return { grid: { ...g, walls }, added, skipped };
+  const trim = g.trim && edges.some((id) => g.trim![lv][id] && !takesTrim(walls[lv][id])) ? copyTrim(g, lv) : g.trim;
+  if (trim && trim !== g.trim) for (const id of edges) if (!takesTrim(walls[lv][id])) trim[lv][id] = "";
+  return { grid: { ...g, walls, ...(trim ? { trim } : {}) }, added, skipped };
 }
 
 /** Take walls down, and whatever was on them (returned, to give back). */
@@ -735,7 +821,29 @@ export function eraseWalls(g: Grid, lv: number, edges: number[]): { grid: Grid; 
   const walls = copyLevel(g, lv, "walls");
   for (const id of edges) walls[lv][id] = "";
   const removed = g.items.filter((p) => p.lv === lv && ITEM[p.item].layer === "wall" && edgesOf(p).some((id) => set.has(id)));
-  return { grid: { ...g, walls, items: g.items.filter((p) => !removed.includes(p)) }, removed };
+  const trim = g.trim ? copyTrim(g, lv) : undefined;
+  if (trim) for (const id of edges) trim[lv][id] = "";
+  return { grid: { ...g, walls, ...(trim ? { trim } : {}), items: g.items.filter((p) => !removed.includes(p)) }, removed };
+}
+
+/**
+ * Put mouldings on walls (or restyle them), or take them off (`code` ""):
+ * only where there's a wall, and not on fences or hedges. Returns how many
+ * new pieces went up, and how many lines were left alone.
+ */
+export function setTrim(g: Grid, lv: number, edges: number[], code: string): { grid: Grid; added: number; skipped: number } {
+  const trim = copyTrim(g, lv);
+  let added = 0;
+  let skipped = 0;
+  for (const id of edges) {
+    if (!takesTrim(g.walls[lv][id] ?? "")) {
+      skipped++;
+      continue;
+    }
+    if (code && !trim[lv][id]) added++;
+    trim[lv][id] = code;
+  }
+  return { grid: { ...g, trim }, added, skipped };
 }
 
 // --- Walking about -------------------------------------------------------------------------
@@ -1095,7 +1203,11 @@ export function normalizeLot(raw: unknown, b: BuildingId): { lot: Lot; refund: C
     return cells && cells.every((c) => c === "" || validWall(c)) ? cells : null;
   });
   if (floor.some((f) => !f) || walls.some((w) => !w)) return null;
-  const g: Grid = { b, floor: floor as string[][], walls: walls as string[][], items: [] };
+  const trim = l.levels.map((lev, lv) => {
+    const cells = typeof lev?.trim === "string" ? unrle(lev.trim, EDGES) : null;
+    return (cells ?? Array<string>(EDGES).fill("")).map((c, id) => (c && validTrim(c) && takesTrim(walls[lv]![id]) ? c : ""));
+  });
+  const g: Grid = { b, floor: floor as string[][], walls: walls as string[][], ...(trim.some((t) => t.some(Boolean)) ? { trim } : {}), items: [] };
   const seen = new Set<string>();
   for (const raw of Array.isArray(l.items) ? l.items : []) {
     const p = cleanItem(raw, b);
