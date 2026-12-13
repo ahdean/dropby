@@ -8,6 +8,7 @@ import { prestige } from "@/lib/adventure/progression";
 import { HeroPicker } from "./HeroPicker";
 import { HeroPortrait } from "./HeroPortrait";
 import { HeroSheet } from "./HeroSheet";
+import { armed } from "@/lib/adventure/skills";
 import { StoryPanel } from "./StoryPanel";
 import { Training } from "./Training";
 import { Village } from "./Village";
@@ -208,8 +209,8 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
         )}
         {tab === "arena" && (
           <ArenaGame
-            you={{ name: "You", heroId: myHero.id, attributes: mine.attributes, skills: mine.skills }}
-            partner={theirHero ? { name: `${partnerName} the ${theirHero.animal}`, heroId: theirHero.id, attributes: theirs.attributes, skills: theirs.skills } : null}
+            you={{ name: "You", heroId: myHero.id, attributes: mine.attributes, skills: armed(mine.skills, mine.loadout) }}
+            partner={theirHero ? { name: `${partnerName} the ${theirHero.animal}`, heroId: theirHero.id, attributes: theirs.attributes, skills: armed(theirs.skills, theirs.loadout) } : null}
             level={mine.level}
             opened={Math.max(mine.arenas ?? 0, mine.jungle ? 1 : 0)}
             borrow={bond && theirHero ? { you: bond.borrow(myHero, theirHero), partner: bond.borrow(theirHero, myHero) } : {}}
@@ -240,6 +241,7 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
               busy={busy}
               onLearn={(id) => void act({ type: "learn-skill", skill: id })}
               onStartOver={(branch) => void act({ type: "start-branch-over", branch })}
+              onLoadout={(skills) => void act({ type: "loadout", skills })}
             />
             <div className="border-t-2 border-black pt-4">
               <HeroSheet player={theirs} owner={partnerName} mine={false} busy onLearn={() => {}} />

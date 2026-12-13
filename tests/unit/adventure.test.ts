@@ -2,23 +2,30 @@
  * The adventure's rules (src/lib/adventure).
  */
 import { describe, expect, it } from "vitest";
-import { ATTRIBUTE_IDS, ATTR_MAX, ATTR_TIERS, changeAttributes, describeChange, effective, flatAttributes, inTier, tierOf, topAttributes } from "@/lib/adventure/attributes";
+import { ATTRIBUTE_IDS, ATTR_MAX, ATTR_TIERS, changeAttributes, describeChange, effective, flatAttributes, inTier, tierOf, tiersToShow, topAttributes } from "@/lib/adventure/attributes";
 import { ARENAS, ARENA_LADDER, ARENA_RADIUS, CRITTERS, MATCH_SECONDS, RUNNERS, createArena, inGrass, randomFrom, results, speedOf as speedOfRunner, step, triggerSkill, type Arena } from "@/lib/adventure/arena";
 import { bondOf, together } from "@/lib/adventure/bond";
 import { HEROES, hero, heroAttributes } from "@/lib/adventure/heroes";
 import { NBACK_LETTERS, NBACK_MATCHES, advance, createNBack, createSnake, nbackResult, nextTurn, press, spokenLetter, turn, SNAKE_SIZE } from "@/lib/adventure/minigames";
 import { gainXp, prestige, prestigeName, train, xpToNext, type Growing } from "@/lib/adventure/progression";
 import {
+  ARENA_SLOTS,
   BRANCHES,
   SKILLS,
   TIER_LEVELS,
+  TIER_RANKS,
   activeSkills,
+  arenaSkills,
+  armed,
+  cleanLoadout,
   closedBy,
   cooldownOf,
+  lasting,
   mastery,
   power,
   randomBuild,
   rank,
+  reaching,
   skill,
   startOver,
   ultimateOf,
@@ -99,9 +106,11 @@ describe("the skill tree", () => {
       expect(left.rival).toBe(right.id);
       expect(right.rival).toBe(left.id);
       expect(mine.filter((x) => x.rival).length).toBe(2);
-      // Each branch has a top skill at tier 6, and both kinds.
+      // Each branch has a top skill at tier 6, and half its skills passive, half active.
       expect(mine.some((x) => x.tier === 6)).toBe(true);
-      expect(mine.filter((x) => x.kind === "passive").length).toBeGreaterThanOrEqual(3);
+      expect(mine.filter((x) => x.kind === "passive").length).toBe(6);
+      // Each fork is one of each kind.
+      expect(new Set([left.kind, right.kind]).size, b.id).toBe(2);
     }
     for (const x of SKILLS) {
       expect(x.lane).toBeGreaterThanOrEqual(0);
@@ -119,20 +128,47 @@ describe("the skill tree", () => {
       }
       expect(x.level).toBe(TIER_LEVELS[x.tier]);
       if (x.kind === "active") expect(x.cooldown, x.id).toBeGreaterThan(0);
+      else expect(x.cooldown, x.id).toBeUndefined();
+      // Lower skills take more points than higher ones.
+      expect(x.maxRank).toBe(TIER_RANKS[x.tier]);
     }
+    // Ten points a skill on average; the ultimates are all active.
+    expect(SKILLS.reduce((n, x) => n + x.maxRank, 0) / SKILLS.length).toBe(10);
+    expect(SKILLS.filter((x) => x.tier === 6).every((x) => x.kind === "active")).toBe(true);
+  });
+
+  it("takes up to seven active skills into the arena: the ones chosen, or the highest", () => {
+    const learned = { quickFeet: 5, dash: 3, blink: 1, pounce: 1, afterimage: 1, whirlwind: 1, timeSlip: 1, lure: 1, pitfall: 1, cage: 1, web: 1, lightStep: 4 };
+    expect(activeSkills(learned)).toHaveLength(10);
+    const highest = arenaSkills(learned).map((x) => x.id);
+    expect(highest).toHaveLength(ARENA_SLOTS);
+    expect(highest).toContain("timeSlip");
+    expect(highest).not.toContain("lure");
+    const chosen = arenaSkills(learned, ["lure", "dash", "quickFeet" as SkillId]).map((x) => x.id);
+    expect(chosen).toEqual(["dash", "lure"]);
+    // Into the arena: every passive, and only the active skills taken.
+    const into = armed(learned, ["lure", "dash"]);
+    expect(Object.keys(into).sort()).toEqual(["dash", "lightStep", "lure", "quickFeet"]);
+    expect(cleanLoadout(["dash", "dash", "nope", "net", "lure", "blink", "pounce", "afterimage", "whirlwind", "timeSlip", "cage"], learned)).toEqual(["dash", "lure", "blink", "pounce", "afterimage", "whirlwind", "timeSlip"]);
   });
 
   it("lets skills grow past their max rank (mastery), with a prestige badge every 20 levels", () => {
     const sk = { quickFeet: 3 };
     expect(rank(sk, "quickFeet")).toBe(3);
     expect(mastery(sk, "quickFeet")).toBe(0);
-    const mastered = { quickFeet: 23, dash: 21 };
-    expect(rank(mastered, "quickFeet")).toBe(3);
+    // Quick Feet (tier 1) takes 15 points, Dash (tier 2) 13; then mastery.
+    const mastered = { quickFeet: 35, dash: 33 };
+    expect(rank(mastered, "quickFeet")).toBe(15);
     expect(mastery(mastered, "quickFeet")).toBe(20);
-    expect(power(mastered, "quickFeet")).toBeCloseTo(3 * 1.6); // 60% stronger at most
-    expect(power({ quickFeet: 13 }, "quickFeet")).toBeCloseTo(3 * 1.3);
-    expect(cooldownOf(skill("dash"), mastered)).toBeCloseTo(7 * 0.6); // 40% quicker at most
+    expect(power(mastered, "quickFeet")).toBeCloseTo(15 * 1.6); // 60% stronger at most
+    expect(power({ quickFeet: 25 }, "quickFeet")).toBeCloseTo(15 * 1.3);
+    // An active skill's ranks make it last longer, reach further and come round sooner; mastery quicker still.
     expect(cooldownOf(skill("dash"), { dash: 1 })).toBe(7);
+    expect(cooldownOf(skill("dash"), { dash: 6 })).toBeCloseTo(7 * 0.85);
+    expect(cooldownOf(skill("dash"), mastered)).toBeCloseTo(7 * 0.7 * 0.6); // 30% and 40% quicker at most
+    expect(lasting({ dash: 1 }, "dash")).toBe(1);
+    expect(lasting({ dash: 11 }, "dash")).toBeCloseTo(1.6);
+    expect(reaching({ dash: 11 }, "dash")).toBeCloseTo(1.3);
     expect(prestige(19)).toBe(0);
     expect(prestige(20)).toBe(1);
     expect(prestige(45)).toBe(2);
@@ -171,8 +207,8 @@ describe("the skill tree", () => {
     expect(whyNot(skill("secondWind"), { ...up, skills: { quickFeet: 1, lightStep: 1 } })).toBeNull();
     expect(whyNot(skill("secondWind"), { ...up, skills: { quickFeet: 1, dash: 1 } })).toBeNull();
     // At its max rank, a skill keeps taking points as mastery (up to a hundred more).
-    expect(whyNot(skill("quickFeet"), { ...hero, skills: { quickFeet: 3 } })).toBeNull();
-    expect(whyNot(skill("quickFeet"), { ...hero, skills: { quickFeet: 103 } })).toMatch(/as high as it goes/);
+    expect(whyNot(skill("quickFeet"), { ...hero, skills: { quickFeet: 15 } })).toBeNull();
+    expect(whyNot(skill("quickFeet"), { ...hero, skills: { quickFeet: 115 } })).toMatch(/as high as it goes/);
     expect(activeSkills({ quickFeet: 2, dash: 1, shout: 1 }).map((s) => s.id)).toEqual(["dash", "shout"]);
   });
 
@@ -221,7 +257,7 @@ describe("levels and training", () => {
     expect(hero).toMatchObject({ level: 3, xp: 10, skillPoints: 3 });
     expect(levelsGained).toBe(2);
   });
-  it("raise an attribute for every 100 training, past 20 into new tiers (slower each tier), up to 120", () => {
+  it("raise an attribute for every 100 training, past 20 into new tiers (slower each tier), up to 1000", () => {
     const { hero, raised } = train(start, { fast: 250 });
     expect(hero.attributes.fast).toBe(5);
     expect(hero.training.fast).toBe(50);
@@ -230,20 +266,31 @@ describe("levels and training", () => {
     expect(train({ ...start, attributes: { ...flatAttributes(3), fast: 20 } }, { fast: 300 }).hero.attributes.fast).toBe(22);
     // Gold (41–60) counts half.
     expect(train({ ...start, attributes: { ...flatAttributes(3), fast: 40 } }, { fast: 400 }).hero.attributes.fast).toBe(42);
-    expect(train({ ...start, attributes: { ...flatAttributes(3), fast: 120 } }, { fast: 900 }).hero.attributes.fast).toBe(120);
+    // Past Prismatic (120) it carries on, slower still: Obsidian (121–140) takes 3.7 times the training.
+    expect(train({ ...start, attributes: { ...flatAttributes(3), fast: 120 } }, { fast: 370 }).hero.attributes.fast).toBe(121);
+    expect(train({ ...start, attributes: { ...flatAttributes(3), fast: 1000 } }, { fast: 9000 }).hero.attributes.fast).toBe(1000);
   });
 
   it("has tiers of 20 with their own colours, and past 20 counts for less in the arena", () => {
-    expect(ATTR_MAX).toBe(120);
-    expect(ATTR_TIERS.map((t) => t.name)).toEqual(["Blue", "Green", "Gold", "Violet", "Crimson", "Prismatic"]);
-    expect([1, 20, 21, 40, 41, 120].map(tierOf)).toEqual([0, 0, 1, 1, 2, 5]);
+    expect(ATTR_MAX).toBe(1000);
+    expect(ATTR_TIERS).toHaveLength(50);
+    expect(ATTR_TIERS.slice(0, 7).map((t) => t.name)).toEqual(["Blue", "Green", "Gold", "Violet", "Crimson", "Prismatic", "Obsidian"]);
+    expect(ATTR_TIERS.at(-1)!.name).toBe("Apex");
+    expect(new Set(ATTR_TIERS.map((t) => t.name)).size).toBe(50);
+    expect([1, 20, 21, 40, 41, 120, 121, 1000].map(tierOf)).toEqual([0, 0, 1, 1, 2, 5, 6, 49]);
+    // Only the tiers reached show, and the next one up.
+    expect(tiersToShow([3, 7, 12]).map((t) => t.name)).toEqual(["Blue", "Green"]);
+    expect(tiersToShow([3, 130]).map((t) => t.name)).toEqual(["Blue", "Green", "Gold", "Violet", "Crimson", "Prismatic", "Obsidian", "Jade"]);
+    expect(tiersToShow([1000])).toHaveLength(50);
     expect([1, 20, 21, 40, 120].map(inTier)).toEqual([1, 20, 1, 20, 20]);
     expect(effective(12)).toBe(12);
     expect(effective(20)).toBe(20);
     expect(effective(40)).toBeCloseTo(23.33, 1);
     expect(effective(120)).toBeLessThan(28);
     expect(effective(120)).toBeGreaterThan(effective(60));
-    expect(changeAttributes(flatAttributes(118), { fast: 5 }).fast).toBe(120);
+    expect(changeAttributes(flatAttributes(118), { fast: 5 }).fast).toBe(123);
+    expect(changeAttributes(flatAttributes(998), { fast: 5 }).fast).toBe(1000);
+    expect(effective(1000)).toBeLessThan(30);
   });
 });
 
@@ -922,7 +969,7 @@ describe("the arena", () => {
   };
 
   it("digs pits that catch critters for you, and baited cages that draw them in", () => {
-    const arena = started({ pitfall: 1, cage: 1, trappersLuck: 1 });
+    const arena = started({ pitfall: 1, cage: 1, trappersLuck: 3 });
     const you = arena.runners[0];
     expect(triggerSkill(arena, you, "pitfall")).toBe(true);
     expect(arena.pits[0]).toMatchObject({ left: 4, bait: false });
@@ -984,23 +1031,41 @@ describe("the arena", () => {
     expect(mika.id).toBe(1);
   });
 
-  it("dodges a stun with Sidestep, swaps places with Tether, and Mend shakes off stuns even while stunned", () => {
-    const arena = started({ sidestep: 1, tether: 1, mend: 1 });
+  it("lets a player choose up to seven skills for the arena, kept through a save and trimmed when a branch starts over", () => {
+    let s = initialState([A, B]);
+    s = applyAction(s, A, B, { type: "choose-hero", hero: "mara-ranger" }).state;
+    s = { ...s, players: { ...s.players, [A]: { ...s.players[A], skills: { quickFeet: 3, dash: 2, blink: 1, keenEye: 1, lure: 1, pitfall: 1, cage: 1, web: 1, kindred: 1, rally: 1, tether: 1 } } } };
+    const r = applyAction(s, A, B, { type: "loadout", skills: ["dash", "lure", "rally"] });
+    expect(r.quiet).toBe(true);
+    s = r.state;
+    expect(s.players[A].loadout).toEqual(["dash", "lure", "rally"]);
+    expect(() => applyAction(s, A, B, { type: "loadout", skills: ["dash", "blink", "lure", "pitfall", "cage", "web", "rally", "tether"] })).toThrow(/up to 7/);
+    expect(() => applyAction(s, A, B, { type: "loadout", skills: ["quickFeet"] })).toThrow(/Only active skills/);
+    expect(normalizeState(JSON.parse(JSON.stringify(s)), [A, B]).players[A].loadout).toEqual(["dash", "lure", "rally"]);
+    s = applyAction(s, A, B, { type: "start-branch-over", branch: "cunning" }).state;
+    expect(s.players[A].loadout).toEqual(["dash", "rally"]);
+  });
+
+  it("blocks a stun with Shield (which then recharges), and swaps places with Tether", () => {
+    const arena = started({ shield: 4, tether: 1 });
     const [you, mika] = arena.runners;
     const rival = arena.runners[9];
     rival.skills = { shout: 1 };
     rival.x = you.x + 8;
     rival.y = you.y;
-    triggerSkill(arena, you, "sidestep");
     triggerSkill(arena, rival, "shout");
-    expect(you.stunnedUntil).toBeLessThan(arena.t); // dodged
+    expect(you.stunnedUntil).toBeLessThan(arena.t); // blocked
+    expect(you.guardReadyAt).toBeCloseTo(arena.t + 12); // 16 seconds, 4 sooner for 4 points
+    rival.readyAt = {};
+    triggerSkill(arena, rival, "shout");
+    expect(you.stunnedUntil).toBeGreaterThan(arena.t); // the shield is recharging
+    you.stunnedUntil = -Infinity;
     const before = { you: [you.x, you.y], mika: [mika.x, mika.y] };
     triggerSkill(arena, you, "tether");
     expect([you.x, you.y]).toEqual(before.mika);
     expect([mika.x, mika.y]).toEqual(before.you);
-    you.stunnedUntil = arena.t + 3;
-    expect(triggerSkill(arena, you, "mend")).toBe(true);
-    expect(you.stunnedUntil).toBe(arena.t);
+    // Passive skills are never used like buttons.
+    expect(triggerSkill(arena, you, "shield")).toBe(false);
   });
 
   it("makes catches count twice with Double Team, and slows everyone else with Time Slip", () => {

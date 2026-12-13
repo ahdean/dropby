@@ -3,10 +3,10 @@
 import { useState, type CSSProperties } from "react";
 import { Button } from "@/components/ui/Button";
 import { HeroPortrait } from "./HeroPortrait";
-import { ATTRIBUTES, ATTR_MAX, ATTR_TIER, ATTR_TIERS, inTier, tierOf, type AttrTier } from "@/lib/adventure/attributes";
+import { ATTRIBUTES, ATTRIBUTE_IDS, ATTR_MAX, ATTR_TIER, ATTR_TIERS, inTier, tierOf, tiersToShow, type AttrTier } from "@/lib/adventure/attributes";
 import { hero } from "@/lib/adventure/heroes";
 import { xpToNext } from "@/lib/adventure/progression";
-import { BRANCHES, SKILLS, TIERS, branchPoints, closedBy, cooldownOf, mastery, points, rank, skill, ultimateOf, whyNot, type BranchId, type SkillId } from "@/lib/adventure/skills";
+import { ARENA_SLOTS, BRANCHES, SKILLS, TIERS, activeSkills, arenaSkills, branchPoints, closedBy, cooldownOf, lasting, mastery, points, rank, reaching, skill, ultimateOf, whyNot, type BranchId, type SkillId } from "@/lib/adventure/skills";
 import { prestige, prestigeName } from "@/lib/adventure/progression";
 import type { PlayerState } from "@/lib/adventure/state";
 import { ROADS } from "@/lib/adventure/story";
@@ -23,6 +23,7 @@ export function HeroSheet({
   mine,
   onLearn,
   onStartOver = () => {},
+  onLoadout = () => {},
   busy,
 }: {
   player: PlayerState;
@@ -30,6 +31,8 @@ export function HeroSheet({
   mine: boolean;
   onLearn: (id: SkillId) => void;
   onStartOver?: (branch: BranchId) => void;
+  /** Choose the active skills to take into the arena. */
+  onLoadout?: (ids: SkillId[]) => void;
   busy: boolean;
 }) {
   const h = hero(player.hero);
@@ -38,7 +41,7 @@ export function HeroSheet({
       <div className="flex items-center gap-3">
         <HeroPortrait id={player.hero} size={64} />
         <div className="min-w-0 flex-1">
-          <div className="font-display text-[12px] text-ink">{h ? `${owner}'s ${h.name}` : `${owner} hasn't chosen a hero yet`}</div>
+          <div className="font-display text-[12px] text-ink">{h ? `${owner === "Your" ? "Your" : `${owner}'s`} ${h.name}` : `${owner} hasn't chosen a hero yet`}</div>
           <div className="text-ink-dim">
             Level {player.level} · {player.xp} / {xpToNext(player.level)} XP
             {prestige(player.level) > 0 && <PrestigeBadge n={prestige(player.level)} />}
@@ -58,11 +61,12 @@ export function HeroSheet({
         <div className="label">Attributes</div>
         <div className="mb-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[14px] text-ink-faint">
           <span>Every 20 points fills a bar, and the next starts over it:</span>
-          {ATTR_TIERS.map((t, i) => (
+          {tiersToShow(ATTRIBUTE_IDS.map((id) => player.attributes[id])).map((t, i, shown) => (
             <span key={t.name} className="flex items-center gap-1">
               {i > 0 && <span aria-hidden="true">›</span>}
               <span className="inline-block h-3 w-5 border-2 border-black" style={tierFill(t)} aria-hidden="true" />
               {t.name}
+              {i === shown.length - 1 && shown.length < ATTR_TIERS.length && <span aria-hidden="true">› …</span>}
             </span>
           ))}
         </div>
@@ -117,7 +121,8 @@ export function HeroSheet({
           )}
         </div>
         <p className="mb-2 text-[16px] text-ink-faint">
-          One point each level. Each skill grows from the one below it. Choose carefully: each branch forks early (take one side and the other closes), a hero gets just
+          One point each level. Each skill takes many points, each making it stronger: up to 15 low in the tree, down to 5 for an ultimate. Half are passive (∞, always on) and half active (⚡, a
+          button in the arena; seven go into the arena with you). Each skill grows from the one below it. Choose carefully: each branch forks early (take one side and the other closes), a hero gets just
           one ultimate (the top skill of any branch), and starting a branch over costs a point. Tap a skill to see what it does.
         </p>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -126,6 +131,8 @@ export function HeroSheet({
           ))}
         </div>
       </section>
+
+      <Loadout player={player} mine={mine} busy={busy} onLoadout={onLoadout} />
     </div>
   );
 }
@@ -145,9 +152,22 @@ function tierFill(t: AttrTier): CSSProperties {
       return { background: `radial-gradient(circle, #ffd8cf 1px, transparent 1.6px) 0 0 / 5px 5px, ${t.color}` };
     case "rainbow":
       return {
-        background:
-          "radial-gradient(circle, #ffffff 0.8px, transparent 1.4px) 0 0 / 6px 6px, linear-gradient(90deg, #ff5a5a, #ffa53a, #ffe14a, #5ad66a, #4ac8f0, #6a7af0, #c86af0)",
+        background: `radial-gradient(circle, #ffffff 0.8px, transparent 1.4px) 0 0 / 6px 6px, linear-gradient(90deg, #ff5a5a, #ffa53a, #ffe14a, #5ad66a, #4ac8f0, #6a7af0, #c86af0)${t.name === "Prismatic" ? "" : `, ${t.color}`}`,
       };
+    case "sparkle":
+      return { background: `radial-gradient(circle, #ffffff 1px, transparent 1.6px) 0 0 / 7px 5px, radial-gradient(circle, ${t.dark} 1px, transparent 1.6px) 3px 2px / 7px 5px, ${t.color}` };
+    case "waves":
+      return { background: `repeating-radial-gradient(circle at 0 100%, ${t.color} 0 3px, ${t.dark} 3px 5px) 0 0 / 10px 10px` };
+    case "glow":
+      return { background: `linear-gradient(180deg, ${t.color}, ${t.dark} 55%, ${t.color})`, boxShadow: `inset 0 0 4px #ffffffaa` };
+    case "stars":
+      return { background: `radial-gradient(circle, ${t.dark} 1.2px, transparent 1.8px) 0 0 / 9px 6px, radial-gradient(circle, #ffffff 0.7px, transparent 1.2px) 4px 3px / 9px 6px, ${t.color}` };
+    case "flame":
+      return { background: `repeating-linear-gradient(115deg, ${t.color} 0 5px, ${t.dark} 5px 7px, #fff6c0 7px 8px)` };
+    case "galaxy":
+      return { background: `radial-gradient(circle, #ffffff 0.7px, transparent 1.2px) 0 0 / 5px 4px, radial-gradient(ellipse at 30% 50%, ${t.dark}, transparent 70%), ${t.color}` };
+    default:
+      return { background: t.color };
   }
 }
 
@@ -291,6 +311,14 @@ function Branch({
             </span>
           </div>
           <div className="text-[16px] text-ink-dim">{picked.description}</div>
+          {picked.kind === "active" && (
+            <div className="text-[14px] text-ink-dim">
+              Each point past the first: lasts 6% longer, reaches 3% further and recharges 3% sooner
+              {rank(player.skills, picked.id) > 1 &&
+                ` (now ${Math.round((lasting(player.skills, picked.id) - 1) * 100)}% longer, ${Math.round((reaching(player.skills, picked.id) - 1) * 100)}% further, every ${Math.round(cooldownOf(picked, player.skills) * 10) / 10}s)`}
+              .
+            </div>
+          )}
           {mastery(player.skills, picked.id) > 0 && (
             <div className="text-[14px] text-ink-dim">
               ✦ Mastery {mastery(player.skills, picked.id)}:{" "}
@@ -352,5 +380,53 @@ export function PrestigeBadge({ n, small = false }: { n: number; small?: boolean
     >
       🏅{small ? (n > 1 ? n : "") : ` ${name}`}
     </span>
+  );
+}
+
+/**
+ * The active skills taken into the arena: up to seven, chosen here (on your
+ * own hero). With none chosen, the highest ones go.
+ */
+function Loadout({ player, mine, busy, onLoadout }: { player: PlayerState; mine: boolean; busy: boolean; onLoadout: (ids: SkillId[]) => void }) {
+  const learned = activeSkills(player.skills);
+  if (learned.length === 0) return null;
+  const taken = arenaSkills(player.skills, player.loadout).map((s) => s.id);
+  const chosen = player.loadout.length > 0;
+  const toggle = (id: SkillId) => {
+    const next = taken.includes(id) ? taken.filter((x) => x !== id) : [...taken, id];
+    if (next.length <= ARENA_SLOTS) onLoadout(next);
+  };
+  return (
+    <section aria-label="Skills for the arena" className="space-y-1">
+      <div className="label">
+        Into the arena: {taken.length} of {ARENA_SLOTS} skills
+      </div>
+      <p className="text-[15px] text-ink-faint">
+        {mine
+          ? `Every passive skill is always on; up to ${ARENA_SLOTS} active skills go into the arena as buttons. ${chosen ? "Tap to swap them." : "Until you choose, your highest ones go: tap to choose your own."}`
+          : `The active skills ${player.hero ? "this hero takes" : "they take"} into the arena.`}
+      </p>
+      <div className="flex flex-wrap gap-1">
+        {learned.map((s) => {
+          const on = taken.includes(s.id);
+          const full = !on && taken.length >= ARENA_SLOTS;
+          return (
+            <button
+              key={s.id}
+              type="button"
+              aria-pressed={on}
+              disabled={!mine || busy || full}
+              title={full ? `Seven already: take one out first.` : s.description}
+              onClick={() => toggle(s.id)}
+              className={`flex items-center gap-1 border-2 px-2 py-1 text-[14px] text-ink ${on ? "border-locked bg-[var(--fill-locked)]" : "border-black bg-panel-2 opacity-80"} disabled:cursor-default`}
+            >
+              <span aria-hidden="true">{s.emoji}</span>
+              {s.name}
+              <span className="text-[12px] text-ink-faint">{rank(player.skills, s.id)}</span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
   );
 }

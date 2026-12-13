@@ -10,7 +10,7 @@
 import { changeAttributes, describeChange, flatAttributes, type AttributeChange, type AttributeId, type Attributes } from "./attributes";
 import { hero, heroAttributes, isHeroId, type HeroId } from "./heroes";
 import { gainXp, prestige, prestigeName, train } from "./progression";
-import { BRANCHES, branchPoints, isBranchId, isSkillId, skill, startOver, whyNot, type BranchId, type SkillId, type SkillRanks } from "./skills";
+import { ARENA_SLOTS, BRANCHES, branchPoints, cleanLoadout, isBranchId, isSkillId, skill, startOver, whyNot, type BranchId, type SkillId, type SkillRanks } from "./skills";
 import { ORDER, START, choiceOpen, choicesFor, isRoadId, outcomeFor, outcomeText, playsIn, scene, type RoadId, type Role, type StoryScene } from "./story";
 import { together } from "./bond";
 import { ARENAS, ARENA_LADDER, type ArenaKind } from "./arena";
@@ -91,6 +91,8 @@ export interface PlayerState {
   xp: number;
   skillPoints: number;
   skills: SkillRanks;
+  /** The active skills chosen to take into the arena (up to ARENA_SLOTS; none chosen: the highest). */
+  loadout: SkillId[];
   attributes: Attributes;
   /** Training progress toward the next point of each attribute (0–99). */
   training: Partial<Record<AttributeId, number>>;
@@ -154,6 +156,8 @@ export type Action =
   | { type: "choose-hero"; hero: HeroId }
   | { type: "learn-skill"; skill: SkillId }
   | { type: "start-branch-over"; branch: BranchId }
+  /** Choose the active skills to take into the arena (up to seven). */
+  | { type: "loadout"; skills: SkillId[] }
   | { type: "story-answer"; scene: string; choice: string }
   | {
       type: "training";
@@ -202,7 +206,7 @@ export type Action =
 export class RuleError extends Error {}
 
 function newPlayer(): PlayerState {
-  return { hero: null, level: 1, xp: 0, skillPoints: 1, skills: {}, attributes: flatAttributes(3), training: {}, best: {}, jungle: false, arenas: 0, tdMaps: 0, antLevels: 0, flockLevels: 0, decks: {}, road: null, nback: 2, nbackOpen: 2, workouts: {} };
+  return { hero: null, level: 1, xp: 0, skillPoints: 1, skills: {}, loadout: [], attributes: flatAttributes(3), training: {}, best: {}, jungle: false, arenas: 0, tdMaps: 0, antLevels: 0, flockLevels: 0, decks: {}, road: null, nback: 2, nbackOpen: 2, workouts: {} };
 }
 
 /** The story at its start: whoever started the adventure (playerIds[0]) plays the first part. */
@@ -297,6 +301,7 @@ export function normalizeState(raw: unknown, playerIds: [string, string]): Adven
       ...p,
       attributes: { ...flatAttributes(3), ...(p.attributes ?? {}) },
       skills: { ...(p.skills ?? {}) },
+      loadout: cleanLoadout(p.loadout, p.skills ?? {}),
       training: { ...(p.training ?? {}) },
       best: { ...(p.best ?? {}) },
       jungle: p.jungle === true || (typeof p.arenas === "number" && p.arenas >= 1),
@@ -465,9 +470,19 @@ export function applyAction(
       if (!isBranchId(action.branch)) throw new RuleError("No such branch.");
       if (branchPoints(self.skills, action.branch) === 0) throw new RuleError("Nothing learned in that branch yet.");
       const { skills, refund } = startOver(self.skills, action.branch);
-      s.players[me] = { ...self, skillPoints: self.skillPoints + refund, skills };
+      s.players[me] = { ...self, skillPoints: self.skillPoints + refund, skills, loadout: cleanLoadout(self.loadout, skills) };
       const b = BRANCHES.find((x) => x.id === action.branch)!;
       return { state: s, summary: `{me}'s ${name(self.hero)} started the ${b.name} branch over (${refund} point${refund === 1 ? "" : "s"} back).` };
+    }
+
+    case "loadout": {
+      if (!self.hero) throw new RuleError("Choose your hero first.");
+      if (!Array.isArray(action.skills)) throw new RuleError("Choose some skills.");
+      if (new Set(action.skills).size > ARENA_SLOTS) throw new RuleError(`Take up to ${ARENA_SLOTS} skills into the arena.`);
+      const loadout = cleanLoadout(action.skills, self.skills);
+      if (loadout.length !== new Set(action.skills).size) throw new RuleError("Only active skills you've learned can go into the arena.");
+      s.players[me] = { ...self, loadout };
+      return { state: s, summary: `{me} chose ${loadout.length} skill${loadout.length === 1 ? "" : "s"} for the arena.`, quiet: true };
     }
 
     case "story-answer": {
