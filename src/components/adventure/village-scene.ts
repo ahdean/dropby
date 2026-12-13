@@ -32,6 +32,7 @@ import {
 } from "@/lib/adventure/home";
 import type { BuildingId } from "@/lib/adventure/town";
 import type { FieldKind } from "@/lib/adventure/village";
+import type { PlaceKind } from "@/lib/adventure/sf";
 import { WALL_H, levelZ } from "./lot/iso";
 import { drawModel, drawScene, levelDrawables, shade, sortBoxes, type Drawable, type WallsMode } from "./lot/render";
 
@@ -40,7 +41,7 @@ export const GAP = 4;
 export const PITCH_X = LOT_W + GAP;
 export const PITCH_Y = LOT_H + GAP;
 /** How tall anything in a cell can be (height units), for the room its picture needs. */
-export const CELL_TOP = 110;
+export const CELL_TOP = 170;
 
 /** What's on a cell. */
 export type CellArt =
@@ -48,7 +49,9 @@ export type CellArt =
   | { kind: "field"; field: FieldKind; level: number; seed: number }
   | { kind: "emptyField"; seed: number }
   | { kind: "emptyPlot"; seed: number }
-  | { kind: "wild"; seed: number };
+  | { kind: "wild"; seed: number }
+  /** A piece of San Francisco (sf.ts): water, a bridge, an island, a park, a hill, dunes. `shore`: the sides with land beside (1 north, 2 east, 4 south, 8 west). */
+  | { kind: "place"; place: PlaceKind; seed: number; shore: number; variant?: number };
 
 // --- Little models (8 units a tile, z up), for things only the map has ----------------------
 
@@ -312,6 +315,333 @@ function emptyPlot(seed: number): Patch {
   return p;
 }
 
+// --- San Francisco's landmarks (sf.ts) ---------------------------------------------------------
+
+const ORANGE = "#c0412f";
+const GREY_STEEL = "#8f979e";
+const GRASS_HILL = "#b4b25e";
+const WOOD_HILL = "#55863f";
+const PAINTED = ["#e88aa8", "#f2c94c", "#8cc6f2", "#a8dcb8", "#b8a8e0", "#f2b48a"];
+
+const W = LOT_W * 8;
+const D = LOT_H * 8;
+
+/** A little house with a pitched roof, its gable to the front (+y). */
+const house = (x: number, y: number, z: number, w: number, d: number, h: number, wall: string, roof: string) =>
+  J(
+    box(x, y, z, w, d, h, wall),
+    quad([[x, y, z + h], [x + w / 2, y, z + h + w * 0.4], [x + w / 2, y + d, z + h + w * 0.4], [x, y + d, z + h]], roof),
+    quad([[x + w / 2, y, z + h + w * 0.4], [x + w, y, z + h], [x + w, y + d, z + h], [x + w / 2, y + d, z + h + w * 0.4]], roof),
+    quad([[x, y + d, z + h], [x + w / 2, y + d, z + h + w * 0.4], [x + w / 2, y + d, z + h + w * 0.4], [x + w, y + d, z + h]], wall),
+    front(x + w * 0.18, y + d + 0.05, z + h * 0.45, w * 0.22, h * 0.32, "#f4f0e0"),
+    front(x + w * 0.6, y + d + 0.05, z + h * 0.45, w * 0.22, h * 0.32, "#f4f0e0"),
+    front(x + w * 0.4, y + d + 0.05, z, w * 0.2, h * 0.42, "#6a4428"),
+  );
+/** A tree drawn into a model (for hills: standing at height z). */
+const tree = (x: number, y: number, z: number, big: number, kind: "pine" | "round" | "cypress") =>
+  kind === "pine"
+    ? J(cyl(x, y, z, 1, 4 * big, "#6a4428"), cone(x, y, z + 3 * big, 4.5 * big, 12 * big, "#3f7a3a"))
+    : kind === "cypress"
+      ? J(cyl(x, y, z, 1.2, 5 * big, "#5a3a22"), oval(x + 2, y, z + 7 * big, 7 * big, 4 * big, "#2f5f32"), ball(x - 1, y, z + 7 * big, 4.2 * big, "#3a6e3a"))
+      : J(cyl(x, y, z, 1.1, 5 * big, "#6a4428"), ball(x, y, z + 7 * big, 5.5 * big, "#4f8a3a"), ball(x + 2, y - 1, z + 8.5 * big, 3.4 * big, "#62a048"));
+const tuft = (x: number, y: number) => J([0, 1, 2].map((i) => line(x + i * 0.8, y, 0, x + i * 1.4 - 1, y - 0.4, 3 + (i % 2) * 1.5, "#9aa84a", 0.45)));
+const waves = (p: Patch, n: number) =>
+  p.scatter(n, [1, 1, LOT_W - 4, LOT_H - 2], (x, y) => p.add(J(line(0, 2, 0.3, 10, 1, 0.3, "#e8f4fc", 0.7), line(4, 8, 0.3, 12, 7, 0.3, "#c8e4f8", 0.5)), x, y, 2, 1, 1, false));
+const sailboat = (x: number, y: number) =>
+  J(oval(x, y, 0.2, 16, 5, "#ffffff40"), box(x - 10, y - 3, 0, 20, 6, 3, "#f4f4f0"), line(x, y, 3, x, y, 34, "#6a5a4a", 0.8), quad([[x + 1, y, 33], [x + 1, y, 6], [x + 13, y, 6], [x + 1, y, 33]], "#ffffff"), quad([[x - 1, y, 28], [x - 1, y, 7], [x - 9, y, 7], [x - 1, y, 28]], "#e86a4a"));
+const rowboat = (x: number, y: number) => J(oval(x, y, 0.1, 9, 4, "#00000020"), box(x - 7, y - 2.5, 0, 14, 5, 2.5, "#a8743f"), line(x - 4, y - 5, 2, x - 4, y + 5, 2, "#6a4428", 0.6));
+/** A hill: a broad cone, with what's on it (`on`: x, y, z for each, front half only, back to front), and anything standing on top (`crown`). */
+function hill(p: Patch, cx: number, cy: number, r: number, h: number, color: string, on: (x: number, y: number, z: number, k: number) => string, count: number, crown = "") {
+  const spots: [number, number, number][] = [];
+  for (let k = 0; k < count * 6 && spots.length < count; k++) {
+    const a = p.random() * Math.PI * 2;
+    const d = Math.sqrt(p.random()) * r * 0.9;
+    const x = cx + Math.cos(a) * d;
+    const y = cy + Math.sin(a) * d * 0.8;
+    // Only on the side we see (the back of a hill is behind it).
+    if (x - cx + (y - cy) < -r * 0.25) continue;
+    const z = h * Math.max(0, 1 - Math.hypot(x - cx, (y - cy) / 0.8) / r);
+    spots.push([x, y, z]);
+  }
+  spots.sort((a, b) => a[0] + a[1] - (b[0] + b[1]));
+  const src = J(cone(cx, cy, 0, r, h, color), spots.map(([x, y, z], k) => on(x, y, z, k)), crown);
+  p.add(src, 0, 0, LOT_W, LOT_H, h + 60, false);
+}
+/** Water with its shore: sand (or a seawall on the Bay) along the sides with land beside. */
+function water(p: Patch, shore: number, edge: "sand" | "wall") {
+  p.ground(0, 0, LOT_W - 1, LOT_H - 1, groundCode("water", 0));
+  const strip = edge === "sand" ? 3 : 2;
+  const code = groundCode(edge === "sand" ? "sand" : "paving", 0);
+  if (shore & 1) p.ground(0, 0, LOT_W - 1, strip - 1, code);
+  if (shore & 2) p.ground(LOT_W - strip, 0, LOT_W - 1, LOT_H - 1, code);
+  if (shore & 4) p.ground(0, LOT_H - strip, LOT_W - 1, LOT_H - 1, code);
+  if (shore & 8) p.ground(0, 0, strip - 1, LOT_H - 1, code);
+  const foam = (x1: number, y1: number, x2: number, y2: number) => p.add(line(x1, y1, 0.3, x2, y2, 0.3, edge === "sand" ? "#ffffff" : "#5a5a60", edge === "sand" ? 1.2 : 2.4), 0, 0, 1, 1, 1, false);
+  if (shore & 1) foam(0, strip * 8, W, strip * 8);
+  if (shore & 2) foam(W - strip * 8, 0, W - strip * 8, D);
+  if (shore & 4) foam(0, D - strip * 8, W, D - strip * 8);
+  if (shore & 8) foam(strip * 8, 0, strip * 8, D);
+}
+
+function place(kind: PlaceKind, seed: number, shore: number, variant = 0): Patch {
+  const p = new Patch(rng(seed));
+  const R = p.random;
+  const lawn = () => p.ground(0, 0, LOT_W - 1, LOT_H - 1, groundCode("grass", 0));
+  const meadows = (n: number) => p.scatter(n, [0, 0, LOT_W - 4, LOT_H - 3], (x, y) => (p.ground(x, y, x + 3, y + 2, groundCode("meadow", 0)), true));
+  const woods = (n: number, trees: ItemId[] = TREES) => p.scatter(n, [0, 0, LOT_W - 2, LOT_H - 2], (x, y, k) => p.put(trees[k % trees.length], x, y));
+  switch (kind) {
+    case "ocean":
+    case "bay":
+    case "lake": {
+      water(p, shore, kind === "bay" ? "wall" : "sand");
+      waves(p, kind === "lake" ? 3 : 8);
+      if (kind === "bay" && R() < 0.45) p.add(sailboat(12, 6), 8 + Math.floor(R() * 10), 6 + Math.floor(R() * 9), 4, 2, 36, false);
+      if (kind === "lake") {
+        if (shore) p.scatter(6, [3, 3, LOT_W - 4, LOT_H - 4], (x, y) => p.add(reeds(2, 3), x, y, 1, 1, 12));
+        if (R() < 0.5) p.add(rowboat(8, 4), 13, 12, 2, 1, 4, false);
+      }
+      break;
+    }
+    case "goldenGate":
+    case "bayBridge": {
+      water(p, shore, "sand");
+      waves(p, 5);
+      const gg = kind === "goldenGate";
+      const steel = gg ? ORANGE : GREY_STEEL;
+      const top = gg ? 100 : 78;
+      // The deck runs north–south over the Golden Gate (down the square), west–east for the Bay Bridge (across it).
+      const along = (u: number, side: number, z: number): [number, number, number] => (gg ? [W / 2 + side, u, z] : [u, D / 2 + side, z]);
+      const span = gg ? D : W;
+      const mid = span / 2;
+      const parts: string[] = [];
+      const cable = (side: number) => {
+        // Sag between towers: highest at the tower (the middle), lowest at the square's ends.
+        const sag = (t: number) => 30 + (top - 34) * Math.max(0, 1 - Math.abs(t - 0.5) * 2) ** 1.6;
+        for (let i = 0; i < 8; i++) {
+          const [t1, t2] = [i / 8, (i + 1) / 8];
+          const a = along(t1 * span, side, sag(t1));
+          const b = along(t2 * span, side, sag(t2));
+          parts.push(line(a[0], a[1], a[2], b[0], b[1], b[2], steel, 1));
+          const [hx, hy] = along(t1 * span, side, 0);
+          parts.push(line(hx, hy, 26, hx, hy, sag(t1), steel, 0.3));
+        }
+      };
+      // Back half first: the far cable, the deck (running on over the gaps to the next square), the tower, the near cable.
+      cable(-12);
+      const reach = (GAP / 2) * 8;
+      const [d0x, d0y] = along(-reach, -13, 0);
+      parts.push(gg ? box(d0x, d0y, 20, 26, D + reach * 2, 5, steel) : box(d0x, d0y, 20, W + reach * 2, 26, 5, steel));
+      parts.push(gg ? box(d0x + 2, d0y, 25.05, 22, D + reach * 2, 0.05, "#55575c") : box(d0x, d0y + 2, 25.05, W + reach * 2, 22, 0.05, "#55575c"));
+      for (const side of [-14, 10]) {
+        const [tx, ty] = along(mid - 4, side, 0);
+        parts.push(gg ? box(tx, ty, 0, 5, 8, top, steel) : box(tx, ty, 0, 8, 5, top, steel));
+      }
+      const [bx, by] = along(mid - 4, -14, 0);
+      for (const z of [top * 0.55, top * 0.8, top - 4]) parts.push(gg ? box(bx, by, z, 29, 8, 4, steel) : box(bx, by, z, 8, 29, 4, steel));
+      cable(12);
+      p.add(J(parts), 0, 0, LOT_W, LOT_H, top + 4, false);
+      break;
+    }
+    case "alcatraz": {
+      water(p, shore, "sand");
+      waves(p, 6);
+      p.add(
+        J(
+          box(56, 48, 0, 130, 92, 9, "#8a7a6a"),
+          box(70, 58, 9, 100, 70, 4, "#a89a88"),
+          tree(76, 120, 13, 0.8, "cypress"),
+          box(96, 72, 13, 64, 30, 18, "#e6dfcc"),
+          [0, 1, 2, 3, 4, 5].map((i) => front(100 + i * 10, 102.05, 18, 4, 6, "#4a4a52")),
+          cyl(84, 70, 13, 4, 26, "#f4f4f4"),
+          cyl(84, 70, 39, 5, 3, "#3a3a40"),
+          glow(84, 70, 42, 5),
+          box(150, 64, 13, 10, 10, 22, "#c8c0b0"),
+        ),
+        0,
+        0,
+        LOT_W,
+        LOT_H,
+        48,
+        false,
+      );
+      break;
+    }
+    case "treasureIsland":
+    case "yerbaBuena": {
+      water(p, shore, "sand");
+      waves(p, 5);
+      if (kind === "treasureIsland") {
+        p.ground(5, 4, LOT_W - 4, LOT_H - 5, groundCode("grass", 0));
+        p.ground(7, 6, LOT_W - 7, 9, groundCode("paving", 0));
+        p.add(J(box(4, 4, 0, 40, 22, 16, "#c8c0b0"), box(54, 4, 0, 40, 22, 16, "#c8c0b0"), box(114, 4, 0, 30, 22, 24, "#e8e0d0")), 7, 6, 18, 3, 24);
+        p.scatter(10, [5, 11, LOT_W - 5, LOT_H - 6], (x, y) => p.put("tree", x, y));
+      } else {
+        // A wooded island, with the Bay Bridge coming in from the west into its tunnel.
+        hill(p, 130, 96, 70, 64, WOOD_HILL, (x, y, z, k) => tree(x, y, z, 1.2, k % 2 ? "pine" : "round"), 16);
+        p.add(J(box(-(GAP / 2) * 8, 3, 20, 70 + (GAP / 2) * 8, 26, 5, GREY_STEEL), box(-(GAP / 2) * 8, 5, 25.05, 70 + (GAP / 2) * 8, 22, 0.05, "#55575c"), front(66, 29.05, 14, 10, 12, "#2a2a30")), 0, 10, 9, 3, 26, false);
+      }
+      break;
+    }
+    case "presidio":
+    case "woods": {
+      lawn();
+      meadows(4);
+      if (kind === "presidio" && variant === 1) p.add(J(box(0, 0, 0, 56, 26, 18, "#b0503e"), box(0, 0, 18, 56, 26, 2, "#7a3a2e"), box(80, 0, 0, 56, 26, 18, "#b0503e"), box(80, 0, 18, 56, 26, 2, "#7a3a2e")), 5, 5, 18, 4, 22);
+      woods(kind === "presidio" ? 46 : 52, ["pineTree", "pineTree", "tree"]);
+      p.scatter(6, [0, 0, LOT_W - 1, LOT_H - 1], (x, y) => p.put("bush", x, y));
+      break;
+    }
+    case "landsEnd": {
+      p.ground(0, 0, LOT_W - 1, LOT_H - 1, groundCode("meadow", 0));
+      meadows(2);
+      p.scatter(8, [0, 0, LOT_W - 1, LOT_H - 1], (x, y) => p.put("rock", x, y));
+      p.scatter(22, [0, 0, LOT_W - 2, LOT_H - 2], (x, y) => p.add(tree(8, 8, 0, 1.2, "cypress"), x, y, 2, 2, 18));
+      for (let x = 2; x < LOT_W - 2; x++) p.floor[GROUND][tileId(x, 12 + Math.round(Math.sin(x / 3) * 2))] = groundCode("gravel", 0);
+      break;
+    }
+    case "windmill": {
+      lawn();
+      // Tulip beds round the windmill.
+      for (let i = 0; i < 10; i++) p.put("flowers", 4 + (i % 5) * 2, 15 + Math.floor(i / 5) * 2, { c: [5, 7, 4, 6][i % 4] });
+      {
+        const [X, Y, F] = [24, 18, 34.2];
+        p.add(
+          J(
+            oval(X, Y + 6, 0.1, 22, 18, "#00000022"),
+            cyl(X, Y, 0, 15, 44, "#a87a5a"),
+            box(X - 14, Y + 14, 0, 8, 2, 10, "#5a3a22"),
+            cone(X, Y, 44, 17, 16, "#5a3e30"),
+            line(X, Y + 16, 50, X - 24, Y + 16, 74, "#6a4428", 1.2),
+            line(X, Y + 16, 50, X + 24, Y + 16, 26, "#6a4428", 1.2),
+            line(X, Y + 16, 50, X - 24, Y + 16, 26, "#6a4428", 1.2),
+            line(X, Y + 16, 50, X + 24, Y + 16, 74, "#6a4428", 1.2),
+            quad([[X - 20, F, 70], [X - 8, F, 58], [X - 12, F, 54], [X - 24, F, 66]], "#f0ead8"),
+            quad([[X + 20, F, 30], [X + 8, F, 42], [X + 12, F, 46], [X + 24, F, 34]], "#f0ead8"),
+            quad([[X - 20, F, 30], [X - 8, F, 42], [X - 12, F, 46], [X - 24, F, 34]], "#f0ead8"),
+            quad([[X + 20, F, 70], [X + 8, F, 58], [X + 12, F, 54], [X + 24, F, 66]], "#f0ead8"),
+          ),
+          12,
+          9,
+          6,
+          6,
+          76,
+        );
+      }
+      woods(10);
+      break;
+    }
+    case "parkLawn": {
+      lawn();
+      meadows(5);
+      for (let x = 0; x < LOT_W; x++) p.floor[GROUND][tileId(x, 11 + Math.round(Math.sin((x + seed) / 4) * 3))] = groundCode("gravel", 0);
+      p.take(0, 7, LOT_W, 9);
+      if (variant === 1) {
+        // The Conservatory of Flowers: a white glasshouse.
+        p.add(J(box(4, 4, 0, 72, 22, 14, "#f4f4f0"), cyl(40, 15, 14, 13, 10, "#f4f4f0"), ball(40, 15, 26, 11, "#e8f0f4"), [0, 1, 2, 3, 4, 5].map((i) => front(8 + i * 11, 26.05, 3, 6, 9, "#b8d8e8"))), 10, 2, 10, 4, 36);
+      }
+      woods(22);
+      p.scatter(4, [0, 0, LOT_W - 2, LOT_H - 1], (x, y) => p.put("bench", x, y));
+      break;
+    }
+    case "stowLake": {
+      lawn();
+      for (let y = 4; y < LOT_H - 4; y++) for (let x = 4; x < LOT_W - 4; x++) if (((x - 15) / 11) ** 2 + ((y - 12) / 8) ** 2 < 1) p.floor[GROUND][tileId(x, y)] = groundCode("water", 0);
+      p.take(4, 4, LOT_W - 8, LOT_H - 8);
+      hill(p, 120, 96, 34, 40, WOOD_HILL, (x, y, z, k) => tree(x, y, z, 0.9, k % 3 ? "round" : "pine"), 7);
+      p.add(rowboat(8, 4), 7, 16, 2, 1, 4, false);
+      woods(16);
+      break;
+    }
+    case "alamoSquare": {
+      lawn();
+      hill(p, 110, 70, 62, 30, "#86b85a", (x, y, z) => tree(x, y, z, 1, "round"), 6);
+      // The Painted Ladies along the street at the front.
+      for (let y = 0; y < LOT_W; y++) p.floor[GROUND][tileId(y, 16)] = groundCode("paving", 0);
+      p.add(J(PAINTED.map((c, i) => house(8 + i * 36, 6, 0, 30, 34, 26, c, "#5a4a5a"))), 1, 17, 28, 6, 40);
+      break;
+    }
+    case "doloresPark": {
+      p.ground(0, 0, LOT_W - 1, LOT_H - 1, groundCode("grass", 0));
+      meadows(6);
+      // Palms, and the old mission church: white adobe with a red tile roof.
+      p.scatter(8, [2, 2, LOT_W - 3, 12], (x, y) => p.add(J(line(4, 4, 0, 6, 4, 26, "#8a6a48", 1.4), oval(6, 4, 26, 9, 5, "#3f8a3a"), oval(7, 5, 27, 6, 3, "#5aa64a")), x, y, 1, 1, 30));
+      p.add(J(box(0, 4, 0, 50, 36, 24, "#f4ecdc"), quad([[0, 4, 24], [25, 4, 36], [25, 40, 36], [0, 40, 24]], "#c0503a"), quad([[25, 4, 36], [50, 4, 24], [50, 40, 24], [25, 40, 36]], "#a8432e"), front(18, 40.05, 0, 14, 16, "#6a4428"), front(12, 40.05, 24, 26, 8, "#f4ecdc")), 19, 17, 7, 5, 40);
+      p.scatter(3, [0, 14, LOT_W - 2, LOT_H - 2], (x, y) => p.put("bench", x, y));
+      break;
+    }
+    case "twinPeaks": {
+      lawn();
+      meadows(3);
+      // Two peaks side by side, with a road winding between them.
+      hill(p, 78, 116, 66, 104, GRASS_HILL, (x, y, z, k) => (k % 3 ? tuft(x, y) : tree(x, y, z, 0.8, "round")), 6);
+      hill(p, 160, 80, 66, 112, GRASS_HILL, (x, y, z, k) => (k % 3 ? tuft(x, y) : tree(x, y, z, 0.8, "round")), 6);
+      break;
+    }
+    case "mountSutro":
+    case "mountDavidson":
+    case "bayview": {
+      lawn();
+      const h = kind === "bayview" ? 80 : kind === "mountSutro" ? 104 : 124;
+      const parts: string[] = [];
+      if (kind === "mountSutro") {
+        // Sutro Tower: three red and white legs on the hilltop, with arms across, rising well above the trees.
+        const base = h * 0.8;
+        for (const [x, y] of [
+          [130, 86],
+          [146, 94],
+          [132, 102],
+        ])
+          for (let i = 0; i < 6; i++) parts.push(cyl(x, y, base + i * 11, 1.8, 11, i % 2 ? "#f4f4f4" : "#d8402e"));
+        for (const z of [base + 30, base + 52]) parts.push(box(126, 84, z, 24, 22, 3, "#d8402e"));
+        parts.push(box(118, 90, base + 64, 40, 8, 3, "#d8402e"));
+      }
+      hill(p, 120, 96, 92, h, WOOD_HILL, (x, y, z, k) => tree(x, y, z, 1.4, k % 3 ? "pine" : "round"), 34, J(parts));
+      woods(8);
+      break;
+    }
+    case "bernal": {
+      lawn();
+      hill(p, 120, 96, 90, 88, GRASS_HILL, (x, y, z, k) => (k % 4 ? tuft(x, y) : tree(x, y, z, 0.9, "round")), 14);
+      p.scatter(10, [0, 0, LOT_W - 2, LOT_H - 2], (x, y) => p.put("tree", x, y));
+      break;
+    }
+    case "potrero":
+    case "nobHill":
+    case "russianHill":
+    case "telegraph": {
+      lawn();
+      const h = kind === "potrero" ? 64 : kind === "nobHill" ? 72 : kind === "russianHill" ? 78 : 80;
+      const houses = kind !== "telegraph";
+      const crown: string[] = [];
+      // Coit Tower: a white fluted column on Telegraph Hill.
+      if (kind === "telegraph") crown.push(cyl(120, 96, h - 2, 7, 40, "#efe9dc"), cyl(120, 96, h + 38, 8.5, 3, "#e0d8c8"), ...[0, 1, 2, 3].map((i) => front(114 + i * 3, 103.05, h + 26, 1.4, 8, "#3a3a40")));
+      if (kind === "russianHill") {
+        // Lombard Street: brick-red hairpins down the hill's front, flowers between.
+        for (let i = 0; i < 8; i++) {
+          const at = (t: number, swing: number): [number, number, number] => [120 + swing * 14 + t * 30, 96 + t * 80, h * (1 - t)];
+          const a1 = at(i / 8, i % 2 ? 1 : -1);
+          const b1 = at((i + 1) / 8, i % 2 ? -1 : 1);
+          crown.push(line(a1[0], a1[1], a1[2] + 0.5, b1[0], b1[1], b1[2] + 0.5, "#b8503e", 2.4), ball(a1[0] + 4, a1[1] + 4, a1[2] + 1.5, 2.4, "#e86aa0"));
+        }
+      }
+      hill(p, 120, 96, 90, h, houses ? "#93ab5c" : WOOD_HILL, (x, y, z, k) => (houses && k % 3 ? house(x - 8, y - 6, z, 16, 12, 12, PAINTED[k % PAINTED.length], "#6a5a5a") : tree(x, y, z, 1.2, k % 2 ? "round" : "cypress")), houses ? 22 : 14, J(crown));
+      // A cable car at the foot of Nob Hill.
+      if (kind === "nobHill") p.add(J(box(6, 6, 0, 18, 10, 9, "#c8302a"), box(6, 6, 9, 18, 10, 1.5, "#e8c04a"), front(9, 16.05, 3, 4, 4, "#f4e8c8"), front(16, 16.05, 3, 4, 4, "#f4e8c8")), 8, 18, 3, 2, 12, false);
+      break;
+    }
+    case "dunes":
+    default: {
+      p.ground(0, 0, LOT_W - 1, LOT_H - 1, groundCode("sand", 0));
+      p.scatter(5, [0, 0, LOT_W - 1, LOT_H - 1], (x, y) => p.add(J(oval(10, 6, 0.05, 22, 12, "#f2e2b0"), oval(12, 8, 0.1, 14, 7, "#f8ecc4")), x, y, 4, 2, 1, false));
+      p.scatter(26, [0, 0, LOT_W - 1, LOT_H - 1], (x, y) => p.add(tuft(4, 4), x, y, 1, 1, 6));
+      p.scatter(5, [0, 0, LOT_W - 1, LOT_H - 1], (x, y) => p.put("bush", x, y));
+      p.scatter(3, [0, 0, LOT_W - 1, LOT_H - 1], (x, y) => p.put("rock", x, y));
+      break;
+    }
+  }
+  return p;
+}
+
 // --- Roofs ------------------------------------------------------------------------------------
 
 type RoofStyle = "hip" | "spire" | "dome" | "castle" | "flat" | "glass" | "none";
@@ -499,7 +829,16 @@ export function cellPicture(art: CellArt, roofed: boolean): CellPicture {
     grid = openLot(art.lot);
     building = art.lot.b;
   } else {
-    const p = art.kind === "field" ? field(art.field, art.level, art.seed) : art.kind === "wild" ? wild(art.seed) : art.kind === "emptyField" ? emptyField(art.seed) : emptyPlot(art.seed);
+    const p =
+      art.kind === "field"
+        ? field(art.field, art.level, art.seed)
+        : art.kind === "place"
+          ? place(art.place, art.seed, art.shore, art.variant)
+          : art.kind === "wild"
+            ? wild(art.seed)
+            : art.kind === "emptyField"
+              ? emptyField(art.seed)
+              : emptyPlot(art.seed);
     grid = p.grid();
     sprites = p.sprites;
   }

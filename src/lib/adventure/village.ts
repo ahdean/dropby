@@ -1,6 +1,9 @@
 /**
  * The land around the village, and the insides of its buildings (home.ts).
  *
+ * The land is San Francisco (sf.ts): the village starts in the Mission and
+ * grows across the city, round its hills, parks and water.
+ *
  * Fields: a ring of plots around the village. Groves grow timber, sheep
  * pastures grow wool, beehives make honey and the crystal cave yields
  * crystals (slowly: they're rare). Each field fills up by itself over about
@@ -15,6 +18,7 @@
  * Adding a field kind: add it to FIELDS.
  */
 import { PLOTS, building, resourceBoost, scaledCost, type BuildingId, type Cost, type Resource } from "./town";
+import { SF_COLS, SF_ROWS, VILLAGE_CELLS } from "./sf";
 import { MAX_STYLES, cleanStyle, homesComfort, houseFromRooms, improvements, normalizeLot, type CustomStyle, type Lot } from "./home";
 
 export const RESOURCES: { id: Resource; name: string; emoji: string }[] = [
@@ -27,71 +31,44 @@ export const RESOURCES: { id: Resource; name: string; emoji: string }[] = [
 // --- The map ----------------------------------------------------------------------
 
 /**
- * The map starts 6 × 6 tiles: the outer ring is the fields (numbered round
- * from the top left, clockwise), the middle 4 × 4 the village's building
- * plots. Growing adds land to the east (4 columns), then to the south (4
- * rows), each with plots in the middle and fields round the edge. Plots and
- * fields keep their numbers as the village grows: new ones come after.
+ * The map is San Francisco (sf.ts): the hamlet starts in the Mission with
+ * its plots in the middle and a ring of fields round them, and each time
+ * the village grows it spreads a ring further across the city, plots
+ * nearer the middle and fields round the edge. Hills, parks and water stay
+ * as they are. Plots and fields keep their numbers as the village grows:
+ * new ones come after.
  */
-interface Area {
-  /** The land's rows and columns (inclusive)… */
-  rows: [number, number];
-  cols: [number, number];
-  /** …and the plots in it (the rest is fields). */
-  plotRows: [number, number];
-  plotCols: [number, number];
-}
-
-const AREAS: Area[] = [
-  { rows: [0, 5], cols: [0, 5], plotRows: [1, 4], plotCols: [1, 4] },
-  { rows: [0, 5], cols: [6, 9], plotRows: [1, 4], plotCols: [6, 8] },
-  { rows: [6, 9], cols: [0, 9], plotRows: [6, 8], plotCols: [1, 8] },
-];
-
 export interface Stage {
   name: string;
-  /** The map's size. */
+  /** The map's size (the whole city, at every stage). */
   rows: number;
   cols: number;
   /** How many plots and fields are open. */
   plots: number;
   fields: number;
+  /** The rows and columns the open land spans (inclusive). */
+  box: { r0: number; c0: number; r1: number; c1: number };
   /** Buildings standing before it can grow to this stage, and what growing costs. */
   needs: number;
   cost: Cost;
 }
 
-const within = (v: number, [a, b]: [number, number]) => v >= a && v <= b;
-
 /** Every plot's place on the map ([row, column]), in order. */
-export const PLOT_CELLS: [number, number][] = [];
-/** Every field's place on the map, in order (the first 20 round the hamlet, clockwise). */
-export const FIELD_CELLS: [number, number][] = [];
-export const STAGES: Stage[] = [];
-
-AREAS.forEach((area, stage) => {
-  for (let r = area.plotRows[0]; r <= area.plotRows[1]; r++) for (let c = area.plotCols[0]; c <= area.plotCols[1]; c++) PLOT_CELLS.push([r, c]);
-  if (stage === 0) {
-    const [r0, r1] = area.rows;
-    const [c0, c1] = area.cols;
-    for (let c = c0; c <= c1; c++) FIELD_CELLS.push([r0, c]);
-    for (let r = r0 + 1; r < r1; r++) FIELD_CELLS.push([r, c1]);
-    for (let c = c1; c >= c0; c--) FIELD_CELLS.push([r1, c]);
-    for (let r = r1 - 1; r > r0; r--) FIELD_CELLS.push([r, c0]);
-  } else {
-    for (let r = area.rows[0]; r <= area.rows[1]; r++)
-      for (let c = area.cols[0]; c <= area.cols[1]; c++) if (!(within(r, area.plotRows) && within(c, area.plotCols))) FIELD_CELLS.push([r, c]);
-  }
-  const all = AREAS.slice(0, stage + 1);
-  STAGES.push({
+export const PLOT_CELLS: [number, number][] = VILLAGE_CELLS.flatMap((st) => st.plots);
+/** Every field's place on the map, in order (the first 20 round the hamlet). */
+export const FIELD_CELLS: [number, number][] = VILLAGE_CELLS.flatMap((st) => st.fields);
+export const STAGES: Stage[] = VILLAGE_CELLS.map((_, stage) => {
+  const open = VILLAGE_CELLS.slice(0, stage + 1).flatMap((st) => [...st.plots, ...st.fields]);
+  return {
     name: ["Hamlet", "Village", "Town"][stage],
-    rows: Math.max(...all.map((a) => a.rows[1])) + 1,
-    cols: Math.max(...all.map((a) => a.cols[1])) + 1,
-    plots: PLOT_CELLS.length,
-    fields: FIELD_CELLS.length,
+    rows: SF_ROWS,
+    cols: SF_COLS,
+    plots: VILLAGE_CELLS.slice(0, stage + 1).reduce((n, st) => n + st.plots.length, 0),
+    fields: VILLAGE_CELLS.slice(0, stage + 1).reduce((n, st) => n + st.fields.length, 0),
+    box: { r0: Math.min(...open.map(([r]) => r)), c0: Math.min(...open.map(([, c]) => c)), r1: Math.max(...open.map(([r]) => r)), c1: Math.max(...open.map(([, c]) => c)) },
     needs: [0, 12, 24][stage],
     cost: [{}, { coins: 150, timber: 300, wool: 150, honey: 120, crystal: 40 }, { coins: 300, timber: 600, wool: 300, honey: 250, crystal: 100 }][stage] as Cost,
-  });
+  };
 });
 
 export const MAX_STAGE = STAGES.length - 1;

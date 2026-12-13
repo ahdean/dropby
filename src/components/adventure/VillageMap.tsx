@@ -29,14 +29,20 @@ export interface MapCell {
   full?: boolean;
   /** A building's emoji, shown over its roof. */
   emoji?: string;
+  /** The colour of the ground round it (grass if not given): water round water, sand round dunes… */
+  ground?: string;
+  /** Its edges with land beside (1 north, 2 east, 4 south, 8 west), drawn in this colour (a beach, a seawall). */
+  edge?: { mask: number; color: string };
+  /** Water: no grid lines on it. */
+  water?: boolean;
 }
 
 const sameTile = (a: MapTile | null, b: MapTile | undefined) =>
   Boolean(a && b) && a!.kind === b!.kind && (a!.kind === "wild" ? b!.kind === "wild" && a!.row === b!.row && a!.col === b!.col : a!.index === (b as { index: number }).index);
 
-/** Wild land shown round the edge, past where the village can ever grow (it fades away). */
+/** Land and water shown round the edge, past the map (it fades into the fog). */
 const APRON = 2;
-const BG = "#a9c9a0";
+const BG = "#c3ccd0";
 const GRASS = "#7fb35a";
 const ROAD = "#bdb8ae";
 const MIN_BUCKET = 1 / 32;
@@ -58,7 +64,8 @@ const hashText = (t: string) => [...t].reduce((h, ch) => Math.imul(h ^ ch.charCo
 const origin = (r: number, c: number): [number, number] => [c * PITCH_X + GAP / 2, r * PITCH_Y + GAP / 2];
 
 /** A cell's picture box relative to its corner on screen (before zoom). */
-const BOX = { x0: -LOT_H * 16 - 8, x1: LOT_W * 16 + 8, y0: -CELL_TOP * 2 - 8, y1: (LOT_W + LOT_H) * 8 + 8 };
+/** (Room round the lot for anything that reaches over the roads, like a bridge's deck.) */
+const BOX = { x0: -LOT_H * 16 - 40, x1: LOT_W * 16 + 40, y0: -CELL_TOP * 2 - 8, y1: (LOT_W + LOT_H) * 8 + 30 };
 
 interface Camera {
   cx: number;
@@ -119,16 +126,19 @@ export function VillageMap({
   selected,
   onSelect,
   focus = null,
+  around,
 }: {
   cells: MapCell[];
   rows: number;
   cols: number;
-  /** The land open now (rows and columns from the top corner), to show at first. */
-  open: { rows: number; cols: number };
+  /** The land open now (the rows and columns it spans, inclusive), to show with the button. */
+  open: { r0: number; c0: number; r1: number; c1: number };
   selected: MapTile | null;
   onSelect: (tile: MapTile | null) => void;
   /** A colour group to pick out (the rest are dimmed). */
   focus?: string | null;
+  /** What's past the edge of the map (wild land if not given). */
+  around?: (r: number, c: number) => MapCell;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -148,17 +158,20 @@ export function VillageMap({
     const out: Spot[] = [];
     for (let r = -APRON; r < rows + APRON; r++)
       for (let c = -APRON; c < cols + APRON; c++) {
-        const cell = at.get(`${r},${c}`);
         const ring = Math.max(0, -r, -c, r - rows + 1, c - cols + 1);
-        if (cell) out.push({ ...cell, key: `${artKey(cell.art)}|${cell.dark ?? 0}`, fade: 0, apron: false });
-        else {
+        const cell = at.get(`${r},${c}`) ?? (ring > 0 && around ? around(r, c) : undefined);
+        if (cell && ring === 0) out.push({ ...cell, key: `${artKey(cell.art)}|${cell.dark ?? 0}`, fade: 0, apron: false });
+        else if (cell) {
+          const fade = Math.min(0.85, ring * 0.36);
+          out.push({ ...cell, r, c, key: `${artKey(cell.art)}|f${ring}`, fade, apron: true });
+        } else {
           const seed = Math.abs((r + 50) * 7919 + (c + 50) * 104729) % 100000;
           const art: CellArt = { kind: "wild", seed };
           out.push({ r, c, tile: { kind: "wild", row: r, col: c }, art, label: "Wild land", key: `${artKey(art)}|f${ring}`, fade: Math.min(0.85, ring * 0.32), apron: true });
         }
       }
     return out.sort((a, b) => a.r + a.c - (b.r + b.c) || a.c - b.c);
-  }, [cells, rows, cols]);
+  }, [cells, rows, cols, around]);
   const spotsRef = useRef(spots);
   useEffect(() => {
     spotsRef.current = spots;
@@ -183,12 +196,12 @@ export function VillageMap({
   }, []);
 
   // At first, show the plots (the village itself); the button shows all the land that's open.
-  const fitHere = () => fitTo(areaBounds(-0.15, -0.15, open.rows + 0.15, open.cols + 0.15, 40), size.w, size.h);
+  const fitHere = () => fitTo(areaBounds(open.r0 - 0.15, open.c0 - 0.15, open.r1 + 1.15, open.c1 + 1.15, 40), size.w, size.h);
   const plots = cells.filter((c) => c.tile.kind === "plot" && !c.locked);
-  const home = plots.length ? { r0: Math.min(...plots.map((c) => c.r)), c0: Math.min(...plots.map((c) => c.c)), r1: Math.max(...plots.map((c) => c.r)) + 1, c1: Math.max(...plots.map((c) => c.c)) + 1 } : { r0: 0, c0: 0, r1: open.rows, c1: open.cols };
+  const home = plots.length ? { r0: Math.min(...plots.map((c) => c.r)), c0: Math.min(...plots.map((c) => c.c)), r1: Math.max(...plots.map((c) => c.r)) + 1, c1: Math.max(...plots.map((c) => c.c)) + 1 } : { r0: open.r0, c0: open.c0, r1: open.r1 + 1, c1: open.c1 + 1 };
   const fitHome = () => fitTo(areaBounds(home.r0 - 0.1, home.c0 - 0.1, home.r1 + 0.1, home.c1 + 0.1, 50), size.w, size.h);
   const [fitFor, setFitFor] = useState("");
-  const fitKey = `${size.w}x${size.h}:${open.rows}x${open.cols}`;
+  const fitKey = `${size.w}x${size.h}:${open.r0},${open.c0},${open.r1},${open.c1}`;
   if (size.w > 0 && fitFor !== fitKey) {
     setFitFor(fitKey);
     setCam(fitHome());
@@ -239,7 +252,7 @@ export function VillageMap({
     ctx.setTransform(bucket, 0, 0, bucket, -BOX.x0 * bucket, -BOX.y0 * bucket);
     pictureOf(spot).draw(ctx, bucket <= 0.25);
     // Land not yet open, in the dark; wild land past the edge fading away.
-    const veil = spot.apron ? (spot.fade > 0 ? `rgba(169,201,160,${spot.fade})` : null) : spot.dark === 1 ? "rgba(10,20,10,0.32)" : spot.dark ? "rgba(5,10,15,0.55)" : null;
+    const veil = spot.apron ? (spot.fade > 0 ? `rgba(195,204,208,${spot.fade})` : null) : spot.dark === 1 ? "rgba(10,20,10,0.32)" : spot.dark ? "rgba(5,10,15,0.55)" : null;
     if (veil) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalCompositeOperation = "source-atop";
@@ -290,31 +303,34 @@ export function VillageMap({
       ctx.fill();
     };
 
-    // The ground between the cells (fading out past the edge), and roads round the plots.
+    // The ground between the cells (fading into the fog past the edge), beaches and seawalls along the shore, and roads round the plots.
+    const h = GAP / 2;
     for (const s of list) {
       const [ox, oy] = origin(s.r, s.c);
-      quadAt(ox - GAP / 2, oy - GAP / 2, ox + LOT_W + GAP / 2, oy + LOT_H + GAP / 2, s.apron ? mix(GRASS, BG, s.fade) : s.locked ? shade(GRASS, -0.25 * (s.dark ?? 1)) : GRASS);
+      const g = s.ground ?? GRASS;
+      quadAt(ox - h, oy - h, ox + LOT_W + h, oy + LOT_H + h, s.apron ? mix(g, BG, s.fade) : s.locked ? shade(g, -0.25 * (s.dark ?? 1)) : g);
+      if (s.edge) {
+        const e = s.apron ? mix(s.edge.color, BG, s.fade) : s.edge.color;
+        if (s.edge.mask & 1) quadAt(ox - h, oy - h, ox + LOT_W + h, oy, e);
+        if (s.edge.mask & 2) quadAt(ox + LOT_W, oy - h, ox + LOT_W + h, oy + LOT_H + h, e);
+        if (s.edge.mask & 4) quadAt(ox - h, oy + LOT_H, ox + LOT_W + h, oy + LOT_H + h, e);
+        if (s.edge.mask & 8) quadAt(ox - h, oy - h, ox, oy + LOT_H + h, e);
+      }
     }
     for (const s of list) {
       if (s.tile.kind !== "plot" || s.locked) continue;
       const [ox, oy] = origin(s.r, s.c);
       quadAt(ox - GAP / 2, oy - GAP / 2, ox + LOT_W + GAP / 2, oy + LOT_H + GAP / 2, ROAD);
     }
-    // The grid, carrying on past the edge.
+    // The grid, on the land (not over the water).
     ctx.strokeStyle = "rgba(40,50,30,0.16)";
     ctx.lineWidth = 1 / cam.zoom;
     ctx.beginPath();
-    for (let r = -APRON; r <= rows + APRON; r++) {
-      const a = project(-APRON * PITCH_X, r * PITCH_Y, 0);
-      const b = project((cols + APRON) * PITCH_X, r * PITCH_Y, 0);
-      ctx.moveTo(a[0], a[1]);
-      ctx.lineTo(b[0], b[1]);
-    }
-    for (let c = -APRON; c <= cols + APRON; c++) {
-      const a = project(c * PITCH_X, -APRON * PITCH_Y, 0);
-      const b = project(c * PITCH_X, (rows + APRON) * PITCH_Y, 0);
-      ctx.moveTo(a[0], a[1]);
-      ctx.lineTo(b[0], b[1]);
+    for (const s of list) {
+      if (s.water || s.apron) continue;
+      const pts = [project(s.c * PITCH_X, s.r * PITCH_Y, 0), project((s.c + 1) * PITCH_X, s.r * PITCH_Y, 0), project((s.c + 1) * PITCH_X, (s.r + 1) * PITCH_Y, 0), project(s.c * PITCH_X, (s.r + 1) * PITCH_Y, 0)];
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (const q of [...pts.slice(1), pts[0]]) ctx.lineTo(q[0], q[1]);
     }
     ctx.stroke();
 
