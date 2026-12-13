@@ -2,53 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
-import { PixelArt } from "@/components/mara/PixelArt";
-import { sprite, type Sprite } from "@/components/mara/sprites";
 import { ENCOUNTERS, HABITATS, MAX_ENERGY, WILD_LIVES, animalOf, createWild, decide, isGroup, moveOn, type Choice, type HabitatId, type Wild } from "@/lib/adventure/wild";
 import { PixelEmoji } from "./PixelEmoji";
+import { critterOf } from "./wild-critters";
 import { WildScene } from "./WildScene";
-
-/**
- * A pixel fish facing right: an oval body with a fanned tail, darker on top,
- * paler underneath, an eye, and its markings.
- */
-function fishSprite(w: number, h: number, mark: "none" | "band" | "spots" | "ear" | "tadpole" = "none"): Sprite {
-  const tail = mark === "tadpole" ? 4 : Math.max(3, Math.round(w * 0.22));
-  const cx = (tail + w - 1) / 2;
-  const rx = (w - 1 - tail) / 2 + 0.5;
-  const cy = (h - 1) / 2;
-  const ry = h / 2;
-  const inBody = (x: number, y: number) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1;
-  const inTail = (x: number, y: number) => x <= tail && x >= 0 && Math.abs(y - cy) <= (mark === "tadpole" ? 0.6 : ((tail - x) / tail) * (h / 2) + 0.4);
-  const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && (inBody(x, y) || inTail(x, y));
-  const eyeX = Math.round(w - 1 - rx * 0.4);
-  const eyeY = Math.round(cy - ry * 0.3);
-  const rows: string[] = [];
-  for (let y = 0; y < h; y++) {
-    let row = "";
-    for (let x = 0; x < w; x++) {
-      if (!inside(x, y)) row += ".";
-      else if (!inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1)) row += "k";
-      else if (x === eyeX && y === eyeY) row += "e";
-      else if (mark === "band" && Math.abs(y - cy) < 0.6 && x > tail) row += "x";
-      else if (mark === "spots" && y !== Math.round(cy) && (x * 3 + y * 5) % 7 === 0 && x > tail) row += "w";
-      else if (mark === "ear" && x === eyeX - 2 && y === Math.round(cy)) row += "x";
-      else if (mark === "ear" && x > tail && x % 3 === 0 && y < cy) row += "x";
-      else row += y < cy ? "b" : "s";
-    }
-    rows.push(row);
-  }
-  return sprite(rows);
-}
-
-/** The lake's fish (and tadpoles) as pixel fish; everything else is its picture. */
-const SPRITES: Partial<Record<string, { art: Sprite; palette: Record<string, string>; px: number }>> = {
-  minnow: { art: fishSprite(14, 5), palette: { k: "#2a3a4a", b: "#8a98a8", s: "#dfe6ec", e: "#111", x: "#556", w: "#fff" }, px: 3 },
-  bluegill: { art: fishSprite(14, 10, "ear"), palette: { k: "#1f2f3a", b: "#4a7a8a", s: "#f0a84a", e: "#111", x: "#2a4a5a", w: "#fff" }, px: 3 },
-  bass: { art: fishSprite(20, 9, "band"), palette: { k: "#1f2a18", b: "#5a7a3a", s: "#e8e0b0", e: "#111", x: "#2f3f20", w: "#fff" }, px: 3 },
-  pike: { art: fishSprite(28, 7, "spots"), palette: { k: "#1a2a14", b: "#4a6a32", s: "#d8d8a0", e: "#111", x: "#223", w: "#e8f0b0" }, px: 3 },
-  tadpole: { art: fishSprite(9, 4, "tadpole"), palette: { k: "#111", b: "#2b2b2b", s: "#4a4a4a", e: "#ddd", x: "#111", w: "#fff" }, px: 3 },
-};
 
 const CHOICES: { id: Choice; label: string; emoji: string; key: string }[] = [
   { id: "eat", label: "Eat it", emoji: "🍽️", key: "1" },
@@ -56,21 +13,21 @@ const CHOICES: { id: Choice; label: string; emoji: string; key: string }[] = [
   { id: "ignore", label: "Ignore it", emoji: "👀", key: "3" },
 ];
 
-/** Habitats under water, where nothing casts a shadow on the ground. */
 const WATERY = new Set<HabitatId>(["lake", "reef"]);
 
 /**
- * A creature in pixel art (its emoji redrawn as pixels), on a shadow if it's
- * on the ground. A group (a pack, a school, a swarm) is three of them
- * together. `big` is three screen pixels a dot; otherwise two.
+ * A creature in pixel art: the whole animal drawn for Wild Life where there
+ * is a drawing (wild-critters.ts), otherwise its emoji redrawn as pixels; on
+ * a shadow if it's on the ground. A group (a pack, a school, a swarm) is
+ * three of them together.
  */
-function Critter({ emoji, flip, group, shadow, big = true }: { emoji: string; flip: boolean; group: boolean; shadow: boolean; big?: boolean }) {
+function Critter({ emoji, critter, flip, group, shadow, big = true }: { emoji: string; critter: string | null; flip: boolean; group: boolean; shadow: boolean; big?: boolean }) {
   const one = big ? 78 : 52;
   if (!group) {
     return (
       <span className="relative block" style={{ width: one, height: one }}>
         {shadow && <span className="absolute bottom-0 left-1/2 h-[8%] w-[62%] -translate-x-1/2 rounded-[50%] bg-black/25" />}
-        <PixelEmoji emoji={emoji} size={one} flip={flip} className="relative" />
+        <PixelEmoji emoji={emoji} critter={critter} size={one} flip={flip} className="relative" />
       </span>
     );
   }
@@ -86,33 +43,23 @@ function Critter({ emoji, flip, group, shadow, big = true }: { emoji: string; fl
       {shadow && <span className="absolute bottom-0 left-1/2 h-[9%] w-[78%] -translate-x-1/2 rounded-[50%] bg-black/25" />}
       {spots.map(([x, y], i) => (
         <span key={i} className="absolute" style={{ [flip ? "left" : "right"]: x, top: y }}>
-          <PixelEmoji emoji={emoji} size={m} flip={flip} />
+          <PixelEmoji emoji={emoji} critter={critter} size={m} flip={flip} />
         </span>
       ))}
     </span>
   );
 }
 
-/** Something that's come by: a pixel fish in the lake (turned to face you), or a creature drawn in pixels. */
+/** Something that's come by, facing you. */
 function Visitor({ habitat, id }: { habitat: HabitatId; id: string }) {
-  const s = habitat === "lake" ? SPRITES[id] : undefined;
-  if (s) {
-    return (
-      <span className="block -scale-x-100">
-        <PixelArt art={s.art} palette={s.palette} size={s.art.width * s.px} />
-      </span>
-    );
-  }
   const thing = HABITATS[habitat].things[id];
-  return <Critter emoji={thing.emoji} flip={false} group={isGroup(thing.name)} shadow={!WATERY.has(habitat) && thing.zone !== "top"} />;
+  return <Critter emoji={thing.emoji} critter={critterOf(habitat, id)} flip={false} group={isGroup(thing.name)} shadow={!WATERY.has(habitat) && thing.zone !== "top"} />;
 }
 
-/** You: a pixel fish in the lake, a creature drawn in pixels anywhere else (facing the visitor). */
+/** You, facing the visitor. */
 function Me({ habitat, animal, big = true }: { habitat: HabitatId; animal: string; big?: boolean }) {
-  const s = habitat === "lake" ? SPRITES[animal] : undefined;
-  if (s) return <PixelArt art={s.art} palette={s.palette} size={s.art.width * (big ? s.px : 2)} />;
   const a = animalOf({ habitat, animal });
-  return <Critter emoji={a.emoji} flip group={isGroup(a.name)} shadow={!WATERY.has(habitat)} big={big} />;
+  return <Critter emoji={a.emoji} critter={critterOf(habitat, animal)} flip group={isGroup(a.name)} shadow={!WATERY.has(habitat)} big={big} />;
 }
 
 /**
