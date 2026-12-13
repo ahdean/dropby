@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { randomFrom } from "@/lib/adventure/arena";
 import { applyAction, initialState } from "@/lib/adventure/state";
 import { DECKS, MASTERY, ROUND, TOPICS, choices, dealRound, deck, discovered, mastered, nextDeck, readMore, roundScore, topic, topicOf, topicTree, whyLocked, type DeckBests } from "@/lib/adventure/wisdom";
+import { COURSES, coursesFor } from "@/lib/adventure/wisdom-courses";
 import { CARD_PICS, PIC_IDS } from "@/lib/adventure/wisdom-pics";
 import { CARD_WHY } from "@/lib/adventure/wisdom-why";
 
@@ -91,6 +92,26 @@ describe("the decks", () => {
     expect(readMore(deck("ml").cards[3])).toBe("https://en.wikipedia.org/wiki/Overfitting");
     expect(readMore(deck("stats").cards[0])).toBe("https://en.wikipedia.org/w/index.php?search=Median");
     expect(readMore(deck("maths").cards[0])).toContain("search=7%20%C3%97%208%20%3D");
+  });
+
+  it("points every deck past General Knowledge to free courses that suit its level", () => {
+    for (const d of DECKS) {
+      if (d.topic === "gk") continue;
+      const list = coursesFor(d);
+      expect(list.length, d.id).toBeGreaterThan(0);
+      expect(list.length, d.id).toBeLessThanOrEqual(3);
+      for (const c of list) {
+        expect(c.url, c.name).toMatch(/^https:\/\//);
+        if (c.levels) expect(c.levels, `${d.id}: ${c.name}`).toContain(d.level);
+      }
+    }
+    expect(coursesFor(deck("linalg")).map((c) => c.by)).toContain("MIT");
+    expect(coursesFor(deck("llms3")).some((c) => c.name.startsWith("CS324"))).toBe(true);
+    // Every course is named, and the same course isn't listed twice for a topic.
+    for (const [id, list] of Object.entries(COURSES)) {
+      expect(new Set(list!.map((c) => c.url)).size, id).toBe(list!.length);
+      for (const c of list!) expect(c.by && c.name, id).toBeTruthy();
+    }
   });
 
   it("opens a deck once everything it grows from is mastered, and keeps a played deck open", () => {

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { DECKS, MASTERY, ROUND, TOPICS, choices, dealRound, deck as deckOf, discovered, mastered, nextDeck, readMore, roundScore, topicOf, topicTree, whyLocked, type Card, type Deck, type DeckBests, type DeckId, type Topic, type TopicId } from "@/lib/adventure/wisdom";
+import { COURSES, coursesFor, type Course } from "@/lib/adventure/wisdom-courses";
 import { WisdomPic } from "./WisdomPic";
 
 /** What this device remembers of each deck: cards missed last time (they come back first) and cards seen. */
@@ -299,6 +300,7 @@ function DeckTree({ bests, onBack, onPick }: { bests: DeckBests; onBack: () => v
                       Play {deckOf(n).emoji} {deckOf(n).name} to open it
                     </button>
                   ))}
+                <CourseList courses={COURSES[peeked.id] ?? []} levels />
               </div>
             )}
           </div>
@@ -409,6 +411,11 @@ function Play({
             ))}
           </div>
         )}
+        {coursesFor(d).length > 0 && (
+          <div className="slot px-3 py-2 text-[16px]">
+            <CourseList courses={coursesFor(d)} />
+          </div>
+        )}
         <div className="flex flex-wrap gap-2">
           {/* Mastered: straight on to the next deck up the topic. */}
           {right >= MASTERY && higher && (
@@ -496,10 +503,31 @@ function Play({
             <a href={readMore(card)} target="_blank" rel="noopener noreferrer" className="inline-block text-join-lo underline">
               Read more on Wikipedia ↗
             </a>
+            <CourseList courses={coursesFor(d)} />
           </div>
         </details>
       )}
       <p className="text-center text-[14px] text-ink-faint">Keys: 1–4 to answer, Enter for the next card.</p>
+    </div>
+  );
+}
+
+/** Free courses to go further (open university courses and the like), each opening in a new tab; with `levels`, which decks each suits. */
+function CourseList({ courses, levels = false }: { courses: Course[]; levels?: boolean }) {
+  if (!courses.length) return null;
+  return (
+    <div className="space-y-1 border-t border-[var(--outline)] pt-1.5">
+      <div className="text-ink">🎓 Free courses to go further</div>
+      <ul className="space-y-1">
+        {courses.map((c) => (
+          <li key={c.url}>
+            <a href={c.url} target="_blank" rel="noopener noreferrer" className="text-join-lo underline">
+              {c.by}: {c.name} ↗
+            </a>
+            {levels && c.levels && <span className="text-ink-faint"> ({c.levels.map((l) => ["I", "II", "III"][l - 1]).join(", ")})</span>}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
