@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { DECKS, MASTERY, ROUND, TOPICS, choices, dealRound, deck as deckOf, discovered, mastered, nextDeck, readMore, roundScore, topicOf, topicTree, whyLocked, type Card, type Deck, type DeckBests, type DeckId, type Topic, type TopicId } from "@/lib/adventure/wisdom";
 import { COURSES, coursesFor, type Course } from "@/lib/adventure/wisdom-courses";
+import { studyUrl } from "@/lib/adventure/study-markup";
 import { WisdomPic } from "./WisdomPic";
 
 /** What this device remembers of each deck: cards missed last time (they come back first) and cards seen. */
@@ -285,9 +286,14 @@ function DeckTree({ bests, onBack, onPick }: { bests: DeckBests; onBack: () => v
                       {why ? (
                         <div className="text-ink-faint">🔒 {why}</div>
                       ) : (
-                        <button type="button" className="text-join-lo underline" onClick={() => onPick(d.id)}>
-                          {mastered(bests, d.id) ? `⭐ Play ${d.name} again` : `Play ${d.name}`}
-                        </button>
+                        <div className="flex flex-wrap gap-x-3">
+                          <button type="button" className="text-join-lo underline" onClick={() => onPick(d.id)}>
+                            {mastered(bests, d.id) ? `⭐ Play ${d.name} again` : `Play ${d.name}`}
+                          </button>
+                          <a href={studyUrl(d.id)} target="_blank" rel="noopener noreferrer" className="text-join-lo underline">
+                            📄 Study sheet ↗
+                          </a>
+                        </div>
                       )}
                     </div>
                   );
@@ -411,11 +417,10 @@ function Play({
             ))}
           </div>
         )}
-        {coursesFor(d).length > 0 && (
-          <div className="slot px-3 py-2 text-[16px]">
-            <CourseList courses={coursesFor(d)} />
-          </div>
-        )}
+        <div className="slot space-y-1 px-3 py-2 text-[16px]">
+          <StudyLink deck={d} />
+          <CourseList courses={coursesFor(d)} />
+        </div>
         <div className="flex flex-wrap gap-2">
           {/* Mastered: straight on to the next deck up the topic. */}
           {right >= MASTERY && higher && (
@@ -500,7 +505,8 @@ function Play({
           <summary className="cursor-pointer text-ink">📖 More about this</summary>
           <div className="mt-2 space-y-2 text-[16px] leading-snug text-ink-dim">
             {card.more ? <p>{card.more}</p> : card.why ? <p>{card.why}</p> : null}
-            <a href={readMore(card)} target="_blank" rel="noopener noreferrer" className="inline-block text-join-lo underline">
+            <StudyLink deck={d} />
+            <a href={readMore(card)} target="_blank" rel="noopener noreferrer" className="block text-join-lo underline">
               Read more on Wikipedia ↗
             </a>
             <CourseList courses={coursesFor(d)} />
@@ -509,6 +515,15 @@ function Play({
       )}
       <p className="text-center text-[14px] text-ink-faint">Keys: 1–4 to answer, Enter for the next card.</p>
     </div>
+  );
+}
+
+/** A deck's study sheet: one page of the formulas, terms and pictures behind its questions (opens in a new tab). */
+function StudyLink({ deck: d }: { deck: Deck }) {
+  return (
+    <a href={studyUrl(d.id)} target="_blank" rel="noopener noreferrer" className="block text-join-lo underline">
+      📄 Study sheet: {d.name} ↗
+    </a>
   );
 }
 
