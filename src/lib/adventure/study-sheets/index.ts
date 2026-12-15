@@ -19,11 +19,13 @@ import geology from "./geology";
 import geometry from "./geometry";
 import gk from "./gk";
 import history from "./history";
+import immunology from "./immunology";
 import materials from "./materials";
 import maths from "./maths";
 import ml from "./ml";
 import modern from "./modern";
 import music from "./music";
+import neuro from "./neuro";
 import novels from "./novels";
 import oceanography from "./oceanography";
 import physics from "./physics";
@@ -63,4 +65,6 @@ export const STUDY_SHEETS: Partial<Record<DeckId, string>> = {
   ...ml,
   ...modern,
   ...oceanography,
+  ...neuro,
+  ...immunology,
 };
