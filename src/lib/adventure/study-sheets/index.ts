@@ -29,11 +29,13 @@ import music from "./music";
 import neuro from "./neuro";
 import novels from "./novels";
 import oceanography from "./oceanography";
+import pharmacology from "./pharmacology";
 import physics from "./physics";
 import probability from "./probability";
 import psychology from "./psychology";
 import quantum from "./quantum";
 import science from "./science";
+import space from "./space";
 import stats from "./stats";
 import worldlit from "./worldlit";
 
@@ -71,4 +73,6 @@ export const STUDY_SHEETS: Partial<Record<DeckId, string>> = {
   ...immunology,
   ...microbio,
   ...quantum,
+  ...pharmacology,
+  ...space,
 };
