@@ -1216,14 +1216,14 @@ const PICS: Record<PicId, { title: string; draw: () => ReactNode }> = {
 };
 
 /** A Wisdom Card's picture, framed like a page in a book. */
-export function WisdomPic({ id, className = "" }: { id: PicId; className?: string }) {
+export function WisdomPic({ id, className = "", caption }: { id: PicId; className?: string; caption?: string }) {
   const pic = PICS[id];
   return (
     <figure className={`mx-auto w-full max-w-[260px] ${className}`}>
       <svg viewBox="0 0 200 120" role="img" aria-label={pic.title} className="block w-full border-2 border-black" style={{ background: PAPER }}>
         {pic.draw()}
       </svg>
-      <figcaption className="mt-0.5 text-center text-[13px] text-ink-faint">{pic.title}</figcaption>
+      <figcaption className="mt-0.5 text-center text-[13px] text-ink-faint">{caption ?? pic.title}</figcaption>
     </figure>
   );
 }
