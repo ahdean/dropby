@@ -108,12 +108,10 @@ export function parseSheet(deck: DeckId, source: string): Sheet {
     if (line.startsWith("- ")) return put({ kind: "bullet", text: line.slice(2).trim() });
     if (line.startsWith("> ")) return put({ kind: "tip", text: line.slice(2).trim() });
     if (line.startsWith("|")) {
-      // Cells are split at " | " (so |x| inside a cell stays whole).
-      const cells = line
-        .replace(/^\|\s*/, "")
-        .split(/\s\|\s/)
-        .map((c) => c.trim());
-      if (cells.some((c) => !c || c === "|")) fail("an empty table cell");
+      // Cells are split at a | with spaces round it (so |x| inside a cell stays whole); a cell may be empty, and a | at the end is optional.
+      const parts = ` ${line} `.split(/(?<=\s)\|(?=\s)/).map((c) => c.trim());
+      const cells = parts.slice(1, parts.length > 2 && parts[parts.length - 1] === "" && line.endsWith("|") ? -1 : undefined);
+      if (!cells.some(Boolean)) fail("an empty table row");
       const last = items[items.length - 1];
       if (last?.kind === "table") last.rows.push(cells);
       else put({ kind: "table", rows: [cells] });

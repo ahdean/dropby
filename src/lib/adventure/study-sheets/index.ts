@@ -3,15 +3,19 @@
  * a file a topic.
  */
 import type { DeckId } from "../wisdom";
+import algebra from "./algebra";
 import calculus from "./calculus";
+import cs from "./cs";
 import film from "./film";
 import geography from "./geography";
+import geometry from "./geometry";
 import gk from "./gk";
 import history from "./history";
 import maths from "./maths";
 import music from "./music";
 import novels from "./novels";
 import science from "./science";
+import stats from "./stats";
 
 export const STUDY_SHEETS: Partial<Record<DeckId, string>> = {
   ...gk,
@@ -23,4 +27,8 @@ export const STUDY_SHEETS: Partial<Record<DeckId, string>> = {
   ...novels,
   ...film,
   ...music,
+  ...stats,
+  ...algebra,
+  ...geometry,
+  ...cs,
 };

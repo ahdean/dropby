@@ -83,7 +83,7 @@ function ItemView({ item }: { item: Item }) {
           <tbody>
             {item.rows.slice(1).map((row, r) => (
               <tr key={r} className={r % 2 ? "bg-[#f6f8fa]" : ""}>
-                {row.map((c, i) => (
+                {Array.from({ length: Math.max(row.length, item.rows[0].length) }, (_, i) => row[i] ?? "").map((c, i) => (
                   <td key={i} className="border border-[#d0d7de] px-1 py-[2px] align-top">
                     <Formula text={c} />
                   </td>
