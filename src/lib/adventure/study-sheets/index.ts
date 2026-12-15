@@ -22,6 +22,7 @@ import history from "./history";
 import immunology from "./immunology";
 import materials from "./materials";
 import maths from "./maths";
+import microbio from "./microbio";
 import ml from "./ml";
 import modern from "./modern";
 import music from "./music";
@@ -67,4 +68,5 @@ export const STUDY_SHEETS: Partial<Record<DeckId, string>> = {
   ...oceanography,
   ...neuro,
   ...immunology,
+  ...microbio,
 };
