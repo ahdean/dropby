@@ -335,9 +335,9 @@ export function StudySheet({ sheet, meta }: { sheet: Sheet; meta: SheetMeta }) {
           </h1>
           <p className="text-[13.5px] text-[#424a53]">{sheet.intro ?? meta.blurb}</p>
         </div>
-        <nav className="flex gap-1 text-[12px]" aria-label="The topic's other sheets">
+        <nav className="flex flex-wrap gap-1 text-[12px]" aria-label="The topic's other sheets">
           {meta.levels.map((l) => (
-            <a key={l.href} href={l.href} aria-current={l.here ? "page" : undefined} className={`rounded border px-2 py-0.5 ${l.here ? "border-[var(--sheet-accent)] bg-[var(--sheet-accent)] text-white" : "border-[#d0d7de] text-[#424a53] hover:bg-[#f3f4f6]"}`}>
+            <a key={l.href} href={l.href} aria-current={l.here ? "page" : undefined} className={`whitespace-nowrap rounded border px-2 py-0.5 ${l.here ? "border-[var(--sheet-accent)] bg-[var(--sheet-accent)] text-white" : "border-[#d0d7de] text-[#424a53] hover:bg-[#f3f4f6]"}`}>
               {l.name}
             </a>
           ))}
