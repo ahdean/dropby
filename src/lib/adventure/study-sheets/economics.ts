@@ -177,6 +177,11 @@ line: 1637 Tulip mania; 1720 the South Sea Bubble; 1923 German hyperinflation: p
 | Beowulf | Old English (set in Scandinavia, written ~1000 CE) | fought Grendel, Grendel's mother and a dragon
 | Māui | Polynesia | fished up islands, slowed the sun
 | Sun Wukong | China (Journey to the West) | the Monkey King
+## The Trojan War
+flow: the judgement of Paris (Aphrodite wins the golden apple) → Paris takes Helen to Troy → the Greeks besiege Troy for ten years → the wooden horse → Troy falls → Odysseus's ten years home; Aeneas flees to Italy
+- Homer's **Iliad** (Achilles' anger), **Odyssey** (the voyage home); Virgil's **Aeneid** (Aeneas founds Rome's line)
+## Where the stories come from
+line: c._2100_BC Gilgamesh (Mesopotamia); c._750_BC Homer (Greece); c._700_BC Hesiod's Theogony; c._400_BC Ramayana and Mahabharata take shape; 19_BC Virgil's Aeneid (Rome); c._1000 Beowulf written down; 1100s the Táin (Ireland); 1220 Snorri's Prose Edda (Iceland); 1550s the Popol Vuh written down (Maya)
 ## Kinds of myth
 | Kind | Explains | E.g.
 | Creation | how the world began | Theogony, Genesis, Enuma Elish
