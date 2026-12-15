@@ -51,8 +51,11 @@ export function Plot({ curves, x, y, caption }: { curves: string[]; x: [number, 
     }),
   );
   const all = samples.flat().map((p) => p[1]).filter(Number.isFinite);
-  const lo = y ? y[0] : Math.min(0, ...all);
-  const hi = y ? y[1] : Math.max(0, ...all);
+  // An automatic range is rounded to 4 figures, so the server's and the
+  // browser's maths (which can differ in the last digit) draw the same axes.
+  const nice = (v: number) => Number(v.toPrecision(4));
+  const lo = y ? y[0] : nice(Math.min(0, ...all));
+  const hi = y ? y[1] : nice(Math.max(0, ...all));
   const yr: [number, number] = [lo, hi - lo < 1e-9 ? lo + 1 : hi];
   const px = (v: number) => pad.l + ((v - x[0]) / (x[1] - x[0])) * (W - pad.l - pad.r);
   const py = (v: number) => H - pad.b - ((v - yr[0]) / (yr[1] - yr[0])) * (H - pad.t - pad.b);
@@ -151,10 +154,14 @@ export function Cycle({ steps, caption }: { steps: string[]; caption?: string })
   const cx = W / 2;
   const cy = H / 2;
   const r = 66;
-  const at = (i: number) => {
-    const a = -Math.PI / 2 + (i / steps.length) * Math.PI * 2;
-    return [cx + Math.cos(a) * r * 1.45, cy + Math.sin(a) * r] as [number, number];
+  // A point on the ring at a fraction of the way round. Rounded, because the
+  // server's and the browser's trig can differ in the last digit, which would
+  // make hydration complain.
+  const ring = (turn: number) => {
+    const a = -Math.PI / 2 + turn * Math.PI * 2;
+    return [Math.round((cx + Math.cos(a) * r * 1.45) * 100) / 100, Math.round((cy + Math.sin(a) * r) * 100) / 100] as [number, number];
   };
+  const at = (i: number) => ring(i / steps.length);
   return (
     <figure className="my-1">
       <svg viewBox={`0 0 ${W} ${H}`} className="block w-full" role="img" aria-label={steps.join(" → ")}>
@@ -166,10 +173,8 @@ export function Cycle({ steps, caption }: { steps: string[]; caption?: string })
         <ellipse cx={cx} cy={cy} rx={r * 1.45} ry={r} fill="none" stroke="#d0d7de" strokeWidth={6} />
         {steps.map((_, i) => {
           // An arrow along the ring between each step and the next.
-          const a0 = -Math.PI / 2 + ((i + 0.3) / steps.length) * Math.PI * 2;
-          const a1 = -Math.PI / 2 + ((i + 0.7) / steps.length) * Math.PI * 2;
-          const p0 = [cx + Math.cos(a0) * r * 1.45, cy + Math.sin(a0) * r];
-          const p1 = [cx + Math.cos(a1) * r * 1.45, cy + Math.sin(a1) * r];
+          const p0 = ring((i + 0.3) / steps.length);
+          const p1 = ring((i + 0.7) / steps.length);
           return <path key={`a${i}`} d={`M${p0[0]},${p0[1]} A${r * 1.45},${r} 0 0 1 ${p1[0]},${p1[1]}`} fill="none" stroke="#57606a" strokeWidth={1.4} markerEnd="url(#cyc-arrow)" />;
         })}
         {steps.map((s, i) => {
@@ -271,11 +276,11 @@ export function Bars({ bars, caption }: { bars: { label: string; value: number }
     <figure className="my-1 space-y-[2px]">
       {bars.map((b, i) => (
         <div key={i} className="grid grid-cols-[38%_1fr] items-center gap-1.5 leading-tight">
-          <span className="truncate text-right">
+          <span className="text-right">
             <Rich text={b.label} />
           </span>
           <span className="flex items-center gap-1">
-            <span className="h-2.5 rounded-sm" style={{ width: `${(Math.abs(b.value) / max) * 78}%`, background: COLORS[i % COLORS.length] }} />
+            <span className="h-2.5 rounded-sm" style={{ width: `${(Math.abs(b.value) / max) * 78}%`, background: "var(--sheet-accent)" }} />
             <span className="tabular-nums text-[10.5px] text-[#57606a]">{b.value.toLocaleString("en")}</span>
           </span>
         </div>

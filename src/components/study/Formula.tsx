@@ -112,10 +112,16 @@ export function parseFormula(s: string): Node[] {
   return out;
 }
 
+/** Arrows set in the sheet's own font: many serif fonts draw them tiny. */
+function arrows(s: string): ReactNode {
+  if (!/[→←↔⇌⇒⇔↑↓]/.test(s)) return s;
+  return s.split(/([→←↔⇌⇒⇔↑↓])/).map((p, i) => (i % 2 ? <span key={i} className="fx-arrow">{p}</span> : p));
+}
+
 function render(nodes: Node[], key = ""): ReactNode[] {
   return nodes.map((n, i) => {
     const k = `${key}${i}`;
-    if (typeof n === "string") return <span key={k}>{n}</span>;
+    if (typeof n === "string") return <span key={k}>{arrows(n)}</span>;
     if ("sup" in n) return <sup key={k}>{render(n.sup, k)}</sup>;
     if ("sub" in n) return <sub key={k}>{render(n.sub, k)}</sub>;
     if ("both" in n)

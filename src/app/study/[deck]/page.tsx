@@ -44,6 +44,18 @@ export default async function StudyPage({ params }: Props) {
     seen.add(c.look);
     articles.push({ name: c.look, url: readMore(c) });
   }
+  // Older decks' cards don't name an article: search Wikipedia for the
+  // answers that are a name or a term ("The femur (thigh bone)" → femur).
+  for (const c of d.cards) {
+    if (articles.length >= 10) break;
+    if (c.look) continue;
+    const term = c.answer.replace(/\s*\(.*\)$/, "").replace(/^(The|An?) /, "").trim();
+    const termy = /^[A-Z]/.test(c.answer) && term.length >= 4 && term.split(" ").length <= 3 && !/[=,;:\d]|\b(and|or|of|it|its|in|on|to)\b/i.test(term) && !/^(In|On|At|To|From|By|It|They|When|Because|Very|More|Less|Most|Only|About|Yes|No)\b/.test(c.answer);
+    const name = term[0]?.toUpperCase() + term.slice(1);
+    if (!termy || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    articles.push({ name, url: `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(term)}` });
+  }
   const meta: SheetMeta = {
     title: d.name,
     emoji: d.emoji,

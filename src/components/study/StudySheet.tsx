@@ -28,6 +28,14 @@ export interface SheetMeta {
   back: string;
 }
 
+/** Maths markup or symbols, which a table cell sets in the maths font. */
+const MATHY = /[\^=√∫∑Σ∂≈≤≥±×÷]|_\{|[A-Za-z)]_\w|\/\/|\[\[/;
+
+/** A table cell: the maths font for a formula, the sheet's own font for words. */
+function Cell({ text }: { text: string }) {
+  return <Formula text={text} className={MATHY.test(text) ? "" : "fx-plain"} />;
+}
+
 function ItemView({ item }: { item: Item }) {
   switch (item.kind) {
     case "formula":
@@ -75,7 +83,7 @@ function ItemView({ item }: { item: Item }) {
             <tr>
               {item.rows[0].map((c, i) => (
                 <th key={i} className="border border-[#d0d7de] bg-[color-mix(in_srgb,var(--sheet-accent)_18%,white)] px-1 py-[2px] text-left font-semibold">
-                  <Formula text={c} />
+                  <Cell text={c} />
                 </th>
               ))}
             </tr>
@@ -85,7 +93,7 @@ function ItemView({ item }: { item: Item }) {
               <tr key={r} className={r % 2 ? "bg-[#f6f8fa]" : ""}>
                 {Array.from({ length: Math.max(row.length, item.rows[0].length) }, (_, i) => row[i] ?? "").map((c, i) => (
                   <td key={i} className="border border-[#d0d7de] px-1 py-[2px] align-top">
-                    <Formula text={c} />
+                    <Cell text={c} />
                   </td>
                 ))}
               </tr>
@@ -341,7 +349,7 @@ export function StudySheet({ sheet, meta }: { sheet: Sheet; meta: SheetMeta }) {
         ))}
         <section className="study-box mb-2.5 rounded-md border border-dashed border-[#8c959f] bg-[#f6f8fa] px-2 py-1.5 text-[11.5px] leading-snug">
           <h2 className="mb-0.5 text-[12px] font-bold uppercase tracking-wide text-[#424a53]">Sources and further reading</h2>
-          <p className="text-[#57606a]">This sheet covers the {meta.questions} questions in {meta.title}, and more besides. Read further:</p>
+          <p className="text-[#57606a]">This sheet covers the {meta.questions} questions in {meta.title}, and more besides.{meta.articles.length + meta.courses.length > 0 && " Read further:"}</p>
           <ul className="mt-0.5">
             {meta.articles.map((a) => (
               <li key={a.url}>

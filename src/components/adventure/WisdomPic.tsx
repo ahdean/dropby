@@ -7,6 +7,10 @@
 import type { ReactNode } from "react";
 import type { PicId } from "@/lib/adventure/wisdom-pics";
 
+/** Rounded for drawing: the server's and the browser's trig can differ in the
+ * last digit, and a picture drawn on the server must match the browser's. */
+const r2 = (v: number) => Math.round(v * 100) / 100;
+
 const INK = "#222";
 const PAPER = "#fdf8e8";
 const BLUE = "#3f8fe0";
@@ -283,7 +287,7 @@ const PICS: Record<PicId, { title: string; draw: () => ReactNode }> = {
   sine: {
     title: "A sine wave",
     draw: () => {
-      const pts = Array.from({ length: 81 }, (_, i) => `${15 + i * 2.1},${60 - 36 * Math.sin((i / 80) * Math.PI * 4)}`).join(" ");
+      const pts = Array.from({ length: 81 }, (_, i) => `${r2(15 + i * 2.1)},${r2(60 - 36 * Math.sin((i / 80) * Math.PI * 4))}`).join(" ");
       return (
         <>
           <line x1={15} y1={60} x2={185} y2={60} stroke={GREY} strokeWidth={1.5} />
@@ -325,8 +329,8 @@ const PICS: Record<PicId, { title: string; draw: () => ReactNode }> = {
       const b: string[] = [];
       const rungs: ReactNode[] = [];
       for (let i = 0; i <= 40; i++) {
-        const x = 15 + i * 4.3;
-        const s = Math.sin((i / 40) * Math.PI * 3);
+        const x = r2(15 + i * 4.3);
+        const s = r2(Math.sin((i / 40) * Math.PI * 3));
         a.push(`${x},${60 - 32 * s}`);
         b.push(`${x},${60 + 32 * s}`);
         if (i % 3 === 0) rungs.push(<line key={i} x1={x} y1={60 - 32 * s} x2={x} y2={60 + 32 * s} stroke={[RED, BLUE, GREEN, GOLD][i % 4]} strokeWidth={3} />);
@@ -516,7 +520,7 @@ const PICS: Record<PicId, { title: string; draw: () => ReactNode }> = {
   wave: {
     title: "A wave: wavelength and amplitude",
     draw: () => {
-      const pts = Array.from({ length: 81 }, (_, i) => `${15 + i * 2.1},${62 - 30 * Math.sin((i / 80) * Math.PI * 4)}`).join(" ");
+      const pts = Array.from({ length: 81 }, (_, i) => `${r2(15 + i * 2.1)},${r2(62 - 30 * Math.sin((i / 80) * Math.PI * 4))}`).join(" ");
       return (
         <>
           <line x1={15} y1={62} x2={185} y2={62} stroke={GREY} strokeWidth={1.5} strokeDasharray="4 3" />
@@ -1126,14 +1130,14 @@ const PICS: Record<PicId, { title: string; draw: () => ReactNode }> = {
   halfLife: {
     title: "Half-life: half left after each one",
     draw: () => {
-      const pts = Array.from({ length: 41 }, (_, i) => `${25 + i * 4},${100 - 84 * Math.pow(0.5, i / 10)}`).join(" ");
+      const pts = Array.from({ length: 41 }, (_, i) => `${25 + i * 4},${r2(100 - 84 * Math.pow(0.5, i / 10))}`).join(" ");
       return (
         <>
           <line x1={25} y1={100} x2={190} y2={100} stroke={INK} strokeWidth={2} />
           <line x1={25} y1={100} x2={25} y2={12} stroke={INK} strokeWidth={2} />
           <polyline points={pts} fill="none" stroke={RED} strokeWidth={2.5} />
           {[1, 2, 3].map((k) => (
-            <line key={k} x1={25 + k * 40} y1={100} x2={25 + k * 40} y2={100 - 84 * Math.pow(0.5, k)} stroke={GREY} strokeDasharray="3 3" />
+            <line key={k} x1={25 + k * 40} y1={100} x2={25 + k * 40} y2={r2(100 - 84 * Math.pow(0.5, k))} stroke={GREY} strokeDasharray="3 3" />
           ))}
           <T x={118} y={36} size={9}>
             100% → 50% → 25% → 12.5%
@@ -1145,7 +1149,7 @@ const PICS: Record<PicId, { title: string; draw: () => ReactNode }> = {
   benzene: {
     title: "A benzene ring: six carbons",
     draw: () => {
-      const p = Array.from({ length: 6 }, (_, k) => [100 + 38 * Math.cos((k * Math.PI) / 3 - Math.PI / 6), 58 + 38 * Math.sin((k * Math.PI) / 3 - Math.PI / 6)]);
+      const p = Array.from({ length: 6 }, (_, k) => [r2(100 + 38 * Math.cos((k * Math.PI) / 3 - Math.PI / 6)), r2(58 + 38 * Math.sin((k * Math.PI) / 3 - Math.PI / 6))]);
       return (
         <>
           <polygon points={p.map((q) => q.join(",")).join(" ")} fill="none" stroke={INK} strokeWidth={3} />
