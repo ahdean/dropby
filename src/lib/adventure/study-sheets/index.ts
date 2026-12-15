@@ -5,6 +5,7 @@
 import type { DeckId } from "../wisdom";
 import algebra from "./algebra";
 import calculus from "./calculus";
+import chemistry from "./chemistry";
 import cs from "./cs";
 import film from "./film";
 import geography from "./geography";
@@ -14,6 +15,7 @@ import history from "./history";
 import maths from "./maths";
 import music from "./music";
 import novels from "./novels";
+import physics from "./physics";
 import science from "./science";
 import stats from "./stats";
 
@@ -31,4 +33,6 @@ export const STUDY_SHEETS: Partial<Record<DeckId, string>> = {
   ...algebra,
   ...geometry,
   ...cs,
+  ...physics,
+  ...chemistry,
 };
