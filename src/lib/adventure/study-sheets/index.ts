@@ -21,6 +21,7 @@ import gk from "./gk";
 import history from "./history";
 import materials from "./materials";
 import maths from "./maths";
+import ml from "./ml";
 import music from "./music";
 import novels from "./novels";
 import physics from "./physics";
@@ -28,6 +29,7 @@ import probability from "./probability";
 import psychology from "./psychology";
 import science from "./science";
 import stats from "./stats";
+import worldlit from "./worldlit";
 
 export const STUDY_SHEETS: Partial<Record<DeckId, string>> = {
   ...gk,
@@ -55,4 +57,6 @@ export const STUDY_SHEETS: Partial<Record<DeckId, string>> = {
   ...materials,
   ...geology,
   ...cells,
+  ...worldlit,
+  ...ml,
 };
