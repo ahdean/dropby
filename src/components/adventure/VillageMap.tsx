@@ -2,11 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { LOT_H, LOT_W, type Lot } from "@/lib/adventure/home";
+import { MAP_H, MAP_W, VILLAGE, groundZ } from "@/lib/adventure/sf";
 import { project, unproject } from "./lot/iso";
 import { drawModel, modelTop as modelTopOf, ownStylesKey, shade } from "./lot/render";
 import { CELL_TOP, GAP, PITCH_X, PITCH_Y, built, cellPicture, type CellArt, type CellPicture } from "./village-scene";
+import { LAND_BOX, MAP_BOX, MAX_LEVEL, MIN_LEVEL, TILE, WATER, drawTile, groundUnder, tileBounds, type Piece } from "./city/render";
 
-export type MapTile = { kind: "field"; index: number } | { kind: "plot"; index: number } | { kind: "wild"; row: number; col: number };
+/** What can be tapped: a plot or a field of the village, land it hasn't grown into yet, or a point of the city round it (metres). */
+export type MapTile = { kind: "field"; index: number } | { kind: "plot"; index: number } | { kind: "wild"; row: number; col: number } | { kind: "city"; x: number; y: number };
 
 export interface MapCell {
   r: number;
@@ -29,42 +32,38 @@ export interface MapCell {
   full?: boolean;
   /** A building's emoji, shown over its roof. */
   emoji?: string;
-  /** The colour of the ground round it (grass if not given): water round water, sand round dunes… */
+  /** The colour of the ground round it (grass if not given). */
   ground?: string;
-  /** Its edges with land beside (1 north, 2 east, 4 south, 8 west), drawn in this colour (a beach, a seawall). */
-  edge?: { mask: number; color: string };
-  /** Water: no grid lines on it. */
-  water?: boolean;
 }
 
-const sameTile = (a: MapTile | null, b: MapTile | undefined) =>
-  Boolean(a && b) && a!.kind === b!.kind && (a!.kind === "wild" ? b!.kind === "wild" && a!.row === b!.row && a!.col === b!.col : a!.index === (b as { index: number }).index);
+export const sameTile = (a: MapTile | null, b: MapTile | null | undefined): boolean => {
+  if (!a || !b || a.kind !== b.kind) return false;
+  if (a.kind === "wild") return b.kind === "wild" && a.row === b.row && a.col === b.col;
+  if (a.kind === "city") return b.kind === "city" && a.x === b.x && a.y === b.y;
+  return a.index === (b as { index: number }).index;
+};
 
-/** Land and water shown round the edge, past the map (it fades into the fog). */
-const APRON = 2;
-const BG = "#c3ccd0";
 const GRASS = "#7fb35a";
 const ROAD = "#bdb8ae";
-const MIN_BUCKET = 1 / 32;
-const MAX_BUCKET = 2;
 const MAX_ZOOM = 1.6;
-/** How many pixels of cached pictures to keep at most. */
-const BUDGET = 24_000_000;
+/** How many tiles of the map to keep (each a TILE × TILE canvas). */
+const KEEP = 56;
+/** How long a frame may spend drawing tiles (ms). */
+const BUDGET = 11;
 
-function mix(a: string, b: string, k: number): string {
-  const p = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-  const [x, y] = [p(a), p(b)];
-  return `#${x.map((v, i) => Math.round(v + (y[i] - v) * k).toString(16).padStart(2, "0")).join("")}`;
-}
+/** The time now (ms), for keeping each frame's work short. */
+const clock = () => performance.now();
 
 /** A short fingerprint of some text. */
 const hashText = (t: string) => [...t].reduce((h, ch) => Math.imul(h ^ ch.charCodeAt(0), 16777619), 2166136261) >>> 0;
 
-/** Where a cell's lot starts (view tiles). */
+/** Where a cell's lot starts (view tiles, from the village's corner). */
 const origin = (r: number, c: number): [number, number] => [c * PITCH_X + GAP / 2, r * PITCH_Y + GAP / 2];
 
-/** A cell's picture box relative to its corner on screen (before zoom). */
-/** (Room round the lot for anything that reaches over the roads, like a bridge's deck.) */
+/** The village's corner on screen (zoom 1): its lots are drawn from here, on its flat ground. */
+const VO = project(VILLAGE.x, VILLAGE.y, VILLAGE.z);
+
+/** A cell's picture box relative to its lot's corner on screen (before zoom), with room round the lot. */
 const BOX = { x0: -LOT_H * 16 - 40, x1: LOT_W * 16 + 40, y0: -CELL_TOP * 2 - 8, y1: (LOT_W + LOT_H) * 8 + 30 };
 
 interface Camera {
@@ -73,11 +72,8 @@ interface Camera {
   zoom: number;
 }
 
-/** Every cell drawn: the village's (tappable) and the wild land round it. */
 interface Spot extends MapCell {
   key: string;
-  fade: number;
-  apron: boolean;
 }
 
 const lotIds = new WeakMap<Lot, number>();
@@ -99,46 +95,62 @@ function artKey(art: CellArt): string {
   }
 }
 
-/** Screen box (before zoom) of a rectangle of view tiles. */
+/** Screen box (before zoom) of a rectangle of the village's cells. */
 function areaBounds(r0: number, c0: number, r1: number, c1: number, up: number) {
   const [x0, y0] = [c0 * PITCH_X, r0 * PITCH_Y];
   const [x1, y1] = [c1 * PITCH_X, r1 * PITCH_Y];
-  return { x0: project(x0, y1, 0)[0], x1: project(x1, y0, 0)[0], y0: project(x0, y0, up)[1], y1: project(x1, y1, 0)[1] };
+  return { x0: VO[0] + project(x0, y1, 0)[0], x1: VO[0] + project(x1, y0, 0)[0], y0: VO[1] + project(x0, y0, up)[1], y1: VO[1] + project(x1, y1, 0)[1] };
 }
 
 function fitTo(b: { x0: number; x1: number; y0: number; y1: number }, w: number, h: number): Camera {
   return { cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2, zoom: Math.min(w / (b.x1 - b.x0), h / (b.y1 - b.y0)) * 0.96 };
 }
 
+/** A canvas for drawing a lot on its own before it goes on a tile (to darken it or fade it). */
+let scratch: HTMLCanvasElement | null = null;
+
+interface Kept {
+  canvas: HTMLCanvasElement;
+  /** The last frame it was shown in. */
+  used: number;
+  /** The look of the village it was drawn with (null: the village isn't in it). */
+  vkey: string | null;
+}
+
+interface Job {
+  key: string;
+  canvas: HTMLCanvasElement;
+  steps: Generator<void, void, void>;
+  vkey: string | null;
+}
+
+const tileKey = (level: number, tx: number, ty: number) => `${level}/${tx}/${ty}`;
+
 /**
- * The village map: every lot, field and bit of wild land at true scale, at
- * an angle, with roads between the plots and wild land past the edge. Drag
- * to look about, pinch or scroll (or the buttons) to zoom, tap a plot or a
- * field to choose it. Pictures of each cell are drawn once for each zoom and
- * kept, so moving about stays quick. Screen readers and keyboards get a list
- * of buttons instead.
+ * The village map: San Francisco, every street of it, with the village in
+ * the Mission, its lots, fields and buildings at true scale, at an angle.
+ * Drag to look about, pinch or scroll (or the buttons) to zoom, tap a plot
+ * or a field to choose it, or anywhere in the city to see what's there.
+ *
+ * The map is drawn in tiles, a set for each zoom, and kept; tiles still
+ * being drawn show the nearest zoom's tiles in their place, and tiles on
+ * screen are never thrown away, so zooming never blanks the map. Screen
+ * readers and keyboards get a list of buttons instead.
  */
 export function VillageMap({
   cells,
-  rows,
-  cols,
   open,
   selected,
   onSelect,
   focus = null,
-  around,
 }: {
   cells: MapCell[];
-  rows: number;
-  cols: number;
-  /** The land open now (the rows and columns it spans, inclusive), to show with the button. */
+  /** The land open now (the rows and columns it spans, inclusive). */
   open: { r0: number; c0: number; r1: number; c1: number };
   selected: MapTile | null;
   onSelect: (tile: MapTile | null) => void;
   /** A colour group to pick out (the rest are dimmed). */
   focus?: string | null;
-  /** What's past the edge of the map (wild land if not given). */
-  around?: (r: number, c: number) => MapCell;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -147,38 +159,17 @@ export function VillageMap({
   const camRef = useRef<Camera | null>(null);
   const [hover, setHover] = useState<MapTile | null>(null);
   const [roofs, setRoofs] = useState(true);
-  const [frame, setFrame] = useState(0);
   useEffect(() => {
     camRef.current = cam;
   }, [cam]);
 
-  // All the cells drawn, the village's and the wild land round it.
-  const spots = useMemo(() => {
-    const at = new Map(cells.map((c) => [`${c.r},${c.c}`, c]));
-    const out: Spot[] = [];
-    for (let r = -APRON; r < rows + APRON; r++)
-      for (let c = -APRON; c < cols + APRON; c++) {
-        const ring = Math.max(0, -r, -c, r - rows + 1, c - cols + 1);
-        const cell = at.get(`${r},${c}`) ?? (ring > 0 && around ? around(r, c) : undefined);
-        if (cell && ring === 0) out.push({ ...cell, key: `${artKey(cell.art)}|${cell.dark ?? 0}`, fade: 0, apron: false });
-        else if (cell) {
-          const fade = Math.min(0.85, ring * 0.36);
-          out.push({ ...cell, r, c, key: `${artKey(cell.art)}|f${ring}`, fade, apron: true });
-        } else {
-          const seed = Math.abs((r + 50) * 7919 + (c + 50) * 104729) % 100000;
-          const art: CellArt = { kind: "wild", seed };
-          out.push({ r, c, tile: { kind: "wild", row: r, col: c }, art, label: "Wild land", key: `${artKey(art)}|f${ring}`, fade: Math.min(0.85, ring * 0.32), apron: true });
-        }
-      }
-    return out.sort((a, b) => a.r + a.c - (b.r + b.c) || a.c - b.c);
-  }, [cells, rows, cols, around]);
+  const spots = useMemo(() => cells.map((c): Spot => ({ ...c, key: `${artKey(c.art)}|${c.dark ?? 0}` })), [cells]);
   const spotsRef = useRef(spots);
   useEffect(() => {
     spotsRef.current = spots;
   }, [spots]);
 
-  const world = useMemo(() => areaBounds(-APRON, -APRON, rows + APRON, cols + APRON, CELL_TOP * 0.4), [rows, cols]);
-  const minZoom = size.w ? fitTo(world, size.w, size.h).zoom * 0.9 : 0.01;
+  const minZoom = size.w ? fitTo(LAND_BOX, size.w, size.h).zoom * 0.85 : 0.0005;
 
   // Size the canvas to its box.
   useEffect(() => {
@@ -195,11 +186,11 @@ export function VillageMap({
     return () => ro.disconnect();
   }, []);
 
-  // At first, show the plots (the village itself); the button shows all the land that's open.
-  const fitHere = () => fitTo(areaBounds(open.r0 - 0.15, open.c0 - 0.15, open.r1 + 1.15, open.c1 + 1.15, 40), size.w, size.h);
+  // At first, show the plots (the village itself); a button shows the whole city.
   const plots = cells.filter((c) => c.tile.kind === "plot" && !c.locked);
   const home = plots.length ? { r0: Math.min(...plots.map((c) => c.r)), c0: Math.min(...plots.map((c) => c.c)), r1: Math.max(...plots.map((c) => c.r)) + 1, c1: Math.max(...plots.map((c) => c.c)) + 1 } : { r0: open.r0, c0: open.c0, r1: open.r1 + 1, c1: open.c1 + 1 };
   const fitHome = () => fitTo(areaBounds(home.r0 - 0.1, home.c0 - 0.1, home.r1 + 0.1, home.c1 + 0.1, 50), size.w, size.h);
+  const fitCity = () => fitTo(LAND_BOX, size.w, size.h);
   const [fitFor, setFitFor] = useState("");
   const fitKey = `${size.w}x${size.h}:${open.r0},${open.c0},${open.r1},${open.c1}`;
   if (size.w > 0 && fitFor !== fitKey) {
@@ -209,24 +200,16 @@ export function VillageMap({
 
   const clamp = (c: Camera): Camera => {
     const zoom = Math.max(minZoom, Math.min(MAX_ZOOM, c.zoom));
-    return { zoom, cx: Math.max(world.x0, Math.min(world.x1, c.cx)), cy: Math.max(world.y0, Math.min(world.y1, c.cy)) };
+    return { zoom, cx: Math.max(Math.max(MAP_BOX.x0, LAND_BOX.x0), Math.min(Math.min(MAP_BOX.x1, LAND_BOX.x1), c.cx)), cy: Math.max(LAND_BOX.y0, Math.min(LAND_BOX.y1, c.cy)) };
   };
 
-  // --- Pictures of cells, kept for each zoom (a bucket: a power of two) --------------------------
+  // --- The village's lots, drawn on the map's tiles --------------------------------------------------
 
   const pictures = useRef(new Map<string, CellPicture>());
-  const bitmaps = useRef(new Map<string, { canvas: HTMLCanvasElement; used: number; px: number }>());
-  const pixels = useRef(0);
-  const queue = useRef<{ spot: Spot; bucket: number }[]>([]);
-
-  // Throw away pictures drawn with or without roofs when that changes.
   // Pictures are kept for a look: roofs on or off, and the village's own patterns as they are now.
   const patterns = ownStylesKey();
   const roofsKey = `${roofs ? "R" : "N"}${patterns ? hashText(patterns) : ""}`;
   useEffect(() => {
-    for (const [, b] of bitmaps.current) b.canvas.width = 0;
-    bitmaps.current.clear();
-    pixels.current = 0;
     pictures.current.clear();
   }, [roofsKey]);
 
@@ -241,119 +224,230 @@ export function VillageMap({
     return p;
   };
 
-  const render = (spot: Spot, bucket: number) => {
-    const w = Math.max(1, Math.ceil((BOX.x1 - BOX.x0) * bucket));
-    const h = Math.max(1, Math.ceil((BOX.y1 - BOX.y0) * bucket));
-    const c = document.createElement("canvas");
-    c.width = w;
-    c.height = h;
-    const ctx = c.getContext("2d");
-    if (!ctx) return;
-    ctx.setTransform(bucket, 0, 0, bucket, -BOX.x0 * bucket, -BOX.y0 * bucket);
-    pictureOf(spot).draw(ctx, bucket <= 0.25);
-    // Land not yet open, in the dark; wild land past the edge fading away.
-    const veil = spot.apron ? (spot.fade > 0 ? `rgba(195,204,208,${spot.fade})` : null) : spot.dark === 1 ? "rgba(10,20,10,0.32)" : spot.dark ? "rgba(5,10,15,0.55)" : null;
+  /** The village as it looks now (when it changes, the tiles with it in are drawn again). */
+  const vkey = useMemo(() => String(hashText(`${spots.map((s) => s.key).join(",")}${roofsKey}${focus ?? ""}`)), [spots, roofsKey, focus]);
+
+  // Each lot of the village, drawn in its turn among the city's blocks.
+  const pieces = useMemo((): Piece[] => {
+    return spots.map((s) => {
+      const [ox, oy] = origin(s.r, s.c);
+      const [px, py] = project(ox, oy, 0);
+      const X = VO[0] + px;
+      const Y = VO[1] + py;
+      return {
+        front: VILLAGE.x + (s.c + 1) * PITCH_X + VILLAGE.y + (s.r + 1) * PITCH_Y,
+        x0: X + BOX.x0 - 80,
+        x1: X + BOX.x1 + 80,
+        y0: Y + BOX.y0,
+        y1: Y + BOX.y1 + 40,
+        draw: (c, level) => drawLot(c, level, s),
+      };
+    });
+    // The pictures go with the look (roofsKey).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spots, roofsKey, focus]);
+  const villageBox = useMemo(() => ({ x0: Math.min(...pieces.map((p) => p.x0)), x1: Math.max(...pieces.map((p) => p.x1)), y0: Math.min(...pieces.map((p) => p.y0)), y1: Math.max(...pieces.map((p) => p.y1)) }), [pieces]);
+
+  /** One lot: its ground and the road round it, its picture (darkened if it's not open yet, faded if another group is picked out). */
+  function drawLot(c: CanvasRenderingContext2D, level: number, s: Spot) {
+    const s1 = 2 ** level;
+    const [ox, oy] = origin(s.r, s.c);
+    const h = GAP / 2;
+    const quad = (x0: number, y0: number, x1: number, y1: number) => {
+      const pts = [project(x0, y0, 0), project(x1, y0, 0), project(x1, y1, 0), project(x0, y1, 0)];
+      c.beginPath();
+      c.moveTo(pts[0][0], pts[0][1]);
+      for (const p of pts.slice(1)) c.lineTo(p[0], p[1]);
+      c.closePath();
+    };
+    c.save();
+    c.translate(VO[0], VO[1]);
+    const g = s.ground ?? GRASS;
+    quad(ox - h, oy - h, ox + LOT_W + h, oy + LOT_H + h);
+    c.fillStyle = s.tile.kind === "plot" && !s.locked ? ROAD : s.locked ? shade(g, -0.25 * (s.dark ?? 1)) : g;
+    c.fill();
+    c.strokeStyle = "rgba(40,50,30,0.16)";
+    c.lineWidth = 1 / s1;
+    quad(ox - h, oy - h, ox + LOT_W + h, oy + LOT_H + h);
+    c.stroke();
+    const [px, py] = project(ox, oy, 0);
+    c.translate(px, py);
+    const plain = level <= -2;
+    const veil = s.dark === 1 ? "rgba(10,20,10,0.32)" : s.dark ? "rgba(5,10,15,0.55)" : null;
+    const alpha = focus && s.group !== focus ? 0.35 : 1;
+    if (!veil && alpha === 1) {
+      pictureOf(s).draw(c, plain);
+      c.restore();
+      return;
+    }
+    // Drawn on its own first (only the part on this tile), darkened or faded, then put on the tile.
+    const t = c.getTransform();
+    const bx0 = Math.max(0, Math.floor(t.a * BOX.x0 + t.e));
+    const by0 = Math.max(0, Math.floor(t.d * BOX.y0 + t.f));
+    const bx1 = Math.min(TILE, Math.ceil(t.a * BOX.x1 + t.e));
+    const by1 = Math.min(TILE, Math.ceil(t.d * BOX.y1 + t.f));
+    if (bx1 <= bx0 || by1 <= by0) {
+      c.restore();
+      return;
+    }
+    scratch ??= document.createElement("canvas");
+    if (scratch.width !== TILE) {
+      scratch.width = TILE;
+      scratch.height = TILE;
+    }
+    const sc = scratch.getContext("2d");
+    if (!sc) {
+      c.restore();
+      return;
+    }
+    sc.setTransform(1, 0, 0, 1, 0, 0);
+    sc.clearRect(0, 0, TILE, TILE);
+    sc.setTransform(t.a, 0, 0, t.d, t.e - bx0, t.f - by0);
+    pictureOf(s).draw(sc, plain);
     if (veil) {
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.globalCompositeOperation = "source-atop";
-      ctx.fillStyle = veil;
-      ctx.fillRect(0, 0, w, h);
-      ctx.globalCompositeOperation = "source-over";
+      sc.setTransform(1, 0, 0, 1, 0, 0);
+      sc.globalCompositeOperation = "source-atop";
+      sc.fillStyle = veil;
+      sc.fillRect(0, 0, bx1 - bx0, by1 - by0);
+      sc.globalCompositeOperation = "source-over";
     }
-    const key = `${spot.key}${roofsKey}@${bucket}`;
-    bitmaps.current.set(key, { canvas: c, used: performance.now(), px: w * h });
-    pixels.current += w * h;
-    // Keep within the budget: drop the least recently used.
-    if (pixels.current > BUDGET) {
-      const list = [...bitmaps.current.entries()].sort((a, b) => a[1].used - b[1].used);
-      for (const [k, b] of list) {
-        if (pixels.current <= BUDGET * 0.8) break;
-        if (k === key) continue;
-        b.canvas.width = 0;
-        bitmaps.current.delete(k);
-        pixels.current -= b.px;
-      }
-    }
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalAlpha = alpha;
+    c.drawImage(scratch, 0, 0, bx1 - bx0, by1 - by0, bx0, by0, bx1 - bx0, by1 - by0);
+    c.restore();
+  }
+
+  // --- Tiles ---------------------------------------------------------------------------------------
+
+  const tiles = useRef(new Map<string, Kept>());
+  const job = useRef<Job | null>(null);
+  const frameNo = useRef(0);
+  const touchesVillage = (level: number, tx: number, ty: number) => {
+    const b = tileBounds(level, tx, ty);
+    return b.x1 > villageBox.x0 && b.x0 < villageBox.x1 && b.y1 > villageBox.y0 && b.y0 < villageBox.y1;
   };
 
-  // Draw the map (and keep drawing pictures that aren't ready yet, a few a frame).
-  useEffect(() => {
+  /** Draw a frame: the tiles, the village's outlines and labels; then draw tiles that are missing, for a little while. Says whether there's more to do. */
+  const drawFrame = (): boolean => {
     const el = canvas.current;
-    if (!el || !cam || size.w === 0) return;
+    const cm = camRef.current;
+    if (!el || !cm || size.w === 0) return false;
     const dpr = window.devicePixelRatio || 1;
     if (el.width !== Math.round(size.w * dpr)) el.width = Math.round(size.w * dpr);
     if (el.height !== Math.round(size.h * dpr)) el.height = Math.round(size.h * dpr);
     const ctx = el.getContext("2d");
-    if (!ctx) return;
-    const bucket = Math.min(MAX_BUCKET, Math.max(MIN_BUCKET, 2 ** Math.ceil(Math.log2(cam.zoom * dpr))));
-    const view = { x0: cam.cx - size.w / 2 / cam.zoom, x1: cam.cx + size.w / 2 / cam.zoom, y0: cam.cy - size.h / 2 / cam.zoom, y1: cam.cy + size.h / 2 / cam.zoom };
-    const list = spotsRef.current;
-
+    if (!ctx) return false;
+    const frame = ++frameNo.current;
+    const k = cm.zoom * dpr;
+    const level = Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, Math.round(Math.log2(k))));
+    const view = { x0: cm.cx - size.w / 2 / cm.zoom, x1: cm.cx + size.w / 2 / cm.zoom, y0: cm.cy - size.h / 2 / cm.zoom, y1: cm.cy + size.h / 2 / cm.zoom };
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = BG;
+    ctx.fillStyle = WATER;
     ctx.fillRect(0, 0, el.width, el.height);
-    ctx.setTransform(dpr * cam.zoom, 0, 0, dpr * cam.zoom, dpr * (size.w / 2 - cam.cx * cam.zoom), dpr * (size.h / 2 - cam.cy * cam.zoom));
-    const quadAt = (x0: number, y0: number, x1: number, y1: number, fill: string) => {
-      const pts = [project(x0, y0, 0), project(x1, y0, 0), project(x1, y1, 0), project(x0, y1, 0)];
-      ctx.beginPath();
-      ctx.moveTo(pts[0][0], pts[0][1]);
-      for (const p of pts.slice(1)) ctx.lineTo(p[0], p[1]);
-      ctx.closePath();
-      ctx.fillStyle = fill;
-      ctx.fill();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    const put = (kept: Kept, lv: number, tx: number, ty: number) => {
+      const b = tileBounds(lv, tx, ty);
+      const X0 = Math.round((b.x0 - cm.cx) * k + el.width / 2);
+      const X1 = Math.round((b.x1 - cm.cx) * k + el.width / 2);
+      const Y0 = Math.round((b.y0 - cm.cy) * k + el.height / 2);
+      const Y1 = Math.round((b.y1 - cm.cy) * k + el.height / 2);
+      ctx.drawImage(kept.canvas, X0, Y0, X1 - X0, Y1 - Y0);
+      kept.used = frame;
     };
+    const span = TILE / 2 ** level;
+    const tx0 = Math.floor(view.x0 / span);
+    const tx1 = Math.floor(view.x1 / span);
+    const ty0 = Math.floor(view.y0 / span);
+    const ty1 = Math.floor(view.y1 / span);
+    // Coarser tiles under the missing ones, finer ones (from zooming out) over them, then the tiles for this zoom.
+    const under = new Map<string, [Kept, number, number, number]>();
+    const over = new Map<string, [Kept, number, number, number]>();
+    const want: { level: number; tx: number; ty: number; d: number }[] = [];
+    const exact: [Kept, number, number][] = [];
+    for (let ty = ty0; ty <= ty1; ty++)
+      for (let tx = tx0; tx <= tx1; tx++) {
+        const kept = tiles.current.get(tileKey(level, tx, ty));
+        const vk = touchesVillage(level, tx, ty) ? vkey : null;
+        const d = Math.hypot((tx + 0.5) * span - cm.cx, (ty + 0.5) * span - cm.cy);
+        if (kept) {
+          exact.push([kept, tx, ty]);
+          if (kept.vkey !== vk) want.push({ level, tx, ty, d });
+          continue;
+        }
+        want.push({ level, tx, ty, d });
+        for (let up = 1; level - up >= MIN_LEVEL; up++) {
+          const f = 2 ** up;
+          const key = tileKey(level - up, Math.floor(tx / f), Math.floor(ty / f));
+          const p = tiles.current.get(key);
+          if (p) {
+            under.set(key, [p, level - up, Math.floor(tx / f), Math.floor(ty / f)]);
+            break;
+          }
+        }
+        for (let dy = 0; dy < 2; dy++)
+          for (let dx = 0; dx < 2; dx++) {
+            const key = tileKey(level + 1, tx * 2 + dx, ty * 2 + dy);
+            const p = tiles.current.get(key);
+            if (p) over.set(key, [p, level + 1, tx * 2 + dx, ty * 2 + dy]);
+          }
+      }
+    for (const [p, lv, tx, ty] of [...under.values()].sort((a, b) => a[1] - b[1])) put(p, lv, tx, ty);
+    for (const [p, lv, tx, ty] of over.values()) put(p, lv, tx, ty);
+    for (const [p, tx, ty] of exact) put(p, level, tx, ty);
 
-    // The ground between the cells (fading into the fog past the edge), beaches and seawalls along the shore, and roads round the plots.
-    const h = GAP / 2;
-    for (const s of list) {
-      const [ox, oy] = origin(s.r, s.c);
-      const g = s.ground ?? GRASS;
-      quadAt(ox - h, oy - h, ox + LOT_W + h, oy + LOT_H + h, s.apron ? mix(g, BG, s.fade) : s.locked ? shade(g, -0.25 * (s.dark ?? 1)) : g);
-      if (s.edge) {
-        const e = s.apron ? mix(s.edge.color, BG, s.fade) : s.edge.color;
-        if (s.edge.mask & 1) quadAt(ox - h, oy - h, ox + LOT_W + h, oy, e);
-        if (s.edge.mask & 2) quadAt(ox + LOT_W, oy - h, ox + LOT_W + h, oy + LOT_H + h, e);
-        if (s.edge.mask & 4) quadAt(ox - h, oy + LOT_H, ox + LOT_W + h, oy + LOT_H + h, e);
-        if (s.edge.mask & 8) quadAt(ox - h, oy - h, ox, oy + LOT_H + h, e);
+    drawOverlays(ctx, cm, dpr);
+
+    // The coarsest tiles first (they stand in for everything else), then the rest from the middle out.
+    const rootSpan = TILE / 2 ** MIN_LEVEL;
+    const roots: typeof want = [];
+    for (let ty = Math.floor(view.y0 / rootSpan); ty <= Math.floor(view.y1 / rootSpan); ty++)
+      for (let tx = Math.floor(view.x0 / rootSpan); tx <= Math.floor(view.x1 / rootSpan); tx++) if (!tiles.current.has(tileKey(MIN_LEVEL, tx, ty))) roots.push({ level: MIN_LEVEL, tx, ty, d: 0 });
+    const queue = [...roots, ...want.sort((a, b) => a.d - b.d)];
+    const wanted = new Set(queue.map((w) => tileKey(w.level, w.tx, w.ty)));
+    if (job.current && !wanted.has(job.current.key)) job.current = null;
+    const start = clock();
+    let finished = false;
+    while (clock() - start < BUDGET) {
+      if (!job.current) {
+        const next = queue.find((w) => !tiles.current.has(tileKey(w.level, w.tx, w.ty)) || tiles.current.get(tileKey(w.level, w.tx, w.ty))!.vkey !== (touchesVillage(w.level, w.tx, w.ty) ? vkey : null));
+        if (!next) break;
+        queue.splice(queue.indexOf(next), 1);
+        const tc = document.createElement("canvas");
+        tc.width = TILE;
+        tc.height = TILE;
+        const c2 = tc.getContext("2d");
+        if (!c2) break;
+        const vk = touchesVillage(next.level, next.tx, next.ty) ? vkey : null;
+        job.current = { key: tileKey(next.level, next.tx, next.ty), canvas: tc, steps: drawTile(c2, next.level, next.tx, next.ty, vk ? pieces : []), vkey: vk };
+      }
+      const j = job.current;
+      if (j.steps.next().done) {
+        const old = tiles.current.get(j.key);
+        if (old && old.canvas !== j.canvas) old.canvas.width = 0;
+        tiles.current.set(j.key, { canvas: j.canvas, used: frame, vkey: j.vkey });
+        job.current = null;
+        finished = true;
+        // Keep within bounds: drop the tiles shown least lately (never the ones on screen now).
+        if (tiles.current.size > KEEP) {
+          const old = [...tiles.current.entries()].filter(([, t]) => t.used < frame).sort((a, b) => a[1].used - b[1].used);
+          for (const [key, t] of old) {
+            if (tiles.current.size <= KEEP) break;
+            if (key.startsWith(`${MIN_LEVEL}/`)) continue;
+            t.canvas.width = 0;
+            tiles.current.delete(key);
+          }
+        }
       }
     }
-    for (const s of list) {
-      if (s.tile.kind !== "plot" || s.locked) continue;
-      const [ox, oy] = origin(s.r, s.c);
-      quadAt(ox - GAP / 2, oy - GAP / 2, ox + LOT_W + GAP / 2, oy + LOT_H + GAP / 2, ROAD);
-    }
-    // The grid, on the land (not over the water).
-    ctx.strokeStyle = "rgba(40,50,30,0.16)";
-    ctx.lineWidth = 1 / cam.zoom;
-    ctx.beginPath();
-    for (const s of list) {
-      if (s.water || s.apron) continue;
-      const pts = [project(s.c * PITCH_X, s.r * PITCH_Y, 0), project((s.c + 1) * PITCH_X, s.r * PITCH_Y, 0), project((s.c + 1) * PITCH_X, (s.r + 1) * PITCH_Y, 0), project(s.c * PITCH_X, (s.r + 1) * PITCH_Y, 0)];
-      ctx.moveTo(pts[0][0], pts[0][1]);
-      for (const q of [...pts.slice(1), pts[0]]) ctx.lineTo(q[0], q[1]);
-    }
-    ctx.stroke();
+    return finished || job.current !== null || queue.length > 0;
+  };
 
-    // Each cell's picture, back to front (the best one ready, while the right one is drawn).
-    const wanted: { spot: Spot; bucket: number }[] = [];
-    const now = performance.now();
-    for (const s of list) {
-      const [ox, oy] = origin(s.r, s.c);
-      const [sx, sy] = project(ox, oy, 0);
-      if (sx + BOX.x1 < view.x0 || sx + BOX.x0 > view.x1 || sy + BOX.y1 < view.y0 || sy + BOX.y0 > view.y1) continue;
-      const exact = bitmaps.current.get(`${s.key}${roofsKey}@${bucket}`);
-      let pic = exact;
-      if (!pic) {
-        wanted.push({ spot: s, bucket });
-        for (let b = MAX_BUCKET; b >= MIN_BUCKET && !pic; b /= 2) pic = bitmaps.current.get(`${s.key}${roofsKey}@${b}`);
-      }
-      if (!pic) continue;
-      pic.used = now;
-      ctx.globalAlpha = focus && !s.apron && s.group !== focus ? 0.35 : 1;
-      ctx.drawImage(pic.canvas, sx + BOX.x0, sy + BOX.y0, BOX.x1 - BOX.x0, BOX.y1 - BOX.y0);
-      ctx.globalAlpha = 1;
-    }
-
+  // Outlines, labels and the marker, over the tiles (drawn every frame, so they stay sharp).
+  function drawOverlays(ctx: CanvasRenderingContext2D, cm: Camera, dpr: number) {
+    const list = spotsRef.current;
+    ctx.setTransform(dpr * cm.zoom, 0, 0, dpr * cm.zoom, dpr * (size.w / 2 - cm.cx * cm.zoom), dpr * (size.h / 2 - cm.cy * cm.zoom));
+    ctx.translate(VO[0], VO[1]);
     // Each plot's and field's colour, as a band round its edge.
     const ring = (s: Spot, inset: number, color: string, width: number) => {
       const [ox, oy] = origin(s.r, s.c);
@@ -363,38 +457,40 @@ export function VillageMap({
       for (const p of pts.slice(1)) ctx.lineTo(p[0], p[1]);
       ctx.closePath();
       ctx.strokeStyle = color;
-      ctx.lineWidth = width / cam.zoom;
+      ctx.lineWidth = width / cm.zoom;
       ctx.stroke();
     };
     for (const s of list) {
       if (!s.color || s.locked) continue;
       ctx.globalAlpha = focus && s.group !== focus ? 0.25 : 0.9;
-      ring(s, 0.2, s.color, Math.max(2, Math.min(5, cam.zoom * 16)));
+      ring(s, 0.2, s.color, Math.max(1, Math.min(5, cm.zoom * 16)));
       ctx.globalAlpha = 1;
     }
-    const hov = hover && list.find((s) => !s.apron && sameTile(hover, s.tile));
+    const hov = hover && list.find((s) => sameTile(hover, s.tile));
     if (hov) ring(hov, 0.05, "rgba(255,255,255,0.7)", 2);
-    const sel = selected && list.find((s) => !s.apron && sameTile(selected, s.tile));
+    const sel = selected && list.find((s) => sameTile(selected, s.tile));
     if (sel) {
       ring(sel, 0.05, "rgba(0,0,0,0.6)", 4.5);
       ring(sel, 0.05, "#ffffff", 2.5);
     }
 
     // Labels, bubbles and the marker: the same size whatever the zoom.
-    const toCanvas = (vx: number, vy: number, z: number): [number, number] => {
+    const toCanvas = (x: number, y: number): [number, number] => [(x - cm.cx) * cm.zoom + size.w / 2, (y - cm.cy) * cm.zoom + size.h / 2];
+    const inVillage = (vx: number, vy: number, z: number) => {
       const [x, y] = project(vx, vy, z);
-      return [(x - cam.cx) * cam.zoom + size.w / 2, (y - cam.cy) * cam.zoom + size.h / 2];
+      return toCanvas(VO[0] + x, VO[1] + y);
     };
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     // Buildings' labels only once lots are big enough for them not to pile up.
-    const roomy = (LOT_W + LOT_H) * 16 * cam.zoom > 52;
+    const roomy = (LOT_W + LOT_H) * 16 * cm.zoom > 52;
+    const small = (LOT_W + LOT_H) * 16 * cm.zoom < 8;
     for (const s of list) {
-      if (s.apron || (!s.bubble && !(s.emoji && roomy))) continue;
+      if (small || (!s.bubble && !(s.emoji && roomy))) continue;
       const [ox, oy] = origin(s.r, s.c);
       const peak = s.emoji ? pictureOf(s).peak : null;
-      const [x, y] = peak ? toCanvas(ox + peak.x, oy + peak.y, peak.z) : toCanvas(ox + LOT_W / 2, oy + LOT_H / 2, 16);
+      const [x, y] = peak ? inVillage(ox + peak.x, oy + peak.y, peak.z) : inVillage(ox + LOT_W / 2, oy + LOT_H / 2, 16);
       if (x < -20 || y < -20 || x > size.w + 20 || y > size.h + 20) continue;
       const text = s.bubble ?? s.emoji!;
       const r = s.bubble ? 11 : 9;
@@ -416,11 +512,18 @@ export function VillageMap({
       ctx.fillText(text, x, y);
       ctx.globalAlpha = 1;
     }
+    let mark: [number, number] | null = null;
     if (sel) {
       const [ox, oy] = origin(sel.r, sel.c);
       const peak = sel.emoji ? pictureOf(sel).peak : null;
-      const [x, y0] = peak ? toCanvas(ox + peak.x, oy + peak.y, peak.z) : toCanvas(ox + LOT_W / 2, oy + LOT_H / 2, 16);
-      const y = y0 - (sel.emoji || sel.bubble ? 16 : 0);
+      const [x, y0] = peak ? inVillage(ox + peak.x, oy + peak.y, peak.z) : inVillage(ox + LOT_W / 2, oy + LOT_H / 2, 16);
+      mark = [x, y0 - (sel.emoji || sel.bubble ? 16 : 0)];
+    } else if (selected?.kind === "city") {
+      const [x, y] = project(selected.x, selected.y, groundZ(selected.x, selected.y));
+      mark = toCanvas(x, y);
+    }
+    if (mark) {
+      const [x, y] = mark;
       ctx.beginPath();
       ctx.moveTo(x - 7, y - 11);
       ctx.lineTo(x + 7, y - 11);
@@ -432,41 +535,43 @@ export function VillageMap({
       ctx.fill();
       ctx.stroke();
     }
+  }
 
-    // Draw what's missing, nearest the middle first, a little at a time.
-    wanted.sort((a, b) => {
-      const d = (s: Spot) => {
-        const [ox, oy] = origin(s.r, s.c);
-        const [x, y] = project(ox + LOT_W / 2, oy + LOT_H / 2, 0);
-        return Math.hypot(x - cam.cx, y - cam.cy);
-      };
-      return d(a.spot) - d(b.spot);
-    });
-    queue.current = wanted;
-    if (wanted.length === 0) return;
-    const raf = requestAnimationFrame(() => {
-      const start = performance.now();
-      while (queue.current.length && performance.now() - start < 14) {
-        const job = queue.current.shift()!;
-        render(job.spot, job.bucket);
-      }
-      setFrame((f) => f + 1);
-    });
-    return () => cancelAnimationFrame(raf);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cam, size, spots, selected, hover, focus, roofsKey, frame]);
+  // Draw when anything changes, and keep drawing (a frame at a time) while tiles are missing.
+  const drawRef = useRef<() => boolean>(() => false);
+  const raf = useRef(0);
+  useEffect(() => {
+    drawRef.current = drawFrame;
+  });
+  useEffect(() => {
+    const tick = () => {
+      raf.current = 0;
+      if (drawRef.current()) raf.current = requestAnimationFrame(tick);
+    };
+    if (!raf.current) raf.current = requestAnimationFrame(tick);
+  }, [cam, size, pieces, vkey, selected, hover, focus]);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(raf.current);
+      raf.current = 0;
+      for (const t of tiles.current.values()) t.canvas.width = 0;
+      tiles.current.clear();
+      job.current = null;
+    },
+    [],
+  );
 
   // --- Pointers ---------------------------------------------------------------------------------
 
-  /** The village's cell under a point (a building's walls and roof count as its own). */
+  /** What's under a point: a cell of the village (a building's walls and roof count as its own), or a point of the city. */
   const tileAt = (px: number, py: number): MapTile | null => {
     const c = camRef.current;
     if (!c) return null;
-    const sx = (px - size.w / 2) / c.zoom + c.cx;
-    const sy = (py - size.h / 2) / c.zoom + c.cy;
-    const byPlace = new Map(spotsRef.current.filter((s) => !s.apron).map((s) => [`${s.r},${s.c}`, s]));
+    const wx = (px - size.w / 2) / c.zoom + c.cx;
+    const wy = (py - size.h / 2) / c.zoom + c.cy;
+    const byPlace = new Map(spotsRef.current.map((s) => [`${s.r},${s.c}`, s]));
     for (const z of [60, 44, 30, 16, 0]) {
-      const [vx, vy] = unproject(sx, sy, z);
+      const [vx, vy] = unproject(wx - VO[0], wy - VO[1], z);
       const cc = Math.floor(vx / PITCH_X);
       const rr = Math.floor(vy / PITCH_Y);
       const lx = vx - cc * PITCH_X - GAP / 2;
@@ -476,7 +581,12 @@ export function VillageMap({
       if (!s) continue;
       if (z === 0 || (s.art.kind === "lot" && built(pictureOf(s).grid, Math.floor(lx), Math.floor(ly)))) return s.tile;
     }
-    return null;
+    // The roads of the village: nothing.
+    const [vx, vy] = unproject(wx - VO[0], wy - VO[1], 0);
+    if (vx >= 0 && vy >= 0 && vx <= VILLAGE.w && vy <= VILLAGE.h) return null;
+    const g = groundUnder(wx, wy);
+    if (g.x < 0 || g.y < 0 || g.x > MAP_W || g.y > MAP_H) return null;
+    return { kind: "city", x: Math.round(g.x), y: Math.round(g.y) };
   };
 
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -487,9 +597,9 @@ export function VillageMap({
   };
   const zoomAt = (c: Camera, factor: number, px: number, py: number): Camera => {
     const zoom = Math.max(minZoom, Math.min(MAX_ZOOM, c.zoom * factor));
-    const sx = (px - size.w / 2) / c.zoom + c.cx;
-    const sy = (py - size.h / 2) / c.zoom + c.cy;
-    return clamp({ zoom, cx: sx - (px - size.w / 2) / zoom, cy: sy - (py - size.h / 2) / zoom });
+    const wx = (px - size.w / 2) / c.zoom + c.cx;
+    const wy = (py - size.h / 2) / c.zoom + c.cy;
+    return clamp({ zoom, cx: wx - (px - size.w / 2) / zoom, cy: wy - (py - size.h / 2) / zoom });
   };
 
   const onPointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -509,7 +619,8 @@ export function VillageMap({
     if (!g) {
       if (e.pointerType === "mouse") {
         const t = tileAt(p.x, p.y);
-        if (!(t === hover || (t && sameTile(hover, t)))) setHover(t);
+        const h = t && t.kind !== "city" ? t : null;
+        if (!(h === hover || (h && sameTile(hover, h)))) setHover(h);
       }
       return;
     }
@@ -567,12 +678,12 @@ export function VillageMap({
   const centerOn = (cell: MapCell) => {
     const [ox, oy] = origin(cell.r, cell.c);
     const [x, y] = project(ox + LOT_W / 2, oy + LOT_H / 2, 10);
-    setCam((c) => clamp({ cx: x, cy: y, zoom: Math.max(c?.zoom ?? 0.2, 0.2) }));
+    setCam((c) => clamp({ cx: VO[0] + x, cy: VO[1] + y, zoom: Math.max(c?.zoom ?? 0.2, 0.2) }));
   };
   const tappable = cells.filter((c) => c.tile.kind !== "wild" || c.locked);
 
   return (
-    <div ref={wrap} className="relative w-full select-none overflow-hidden border-4 border-black" style={{ height: size.h || 300, background: BG }}>
+    <div ref={wrap} className="relative w-full select-none overflow-hidden border-4 border-black" style={{ height: size.h || 300, background: WATER }}>
       <canvas
         ref={canvas}
         className="block cursor-pointer"
@@ -591,7 +702,7 @@ export function VillageMap({
             ["＋", "Zoom in", () => zoomBy(1.4)],
             ["−", "Zoom out", () => zoomBy(1 / 1.4)],
             ["⌂", "Show the village", () => setCam(fitHome())],
-            ["⤢", "Show all the land", () => setCam(fitHere())],
+            ["⤢", "Show the whole city", () => setCam(fitCity())],
           ] as [string, string, () => void][]
         ).map(([text, title, act]) => (
           <button key={title} type="button" title={title} aria-label={title} onClick={act} className="h-8 w-8 border-2 border-black bg-panel text-[18px] leading-none text-ink hover:bg-panel-2">

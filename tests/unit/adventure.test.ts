@@ -34,7 +34,6 @@ import {
 } from "@/lib/adventure/skills";
 import { RuleError, applyAction, initialState, normalizeState, ordinal, storyPages, storyStatus, type AdventureState } from "@/lib/adventure/state";
 import { ORDER, SCENES, START, choiceOpen, choicesFor, fillIn, outcomeFor, playsIn, scene, type Role, type StoryChoice, type StoryScene } from "@/lib/adventure/story";
-import { MISSION, landmarkAt, placeAt } from "@/lib/adventure/sf";
 import { BUILDINGS, PLOTS, coinBoost, trainingBoost, xpBoost } from "@/lib/adventure/town";
 import {
   FIELDS,
@@ -483,43 +482,27 @@ describe("fields, resources and homes", () => {
 });
 
 describe("growing the village", () => {
-  it("is San Francisco: the hamlet in the Mission, growing a ring at a time round the hills, parks and water", () => {
+  it("adds land to the east, then the south, keeping every plot and field where it was", () => {
     expect(STAGES.map((x) => [x.name, x.rows, x.cols, x.plots, x.fields])).toEqual([
-      ["Hamlet", 15, 15, 16, 20],
-      ["Village", 15, 15, 28, 32],
-      ["Town", 15, 15, 52, 48],
+      ["Hamlet", 6, 6, 16, 20],
+      ["Village", 6, 10, 28, 32],
+      ["Town", 10, 10, 52, 48],
+    ]);
+    expect(STAGES.map((x) => x.box)).toEqual([
+      { r0: 0, c0: 0, r1: 5, c1: 5 },
+      { r0: 0, c0: 0, r1: 5, c1: 9 },
+      { r0: 0, c0: 0, r1: 9, c1: 9 },
     ]);
     expect(PLOT_CELLS).toHaveLength(PLOTS);
     expect(FIELD_CELLS).toHaveLength(FIELD_PLOTS);
-    // Every plot and field is its own square of land: none on the water, a hill or a park.
-    const all = [...PLOT_CELLS, ...FIELD_CELLS];
-    expect(new Set(all.map(([r, c]) => r * 100 + c)).size).toBe(100);
-    for (const [r, c] of all) expect(landmarkAt(r, c), `${r},${c}`).toBeNull();
-    // The hamlet starts at the Mission: its plots close round it, its fields round them.
-    expect(PLOT_CELLS[0]).toEqual(MISSION);
-    const far = ([r, c]: [number, number]) => Math.hypot(r - MISSION[0], c - MISSION[1]);
-    expect(Math.max(...PLOT_CELLS.slice(0, 16).map(far))).toBeLessThanOrEqual(Math.min(...FIELD_CELLS.slice(20).map(far)));
-    // Each stage spans more of the city.
-    for (let i = 1; i < STAGES.length; i++) {
-      const [a, b] = [STAGES[i - 1].box, STAGES[i].box];
-      expect(b.r0 <= a.r0 && b.c0 <= a.c0 && b.r1 >= a.r1 && b.c1 >= a.c1).toBe(true);
-    }
-    // The landmarks are where they really are: the Golden Gate Bridge at the top, the ocean down the west, Twin Peaks in the middle, Golden Gate Park a row of park.
-    expect(landmarkAt(0, 3)?.kind).toBe("goldenGate");
-    expect(landmarkAt(1, 3)?.kind).toBe("goldenGate");
-    for (let r = 0; r < 15; r++) expect(landmarkAt(r, 0)?.kind).toBe("ocean");
-    expect(landmarkAt(8, 7)?.kind).toBe("twinPeaks");
-    expect([1, 2, 3, 4, 5, 6, 7].map((c) => landmarkAt(6, c)?.kind)).toEqual(["windmill", "parkLawn", "stowLake", "parkLawn", "parkLawn", "parkLawn", "parkLawn"]);
-    expect(landmarkAt(0, 9)?.kind).toBe("alcatraz");
-    // Past the map: the ocean to the west, the Bay to the north and east, dunes to the south.
-    expect(placeAt(5, -1).kind).toBe("ocean");
-    expect(placeAt(-1, 12).kind).toBe("bay");
-    expect(placeAt(16, 6).kind).toBe("dunes");
-    // The far west the town never reaches stays as dunes.
-    expect(landmarkAt(5, 1)).toBeNull();
-    expect(all.some(([r, c]) => r === 5 && c === 1)).toBe(false);
-    // The new village's beehive and meadow are side by side.
-    expect(neighbours(10)).toContain(11);
+    // The hamlet's plots and its ring of fields are where they always were.
+    PLOT_CELLS.slice(0, 16).forEach(([r, c], i) => expect((r - 1) * 4 + (c - 1)).toBe(i));
+    expect(FIELD_CELLS.slice(0, 8)).toEqual([[0, 0], [0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [1, 5], [2, 5]]);
+    expect(FIELD_CELLS[19]).toEqual([1, 0]);
+    // Every lot of the town is a plot or a field, just once.
+    expect(new Set([...PLOT_CELLS, ...FIELD_CELLS].map(([r, c]) => r * 10 + c)).size).toBe(100);
+    // A field on the hamlet's east side now has the village's plots beside it, not fields.
+    expect(neighbours(7).sort((a, b) => a - b)).toEqual([6, 8]);
     // A stored village keeps its stage, within what there is.
     expect(normalizeVillage({ stage: 9 }, []).stage).toBe(2);
     expect(normalizeVillage({}, []).stage).toBe(0);

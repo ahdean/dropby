@@ -6,7 +6,7 @@ import { LotView } from "./lot/LotView";
 import { BUILDING_ART, WILD, fieldArt } from "./village-art";
 import { startingLot } from "./village-scene";
 import { setOwnStyles } from "./lot/render";
-import { DUNES, landmarkAt, placeAt, type Place } from "@/lib/adventure/sf";
+import { VILLAGE, describe, heightAt } from "@/lib/adventure/sf";
 import { TilePicture, VillageMap, type MapCell, type MapTile } from "./VillageMap";
 import { Button } from "@/components/ui/Button";
 import type { Action, AdventureState } from "@/lib/adventure/state";
@@ -18,6 +18,8 @@ import {
   MAX_STAGE,
   PLOT_CELLS,
   STAGES,
+  VILLAGE_COLS,
+  VILLAGE_ROWS,
   buildingCount,
   whyNotExpand,
   FILL_HOURS,
@@ -42,36 +44,10 @@ import {
 type Tile = MapTile;
 
 /** Where each plot and field is on the map. */
-const PLACE = new Map<string, Exclude<MapTile, { kind: "wild" }>>([
+const PLACE = new Map<string, Extract<MapTile, { kind: "plot" | "field" }>>([
   ...PLOT_CELLS.map(([r, c], index) => [`${r},${c}`, { kind: "plot" as const, index }] as const),
   ...FIELD_CELLS.map(([r, c], index) => [`${r},${c}`, { kind: "field" as const, index }] as const),
 ]);
-
-const WATER = "#4f98d4";
-const SAND = "#e8d49a";
-
-/** Is a map square water (for shores)? Village land and dunes aren't. */
-const wet = (r: number, c: number) => Boolean(landmarkAt(r, c)?.water);
-
-/**
- * A square of San Francisco that isn't the village's: a landmark, dunes, or
- * (past the edge of the map) the ocean, the Bay or more dunes. Water gets a
- * beach (or the Bay's seawall) along the sides with land beside it.
- */
-function sceneryCell(r: number, c: number, place: Place = placeAt(r, c)): MapCell {
-  const shore = place.water ? (wet(r - 1, c) ? 0 : 1) | (wet(r, c + 1) ? 0 : 2) | (wet(r + 1, c) ? 0 : 4) | (wet(r, c - 1) ? 0 : 8) : 0;
-  const variant = place.kind === "parkLawn" && c === 5 ? 1 : place.kind === "presidio" && (r * 3 + c) % 4 === 0 ? 1 : 0;
-  return {
-    r,
-    c,
-    tile: { kind: "wild", row: r, col: c },
-    art: { kind: "place", place: place.kind, seed: Math.abs(r * 131 + c * 17 + 7), shore, variant },
-    label: place.name,
-    ground: place.water ? WATER : place.kind === "dunes" ? SAND : undefined,
-    edge: place.water && shore ? { mask: shore, color: place.kind === "bay" || place.kind === "bayBridge" ? "#bdb8ae" : SAND } : undefined,
-    water: place.water,
-  };
-}
 
 /** The colour groups on the map, so it's easy to tell what's what (shown in a key under it). */
 export const GROUPS = {
@@ -124,29 +100,24 @@ const BUILDING_GROUP: Record<BuildingId, Group> = {
 const FIELD_GROUP: Record<FieldKind, Group> = { grove: "timber", pasture: "wool", beehive: "honey", cave: "crystal", meadow: "helpers", pond: "helpers" };
 
 /**
- * The map's tiles: the village as it is, and all the land it can grow into
- * (wild for now, in the dark: the next stage's land a little lit, the
- * stage after that darker still).
+ * The village's lots on the map: the village as it is, and all the land it
+ * can grow into (wild for now, in the dark: the next stage's land a little
+ * lit, the stage after that darker still). The city is all round it.
  */
-function mapCells(state: AdventureState, now: number): { cells: MapCell[]; rows: number; cols: number; open: { r0: number; c0: number; r1: number; c1: number } } {
+function mapCells(state: AdventureState, now: number): { cells: MapCell[]; open: { r0: number; c0: number; r1: number; c1: number } } {
   const v = state.village;
   const open = STAGES[v.stage];
-  const all = STAGES[MAX_STAGE];
   const cells: MapCell[] = [];
   /** Which stage first opens a plot or field. */
-  const stageOf = (place: Exclude<MapTile, { kind: "wild" }>) => STAGES.findIndex((st) => (place.kind === "plot" ? place.index < st.plots : place.index < st.fields));
-  for (let r = 0; r < all.rows; r++) {
-    for (let c = 0; c < all.cols; c++) {
+  const stageOf = (place: Extract<MapTile, { kind: "plot" | "field" }>) => STAGES.findIndex((st) => (place.kind === "plot" ? place.index < st.plots : place.index < st.fields));
+  for (let r = 0; r < VILLAGE_ROWS; r++) {
+    for (let c = 0; c < VILLAGE_COLS; c++) {
       const place = PLACE.get(`${r},${c}`);
-      // San Francisco's landmarks, water and dunes.
-      if (!place) {
-        cells.push(sceneryCell(r, c));
-        continue;
-      }
+      if (!place) continue;
       const opens = stageOf(place);
       if (opens > v.stage) {
         const st = STAGES[opens];
-        cells.push({ ...sceneryCell(r, c, DUNES), label: `Sand dunes: they open when you grow into a ${st.name.toLowerCase()}`, locked: true, dark: opens - v.stage });
+        cells.push({ r, c, tile: { kind: "wild", row: r, col: c }, art: { kind: "wild", seed: r * 131 + c * 17 + 5 }, label: `Wild land: opens when you grow into a ${st.name.toLowerCase()}`, locked: true, dark: opens - v.stage });
       } else if (place.kind === "plot") {
         const id = state.town[place.index];
         const b = id ? building(id) : null;
@@ -184,7 +155,7 @@ function mapCells(state: AdventureState, now: number): { cells: MapCell[]; rows:
       }
     }
   }
-  return { cells, rows: all.rows, cols: all.cols, open: open.box };
+  return { cells, open: open.box };
 }
 
 /**
@@ -230,14 +201,14 @@ export function Village({ state, me, onAct, busy }: { state: AdventureState; me:
         </span>
       </div>
 
-      <VillageMap cells={map.cells} rows={map.rows} cols={map.cols} open={map.open} selected={selected} onSelect={setSelected} focus={focus} around={sceneryCell} />
+      <VillageMap cells={map.cells} open={map.open} selected={selected} onSelect={setSelected} focus={focus} />
       <MapKey cells={map.cells} focus={focus} onFocus={setFocus} />
 
       {selected ? (
         <TileSheet tile={selected} state={state} now={now} busy={busy} onAct={onAct} onEnter={(plot) => setInside(plot)} />
       ) : (
         <p className="text-[16px] text-ink-faint">
-          Tap a field to make or raise it, or a plot in the village to build. Fields fill up over {FILL_HOURS} hours while you&apos;re away; a flower meadow or a pond helps the fields beside it.
+          Tap a field to make or raise it, or a plot in the village to build; tap anywhere in the city round it to see what&apos;s there. Fields fill up over {FILL_HOURS} hours while you&apos;re away; a flower meadow or a pond helps the fields beside it.
         </p>
       )}
 
@@ -298,30 +269,39 @@ function TileSheet({
   onEnter: (plot: number) => void;
 }) {
   const village = state.village;
+  if (tile.kind === "city") {
+    const here = describe(tile.x, tile.y);
+    const up = Math.round(heightAt(tile.x, tile.y));
+    const away = Math.hypot(tile.x - (VILLAGE.x + VILLAGE.w / 2), tile.y - (VILLAGE.y + VILLAGE.h / 2));
+    return (
+      <div className="slot px-3 py-2">
+        <div className="flex items-center gap-2">
+          <span className="grid h-[60px] w-[60px] shrink-0 place-items-center text-[38px]" aria-hidden="true">
+            {here.emoji}
+          </span>
+          <div className="text-[16px] text-ink-dim">
+            <div className="text-ink">{here.name}</div>
+            {here.blurb}
+            <div className="text-[14px] text-ink-faint">
+              {up > 0 ? `${up} m above the sea · ` : ""}
+              {away < 1000 ? `${Math.round(away / 10) * 10} m` : `${(away / 1000).toFixed(1)} km`} from the village · a piece of San Francisco: it isn&apos;t the village&apos;s to build on.
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (tile.kind === "wild") {
-    const ours = PLACE.has(`${tile.row},${tile.col}`);
-    const here = ours ? DUNES : placeAt(tile.row, tile.col);
     return (
       <div className="slot space-y-2 px-3 py-2">
         <div className="flex items-center gap-2">
-          {here.kind === "dunes" ? (
-            <TilePicture src={WILD[(tile.row * 7 + tile.col * 3) % WILD.length]} size={72} ground={SAND} />
-          ) : (
-            <span className="grid h-[72px] w-[72px] shrink-0 place-items-center text-[44px]" aria-hidden="true">
-              {here.emoji}
-            </span>
-          )}
+          <TilePicture src={WILD[(tile.row * 7 + tile.col * 3) % WILD.length]} size={72} ground="#5f8a45" />
           <div className="text-[16px] text-ink-dim">
-            <div className="text-ink">{here.name}</div>
-            {here.blurb}{" "}
-            {ours
-              ? `When the ${STAGES[village.stage].name.toLowerCase()} grows, this becomes new plots to build on and fields to make.`
-              : here.kind === "dunes"
-                ? "The village won't reach this far."
-                : "A piece of San Francisco: nothing gets built here."}
+            <div className="text-ink">Wild land</div>
+            Empty lots grown over with trees and brambles. When the {STAGES[village.stage].name.toLowerCase()} grows, this becomes new plots to build on and fields to make.
           </div>
         </div>
-        {ours && <Growing state={state} busy={busy} onAct={onAct} compact />}
+        <Growing state={state} busy={busy} onAct={onAct} compact />
       </div>
     );
   }

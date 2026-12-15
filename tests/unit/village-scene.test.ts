@@ -50,18 +50,3 @@ describe("village map at true scale", () => {
     expect(cellPicture({ kind: "emptyPlot", seed: 1 }, true).grid.floor[GROUND].some((code) => code.startsWith("s"))).toBe(true);
   });
 });
-
-describe("San Francisco round the village", () => {
-  it("draws every landmark, water with its beach or seawall, and the dunes, from lot-sized ground", () => {
-    const kinds = ["ocean", "bay", "lake", "goldenGate", "bayBridge", "alcatraz", "treasureIsland", "yerbaBuena", "presidio", "landsEnd", "windmill", "parkLawn", "stowLake", "woods", "alamoSquare", "doloresPark", "twinPeaks", "mountSutro", "mountDavidson", "bernal", "potrero", "telegraph", "nobHill", "russianHill", "bayview", "dunes"] as const;
-    for (const place of kinds) {
-      const pic = cellPicture({ kind: "place", place, seed: 11, shore: 5 }, true);
-      expect(pic.grid.floor[GROUND]).toHaveLength(LOT_W * LOT_H);
-      expect(pic.grid.floor[GROUND].every(Boolean), place).toBe(true);
-    }
-    // A beach along the north side of the ocean beside the land, water in the middle.
-    const sea = cellPicture({ kind: "place", place: "ocean", seed: 3, shore: 1 }, true).grid.floor[GROUND];
-    expect(sea[0]).toBe("d0");
-    expect(sea[LOT_W * 12 + 15]).toBe("w0");
-  });
-});
