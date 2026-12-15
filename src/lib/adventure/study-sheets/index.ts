@@ -7,6 +7,7 @@ import algebra from "./algebra";
 import anatomy from "./anatomy";
 import architecture from "./architecture";
 import calculus from "./calculus";
+import cells from "./cells";
 import chemistry from "./chemistry";
 import cs from "./cs";
 import drama from "./drama";
@@ -14,6 +15,7 @@ import economics from "./economics";
 import electro from "./electro";
 import film from "./film";
 import geography from "./geography";
+import geology from "./geology";
 import geometry from "./geometry";
 import gk from "./gk";
 import history from "./history";
@@ -51,4 +53,6 @@ export const STUDY_SHEETS: Partial<Record<DeckId, string>> = {
   ...probability,
   ...electro,
   ...materials,
+  ...geology,
+  ...cells,
 };
