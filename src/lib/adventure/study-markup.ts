@@ -213,6 +213,8 @@ const FUNCS: Record<string, (v: number) => number> = {
   sig: (v) => 1 / (1 + Math.exp(-v)),
   relu: (v) => Math.max(0, v),
   tanh: Math.tanh,
+  cosh: Math.cosh,
+  sinh: Math.sinh,
   /** The standard normal curve. */
   npdf: (v) => Math.exp((-v * v) / 2) / Math.sqrt(2 * Math.PI),
   /** A step: 0 below 0, 1 from 0. */
