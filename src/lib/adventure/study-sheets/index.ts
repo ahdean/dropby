@@ -11,11 +11,13 @@ import chemistry from "./chemistry";
 import cs from "./cs";
 import drama from "./drama";
 import economics from "./economics";
+import electro from "./electro";
 import film from "./film";
 import geography from "./geography";
 import geometry from "./geometry";
 import gk from "./gk";
 import history from "./history";
+import materials from "./materials";
 import maths from "./maths";
 import music from "./music";
 import novels from "./novels";
@@ -47,4 +49,6 @@ export const STUDY_SHEETS: Partial<Record<DeckId, string>> = {
   ...drama,
   ...architecture,
   ...probability,
+  ...electro,
+  ...materials,
 };
