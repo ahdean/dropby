@@ -32,6 +32,7 @@ import oceanography from "./oceanography";
 import physics from "./physics";
 import probability from "./probability";
 import psychology from "./psychology";
+import quantum from "./quantum";
 import science from "./science";
 import stats from "./stats";
 import worldlit from "./worldlit";
@@ -69,4 +70,5 @@ export const STUDY_SHEETS: Partial<Record<DeckId, string>> = {
   ...neuro,
   ...immunology,
   ...microbio,
+  ...quantum,
 };
