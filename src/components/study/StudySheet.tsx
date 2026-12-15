@@ -78,7 +78,7 @@ function ItemView({ item }: { item: Item }) {
       );
     case "table":
       return (
-        <table className="my-1 w-full border-collapse text-[11.5px] leading-tight">
+        <table className={`my-1 w-full border-collapse text-[11.5px] leading-tight ${item.rows[0].length >= 4 ? "study-wide" : ""}`}>
           <thead>
             <tr>
               {item.rows[0].map((c, i) => (

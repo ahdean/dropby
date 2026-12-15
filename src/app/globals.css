@@ -2162,7 +2162,8 @@ dialog::backdrop {
 .study-reading .study-columns { column-count: auto; column-width: 290px; }
 .study-reading { font-size: 14px; }
 .study-box { break-inside: avoid; }
-.study td, .study th { overflow-wrap: anywhere; hyphens: auto; }
+/* Four columns or more in a narrow box: long words may break. */
+.study-wide td, .study-wide th { overflow-wrap: anywhere; hyphens: auto; }
 .study .fx { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", Cambria, Georgia, "Times New Roman", serif; white-space: normal; }
 .study .fx-plain { font-family: inherit; }
 .study .fx-arrow { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; padding: 0 0.1em; }
