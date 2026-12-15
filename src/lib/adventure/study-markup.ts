@@ -113,6 +113,7 @@ export function parseSheet(deck: DeckId, source: string): Sheet {
         .replace(/^\|\s*/, "")
         .split(/\s\|\s/)
         .map((c) => c.trim());
+      if (cells.some((c) => !c || c === "|")) fail("an empty table cell");
       const last = items[items.length - 1];
       if (last?.kind === "table") last.rows.push(cells);
       else put({ kind: "table", rows: [cells] });
