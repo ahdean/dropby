@@ -8,6 +8,7 @@ import anatomy from "./anatomy";
 import calculus from "./calculus";
 import chemistry from "./chemistry";
 import cs from "./cs";
+import drama from "./drama";
 import economics from "./economics";
 import film from "./film";
 import geography from "./geography";
@@ -18,6 +19,7 @@ import maths from "./maths";
 import music from "./music";
 import novels from "./novels";
 import physics from "./physics";
+import psychology from "./psychology";
 import science from "./science";
 import stats from "./stats";
 
@@ -39,4 +41,6 @@ export const STUDY_SHEETS: Partial<Record<DeckId, string>> = {
   ...chemistry,
   ...anatomy,
   ...economics,
+  ...psychology,
+  ...drama,
 };
