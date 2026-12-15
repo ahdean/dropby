@@ -137,6 +137,8 @@ f: ΔG = ΔH − TΔS | Gibbs free energy: a change runs by itself when ΔG < 0 
 
   thermo2: String.raw`
 # Processes, cycles, phase changes, and the laws at work.
+## The zeroth law
+t: Zeroth law :: two things each in balance (equilibrium) with a third are in balance with each other: what makes thermometers work (named after the other three, as more basic still)
 ## Processes
 | Process | Kept constant | Ideal gas
 | Isothermal | temperature | PV = constant (Boyle's law: halve V, double P)

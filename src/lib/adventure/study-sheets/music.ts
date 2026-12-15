@@ -137,7 +137,7 @@ line: 1910s New Orleans jazz; 1930s swing: big bands (Ellington, Basie); 1940s b
   art: String.raw`
 # From cave paintings to Pop Art: the great painters, movements and masterpieces.
 ## Timeline of movements
-line: c._17,000_BC Lascaux caves, France: horses, deer, aurochs, bison by lamplight; 1070s the Bayeux Tapestry: the Norman conquest of 1066 (70 m, really an embroidery); 1400s Renaissance: perspective (Brunelleschi, Alberti); 1600s Baroque and the Dutch Golden Age: chiaroscuro, Vermeer; 1872 Impressionism: Monet's Impression, Sunrise gives the name; 1880s Post-Impressionism: Van Gogh, Seurat's pointillism; 1907 Cubism: Picasso and Braque; 1920s Surrealism: Dalí; 1940s Abstract Expressionism: Pollock; 1950s Pop Art: Warhol
+line: c._15,000_BC Lascaux caves, France (~17,000 years old): horses, deer, aurochs, bison by lamplight; 1070s the Bayeux Tapestry: the Norman conquest of 1066 (70 m, really an embroidery); 1400s Renaissance: perspective (Brunelleschi, Alberti); 1600s Baroque and the Dutch Golden Age: chiaroscuro, Vermeer; 1872 Impressionism: Monet's Impression, Sunrise gives the name; 1880s Post-Impressionism: Van Gogh, Seurat's pointillism; 1907 Cubism: Picasso and Braque; 1920s Surrealism: Dalí; 1940s Abstract Expressionism: Pollock; 1950s Pop Art: Warhol
 ## Masterpieces
 | Work | Artist | When
 | Mona Lisa (sfumato; Louvre; stolen 1911) | Leonardo da Vinci | c. 1503–19

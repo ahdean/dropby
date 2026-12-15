@@ -169,7 +169,7 @@ t: Ecological fallacy :: group patterns needn't hold for individuals (chocolate-
 f: dS/dt = −βSI ;  dI/dt = βSI − γI ;  dR/dt = γI ;  R₀ = β/γ | the SIR equations
 - The epidemic **peaks** when the susceptible share falls to **1/R₀**
 - Unchecked, R₀ = 2 infects ~**80%**: it overshoots the 50% herd threshold as infections continue while it fades
-plot: 1-exp(-2x) [0,1] [0,1] | (curve y = 1 − e^{−2x}; the final size z solves z = 1 − e^{−R₀z}: ~0.8 for R₀ = 2 where the lines meet y = x)
+plot: 1-exp(-2x); x [0,1] [0,1] | the final size z solves z = 1 − e^{−R₀z}: for R₀ = 2 the curves meet at z ≈ 0.8
 ## Surveillance
 | Method | Does
 | Genomic surveillance | reads germs' genomes to track mutations and spread (Delta, Omicron)
