@@ -22,8 +22,10 @@ import history from "./history";
 import materials from "./materials";
 import maths from "./maths";
 import ml from "./ml";
+import modern from "./modern";
 import music from "./music";
 import novels from "./novels";
+import oceanography from "./oceanography";
 import physics from "./physics";
 import probability from "./probability";
 import psychology from "./psychology";
@@ -59,4 +61,6 @@ export const STUDY_SHEETS: Partial<Record<DeckId, string>> = {
   ...cells,
   ...worldlit,
   ...ml,
+  ...modern,
+  ...oceanography,
 };
