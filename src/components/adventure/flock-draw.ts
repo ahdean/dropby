@@ -59,7 +59,7 @@ const RAINBOW = ["#e8453c", "#f08a2c", "#f2cf3c", "#5cbf4a", "#3f8fe0", "#5a55c8
 const SKY: Partial<Record<Terrain, true>> = { clouds: true, summit: true, rainbow: true };
 
 /** The ground, the pens and what's in the way: drawn once a round. */
-export function drawGround(f: Flock): HTMLCanvasElement {
+export function drawGround(f: Pick<Flock, "w" | "h" | "ground" | "terrain"> & { wolves: Pick<Wolf, "pen" | "kind">[] }): HTMLCanvasElement {
   const c = document.createElement("canvas");
   c.width = f.w * T;
   c.height = f.h * T;
@@ -791,7 +791,7 @@ const sprites = new Map<string, HTMLCanvasElement>();
  * A hunter turned to face a way (drawn once and kept); with `shade`, just its
  * outline in see-through black, for the shadow a flier casts.
  */
-function sprite(kind: HunterKind, dir: Dir, asleep: boolean, beat = 0, shade = false): HTMLCanvasElement {
+export function sprite(kind: HunterKind, dir: Dir, asleep: boolean, beat = 0, shade = false): HTMLCanvasElement {
   const key = kind + dir + (asleep ? "z" : "") + beat + (shade ? "s" : "");
   const kept = sprites.get(key);
   if (kept) return kept;

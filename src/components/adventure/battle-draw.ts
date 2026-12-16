@@ -1,0 +1,932 @@
+import {
+  FANGS,
+  FLOCK,
+  FOUNTAIN_R,
+  buildSpot,
+  centre,
+  isHero,
+  isSheepBuilt,
+  stepTime,
+  vulnerable,
+  whyNotBuild,
+  type BBuilding,
+  type BUnit,
+  type Battle,
+  type BuildId,
+  type Shot,
+  type Team,
+} from "@/lib/adventure/battle";
+import { GROUND, type Dir, type HunterKind } from "@/lib/adventure/flock";
+import { ACT_LETTER, ART, COLOURS, T, drawGround, placeOf, sprite } from "./flock-draw";
+
+/**
+ * Drawing Flock & Fangs: Battle on a canvas: the ground (once a game, the
+ * chase game's own ground and rocks), then each frame the bases, the
+ * sheep's buildings, the fighters, the heroes, strikes in flight and health
+ * bars, and a little map of the whole thing in a corner.
+ */
+
+export const TEAM_COLOUR: Record<Team, string> = { 0: "#4aa3ff", 1: "#ff5a4a" };
+const TEAM_DARK: Record<Team, string> = { 0: "#1d4f86", 1: "#7d1d14" };
+
+/** The ground, drawn once a game (with each side's fountain). */
+export function drawBattleGround(b: Battle): HTMLCanvasElement {
+  const c = drawGround({ w: b.w, h: b.h, ground: b.ground, terrain: b.terrain, wolves: [] });
+  const ctx = c.getContext("2d")!;
+  for (const team of [FLOCK, FANGS] as Team[]) {
+    const f = b.fountains[team];
+    const cx = f.x * T;
+    const cy = f.y * T;
+    // A ring of stones round a pool: blue water for the Flock, a dark moon pool for the Fangs.
+    ctx.fillStyle = "rgba(0,0,0,0.18)";
+    ctx.beginPath();
+    ctx.arc(cx, cy, FOUNTAIN_R * T, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = TEAM_COLOUR[team];
+    ctx.globalAlpha = 0.45;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "#8a8f96";
+    ctx.beginPath();
+    ctx.arc(cx, cy, 1.7 * T, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = team === FLOCK ? "#3f8fd8" : "#3a2a5a";
+    ctx.beginPath();
+    ctx.arc(cx, cy, 1.3 * T, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = team === FLOCK ? "#9fd3ff" : "#b08ae0";
+    ctx.fillRect(cx - 8, cy - 4, 6, 2);
+    ctx.fillRect(cx + 3, cy + 3, 5, 2);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      ctx.fillStyle = i % 2 ? "#6b7077" : "#a3a8ae";
+      ctx.fillRect(Math.round(cx + Math.cos(a) * 1.55 * T) - 2, Math.round(cy + Math.sin(a) * 1.55 * T) - 2, 4, 4);
+    }
+  }
+  return c;
+}
+
+/** The little map's ground: a pixel or two a tile. */
+export function drawMiniGround(b: Battle): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = b.w;
+  c.height = b.h;
+  const ctx = c.getContext("2d")!;
+  const img = ctx.createImageData(b.w, b.h);
+  for (let k = 0; k < b.w * b.h; k++) {
+    const g = b.ground[k];
+    const [r, gg, bb] =
+      g === GROUND.void
+        ? [24, 34, 56]
+        : g === GROUND.water || g === GROUND.bridge
+          ? [52, 110, 170]
+          : g === GROUND.lava
+            ? [190, 70, 30]
+            : g === GROUND.obstacle
+              ? [30, 50, 30]
+              : g === GROUND.dirt || g === GROUND.sand
+                ? [150, 130, 95]
+                : [80, 120, 70];
+    img.data.set([r, gg, bb, 255], k * 4);
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
+// --- Fighters ------------------------------------------------------------------------------------
+
+/** Each fighter from above, facing down, one dot a pixel (16 across). The cubs are the wolf, drawn small. */
+const MINI_ART: Record<"ram" | "slinger" | "bull" | "crow" | "boar", string[]> = {
+  ram: [
+    "................",
+    "................",
+    "....oooooooo....",
+    "...oWWWWWWWWo...",
+    "..oWWWwWWWWWWo..",
+    "..oWWWWWWWwWWo..",
+    "..oWWwWWWWWWWo..",
+    "..oWWWWWWWWWWo..",
+    "..oWWWWWwWWWWo..",
+    "...oWWWWWWWWo...",
+    "..hh.kffffk.hh..",
+    ".h..hkffffkh..h.",
+    ".h...kfeefk...h.",
+    "..h..kffffk..h..",
+    "......kffk......",
+    "................",
+  ],
+  slinger: [
+    "................",
+    "................",
+    "................",
+    ".....oooooo.....",
+    "....oWWWWWWo....",
+    "....oWWwWWWo....",
+    "....oWWWWwWo....",
+    "....oWWWWWWo....",
+    ".....oWWWWo.....",
+    "......kffk......",
+    "......feef......",
+    "......kffk..s...",
+    ".......kk..s....",
+    "..........s.....",
+    "..........r.....",
+    "................",
+  ],
+  bull: [
+    "................",
+    "...kkkkkkkkkk...",
+    "..kBBBBBBBBBBk..",
+    "..kBBdBBBBdBBk..",
+    "..kBBBBBBBBBBk..",
+    "..kBBBBddBBBBk..",
+    "..kBBBBBBBBBBk..",
+    "..kBBBBBBBBBBk..",
+    "...kBBBBBBBBk...",
+    "hh..kffffffk..hh",
+    ".hh.kffffffk.hh.",
+    "..hhkfeffefkhh..",
+    "....kffffffk....",
+    "....kfnnnnfk....",
+    ".....kkkkkk.....",
+    "................",
+  ],
+  crow: [
+    "................",
+    "................",
+    ".......kk.......",
+    "......kKKk......",
+    "......kKKk......",
+    "..kkk.kKKk.kkk..",
+    ".kKKKkkKKkkKKKk.",
+    "kKKgKKKKKKKKgKKk",
+    ".kKKKKKKKKKKKKk.",
+    "..kkkkKKKKkkkk..",
+    "......kKKk......",
+    "......kKKk......",
+    "......keek......",
+    ".......yy.......",
+    "................",
+    "................",
+  ],
+  boar: [
+    "................",
+    "....kkkkkkkk....",
+    "...kBBBBBBBBk...",
+    "..kBBdBdBdBBBk..",
+    "..kBBBBBBBBBBk..",
+    "..kBBdBBBBdBBk..",
+    "..kBBBBBBBBBBk..",
+    "..kBBBBBBBBBBk..",
+    "...kBBBBBBBBk...",
+    "...ekBBBBBBke...",
+    "....kffffffk....",
+    "..t.kfeffefk.t..",
+    "...tkffffffkt...",
+    "....kfnnnnfk....",
+    ".....kkkkkk.....",
+    "................",
+  ],
+};
+const MINI_COLOURS: Record<keyof typeof MINI_ART, Record<string, string>> = {
+  ram: { o: "#7d7466", W: "#ece6d8", w: "#d4ccbc", k: "#241d19", f: "#4a403a", e: "#ffffff", h: "#c9a466" },
+  slinger: { o: "#7d7466", W: "#f6f2ea", w: "#ddd5c6", k: "#2a221d", f: "#5a4e46", e: "#ffffff", s: "#6b4a2a", r: "#9a9a9a" },
+  bull: { k: "#1e120a", B: "#6b4426", d: "#553419", f: "#7a4e2c", e: "#111111", n: "#d9a08a", h: "#efe3c6" },
+  crow: { k: "#0b0c10", K: "#2b2e38", g: "#465063", e: "#d9d9d9", y: "#e0a030" },
+  boar: { k: "#1b120b", B: "#6a4a32", d: "#4a3222", f: "#7a5640", e: "#3a2518", n: "#d79a8a", t: "#f2ecd6" },
+};
+
+const cache = new Map<string, HTMLCanvasElement>();
+
+/** A 16-dot picture turned to face a way (kept). */
+function turned(key: string, art: string[], colours: Record<string, string>, dir: Dir, tint?: string): HTMLCanvasElement {
+  const id = `${key}${dir}${tint ?? ""}`;
+  const kept = cache.get(id);
+  if (kept) return kept;
+  const c = document.createElement("canvas");
+  c.width = 16;
+  c.height = 16;
+  const ctx = c.getContext("2d")!;
+  const n = art.length;
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const [row, col] = dir === "down" ? [y, x] : dir === "up" ? [n - 1 - y, x] : dir === "right" ? [x, y] : [n - 1 - x, y];
+      const ch = art[row][col];
+      if (ch === ".") continue;
+      ctx.fillStyle = colours[ch] ?? "#ff00ff";
+      ctx.fillRect(x, y, 1, 1);
+    }
+  cache.set(id, c);
+  return c;
+}
+
+const facingOf = (u: { fx: number; fy: number }): Dir => (Math.abs(u.fx) > Math.abs(u.fy) ? (u.fx > 0 ? "right" : "left") : u.fy < 0 ? "up" : "down");
+
+function fighterPicture(u: BUnit): HTMLCanvasElement {
+  const dir = facingOf(u);
+  if (u.kind === "cub") return turned("cub", ART.wolf, { ...COLOURS.wolf, g: "#9aa0a6", d: "#6c7279" }, dir);
+  const k = u.kind as keyof typeof MINI_ART;
+  return turned(k, MINI_ART[k], MINI_COLOURS[k], dir);
+}
+
+/** A health bar over something. */
+function bar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, frac: number, colour: string) {
+  ctx.fillStyle = "rgba(0,0,0,0.7)";
+  ctx.fillRect(x - 1, y - 1, w + 2, 4);
+  ctx.fillStyle = "#3a1414";
+  ctx.fillRect(x, y, w, 2);
+  ctx.fillStyle = colour;
+  ctx.fillRect(x, y, Math.max(1, Math.round(w * Math.max(0, Math.min(1, frac)))), 2);
+}
+
+function drawFighter(ctx: CanvasRenderingContext2D, b: Battle, u: BUnit, mineTeam: Team | null) {
+  const [fx, fy] = placeOf(u, b.t, stepTime(b, u));
+  const x = Math.round(fx * T);
+  const y = Math.round(fy * T);
+  // A ring in its side's colour under it.
+  ctx.fillStyle = u.team === FLOCK ? "rgba(74,163,255,0.35)" : "rgba(255,90,74,0.35)";
+  ctx.fillRect(x + 2, y + 12, 12, 3);
+  const lunge = b.t - u.struckAt < 0.15 ? 2 : 0;
+  ctx.drawImage(fighterPicture(u), x + (u.fx > 0 ? lunge : u.fx < 0 ? -lunge : 0), y + (u.fy > 0 ? lunge : u.fy < 0 ? -lunge : 0));
+  if (b.t < u.buffUntil) {
+    ctx.fillStyle = "rgba(255,210,63,0.8)";
+    ctx.fillRect(x + 1, y + 1, 2, 2);
+    ctx.fillRect(x + 13, y + 1, 2, 2);
+  }
+  if (b.t < u.stunUntil) stars(ctx, x + 8, y - 2, b.t);
+  if (u.hp < u.maxHp) bar(ctx, x + 2, y - 3, 12, u.hp / u.maxHp, mineTeam === null ? "#9ad06a" : u.team === mineTeam ? "#6ad06a" : "#e2533c");
+}
+
+function stars(ctx: CanvasRenderingContext2D, cx: number, cy: number, t: number) {
+  ctx.fillStyle = "#ffd23f";
+  for (let i = 0; i < 3; i++) {
+    const a = t * 6 + (i * Math.PI * 2) / 3;
+    ctx.fillRect(Math.round(cx + Math.cos(a) * 8) - 1, Math.round(cy + Math.sin(a) * 3) - 1, 3, 3);
+  }
+}
+
+// --- Heroes --------------------------------------------------------------------------------------
+
+function nameTag(ctx: CanvasRenderingContext2D, text: string, cx: number, top: number, colour: string) {
+  ctx.font = "bold 8px monospace";
+  const w = Math.ceil(ctx.measureText(text).width) + 4;
+  ctx.fillStyle = "rgba(0,0,0,0.6)";
+  ctx.fillRect(Math.round(cx - w / 2), top - 9, w, 9);
+  ctx.fillStyle = colour;
+  ctx.fillText(text, Math.round(cx - w / 2) + 2, top - 2);
+}
+
+function drawSheepHero(ctx: CanvasRenderingContext2D, b: Battle, u: BUnit, x: number, y: number) {
+  const h = u.hero!;
+  const dir = facingOf(u);
+  // Fleece, legs, face.
+  ctx.fillStyle = "#2c2622";
+  ctx.fillRect(x + 4, y + 12, 2, 3);
+  ctx.fillRect(x + 10, y + 12, 2, 3);
+  ctx.fillStyle = "#5b5348";
+  ctx.fillRect(x + 2, y + 3, 12, 10);
+  ctx.fillRect(x + 3, y + 2, 10, 12);
+  // Thick wool shows: the more bought, the fluffier and creamier.
+  const wool = h.items.wool ?? 0;
+  ctx.fillStyle = wool >= 3 ? "#fffaf0" : "#f4f1ea";
+  ctx.fillRect(x + 3, y + 3, 10, 10);
+  ctx.fillRect(x + 4, y + 2, 8, 1);
+  if (wool) {
+    ctx.fillRect(x + 1, y + 5, 2, 5);
+    ctx.fillRect(x + 13, y + 5, 2, 5);
+  }
+  ctx.fillStyle = "#ddd6c8";
+  ctx.fillRect(x + 4, y + 10, 8, 2);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(x + 5, y + 4, 3, 2);
+  // A thorn coat: green spikes round the fleece.
+  if (h.items.coat) {
+    ctx.fillStyle = "#3f8a3a";
+    for (const [px, py] of [
+      [3, 1],
+      [11, 1],
+      [0, 6],
+      [15, 6],
+      [2, 12],
+      [13, 12],
+    ])
+      ctx.fillRect(x + px, y + py, 1, 2);
+  }
+  const [hx, hy] = dir === "left" ? [0, 5] : dir === "right" ? [11, 5] : dir === "up" ? [6, 0] : [6, 10];
+  ctx.fillStyle = "#3a3330";
+  ctx.fillRect(x + hx, y + hy, 5, 5);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(x + hx + 1, y + hy + 1, 1, 1);
+  ctx.fillRect(x + hx + 3, y + hy + 1, 1, 1);
+  // A bell on a collar.
+  if (h.items.bell) {
+    ctx.fillStyle = "#d9a520";
+    ctx.fillRect(x + hx + 1, y + hy + 4, 3, 2);
+    ctx.fillStyle = "#fff2a8";
+    ctx.fillRect(x + hx + 2, y + hy + 4, 1, 1);
+  }
+  // A sling over the shoulder.
+  if (h.items.sling) {
+    ctx.fillStyle = "#6b4a2a";
+    ctx.fillRect(x + 12, y + 1, 1, 6);
+    ctx.fillStyle = "#9a9a9a";
+    ctx.fillRect(x + 11, y + 6, 3, 2);
+  }
+  // A lightning rod on its back, sparking now and then.
+  if (h.items.rod) {
+    ctx.fillStyle = "#8a8f96";
+    ctx.fillRect(x + 7, y - 4, 2, 7);
+    if (Math.floor(b.t * 6 + u.id) % 4 === 0) {
+      ctx.fillStyle = "#bfe8ff";
+      ctx.fillRect(x + 6, y - 6, 1, 2);
+      ctx.fillRect(x + 9, y - 6, 1, 2);
+    }
+  }
+  // Bees buzzing round a box of them.
+  if (h.items.bees) {
+    ctx.fillStyle = "#e0a42a";
+    ctx.fillRect(x + 1, y + 1, 4, 3);
+    ctx.fillStyle = "#3a2a10";
+    ctx.fillRect(x + 1, y + 2, 4, 1);
+    for (let i = 0; i < (h.items.bees ?? 0) + 1; i++) {
+      const a = b.t * 5 + i * 2.1 + u.id;
+      ctx.fillStyle = "#ffd23f";
+      ctx.fillRect(Math.round(x + 8 + Math.cos(a) * 10), Math.round(y + 7 + Math.sin(a * 1.3) * 8), 2, 2);
+    }
+  }
+}
+
+function drawHero(ctx: CanvasRenderingContext2D, b: Battle, u: BUnit, mine: boolean, mineTeam: Team | null, name: string) {
+  const h = u.hero!;
+  const [fx, fy] = placeOf(u, b.t, stepTime(b, u));
+  const x = Math.round(fx * T);
+  const y = Math.round(fy * T);
+  const size = u.size * T;
+  const soaring = b.t < h.soarUntil;
+  // A ring in its side's colour (gold for yours).
+  ctx.strokeStyle = mine ? "#ffd23f" : TEAM_COLOUR[u.team];
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(x + size / 2, y + size - 3, size / 2 - 1, size / 5, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  // Going home: a ring of light closing in.
+  if (h.recallAt > b.t) {
+    const k = 1 - (h.recallAt - b.t) / 3;
+    ctx.strokeStyle = "rgba(160,220,255,0.9)";
+    ctx.beginPath();
+    ctx.arc(x + size / 2, y + size / 2, size * (1.2 - k * 0.7), 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  // Sprinting: speed lines.
+  if (b.t < h.sprintUntil) {
+    ctx.fillStyle = "rgba(255,255,255,0.6)";
+    for (let i = 0; i < 3; i++) ctx.fillRect(x - Math.sign(u.fx) * 7 + (u.fx ? 0 : 4 + i * (size / 3)), y + 4 + i * (size / 3) - Math.sign(u.fy) * 7 + (u.fy ? 0 : 0), u.fx ? 6 : 1, u.fx ? 1 : 6);
+  }
+  // Roared: a stony glow; howled: a gold one.
+  if (b.t < h.guardUntil) {
+    ctx.fillStyle = "rgba(200,200,210,0.35)";
+    ctx.fillRect(x - 2, y - 2, size + 4, size + 4);
+  }
+  if (b.t < u.buffUntil) {
+    ctx.strokeStyle = "rgba(255,210,63,0.75)";
+    ctx.strokeRect(x - 1.5, y - 1.5, size + 3, size + 3);
+  }
+  if (u.kind === "sheep") drawSheepHero(ctx, b, u, x, y);
+  else {
+    const kind = u.kind as HunterKind;
+    const beat = kind === "dragon" ? Math.floor(b.t * 5 + u.id) % 2 : 0;
+    if (kind === "dragon") ctx.drawImage(sprite(kind, facingOf(u), false, beat, true), x + 4, y + 6);
+    else {
+      ctx.fillStyle = "rgba(0,0,0,0.18)";
+      ctx.fillRect(x + 6, y + 6, 22, 22);
+    }
+    ctx.globalAlpha = soaring ? 0.6 : 1;
+    ctx.drawImage(sprite(kind, facingOf(u), false, beat), x, y - (kind === "dragon" ? (soaring ? 8 : 3) : 0));
+    ctx.globalAlpha = 1;
+    if (b.t < h.maulUntil) {
+      ctx.fillStyle = "#ffb02e";
+      ctx.fillRect(x + size - 6, y + 2, 4, 4);
+    }
+  }
+  if (b.t < u.stunUntil) stars(ctx, x + size / 2, y - 2, b.t);
+  // Name and health.
+  const colour = mine ? "#ffd23f" : mineTeam === null || u.team === mineTeam ? "#bfe6ff" : "#ffb3a3";
+  bar(ctx, x + size / 2 - 11, y - 5, 22, u.hp / u.maxHp, mine ? "#ffd23f" : mineTeam === null || u.team === mineTeam ? "#6ad06a" : "#e2533c");
+  if (!mine) nameTag(ctx, u.kind === "sheep" ? name : `${name} ${h.level}`, x + size / 2, y - 6, colour);
+  else {
+    // A marker over yours.
+    ctx.fillStyle = "#1a1408";
+    ctx.fillRect(x + size / 2 - 5, y - 15, 11, 2);
+    ctx.fillRect(x + size / 2 - 3, y - 13, 7, 2);
+    ctx.fillStyle = "#ffd23f";
+    ctx.fillRect(x + size / 2 - 4, y - 15, 9, 1);
+    ctx.fillRect(x + size / 2 - 2, y - 13, 5, 1);
+    ctx.fillRect(x + size / 2, y - 12, 1, 1);
+  }
+}
+
+// --- Buildings -----------------------------------------------------------------------------------
+
+function drawStruct(ctx: CanvasRenderingContext2D, b: Battle, s: BBuilding, mineTeam: Team | null) {
+  const x = s.x * T;
+  const y = s.y * T;
+  const size = s.size * T;
+  if (s.dead) {
+    // Rubble.
+    ctx.fillStyle = "#6f6a63";
+    for (let i = 0; i < s.size * 4; i++) ctx.fillRect(x + ((i * 37) % (size - 6)) + 2, y + ((i * 53) % (size - 6)) + 2, 5, 4);
+    ctx.fillStyle = "#4a4640";
+    for (let i = 0; i < s.size * 2; i++) ctx.fillRect(x + ((i * 29 + 7) % (size - 6)) + 3, y + ((i * 41 + 5) % (size - 6)) + 3, 3, 3);
+    return;
+  }
+  const hit = b.t - s.struckAt < 0.12 ? 1 : 0;
+  const flock = s.team === FLOCK;
+  ctx.fillStyle = "rgba(0,0,0,0.25)";
+  ctx.fillRect(x + 3, y + 5, size - 2, size - 3);
+  if (s.kind === "tower") {
+    if (flock) {
+      // A stone watchtower with a red roof and a blue flag.
+      ctx.fillStyle = "#8b8f96";
+      ctx.fillRect(x + 6, y + 12, 20, 19);
+      ctx.fillStyle = "#a9adb3";
+      for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) ctx.fillRect(x + 7 + c * 7 + (r % 2) * 3, y + 13 + r * 5, 5, 3);
+      ctx.fillStyle = "#5a3a1b";
+      ctx.fillRect(x + 4, y + 9, 24, 4);
+      ctx.fillStyle = "#b8322b";
+      ctx.fillRect(x + 6, y + 3, 20, 7);
+      ctx.fillRect(x + 10, y, 12, 4);
+      ctx.fillStyle = "#e0544a";
+      ctx.fillRect(x + 8, y + 4, 16, 2);
+      ctx.fillStyle = "#3a2a1a";
+      ctx.fillRect(x + 14, y + 23, 4, 8);
+      ctx.fillStyle = "#4a2a14";
+      ctx.fillRect(x + 25, y - 7, 1, 10);
+      ctx.fillStyle = TEAM_COLOUR[0];
+      ctx.fillRect(x + 26, y - 7, 5, 4);
+    } else {
+      // A howling rock: a dark spire with glowing eyes and bones.
+      ctx.fillStyle = "#2c2730";
+      ctx.fillRect(x + 7, y + 8, 18, 23);
+      ctx.fillRect(x + 10, y + 3, 12, 6);
+      ctx.fillRect(x + 13, y - 2, 6, 6);
+      ctx.fillStyle = "#4a4250";
+      ctx.fillRect(x + 9, y + 10, 4, 18);
+      ctx.fillRect(x + 12, y + 4, 3, 5);
+      ctx.fillStyle = hit ? "#ffffff" : "#ff4a3a";
+      ctx.fillRect(x + 11, y + 12, 3, 2);
+      ctx.fillRect(x + 18, y + 12, 3, 2);
+      ctx.fillStyle = "#e8e0cc";
+      ctx.fillRect(x + 4, y + 28, 8, 2);
+      ctx.fillRect(x + 20, y + 27, 9, 2);
+      ctx.fillRect(x + 3, y + 27, 2, 4);
+      ctx.fillRect(x + 28, y + 26, 2, 4);
+    }
+  } else if (s.kind === "pen") {
+    if (flock) {
+      // A sheep fold: a fence round hay and a little hut.
+      ctx.fillStyle = "#7fb35a";
+      ctx.fillRect(x + 2, y + 2, size - 4, size - 4);
+      ctx.fillStyle = "#e2c66a";
+      ctx.fillRect(x + 6, y + 26, 10, 8);
+      ctx.fillStyle = "#b8322b";
+      ctx.fillRect(x + 22, y + 6, 20, 8);
+      ctx.fillStyle = "#c79a5a";
+      ctx.fillRect(x + 24, y + 14, 16, 12);
+      ctx.fillStyle = "#3a2a1a";
+      ctx.fillRect(x + 30, y + 18, 5, 8);
+      ctx.fillStyle = "#8a5a2b";
+      ctx.fillRect(x, y + 1, size, 2);
+      ctx.fillRect(x, y + size - 3, size, 2);
+      ctx.fillRect(x + 1, y, 2, size);
+      ctx.fillRect(x + size - 3, y, 2, size);
+      ctx.fillStyle = "#5a3a1b";
+      for (let i = 0; i <= 3; i++) {
+        ctx.fillRect(x + i * 15, y - 1, 3, 6);
+        ctx.fillRect(x + i * 15, y + size - 5, 3, 6);
+      }
+    } else {
+      // A burrow: a mound of earth round a dark hole.
+      ctx.fillStyle = "#5a4430";
+      ctx.beginPath();
+      ctx.ellipse(x + size / 2, y + size / 2 + 2, size / 2 - 1, size / 2 - 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#735a40";
+      ctx.beginPath();
+      ctx.ellipse(x + size / 2 - 3, y + size / 2 - 2, size / 2 - 8, size / 2 - 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#120c08";
+      ctx.beginPath();
+      ctx.ellipse(x + size / 2, y + size / 2 + 4, 10, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#e8e0cc";
+      ctx.fillRect(x + 8, y + 36, 8, 2);
+      ctx.fillRect(x + 32, y + 10, 2, 7);
+    }
+  } else if (s.kind === "core") {
+    if (flock) {
+      // The Great Barn.
+      ctx.fillStyle = "#9a2a22";
+      ctx.fillRect(x + 4, y + 18, size - 8, size - 20);
+      ctx.fillStyle = "#6e1c16";
+      ctx.fillRect(x + 2, y + 10, size - 4, 10);
+      ctx.fillRect(x + 10, y + 3, size - 20, 9);
+      ctx.fillStyle = "#c9433a";
+      ctx.fillRect(x + 12, y + 5, size - 24, 3);
+      ctx.fillStyle = "#f4efe4";
+      ctx.fillRect(x + 22, y + 32, 20, 30);
+      ctx.fillStyle = "#9a2a22";
+      ctx.fillRect(x + 24, y + 34, 16, 26);
+      ctx.fillStyle = "#f4efe4";
+      for (let i = 0; i < 26; i++) {
+        ctx.fillRect(x + 24 + Math.round((i * 16) / 26), y + 34 + i, 2, 1);
+        ctx.fillRect(x + 38 - Math.round((i * 16) / 26), y + 34 + i, 2, 1);
+      }
+      ctx.fillRect(x + 28, y + 20, 8, 7);
+      ctx.fillStyle = "#3a2a1a";
+      ctx.fillRect(x + 30, y + 22, 4, 4);
+      ctx.fillStyle = TEAM_COLOUR[0];
+      ctx.fillRect(x + size - 10, y - 4, 7, 5);
+      ctx.fillStyle = "#4a2a14";
+      ctx.fillRect(x + size - 11, y - 4, 1, 12);
+    } else {
+      // The Great Den: a cave mouth ringed with fangs, a skull on top.
+      ctx.fillStyle = "#3b3236";
+      ctx.beginPath();
+      ctx.ellipse(x + size / 2, y + size / 2 + 4, size / 2 - 1, size / 2 - 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#57494f";
+      ctx.fillRect(x + 8, y + 14, 18, 6);
+      ctx.fillRect(x + 36, y + 18, 16, 5);
+      ctx.fillStyle = "#0e0809";
+      ctx.beginPath();
+      ctx.ellipse(x + size / 2, y + size / 2 + 12, 17, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#efe6d0";
+      for (let i = 0; i < 6; i++) {
+        ctx.fillRect(x + 18 + i * 5, y + 31, 3, 5);
+        ctx.fillRect(x + 19 + i * 5, y + 54, 3, 4);
+      }
+      ctx.fillStyle = "#efe6d0";
+      ctx.fillRect(x + 25, y + 2, 14, 10);
+      ctx.fillStyle = "#0e0809";
+      ctx.fillRect(x + 28, y + 5, 3, 3);
+      ctx.fillRect(x + 34, y + 5, 3, 3);
+      ctx.fillStyle = hit ? "#ffffff" : "#ff4a3a";
+      ctx.fillRect(x + 29, y + 6, 1, 1);
+      ctx.fillRect(x + 35, y + 6, 1, 1);
+    }
+  }
+  // Health, and a shield while it can't be hurt yet.
+  const mine = mineTeam === null ? true : s.team === mineTeam;
+  if (s.hp < s.maxHp) bar(ctx, x + 2, y - 6, size - 4, s.hp / s.maxHp, mine ? "#6ad06a" : "#e2533c");
+  if (!vulnerable(b, s)) {
+    ctx.fillStyle = "rgba(0,0,0,0.55)";
+    ctx.fillRect(x + size - 9, y + size - 10, 9, 10);
+    ctx.fillStyle = "#c9d3df";
+    ctx.fillRect(x + size - 8, y + size - 9, 7, 5);
+    ctx.fillRect(x + size - 7, y + size - 4, 5, 2);
+    ctx.fillRect(x + size - 6, y + size - 2, 3, 1);
+  }
+  if (hit) {
+    ctx.fillStyle = "rgba(255,255,255,0.25)";
+    ctx.fillRect(x, y, size, size);
+  }
+}
+
+/** A sheep's building, a tile across. */
+function drawBuilt(ctx: CanvasRenderingContext2D, b: Battle, s: BBuilding, mine: boolean) {
+  const x = s.x * T;
+  const y = s.y * T;
+  switch (s.kind as BuildId) {
+    case "hay":
+      ctx.fillStyle = "#b8902e";
+      ctx.fillRect(x + 1, y + 3, 14, 11);
+      ctx.fillStyle = "#e2c25a";
+      ctx.fillRect(x + 2, y + 4, 12, 8);
+      ctx.fillStyle = "#f2dc8a";
+      ctx.fillRect(x + 3, y + 5, 4, 1);
+      ctx.fillRect(x + 8, y + 9, 5, 1);
+      ctx.fillStyle = "#8a6a20";
+      ctx.fillRect(x + 5, y + 3, 1, 11);
+      ctx.fillRect(x + 10, y + 3, 1, 11);
+      break;
+    case "stone":
+      ctx.fillStyle = "#5f6368";
+      ctx.fillRect(x + 1, y + 2, 14, 13);
+      ctx.fillStyle = "#9aa0a6";
+      ctx.fillRect(x + 2, y + 3, 5, 4);
+      ctx.fillRect(x + 8, y + 3, 6, 4);
+      ctx.fillRect(x + 2, y + 8, 7, 3);
+      ctx.fillRect(x + 10, y + 8, 4, 3);
+      ctx.fillRect(x + 3, y + 12, 10, 2);
+      break;
+    case "bramble":
+      ctx.fillStyle = "#2f6a2a";
+      ctx.fillRect(x + 1, y + 3, 14, 11);
+      ctx.fillRect(x + 4, y + 1, 8, 14);
+      ctx.fillStyle = "#4a9a3a";
+      ctx.fillRect(x + 3, y + 4, 4, 3);
+      ctx.fillRect(x + 9, y + 7, 4, 3);
+      ctx.fillStyle = "#e8e0cc";
+      for (const [px, py] of [
+        [0, 6],
+        [15, 8],
+        [6, 0],
+        [9, 15],
+      ])
+        ctx.fillRect(x + px, y + py, 1, 1);
+      ctx.fillStyle = "#9a2a5a";
+      ctx.fillRect(x + 6, y + 9, 2, 2);
+      ctx.fillRect(x + 11, y + 4, 2, 2);
+      break;
+    case "slingtower":
+      ctx.fillStyle = "#6b4a2a";
+      ctx.fillRect(x + 3, y + 6, 10, 10);
+      ctx.fillStyle = "#8a6438";
+      ctx.fillRect(x + 4, y + 7, 8, 3);
+      ctx.fillStyle = "#3a2a1a";
+      ctx.fillRect(x + 7, y + 11, 2, 5);
+      ctx.fillStyle = "#a07a4a";
+      ctx.fillRect(x + 2, y + 4, 12, 3);
+      ctx.fillStyle = "#5a3a1b";
+      ctx.fillRect(x + 7, y, 2, 5);
+      ctx.fillStyle = "#9a9a9a";
+      ctx.fillRect(x + 9, y - 1, 3, 2);
+      break;
+    case "beehive":
+      ctx.fillStyle = "#6b4a2a";
+      ctx.fillRect(x + 7, y + 11, 2, 5);
+      ctx.fillStyle = "#d8962a";
+      ctx.fillRect(x + 3, y + 2, 10, 10);
+      ctx.fillRect(x + 5, y, 6, 2);
+      ctx.fillStyle = "#a86a1a";
+      ctx.fillRect(x + 3, y + 5, 10, 1);
+      ctx.fillRect(x + 3, y + 8, 10, 1);
+      ctx.fillStyle = "#2a1a0a";
+      ctx.fillRect(x + 7, y + 9, 2, 2);
+      ctx.fillStyle = "#ffd23f";
+      ctx.fillRect(x + 1 + Math.round(Math.sin(b.t * 6 + s.id) * 2), y + 2, 2, 2);
+      break;
+    case "zapper":
+      ctx.fillStyle = "#5a5f66";
+      ctx.fillRect(x + 6, y + 4, 4, 12);
+      ctx.fillStyle = "#b87333";
+      for (let i = 0; i < 4; i++) ctx.fillRect(x + 4, y + 5 + i * 3, 8, 1);
+      ctx.fillStyle = "#c9d3df";
+      ctx.fillRect(x + 5, y, 6, 4);
+      if (Math.floor(b.t * 8 + s.id) % 5 === 0 || b.t - s.struckAt < 0.2) {
+        ctx.fillStyle = "#bfe8ff";
+        ctx.fillRect(x + 3, y - 2, 2, 2);
+        ctx.fillRect(x + 11, y - 1, 2, 2);
+      }
+      break;
+    case "clover":
+      ctx.fillStyle = "#3f8a3a";
+      ctx.fillRect(x + 1, y + 1, 14, 14);
+      ctx.fillStyle = "#6ac35a";
+      for (const [px, py] of [
+        [3, 3],
+        [9, 4],
+        [5, 9],
+        [10, 10],
+      ]) {
+        ctx.fillRect(x + px, y + py, 2, 2);
+        ctx.fillRect(x + px + 2, y + py, 2, 2);
+        ctx.fillRect(x + px + 1, y + py + 2, 2, 2);
+      }
+      ctx.fillStyle = "#ffd23f";
+      ctx.fillRect(x + 12, y + 2, 2, 2);
+      break;
+  }
+  if (mine) {
+    ctx.strokeStyle = "rgba(255,210,63,0.5)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, T - 1, T - 1);
+  }
+  if (s.hp < s.maxHp) bar(ctx, x + 2, y - 3, 12, s.hp / s.maxHp, "#6ad06a");
+  if (b.t - s.struckAt < 0.12) {
+    ctx.fillStyle = "rgba(255,255,255,0.3)";
+    ctx.fillRect(x, y, T, T);
+  }
+}
+
+// --- Strikes in flight ---------------------------------------------------------------------------
+
+function drawShot(ctx: CanvasRenderingContext2D, b: Battle, s: Shot) {
+  const age = b.t - s.at;
+  const x0 = s.x0 * T;
+  const y0 = s.y0 * T;
+  const x1 = s.x1 * T;
+  const y1 = s.y1 * T;
+  const along = (dur: number) => Math.min(1, age / dur);
+  switch (s.kind) {
+    case "pebble":
+    case "peck":
+    case "bolt": {
+      const k = along(0.22);
+      if (k >= 1) return;
+      const x = x0 + (x1 - x0) * k;
+      const y = y0 + (y1 - y0) * k - Math.sin(k * Math.PI) * (s.kind === "pebble" ? 6 : 2);
+      ctx.fillStyle = s.kind === "pebble" ? "#c9c9c9" : s.kind === "peck" ? "#1a1a22" : "#c06aff";
+      ctx.fillRect(Math.round(x) - 2, Math.round(y) - 2, 4, 4);
+      if (s.kind === "bolt") {
+        ctx.fillStyle = "rgba(192,106,255,0.4)";
+        ctx.fillRect(Math.round(x) - 4, Math.round(y) - 4, 8, 8);
+      }
+      return;
+    }
+    case "bee": {
+      const k = along(0.35);
+      if (k >= 1) return;
+      const x = x0 + (x1 - x0) * k + Math.sin(age * 40) * 3;
+      const y = y0 + (y1 - y0) * k + Math.cos(age * 33) * 3;
+      ctx.fillStyle = "#ffd23f";
+      ctx.fillRect(Math.round(x) - 1, Math.round(y) - 1, 3, 2);
+      ctx.fillStyle = "#2a1a0a";
+      ctx.fillRect(Math.round(x), Math.round(y) - 1, 1, 2);
+      return;
+    }
+    case "zap": {
+      if (age > 0.18) return;
+      ctx.strokeStyle = "#dff4ff";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      for (let i = 1; i < 5; i++) {
+        const k = i / 5;
+        ctx.lineTo(x0 + (x1 - x0) * k + ((i * 7 + Math.floor(age * 60)) % 7) - 3, y0 + (y1 - y0) * k + ((i * 5 + Math.floor(age * 50)) % 7) - 3);
+      }
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(120,190,255,0.5)";
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      return;
+    }
+    case "ring":
+    case "howl":
+    case "roar": {
+      const dur = s.kind === "ring" ? 0.3 : 0.5;
+      if (age > dur) return;
+      ctx.strokeStyle = s.kind === "ring" ? "rgba(255,226,120,0.9)" : s.kind === "howl" ? "rgba(255,210,63,0.7)" : "rgba(220,220,230,0.8)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x0, y0, (s.r ?? 2) * T * (0.3 + 0.7 * (age / dur)), 0, Math.PI * 2);
+      ctx.stroke();
+      return;
+    }
+    case "breath": {
+      if (age > 0.45) return;
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      for (let i = 0; i < 26; i++) {
+        const k = ((i * 0.37 + age * 3) % 1) * Math.min(1, age / 0.15);
+        const spread = (((i * 13) % 11) - 5) / 5;
+        const x = x0 + dx * k - dy * k * spread * 0.6;
+        const y = y0 + dy * k + dx * k * spread * 0.6;
+        ctx.fillStyle = i % 3 === 0 ? "#fff3b0" : i % 3 === 1 ? "#ffb02e" : "#e2531d";
+        const size = 6 - Math.floor(k * 3);
+        ctx.fillRect(Math.round(x) - size / 2, Math.round(y) - size / 2, size, size);
+      }
+      return;
+    }
+    case "fire": {
+      if (age > 0.25) return;
+      for (let i = 0; i < 8; i++) {
+        const k = (i / 8 + age * 4) % 1;
+        ctx.fillStyle = i % 2 ? "#ffb02e" : "#e2531d";
+        ctx.fillRect(Math.round(x0 + (x1 - x0) * k) - 2 + ((i * 3) % 5) - 2, Math.round(y0 + (y1 - y0) * k) - 2 + ((i * 7) % 5) - 2, 4, 4);
+      }
+      return;
+    }
+    case "heal":
+    case "soar": {
+      if (age > 0.5) return;
+      ctx.fillStyle = s.kind === "heal" ? "rgba(140,255,170,0.9)" : "rgba(230,230,230,0.8)";
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const r = 4 + age * 30;
+        ctx.fillRect(Math.round(x0 + Math.cos(a) * r) - 1, Math.round(y0 + Math.sin(a) * r - age * (s.kind === "heal" ? 20 : 0)) - 1, 3, 3);
+      }
+      return;
+    }
+    default: {
+      // A bite, a claw, a horn, a tusk, a bump: a quick white snap at what was struck.
+      if (age > 0.15) return;
+      ctx.fillStyle = s.kind === "claw" ? "#ffe3b0" : "#ffffff";
+      for (let i = 0; i < 3; i++) ctx.fillRect(Math.round(x1) - 4 + i * 3, Math.round(y1) - 4 + ((i * 2) % 3) * 2, 2, 5);
+    }
+  }
+}
+
+// --- The whole picture ---------------------------------------------------------------------------
+
+export interface BattleView {
+  /** Whose screen: their pilot id. */
+  me: string;
+  /** The building picked (for the outlines round your sheep). */
+  build: BuildId;
+  /** Letters on the outlines (on a keyboard). */
+  keys: boolean;
+}
+
+export function drawBattle(ctx: CanvasRenderingContext2D, b: Battle, ground: HTMLCanvasElement, cam: { x: number; y: number }, view: BattleView) {
+  ctx.imageSmoothingEnabled = false;
+  ctx.save();
+  ctx.fillStyle = b.terrain === "clouds" ? "#86bdf0" : "#1d1f24";
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.translate(-Math.round(cam.x), -Math.round(cam.y));
+  ctx.drawImage(ground, 0, 0);
+  const vw = ctx.canvas.width;
+  const vh = ctx.canvas.height;
+  const seen = (x: number, y: number, pad = 3) => x * T > cam.x - pad * T && y * T > cam.y - pad * T && x * T < cam.x + vw + pad * T && y * T < cam.y + vh + pad * T;
+  const me = b.units.find((u) => u.hero && u.hero.pilot === view.me) ?? null;
+  const mineTeam = me ? me.team : null;
+  // Lava glows.
+  if (b.terrain === "volcano") {
+    const beat = Math.floor(b.t * 3);
+    ctx.fillStyle = "#ffe08a";
+    for (let k = 0; k < b.ground.length; k++) {
+      if (b.ground[k] !== GROUND.lava || (k * 7 + beat) % 11 !== 0) continue;
+      const x = k % b.w;
+      const y = (k - x) / b.w;
+      if (!seen(x, y)) continue;
+      ctx.fillRect(x * T + ((k + beat) % 10) + 3, y * T + ((k * 3 + beat) % 10) + 3, 2, 2);
+    }
+  }
+  // The bases, then the sheep's buildings.
+  for (const s of b.buildings.values()) if (!isSheepBuilt(s) && seen(s.x, s.y, 5)) drawStruct(ctx, b, s, mineTeam);
+  for (const s of b.buildings.values()) if (isSheepBuilt(s) && !s.dead && seen(s.x, s.y)) drawBuilt(ctx, b, s, Boolean(me && s.owner === me.id));
+  // Where your sheep would build, for each of I J K L.
+  if (me && !me.dead && me.kind === "sheep") {
+    ctx.font = "bold 9px monospace";
+    ctx.lineWidth = 1;
+    for (const dir of ["up", "left", "down", "right"] as Dir[]) {
+      const { x, y } = buildSpot(me, dir);
+      const ok = !whyNotBuild(b, me, dir, view.build);
+      const own = b.buildings.get(b.bAt[y * b.w + x] ?? -1);
+      if (own && own.owner !== me.id) continue;
+      ctx.strokeStyle = own ? "rgba(255,210,63,0.7)" : ok ? "rgba(255,255,255,0.55)" : "rgba(160,30,20,0.35)";
+      ctx.strokeRect(x * T + 1.5, y * T + 1.5, T - 3, T - 3);
+      if (view.keys && ok && !own) {
+        ctx.fillStyle = "rgba(255,255,255,0.85)";
+        ctx.fillText(ACT_LETTER[dir], x * T + 5, y * T + 11);
+      }
+    }
+  }
+  // Fighters, then heroes (yours last, on top).
+  for (const u of b.units) if (!u.hero && !u.dead && seen(u.x, u.y)) drawFighter(ctx, b, u, mineTeam);
+  for (const u of b.units) {
+    if (!isHero(u) || u.dead || u === me || !seen(u.x, u.y)) continue;
+    drawHero(ctx, b, u, false, mineTeam, u.hero.name);
+  }
+  if (me && !me.dead) drawHero(ctx, b, me, true, mineTeam, me.hero!.name);
+  for (const s of b.shots) if (seen(s.x0, s.y0, 8) || seen(s.x1, s.y1, 8)) drawShot(ctx, b, s);
+  ctx.restore();
+}
+
+/** The little map in a corner: the ground, the bases, everyone, and the part on screen. */
+export function drawMiniMap(ctx: CanvasRenderingContext2D, b: Battle, mini: HTMLCanvasElement, cam: { x: number; y: number }, at: { x: number; y: number; scale: number }, me: string) {
+  const { x, y, scale } = at;
+  const w = b.w * scale;
+  const h = b.h * scale;
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.globalAlpha = 0.9;
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
+  ctx.drawImage(mini, x, y, w, h);
+  ctx.globalAlpha = 1;
+  for (const s of b.buildings.values()) {
+    if (s.dead) continue;
+    ctx.fillStyle = isSheepBuilt(s) ? "#9fd3ff" : TEAM_COLOUR[s.team];
+    const size = isSheepBuilt(s) ? 1 : Math.max(2, s.size);
+    ctx.fillRect(x + s.x * scale, y + s.y * scale, size * scale, size * scale);
+    if (!isSheepBuilt(s)) {
+      ctx.strokeStyle = TEAM_DARK[s.team];
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + s.x * scale + 0.5, y + s.y * scale + 0.5, size * scale - 1, size * scale - 1);
+    }
+  }
+  for (const u of b.units) {
+    if (u.dead) continue;
+    const c = centre(u);
+    if (u.hero) {
+      ctx.fillStyle = u.hero.pilot === me ? "#ffd23f" : TEAM_COLOUR[u.team];
+      ctx.fillRect(x + c.x * scale - 2, y + c.y * scale - 2, 5, 5);
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(x + c.x * scale - 1, y + c.y * scale - 1, 1, 1);
+    } else {
+      ctx.fillStyle = u.team === FLOCK ? "#bfe0ff" : "#ffb3a8";
+      ctx.fillRect(x + c.x * scale - 1, y + c.y * scale - 1, 2, 2);
+    }
+  }
+  // The part on screen.
+  ctx.strokeStyle = "rgba(255,255,255,0.9)";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + (cam.x / T) * scale + 0.5, y + (cam.y / T) * scale + 0.5, (ctx.canvas.width / T) * scale, (ctx.canvas.height / T) * scale);
+  ctx.restore();
+}

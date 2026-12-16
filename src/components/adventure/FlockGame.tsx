@@ -47,6 +47,7 @@ import { seeded, sideIn, type FlockRole, type RoomGame } from "@/lib/adventure/f
 import { T, drawFlock, drawGround, placeOf, stepOf } from "./flock-draw";
 import { AnimalCounts, FlockLobby, MapChoice, RoleChoice, RoundChoice, lineUp } from "./FlockSetup";
 import { useFlockRoom } from "./useFlockRoom";
+import { BattleGame } from "./BattleGame";
 
 /** On a phone: the window of tiles round you. */
 const NARROW_W = 20;
@@ -245,7 +246,7 @@ export function FlockGame({
   const [opts, setOpts] = useState<FlockOptions>({ side: "sheep", sheep: 10, wolves: 4, minutes: 3, terrain: "meadow" });
   /** Free play's own settings (kept while levels are played). */
   const [free, setFree] = useState<FreeSetup>({ role: "sheep", sheep: 10, wolves: 4, bears: 0, sharks: 0, dragons: 0, minutes: 3, terrain: "meadow" });
-  const [mode, setMode] = useState<"levels" | "free" | "online">("levels");
+  const [mode, setMode] = useState<"levels" | "free" | "online" | "battle">("levels");
   const [round, setRound] = useState(0);
   const [hud, setHud] = useState<Hud | null>(null);
   const [farm, setFarm] = useState<BuildId>("medium");
@@ -580,6 +581,24 @@ export function FlockGame({
 
   // Setting up.
   if (!round || !hud) {
+    const tabs = (
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="How to play">
+        {(
+          [
+            ["levels", "🏆 Levels"],
+            ["free", "🎲 Free play"],
+            ["online", "🌐 With friends"],
+            ["battle", "⚔️ Battle"],
+          ] as const
+        ).map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={mode === id} onClick={() => setMode(id)} className={`tile px-3 py-2 ${mode === id ? "tile-locked" : "tile-dark"}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+    );
+    // Battle: two bases and lanes, its own screen.
+    if (mode === "battle") return <BattleGame tabs={tabs} onDone={(score, won) => onDone(score, null, won)} onBack={onBack} note={note} busy={busy} />;
     const keysHelp = (role: FlockRole) => (
       <div className="text-[15px] text-ink-dim">
         {role === "sheep" ? (
@@ -611,19 +630,7 @@ export function FlockGame({
           <p className="text-[16px] text-ink-dim">
             Sheep build farms to wall themselves in; wolves, bears, sharks and dragons hunt them. A sheep slips through a gap one tile wide, but a hunter is two tiles across and needs a gap of two, so leave yourself a one-tile door. Hunters break farms by biting them, and catch a sheep they run over or snap at one right beside them; a shark stays in the water and snaps up sheep at its edge. Caught sheep are dragged to the pens: walk onto one there to set it free. The hunters wake after {RELEASE} seconds; the flock wins if any sheep is still free when time runs out.
           </p>
-          <div className="flex flex-wrap gap-2" role="tablist" aria-label="How to play">
-            {(
-              [
-                ["levels", "🏆 Levels"],
-                ["free", "🎲 Free play"],
-                ["online", "🌐 With friends"],
-              ] as const
-            ).map(([id, label]) => (
-              <button key={id} type="button" role="tab" aria-selected={mode === id} onClick={() => setMode(id)} className={`tile px-3 py-2 ${mode === id ? "tile-locked" : "tile-dark"}`}>
-                {label}
-              </button>
-            ))}
-          </div>
+          {tabs}
           {mode === "levels" && (
             <>
               <p className="text-[15px] text-ink-dim">
