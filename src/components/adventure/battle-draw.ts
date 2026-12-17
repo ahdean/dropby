@@ -1,17 +1,20 @@
 import {
-  FANGS,
-  FLOCK,
   FOUNTAIN_R,
+  MOON,
+  SUN,
   buildSpot,
   centre,
   isHero,
   isSheepBuilt,
+  roleOf,
   stepTime,
+  upgradeOf,
   vulnerable,
   whyNotBuild,
   type BBuilding,
   type BUnit,
   type Battle,
+  type BuildChoice,
   type BuildId,
   type Shot,
   type Team,
@@ -33,7 +36,7 @@ const TEAM_DARK: Record<Team, string> = { 0: "#1d4f86", 1: "#7d1d14" };
 export function drawBattleGround(b: Battle): HTMLCanvasElement {
   const c = drawGround({ w: b.w, h: b.h, ground: b.ground, terrain: b.terrain, wolves: [] });
   const ctx = c.getContext("2d")!;
-  for (const team of [FLOCK, FANGS] as Team[]) {
+  for (const team of [SUN, MOON] as Team[]) {
     const f = b.fountains[team];
     const cx = f.x * T;
     const cy = f.y * T;
@@ -53,11 +56,11 @@ export function drawBattleGround(b: Battle): HTMLCanvasElement {
     ctx.beginPath();
     ctx.arc(cx, cy, 1.7 * T, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = team === FLOCK ? "#3f8fd8" : "#3a2a5a";
+    ctx.fillStyle = team === SUN ? "#3f8fd8" : "#3a2a5a";
     ctx.beginPath();
     ctx.arc(cx, cy, 1.3 * T, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = team === FLOCK ? "#9fd3ff" : "#b08ae0";
+    ctx.fillStyle = team === SUN ? "#9fd3ff" : "#b08ae0";
     ctx.fillRect(cx - 8, cy - 4, 6, 2);
     ctx.fillRect(cx + 3, cy + 3, 5, 2);
     for (let i = 0; i < 10; i++) {
@@ -87,9 +90,11 @@ export function drawMiniGround(b: Battle): HTMLCanvasElement {
             ? [190, 70, 30]
             : g === GROUND.obstacle
               ? [30, 50, 30]
-              : g === GROUND.dirt || g === GROUND.sand
+              : g === GROUND.dirt
                 ? [150, 130, 95]
-                : [80, 120, 70];
+                : g === GROUND.sand
+                  ? [190, 175, 130]
+                  : [80, 120, 70];
     img.data.set([r, gg, bb, 255], k * 4);
   }
   ctx.putImageData(img, 0, 0);
@@ -247,7 +252,7 @@ function drawFighter(ctx: CanvasRenderingContext2D, b: Battle, u: BUnit, mineTea
   const x = Math.round(fx * T);
   const y = Math.round(fy * T);
   // A ring in its side's colour under it.
-  ctx.fillStyle = u.team === FLOCK ? "rgba(74,163,255,0.35)" : "rgba(255,90,74,0.35)";
+  ctx.fillStyle = u.team === SUN ? "rgba(74,163,255,0.35)" : "rgba(255,90,74,0.35)";
   ctx.fillRect(x + 2, y + 12, 12, 3);
   const lunge = b.t - u.struckAt < 0.15 ? 2 : 0;
   ctx.drawImage(fighterPicture(u), x + (u.fx > 0 ? lunge : u.fx < 0 ? -lunge : 0), y + (u.fy > 0 ? lunge : u.fy < 0 ? -lunge : 0));
@@ -381,12 +386,17 @@ function drawHero(ctx: CanvasRenderingContext2D, b: Battle, u: BUnit, mine: bool
     ctx.stroke();
   }
   // Sprinting: speed lines.
-  if (b.t < h.sprintUntil) {
+  if (b.t < h.speed.until) {
     ctx.fillStyle = "rgba(255,255,255,0.6)";
     for (let i = 0; i < 3; i++) ctx.fillRect(x - Math.sign(u.fx) * 7 + (u.fx ? 0 : 4 + i * (size / 3)), y + 4 + i * (size / 3) - Math.sign(u.fy) * 7 + (u.fy ? 0 : 0), u.fx ? 6 : 1, u.fx ? 1 : 6);
   }
   // Roared: a stony glow; howled: a gold one.
-  if (b.t < h.guardUntil) {
+  if (b.t < h.power.until) {
+    ctx.strokeStyle = "rgba(255,120,40,0.8)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x - 2.5, y - 2.5, size + 5, size + 5);
+  }
+  if (b.t < h.guard.until) {
     ctx.fillStyle = "rgba(200,200,210,0.35)";
     ctx.fillRect(x - 2, y - 2, size + 4, size + 4);
   }
@@ -443,7 +453,7 @@ function drawStruct(ctx: CanvasRenderingContext2D, b: Battle, s: BBuilding, mine
     return;
   }
   const hit = b.t - s.struckAt < 0.12 ? 1 : 0;
-  const flock = s.team === FLOCK;
+  const flock = s.team === SUN;
   ctx.fillStyle = "rgba(0,0,0,0.25)";
   ctx.fillRect(x + 3, y + 5, size - 2, size - 3);
   if (s.kind === "tower") {
@@ -597,7 +607,7 @@ function drawStruct(ctx: CanvasRenderingContext2D, b: Battle, s: BBuilding, mine
 }
 
 /** A sheep's building, a tile across. */
-function drawBuilt(ctx: CanvasRenderingContext2D, b: Battle, s: BBuilding, mine: boolean) {
+function drawBuilt(ctx: CanvasRenderingContext2D, b: Battle, s: BBuilding, mine: boolean, mineTeam: Team | null) {
   const x = s.x * T;
   const y = s.y * T;
   switch (s.kind as BuildId) {
@@ -683,6 +693,36 @@ function drawBuilt(ctx: CanvasRenderingContext2D, b: Battle, s: BBuilding, mine:
         ctx.fillRect(x + 11, y - 1, 2, 2);
       }
       break;
+    case "goldmine":
+      ctx.fillStyle = "#6a5a48";
+      ctx.fillRect(x + 1, y + 3, 14, 12);
+      ctx.fillStyle = "#3a2a1a";
+      ctx.fillRect(x + 4, y + 7, 8, 8);
+      ctx.fillStyle = "#8a6a3a";
+      ctx.fillRect(x + 3, y + 5, 10, 2);
+      ctx.fillRect(x + 3, y + 5, 2, 10);
+      ctx.fillRect(x + 11, y + 5, 2, 10);
+      ctx.fillStyle = "#e8b31f";
+      ctx.fillRect(x + 6, y + 11, 4, 3);
+      ctx.fillStyle = "#ffe26a";
+      ctx.fillRect(x + 7, y + 11, 2, 1);
+      if (Math.floor(b.t * 2 + s.id) % 4 === 0) {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(x + 12, y + 1, 1, 1);
+      }
+      break;
+    case "catapult":
+      ctx.fillStyle = "#5a3a1b";
+      ctx.fillRect(x + 1, y + 11, 14, 3);
+      ctx.fillStyle = "#2a1a0a";
+      ctx.fillRect(x + 2, y + 13, 3, 3);
+      ctx.fillRect(x + 11, y + 13, 3, 3);
+      ctx.fillStyle = "#8a6438";
+      ctx.fillRect(x + 6, y + 4, 2, 8);
+      ctx.fillRect(x + 3, y + 2, 10, 2);
+      ctx.fillStyle = "#7a7f86";
+      ctx.fillRect(x + 11, y, 4, 4);
+      break;
     case "clover":
       ctx.fillStyle = "#3f8a3a";
       ctx.fillRect(x + 1, y + 1, 14, 14);
@@ -701,12 +741,19 @@ function drawBuilt(ctx: CanvasRenderingContext2D, b: Battle, s: BBuilding, mine:
       ctx.fillRect(x + 12, y + 2, 2, 2);
       break;
   }
+  // Whose it is: a strip in its side's colour; a tower's level in gold dots.
+  ctx.fillStyle = TEAM_COLOUR[s.team];
+  ctx.fillRect(x + 2, y + T - 2, T - 4, 2);
+  if (roleOf(s) === "tower" && s.level > 1) {
+    ctx.fillStyle = "#ffd23f";
+    for (let i = 0; i < s.level - 1; i++) ctx.fillRect(x + 1 + i * 3, y + 1, 2, 2);
+  }
   if (mine) {
     ctx.strokeStyle = "rgba(255,210,63,0.5)";
     ctx.lineWidth = 1;
     ctx.strokeRect(x + 0.5, y + 0.5, T - 1, T - 1);
   }
-  if (s.hp < s.maxHp) bar(ctx, x + 2, y - 3, 12, s.hp / s.maxHp, "#6ad06a");
+  if (s.hp < s.maxHp) bar(ctx, x + 2, y - 3, 12, s.hp / s.maxHp, mineTeam === null || s.team === mineTeam ? "#6ad06a" : "#e2533c");
   if (b.t - s.struckAt < 0.12) {
     ctx.fillStyle = "rgba(255,255,255,0.3)";
     ctx.fillRect(x, y, T, T);
@@ -813,6 +860,150 @@ function drawShot(ctx: CanvasRenderingContext2D, b: Battle, s: Shot) {
       }
       return;
     }
+    case "dash": {
+      if (age > 0.4) return;
+      ctx.fillStyle = `rgba(210,200,180,${0.8 - age * 2})`;
+      for (let i = 0; i < 8; i++) {
+        const k = i / 8;
+        ctx.fillRect(Math.round(x0 + (x1 - x0) * k) - 3 + ((i * 5) % 7) - 3, Math.round(y0 + (y1 - y0) * k) - 3 + ((i * 3) % 7) - 3, 5, 5);
+      }
+      return;
+    }
+    case "quake":
+    case "frost": {
+      const dur = 0.5;
+      if (age > dur) return;
+      const rr = (s.r ?? 2) * T * (0.3 + 0.7 * (age / dur));
+      ctx.strokeStyle = s.kind === "frost" ? "rgba(170,225,255,0.9)" : "rgba(150,110,60,0.9)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x0, y0, rr, 0, Math.PI * 2);
+      ctx.stroke();
+      if (s.kind === "quake") {
+        ctx.strokeStyle = "rgba(60,40,20,0.8)";
+        ctx.lineWidth = 2;
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2 + 0.4;
+          ctx.beginPath();
+          ctx.moveTo(x0 + Math.cos(a) * rr * 0.3, y0 + Math.sin(a) * rr * 0.3);
+          ctx.lineTo(x0 + Math.cos(a + 0.2) * rr * 0.7, y0 + Math.sin(a + 0.2) * rr * 0.7);
+          ctx.lineTo(x0 + Math.cos(a) * rr, y0 + Math.sin(a) * rr);
+          ctx.stroke();
+        }
+      }
+      return;
+    }
+    case "boom": {
+      if (age > 0.5) return;
+      const rr = (s.r ?? 2) * T * Math.min(1, 0.4 + age * 3);
+      ctx.fillStyle = `rgba(255,160,40,${0.55 - age})`;
+      ctx.beginPath();
+      ctx.arc(x0, y0, rr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255,240,170,${0.8 - age * 1.5})`;
+      ctx.beginPath();
+      ctx.arc(x0, y0, rr * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#4a3a2a";
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        ctx.fillRect(Math.round(x0 + Math.cos(a) * rr * (0.6 + age)) - 2, Math.round(y0 + Math.sin(a) * rr * (0.6 + age)) - 2, 3, 3);
+      }
+      return;
+    }
+    case "boulder":
+    case "rock":
+    case "flask":
+    case "star":
+    case "arrow":
+    case "boomerang": {
+      const dur = s.kind === "rock" ? 0.45 : s.kind === "boulder" ? 0.35 : s.kind === "flask" ? 0.35 : 0.22;
+      const k = along(dur);
+      if (k >= 1) return;
+      const lift = s.kind === "rock" ? 22 : s.kind === "flask" ? 12 : 0;
+      const x = Math.round(x0 + (x1 - x0) * k);
+      const y = Math.round(y0 + (y1 - y0) * k - Math.sin(k * Math.PI) * lift);
+      if (s.kind === "boulder" || s.kind === "rock") {
+        const size = s.kind === "boulder" ? 10 : 7;
+        ctx.fillStyle = "#6f6a63";
+        ctx.fillRect(x - size / 2, y - size / 2, size, size);
+        ctx.fillStyle = "#9a958e";
+        ctx.fillRect(x - size / 2 + 1, y - size / 2 + 1, size / 2, size / 2);
+      } else if (s.kind === "flask") {
+        ctx.fillStyle = "#7ad07a";
+        ctx.fillRect(x - 2, y - 3, 5, 6);
+        ctx.fillStyle = "#ff8a2a";
+        ctx.fillRect(x - 1, y - 1, 3, 3);
+      } else if (s.kind === "star") {
+        ctx.fillStyle = "#fff07a";
+        ctx.fillRect(x - 1, y - 4, 3, 9);
+        ctx.fillRect(x - 4, y - 1, 9, 3);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(x, y, 1, 1);
+      } else if (s.kind === "arrow") {
+        ctx.strokeStyle = "#e8e0cc";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        const l = Math.hypot(x1 - x0, y1 - y0) || 1;
+        ctx.moveTo(x - ((x1 - x0) / l) * 8, y - ((y1 - y0) / l) * 8);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+      } else {
+        const a = age * 30;
+        ctx.fillStyle = "#a0743a";
+        ctx.fillRect(x + Math.round(Math.cos(a) * 3) - 2, y + Math.round(Math.sin(a) * 3) - 2, 4, 4);
+        ctx.fillRect(x - Math.round(Math.cos(a) * 3) - 2, y - Math.round(Math.sin(a) * 3) - 2, 4, 4);
+      }
+      return;
+    }
+    case "stampede": {
+      const k = along(0.7);
+      if (k >= 1) return;
+      const l = Math.hypot(x1 - x0, y1 - y0) || 1;
+      const [nx, ny] = [-(y1 - y0) / l, (x1 - x0) / l];
+      for (let i = 0; i < 5; i++) {
+        const kk = Math.max(0, k - i * 0.06);
+        const side = (i - 2) * 6;
+        const x = Math.round(x0 + (x1 - x0) * kk + nx * side);
+        const y = Math.round(y0 + (y1 - y0) * kk + ny * side);
+        ctx.fillStyle = "#6a4a32";
+        ctx.fillRect(x - 4, y - 3, 9, 7);
+        ctx.fillStyle = "#f2ecd6";
+        ctx.fillRect(x - 3, y + 2, 2, 2);
+        ctx.fillRect(x + 2, y + 2, 2, 2);
+        ctx.fillStyle = "rgba(200,180,150,0.6)";
+        ctx.fillRect(x - 6 - Math.round(((x1 - x0) / l) * 6), y - 2 - Math.round(((y1 - y0) / l) * 6), 4, 4);
+      }
+      return;
+    }
+    case "summon": {
+      if (age > 0.6) return;
+      ctx.fillStyle = "rgba(190,140,255,0.9)";
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + age * 6;
+        const r = (s.r ?? 2) * T * (0.4 + age);
+        ctx.fillRect(Math.round(x0 + Math.cos(a) * r) - 1, Math.round(y0 + Math.sin(a) * r) - 1, 3, 3);
+      }
+      return;
+    }
+    case "gold": {
+      if (age > 0.8) return;
+      ctx.font = "bold 9px monospace";
+      ctx.fillStyle = "#1a1408";
+      ctx.fillText(`+${Math.round(s.r ?? 0)}`, Math.round(x0) - 7, Math.round(y0 - age * 20) + 1);
+      ctx.fillStyle = "#ffd23f";
+      ctx.fillText(`+${Math.round(s.r ?? 0)}`, Math.round(x0) - 8, Math.round(y0 - age * 20));
+      return;
+    }
+    case "crit": {
+      if (age > 0.25) return;
+      ctx.fillStyle = "#ffffff";
+      for (let i = 0; i < 4; i++) ctx.fillRect(Math.round(x1) - 6 + i * 4, Math.round(y1) - 6 + ((i * 3) % 4) * 2, 3, 7);
+      ctx.fillStyle = "#ff4a3a";
+      ctx.font = "bold 10px monospace";
+      ctx.fillText("!", Math.round(x1) + 6, Math.round(y1) - 6);
+      return;
+    }
     default: {
       // A bite, a claw, a horn, a tusk, a bump: a quick white snap at what was struck.
       if (age > 0.15) return;
@@ -827,8 +1018,8 @@ function drawShot(ctx: CanvasRenderingContext2D, b: Battle, s: Shot) {
 export interface BattleView {
   /** Whose screen: their pilot id. */
   me: string;
-  /** The building picked (for the outlines round your sheep). */
-  build: BuildId;
+  /** What's picked to build (or ⬆ upgrade), for the outlines round your sheep. */
+  build: BuildChoice;
   /** Letters on the outlines (on a keyboard). */
   keys: boolean;
 }
@@ -859,14 +1050,61 @@ export function drawBattle(ctx: CanvasRenderingContext2D, b: Battle, ground: HTM
   }
   // The bases, then the sheep's buildings.
   for (const s of b.buildings.values()) if (!isSheepBuilt(s) && seen(s.x, s.y, 5)) drawStruct(ctx, b, s, mineTeam);
-  for (const s of b.buildings.values()) if (isSheepBuilt(s) && !s.dead && seen(s.x, s.y)) drawBuilt(ctx, b, s, Boolean(me && s.owner === me.id));
-  // Where your sheep would build, for each of I J K L.
+  for (const s of b.buildings.values()) if (isSheepBuilt(s) && !s.dead && seen(s.x, s.y)) drawBuilt(ctx, b, s, Boolean(me && s.owner === me.id), mineTeam);
+  // Gold lying about.
+  for (const [k, v] of b.drops) {
+    const gx = k % b.w;
+    const gy = (k - gx) / b.w;
+    if (!seen(gx, gy)) continue;
+    const nx = gx * T;
+    const ny = gy * T;
+    const big = v >= 40;
+    ctx.fillStyle = "#6a4a10";
+    ctx.fillRect(nx + 4, ny + 6, 8, 6);
+    ctx.fillRect(nx + 5, ny + 5, 6, 8);
+    ctx.fillStyle = "#e8b31f";
+    ctx.fillRect(nx + 5, ny + 6, 6, 5);
+    if (big) ctx.fillRect(nx + 9, ny + 3, 4, 4);
+    ctx.fillStyle = "#ffe26a";
+    ctx.fillRect(nx + 6, ny + 6, 3, 2);
+    if (Math.floor(b.t * 2 + k) % 5 === 0) {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(nx + 6, ny + 6, 1, 1);
+      ctx.fillRect(nx + 12, ny + 4, 1, 1);
+    }
+  }
+  // Burning ground.
+  for (const z of b.zones) {
+    if (!seen(z.x, z.y, z.r + 2) || z.until <= b.t) continue;
+    ctx.fillStyle = "rgba(255,110,30,0.22)";
+    ctx.beginPath();
+    ctx.arc(z.x * T, z.y * T, z.r * T, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = 0; i < Math.round(z.r * 6); i++) {
+      const a = i * 2.39996 + Math.floor(b.t * 6) * 0.7;
+      const rr = ((i * 37) % 100) / 100;
+      ctx.fillStyle = i % 3 === 0 ? "#fff3b0" : i % 3 === 1 ? "#ffb02e" : "#e2531d";
+      ctx.fillRect(Math.round(z.x * T + Math.cos(a) * rr * z.r * T) - 1, Math.round(z.y * T + Math.sin(a) * rr * z.r * T) - 2 - (Math.floor(b.t * 10 + i) % 3), 3, 3);
+    }
+  }
+  // Where your sheep would build (or upgrade), for each of I J K L.
   if (me && !me.dead && me.kind === "sheep") {
     ctx.font = "bold 9px monospace";
     ctx.lineWidth = 1;
     for (const dir of ["up", "left", "down", "right"] as Dir[]) {
       const { x, y } = buildSpot(me, dir);
-      const ok = !whyNotBuild(b, me, dir, view.build);
+      if (view.build === "upgrade") {
+        const up = upgradeOf(b, me, dir);
+        if (!up) continue;
+        ctx.strokeStyle = up.why ? "rgba(160,30,20,0.5)" : "rgba(255,225,74,0.9)";
+        ctx.strokeRect(up.s.x * T + 1.5, up.s.y * T + 1.5, T - 3, T - 3);
+        ctx.globalAlpha = up.why ? 0.5 : 1;
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(up.to, up.s.x * T, up.s.y * T - 1);
+        ctx.globalAlpha = 1;
+        continue;
+      }
+      const ok = !whyNotBuild(b, me, dir, view.build as BuildId);
       const own = b.buildings.get(b.bAt[y * b.w + x] ?? -1);
       if (own && own.owner !== me.id) continue;
       ctx.strokeStyle = own ? "rgba(255,210,63,0.7)" : ok ? "rgba(255,255,255,0.55)" : "rgba(160,30,20,0.35)";
@@ -885,6 +1123,25 @@ export function drawBattle(ctx: CanvasRenderingContext2D, b: Battle, ground: HTM
   }
   if (me && !me.dead) drawHero(ctx, b, me, true, mineTeam, me.hero!.name);
   for (const s of b.shots) if (seen(s.x0, s.y0, 8) || seen(s.x1, s.y1, 8)) drawShot(ctx, b, s);
+  // Meteors and bombs on their way: a shrinking ring where they'll land, and the rock coming down.
+  for (const p of b.pending) {
+    if (!seen(p.x, p.y, p.r + 2)) continue;
+    const left = Math.max(0, p.at - b.t);
+    ctx.strokeStyle = p.team === mineTeam ? "rgba(255,210,63,0.8)" : "rgba(255,70,50,0.9)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.arc(p.x * T, p.y * T, p.r * T * (0.5 + left / 2), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (left < 0.7) {
+      const fy = p.y * T - left * 160;
+      ctx.fillStyle = "#e2531d";
+      ctx.fillRect(Math.round(p.x * T) - 5, Math.round(fy) - 5, 10, 10);
+      ctx.fillStyle = "#ffd166";
+      ctx.fillRect(Math.round(p.x * T) - 2, Math.round(fy) - 2, 4, 4);
+    }
+  }
   ctx.restore();
 }
 
@@ -902,7 +1159,7 @@ export function drawMiniMap(ctx: CanvasRenderingContext2D, b: Battle, mini: HTML
   ctx.globalAlpha = 1;
   for (const s of b.buildings.values()) {
     if (s.dead) continue;
-    ctx.fillStyle = isSheepBuilt(s) ? "#9fd3ff" : TEAM_COLOUR[s.team];
+    ctx.fillStyle = isSheepBuilt(s) ? (s.team === SUN ? "#9fd3ff" : "#ffc2b8") : TEAM_COLOUR[s.team];
     const size = isSheepBuilt(s) ? 1 : Math.max(2, s.size);
     ctx.fillRect(x + s.x * scale, y + s.y * scale, size * scale, size * scale);
     if (!isSheepBuilt(s)) {
@@ -911,6 +1168,8 @@ export function drawMiniMap(ctx: CanvasRenderingContext2D, b: Battle, mini: HTML
       ctx.strokeRect(x + s.x * scale + 0.5, y + s.y * scale + 0.5, size * scale - 1, size * scale - 1);
     }
   }
+  ctx.fillStyle = "#ffd23f";
+  for (const k of b.drops.keys()) ctx.fillRect(x + (k % b.w) * scale, y + Math.floor(k / b.w) * scale, Math.max(1, scale), Math.max(1, scale));
   for (const u of b.units) {
     if (u.dead) continue;
     const c = centre(u);
@@ -920,7 +1179,7 @@ export function drawMiniMap(ctx: CanvasRenderingContext2D, b: Battle, mini: HTML
       ctx.fillStyle = "#000000";
       ctx.fillRect(x + c.x * scale - 1, y + c.y * scale - 1, 1, 1);
     } else {
-      ctx.fillStyle = u.team === FLOCK ? "#bfe0ff" : "#ffb3a8";
+      ctx.fillStyle = u.team === SUN ? "#bfe0ff" : "#ffb3a8";
       ctx.fillRect(x + c.x * scale - 1, y + c.y * scale - 1, 2, 2);
     }
   }

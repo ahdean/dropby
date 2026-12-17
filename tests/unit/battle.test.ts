@@ -1,51 +1,64 @@
 import { describe, expect, it } from "vitest";
 import {
-  ABILITIES,
   BASE_R,
   BATTLE_MAPS,
   BATTLE_MAP_IDS,
   BUILDS,
-  FANGS,
-  FLOCK,
+  FOUNTAIN_CLEAR,
   GUARDED,
   HELD_MAX,
+  HUNTER_VS_SHEEP,
   ITEMS,
+  KILL_TROPHIES,
+  MOON,
+  SKILLS,
+  SLOTS,
   START_GOLD,
-  STRUCT,
+  START_TROPHIES,
+  STRUCT_STATS,
+  SUN,
   TIER,
   UNITS,
+  WALL_MAX,
   WAVE_EVERY,
   WAVE_FIRST,
   applySnapshot,
   battleScore,
-  buildSpot,
+  buildAt,
   buy,
-  castMove,
+  castSlot,
   createBattle,
+  firePowerup,
   fits,
   heroOf,
   isSheepBuilt,
+  learnSkill,
+  mineOf,
   noInput,
   snapshotOf,
   stepBattle,
+  upgradeAt,
+  upgradeOf,
   vulnerable,
   whyNotBuild,
   whyNotBuy,
+  whyNotLearn,
   type Battle,
   type BattleOptions,
+  type BBuilding,
   type BUnit,
   type HeroKind,
+  type Team,
 } from "@/lib/adventure/battle";
-import { battleSideIn, mergeBattleInput, planBattle } from "@/lib/adventure/battle-room";
+import { battleSideIn, computerHeroes, mergeBattleInput, planBattle } from "@/lib/adventure/battle-room";
 import { seeded } from "@/lib/adventure/flock-room";
 import { GROUND } from "@/lib/adventure/flock";
 
-const FIVE: BattleOptions["heroes"] = [
-  ...Array.from({ length: 5 }, () => ({ kind: "sheep" as HeroKind, pilot: null })),
-  ...(["wolf", "bear", "dragon", "wolf", "bear"] as HeroKind[]).map((kind) => ({ kind, pilot: null })),
-];
+/** Five a side, sheep and hunters on both. */
+const side = (team: Team): BattleOptions["heroes"] => (["sheep", "wolf", "sheep", "bear", "dragon"] as HeroKind[]).map((kind) => ({ kind, team, pilot: null }));
+const TEN: BattleOptions["heroes"] = [...side(SUN), ...side(MOON)];
 
-const game = (map: BattleOptions["map"] = "valley", heroes: BattleOptions["heroes"] = FIVE, seed = 11) => createBattle({ map, minutes: 15, heroes }, seeded(seed));
+const game = (map: BattleOptions["map"] = "valley", heroes: BattleOptions["heroes"] = TEN, seed = 11) => createBattle({ map, minutes: 20, heroes }, seeded(seed));
 
 /** Put a hero somewhere (and stop it moving for a while). */
 function place(b: Battle, u: BUnit, x: number, y: number) {
@@ -56,17 +69,54 @@ function place(b: Battle, u: BUnit, x: number, y: number) {
 
 const structs = (b: Battle, team: number) => [...b.buildings.values()].filter((s) => s.team === team && !isSheepBuilt(s));
 
+/** A patch of open ground w × h, well away from both fountains and the base buildings. */
+function openPatch(b: Battle, w: number, h: number, skip = 0): { x: number; y: number } {
+  const free = (x: number, y: number) => x > 1 && y > 1 && x < b.w - 2 && y < b.h - 2 && !b.land[y * b.w + x] && b.bAt[y * b.w + x] < 0;
+  let found = 0;
+  for (let y = Math.floor(b.h / 2) - 20; y < b.h - h - 2; y++)
+    for (let x = 4; x < b.w - w - 4; x++) {
+      let ok = true;
+      for (let yy = y - 2; yy < y + h + 2 && ok; yy++) for (let xx = x - 2; xx < x + w + 2 && ok; xx++) if (!free(xx, yy)) ok = false;
+      if (!ok) continue;
+      if (b.fountains.some((f) => Math.hypot(f.x - x, f.y - y) < FOUNTAIN_CLEAR + 8)) continue;
+      if (found++ === skip) return { x, y };
+    }
+  throw new Error("No open ground");
+}
+
+/** Keep only these heroes (no one else about, and no waves for a while). */
+function alone(b: Battle, ...keep: BUnit[]) {
+  b.units = b.units.filter((u) => keep.includes(u));
+  b.byId = new Map(keep.map((u) => [u.id, u]));
+  b.nextWave = 999;
+  b.nextDrop = 999;
+}
+
+/** A sheep's building at (x, y): it stands just below and builds up. */
+function put(b: Battle, sheep: BUnit, x: number, y: number, id: Parameters<typeof buildAt>[3]): BBuilding {
+  place(b, sheep, x, y + 1);
+  sheep.hero!.gold = Math.max(sheep.hero!.gold, 5000);
+  expect(buildAt(b, sheep, "up", id), whyNotBuild(b, sheep, "up", id) ?? "").toBe(true);
+  return b.buildings.get(b.bAt[y * b.w + x])!;
+}
+
 describe("Flock & Fangs: Battle", () => {
-  it("makes five maps, each with two bases: a core, a pen and two towers a lane, and two towers at the core", () => {
+  it("makes five big maps, each with main lanes, side trails and two bases: a core, its two towers, and a fold and three towers down each main lane", () => {
     expect(BATTLE_MAP_IDS).toHaveLength(5);
     for (const id of BATTLE_MAP_IDS) {
+      const def = BATTLE_MAPS[id];
+      expect(Math.max(def.w, def.h), id).toBeGreaterThanOrEqual(144);
+      expect(def.sides.length, id).toBeGreaterThanOrEqual(3);
       const b = game(id);
-      const lanes = BATTLE_MAPS[id].lanes.length;
-      for (const team of [FLOCK, FANGS]) {
+      const mains = def.lanes.length;
+      expect(b.mains).toBe(mains);
+      expect(b.lanes).toHaveLength(mains + def.sides.length);
+      for (const team of [SUN, MOON]) {
         const mine = structs(b, team);
         expect(mine.filter((s) => s.kind === "core")).toHaveLength(1);
-        expect(mine.filter((s) => s.kind === "pen")).toHaveLength(lanes);
-        expect(mine.filter((s) => s.kind === "tower")).toHaveLength(2 * lanes + 2);
+        expect(mine.filter((s) => s.kind === "pen")).toHaveLength(mains);
+        expect(mine.filter((s) => s.kind === "tower")).toHaveLength(3 * mains + 2);
+        for (const tier of [TIER.outer, TIER.mid, TIER.inner]) expect(mine.filter((s) => s.tier === tier)).toHaveLength(mains);
         // Nothing sits on water, lava, rock or open sky.
         for (const s of mine)
           for (let y = s.y; y < s.y + s.size; y++) for (let x = s.x; x < s.x + s.size; x++) expect(b.land[y * b.w + x], `${id} ${s.kind}`).toBe(0);
@@ -76,26 +126,27 @@ describe("Flock & Fangs: Battle", () => {
     }
   });
 
-  it("joins up every map: each side's fighters can walk every lane to the other core, and every hunter can get there too", () => {
+  it("joins up every map: fighters can walk every lane and trail to the other core, and a bear can get there too", () => {
     for (const id of BATTLE_MAP_IDS) {
       const b = game(id);
-      for (const team of [FLOCK, FANGS]) {
-        b.lanes.forEach((_, li) => {
-          const pen = structs(b, team).find((s) => s.kind === "pen" && s.lane === li)!;
-          // The tiles round the pen lead to the other side's core.
+      for (const team of [SUN, MOON] as Team[]) {
+        b.lanes.forEach((path, li) => {
+          const start = path.pts[team === SUN ? 0 : path.pts.length - 1];
+          // Somewhere near where the lane leaves home leads to the other side's core.
           let best = Infinity;
-          for (let y = pen.y - 2; y <= pen.y + pen.size + 1; y++) for (let x = pen.x - 2; x <= pen.x + pen.size + 1; x++) best = Math.min(best, b.fields[team][li][y * b.w + x] ?? Infinity);
+          for (let y = Math.floor(start.y) - 3; y <= Math.floor(start.y) + 3; y++)
+            for (let x = Math.floor(start.x) - 3; x <= Math.floor(start.x) + 3; x++) if (x >= 0 && y >= 0 && x < b.w && y < b.h) best = Math.min(best, b.fields[team][li][y * b.w + x]);
           expect(best, `${id} team ${team} lane ${li}`).toBeLessThan(Infinity);
         });
       }
-      // A bear (two tiles across, on foot) can walk from the Fangs' fountain to the Flock's core.
-      const bear = b.units.find((u) => u.kind === "bear")!;
+      // A bear (two tiles across, on foot) can walk from Team Moon's fountain to Team Sun's core.
+      const bear = b.units.find((u) => u.kind === "bear" && u.team === MOON)!;
       const seen = new Set<number>();
       const start = bear.y * b.w + bear.x;
       const queue = [start];
       seen.add(start);
       let reached = false;
-      const core = structs(b, FLOCK).find((s) => s.kind === "core")!;
+      const core = structs(b, SUN).find((s) => s.kind === "core")!;
       while (queue.length && !reached) {
         const k = queue.shift()!;
         const x = k % b.w;
@@ -118,8 +169,8 @@ describe("Flock & Fangs: Battle", () => {
   });
 
   it("makes the same map from the same seed", () => {
-    const a = game("sky", FIVE, 3);
-    const c = game("sky", FIVE, 3);
+    const a = game("sky", TEN, 3);
+    const c = game("sky", TEN, 3);
     expect(Array.from(a.ground)).toEqual(Array.from(c.ground));
   });
 
@@ -131,7 +182,6 @@ describe("Flock & Fangs: Battle", () => {
       const planks: number[] = [];
       for (let k = 0; k < b.w * b.h; k++) if (b.ground[k] === GROUND.bridge && b.laneOf[k] === -1) planks.push(k);
       expect(planks.length, id).toBeGreaterThan(0);
-      // Some bridge tile off the lanes that a sheep fits on and no 2 × 2 hunter can cover from any corner.
       const narrow = planks.filter((k) => {
         const x = k % b.w;
         const y = (k - x) / b.w;
@@ -141,21 +191,46 @@ describe("Flock & Fangs: Battle", () => {
     }
   });
 
-  it("knocks a base down in order: outer tower, inner tower, pen; the core's towers after an inner one; the core last", () => {
+  it("puts sheep and hunters on both sides", () => {
     const b = game();
-    const lane0 = structs(b, FANGS).filter((s) => s.lane === 0);
-    const outer = lane0.find((s) => s.tier === TIER.outer)!;
-    const inner = lane0.find((s) => s.tier === TIER.inner)!;
-    const pen = lane0.find((s) => s.tier === TIER.pen)!;
-    const bases = structs(b, FANGS).filter((s) => s.tier === TIER.base);
-    const core = structs(b, FANGS).find((s) => s.tier === TIER.core)!;
-    expect([vulnerable(b, outer), vulnerable(b, inner), vulnerable(b, pen), vulnerable(b, bases[0]), vulnerable(b, core)]).toEqual([true, false, false, false, false]);
-    const knock = (s: typeof outer) => {
+    for (const team of [SUN, MOON]) {
+      const kinds = b.units.filter((u) => u.hero && u.team === team).map((u) => u.kind);
+      expect(kinds).toContain("sheep");
+      expect(kinds.filter((k) => k !== "sheep").length).toBeGreaterThan(0);
+    }
+    // The computer fills a side with about two sheep to three hunters, each kind of hunter.
+    const five = computerHeroes([], 5);
+    expect(five.filter((k) => k === "sheep")).toHaveLength(2);
+    expect(new Set(five.filter((k) => k !== "sheep"))).toEqual(new Set(["wolf", "bear", "dragon"]));
+    expect(computerHeroes(["wolf", "wolf"], 4).filter((k) => k === "sheep").length).toBeGreaterThan(0);
+  });
+
+  it("makes towers stronger the nearer they are to the base, and the core shoots back", () => {
+    const order = [TIER.outer, TIER.mid, TIER.inner, TIER.base];
+    for (let i = 1; i < order.length; i++) {
+      expect(STRUCT_STATS[order[i]].hp).toBeGreaterThan(STRUCT_STATS[order[i - 1]].hp);
+      expect(STRUCT_STATS[order[i]].dmg).toBeGreaterThan(STRUCT_STATS[order[i - 1]].dmg);
+    }
+    expect(STRUCT_STATS[TIER.core].dmg).toBeGreaterThan(0);
+    const b = game();
+    for (const s of structs(b, SUN)) expect(s.maxHp).toBe(STRUCT_STATS[s.tier].hp);
+  });
+
+  it("knocks a base down in order: outer, middle and inner towers, then the fold; the base towers after an inner one; the core last", () => {
+    const b = game();
+    const lane0 = structs(b, MOON).filter((s) => s.lane === 0);
+    const [outer, mid, inner, pen] = [TIER.outer, TIER.mid, TIER.inner, TIER.pen].map((t) => lane0.find((s) => s.tier === t)!);
+    const bases = structs(b, MOON).filter((s) => s.tier === TIER.base);
+    const core = structs(b, MOON).find((s) => s.tier === TIER.core)!;
+    expect([vulnerable(b, outer), vulnerable(b, mid), vulnerable(b, inner), vulnerable(b, pen), vulnerable(b, bases[0]), vulnerable(b, core)]).toEqual([true, false, false, false, false, false]);
+    const knock = (s: BBuilding) => {
       s.dead = true;
       s.hp = 0;
       b.wallVersion++;
     };
     knock(outer);
+    expect([vulnerable(b, mid), vulnerable(b, inner)]).toEqual([true, false]);
+    knock(mid);
     expect([vulnerable(b, inner), vulnerable(b, pen)]).toEqual([true, false]);
     knock(inner);
     expect([vulnerable(b, pen), vulnerable(b, bases[0]), vulnerable(b, core)]).toEqual([true, true, false]);
@@ -167,16 +242,13 @@ describe("Flock & Fangs: Battle", () => {
 
   it("lets a base's buildings shrug off a hero who comes without fighters", () => {
     const b = game("pass", [
-      { kind: "sheep", pilot: null },
-      { kind: "bear", pilot: "me" },
+      { kind: "sheep", team: SUN, pilot: null },
+      { kind: "bear", team: MOON, pilot: "me" },
     ]);
     const bear = heroOf(b)!;
-    const tower = structs(b, FLOCK).find((s) => s.tier === TIER.outer)!;
-    // The bear right beside the tower, nobody else about.
-    place(b, bear, tower.x + 2, tower.y);
-    b.units = b.units.filter((u) => u === bear);
-    b.byId = new Map([[bear.id, bear]]);
-    b.nextWave = 999;
+    const tower = structs(b, SUN).find((s) => s.tier === TIER.outer)!;
+    place(b, bear, tower.x + tower.size, tower.y);
+    alone(b, bear);
     const before = tower.hp;
     bear.nextAttack = 0;
     stepBattle(b, 0.05, { me: noInput() }, seeded(1));
@@ -185,230 +257,407 @@ describe("Flock & Fangs: Battle", () => {
     expect(dealt).toBeCloseTo(UNITS.bear.dmg * UNITS.bear.vsBuild * GUARDED, 0);
   });
 
-  it("sends a wave from each pen every half minute, bigger on maps with fewer lanes", () => {
+  it("sends a wave from each fold every half minute, and now and then a squad down each side trail", () => {
     const b = game("valley");
     b.units.forEach((u) => (u.ready = 1e9));
     stepBattle(b, WAVE_FIRST + 0.1, {}, seeded(2));
     const fighters = b.units.filter((u) => !u.hero);
-    expect(fighters.filter((u) => u.team === FLOCK)).toHaveLength(15);
-    expect(fighters.filter((u) => u.team === FANGS)).toHaveLength(15);
-    expect(new Set(fighters.filter((u) => u.team === FLOCK).map((u) => u.kind))).toEqual(new Set(["ram", "slinger"]));
+    for (const team of [SUN, MOON] as Team[]) {
+      const mine = fighters.filter((u) => u.team === team);
+      for (let li = 0; li < b.mains; li++) expect(mine.filter((u) => u.lane === li).length).toBeGreaterThanOrEqual(5);
+      // Side trails take turns: a squad of three down a third of them each wave.
+      for (let li = b.mains; li < b.lanes.length; li++) expect(mine.filter((u) => u.lane === li)).toHaveLength((1 + li) % 3 === 0 ? 3 : 0);
+    }
+    expect(new Set(fighters.filter((u) => u.team === SUN).map((u) => u.kind))).toEqual(new Set(["ram", "slinger"]));
+    expect(new Set(fighters.filter((u) => u.team === MOON).map((u) => u.kind))).toEqual(new Set(["cub", "crow"]));
+    // One main lane: bigger waves.
     const p = game("pass");
     stepBattle(p, WAVE_FIRST + 0.1, {}, seeded(2));
-    expect(p.units.filter((u) => !u.hero && u.team === FANGS)).toHaveLength(10);
+    expect(p.units.filter((u) => !u.hero && u.team === MOON && u.lane === 0)).toHaveLength(10);
     expect(p.nextWave).toBeCloseTo(WAVE_FIRST + WAVE_EVERY, 5);
   });
 
-  it("sells sheep things to hold (three at most) at home only, and a hunter its own charms", () => {
+  it("gives sheep a pebble that hits whatever's near, and hunters 2½ times the bite on sheep", () => {
     const b = game("valley", [
-      { kind: "sheep", pilot: "me" },
-      { kind: "wolf", pilot: "w" },
+      { kind: "sheep", team: SUN, pilot: "me" },
+      { kind: "wolf", team: MOON, pilot: "w" },
+      { kind: "wolf", team: SUN, pilot: "w2" },
     ]);
     const sheep = heroOf(b)!;
     const wolf = heroOf(b, "w")!;
-    expect(sheep.hero.gold).toBe(START_GOLD[0]);
+    const mate = heroOf(b, "w2")!;
+    const at = openPatch(b, 8, 4);
+    alone(b, sheep, wolf, mate);
+    place(b, sheep, at.x, at.y);
+    place(b, wolf, at.x + 3, at.y);
+    place(b, mate, at.x + 30, at.y + 30);
+    sheep.nextAttack = 0;
+    wolf.nextAttack = 99;
+    const hp = wolf.hp;
+    stepBattle(b, 0.05, {}, seeded(3));
+    expect(hp - wolf.hp).toBeCloseTo(UNITS.sheep.dmg * (1 - UNITS.wolf.armor), 0);
+    // The wolf right beside the sheep.
+    place(b, wolf, at.x + 1, at.y);
+    wolf.nextAttack = 0;
+    sheep.nextAttack = 99;
+    const before = sheep.hp;
+    stepBattle(b, 0.05, {}, seeded(3));
+    expect(before - sheep.hp).toBeGreaterThan(UNITS.wolf.dmg * (HUNTER_VS_SHEEP - 0.1));
+    expect(before - sheep.hp).toBeLessThan(UNITS.wolf.dmg * (HUNTER_VS_SHEEP + 0.1));
+  });
+
+  it("sells items for trophies and know-how and powerups for gold, at home only", () => {
+    const b = game("valley", [
+      { kind: "sheep", team: SUN, pilot: "me" },
+      { kind: "wolf", team: MOON, pilot: "w" },
+    ]);
+    const sheep = heroOf(b)!;
+    const wolf = heroOf(b, "w")!;
+    expect([sheep.hero.gold, sheep.hero.trophies]).toEqual([START_GOLD, START_TROPHIES]);
     expect(whyNotBuy(b, sheep, "sling")).toBeNull();
     expect(buy(b, sheep, "sling")).toBe(true);
     expect(sheep.hero.items.sling).toBe(1);
-    expect(sheep.hero.gold).toBe(START_GOLD[0] - ITEMS.sling.costs[0]);
-    expect(whyNotBuy(b, wolf, "sling")).toMatch(/Flock/);
-    expect(whyNotBuy(b, sheep, "fangs")).toMatch(/Fangs/);
-    sheep.hero.gold = 5000;
+    expect([sheep.hero.gold, sheep.hero.trophies]).toEqual([START_GOLD, START_TROPHIES - ITEMS.sling.costs[0]]);
+    expect(whyNotBuy(b, sheep, "bell")).toMatch(/trophies/);
+    expect(whyNotBuy(b, wolf, "sling")).toMatch(/sheep/);
+    expect(whyNotBuy(b, sheep, "fangs")).toMatch(/hunters/);
+    expect(whyNotBuy(b, sheep, "bomb")).toMatch(/hunters/);
+    expect(whyNotBuy(b, wolf, "masonry")).toMatch(/sheep/);
+    // Know-how costs gold.
+    expect(buy(b, sheep, "masonry")).toBe(true);
+    expect(sheep.hero.tech.masonry).toBe(1);
+    expect(sheep.hero.gold).toBe(0);
+    sheep.hero.trophies = 5000;
     buy(b, sheep, "bell");
     buy(b, sheep, "bees");
-    expect(whyNotBuy(b, sheep, "rod")).toMatch(new RegExp(String(HELD_MAX)));
-    // More wool: more health.
+    buy(b, sheep, "rod");
+    expect(whyNotBuy(b, sheep, "flask")).toMatch(new RegExp(String(HELD_MAX)));
     const hp = sheep.maxHp;
     buy(b, sheep, "wool");
-    expect(sheep.maxHp).toBe(hp + 180);
+    expect(sheep.maxHp).toBe(hp + 200);
+    // A hunter's powerups, five to a pouch.
+    wolf.hero.gold = 5000;
+    for (let i = 0; i < 5; i++) expect(buy(b, wolf, "bomb")).toBe(true);
+    expect(whyNotBuy(b, wolf, "bomb")).toMatch(/pouch/);
     // Away from home, no shop.
     place(b, sheep, Math.floor(b.w / 2), Math.floor(b.h / 2));
     expect(whyNotBuy(b, sheep, "wool")).toMatch(/home/);
   });
 
-  it("lets a sheep build next to it: fences its own side walks through and the other can't, towers once it knows how", () => {
+  it("lets a sheep build free hay fences its own side walks through, 50 at most (the oldest goes)", () => {
     const b = game("valley", [
-      { kind: "sheep", pilot: "me" },
-      { kind: "sheep", pilot: "other" },
-      { kind: "wolf", pilot: "w" },
+      { kind: "sheep", team: SUN, pilot: "me" },
+      { kind: "wolf", team: SUN, pilot: "mate" },
+      { kind: "wolf", team: MOON, pilot: "w" },
     ]);
     const sheep = heroOf(b)!;
-    const mate = heroOf(b, "other")!;
+    const mate = heroOf(b, "mate")!;
     const wolf = heroOf(b, "w")!;
-    // Out on the middle lane, a little way from home.
-    const p = b.lanes[1].pts[60];
-    place(b, sheep, Math.floor(p.x), Math.floor(p.y));
-    sheep.hero.gold = 1000;
-    expect(whyNotBuild(b, sheep, "right", "stone")).toMatch(/Masonry/);
-    expect(whyNotBuild(b, sheep, "right", "hay")).toBeNull();
-    const before = sheep.hero.gold;
-    stepBattle(b, 0.05, { me: { ...noInput("hay"), act: "right" }, other: noInput(), w: noInput() }, seeded(3));
-    const spot = buildSpot(sheep, "right");
-    const fence = b.buildings.get(b.bAt[spot.y * b.w + spot.x])!;
+    const at = openPatch(b, 4, 3);
+    place(b, sheep, at.x, at.y + 1);
+    sheep.hero.gold = 0;
+    expect(whyNotBuild(b, sheep, "up", "hay")).toBeNull();
+    expect(whyNotBuild(b, sheep, "up", "stone")).toMatch(/Masonry/);
+    stepBattle(b, 0.05, { me: { ...noInput("hay"), act: "up" }, mate: noInput(), w: noInput() }, seeded(3));
+    const fence = b.buildings.get(b.bAt[at.y * b.w + at.x])!;
     expect(fence.kind).toBe("hay");
-    expect(sheep.hero.gold).toBeLessThan(before);
-    expect(fits(b, mate, spot.x, spot.y)).toBe(true);
-    expect(fits(b, wolf, spot.x, spot.y)).toBe(false);
-    // Not near the other side's towers.
-    const theirs = structs(b, FANGS).find((s) => s.tier === TIER.outer)!;
-    place(b, sheep, theirs.x - 3, theirs.y);
-    expect(whyNotBuild(b, sheep, "left", "hay")).toMatch(/towers/);
-    // A sling tower shoots a cub that comes near.
-    const t = b.lanes[1].pts[40];
-    place(b, sheep, Math.floor(t.x), Math.floor(t.y));
-    sheep.hero.buildReady = 0;
-    stepBattle(b, 0.05, { me: { ...noInput("slingtower"), act: "up" }, other: noInput(), w: noInput() }, seeded(3));
-    const at = buildSpot(sheep, "up");
-    const tower = b.buildings.get(b.bAt[at.y * b.w + at.x])!;
-    expect(tower.kind).toBe("slingtower");
-    expect(BUILDS.slingtower.tower!.dmg).toBeGreaterThan(0);
+    expect(Math.floor(sheep.hero.gold)).toBe(0);
+    // Its own side walks through; the other side can't.
+    expect(fits(b, mate, at.x, at.y - 1)).toBe(true);
+    expect(fits(b, wolf, at.x, at.y - 1)).toBe(false);
+    // Fifty at most: the next one takes the oldest away.
+    let made = 1;
+    for (let skip = 1; made < WALL_MAX + 1; skip++) {
+      const p = openPatch(b, 1, 2, skip * 3);
+      if (b.bAt[p.y * b.w + p.x] >= 0) continue;
+      b.t += 0.01;
+      put(b, sheep, p.x, p.y, "hay");
+      made++;
+    }
+    expect(mineOf(b, sheep, "wall")).toHaveLength(WALL_MAX);
+    expect(fence.dead).toBe(true);
   });
 
-  it("brings a fallen hero back at its fountain, and pays whoever caught it", () => {
+  it("lets a sheep put towers up right by the other side's towers (but not by their fountain), once it knows how", () => {
     const b = game("valley", [
-      { kind: "sheep", pilot: "me" },
-      { kind: "wolf", pilot: "w" },
+      { kind: "sheep", team: SUN, pilot: "me" },
+      { kind: "wolf", team: MOON, pilot: "w" },
+    ]);
+    const sheep = heroOf(b)!;
+    sheep.hero.gold = 5000;
+    const theirs = structs(b, MOON).find((s) => s.tier === TIER.outer)!;
+    let ok = false;
+    for (let dx = -3; dx <= 3 && !ok; dx++)
+      for (let dy = -3; dy <= 3 && !ok; dy++) {
+        const x = theirs.x + dx;
+        const y = theirs.y + dy;
+        if (b.land[y * b.w + x] || b.bAt[y * b.w + x] >= 0 || b.land[(y - 1) * b.w + x] || b.bAt[(y - 1) * b.w + x] >= 0) continue;
+        place(b, sheep, x, y);
+        expect(whyNotBuild(b, sheep, "up", "catapult")).toMatch(/Siegecraft/);
+        sheep.hero.tech.siege = 1;
+        expect(whyNotBuild(b, sheep, "up", "catapult")).toBeNull();
+        expect(buildAt(b, sheep, "up", "catapult")).toBe(true);
+        ok = true;
+      }
+    expect(ok).toBe(true);
+    expect(BUILDS.catapult.tower!.range).toBeGreaterThanOrEqual(9);
+    // Not by their fountain.
+    const f = b.fountains[MOON];
+    place(b, sheep, Math.round(f.x) + 2, Math.round(f.y) + 2);
+    expect(whyNotBuild(b, sheep, "up", "hay")).toMatch(/fountain/);
+    // Nor in your own fountain's pool.
+    const mine = b.fountains[SUN];
+    place(b, sheep, Math.floor(mine.x), Math.floor(mine.y) + 1);
+    expect(whyNotBuild(b, sheep, "up", "hay")).toMatch(/fountain/);
+  });
+
+  it("earns gold from money farms, upgrades a clover farm to a gold mine, and pays whoever knocks one down", () => {
+    const b = game("valley", [
+      { kind: "sheep", team: SUN, pilot: "me" },
+      { kind: "wolf", team: MOON, pilot: "w" },
     ]);
     const sheep = heroOf(b)!;
     const wolf = heroOf(b, "w")!;
-    const p = b.lanes[1].pts[78];
-    place(b, sheep, Math.floor(p.x), Math.floor(p.y));
-    place(b, wolf, sheep.x + 1, sheep.y);
+    alone(b, sheep, wolf);
+    const at = openPatch(b, 4, 4);
+    const farm = put(b, sheep, at.x, at.y, "clover");
+    expect(farm.kind).toBe("clover");
+    expect(sheep.hero.gold).toBe(5000 - BUILDS.clover.cost);
+    const gold = sheep.hero.gold;
+    stepBattle(b, 10, {}, seeded(4));
+    expect(sheep.hero.gold - gold).toBeCloseTo(10 * (1 + BUILDS.clover.earns!), 0);
+    // ⬆: into a gold mine, with Mining.
+    expect(upgradeOf(b, sheep, "up")!.why).toMatch(/Mining/);
+    sheep.hero.tech.mining = 1;
+    expect(upgradeAt(b, sheep, "up")).toBe(true);
+    expect(farm.kind).toBe("goldmine");
+    // A wolf knocks it down: 150 gold.
+    place(b, sheep, at.x + 30, at.y + 30);
+    place(b, wolf, at.x + 1, at.y);
+    farm.hp = 1;
+    wolf.nextAttack = 0;
+    const wolfGold = wolf.hero.gold;
+    stepBattle(b, 0.05, {}, seeded(4));
+    expect(farm.dead).toBe(true);
+    expect(wolf.hero.gold - wolfGold).toBeGreaterThan(BUILDS.goldmine.bounty!);
+    expect(wolf.hero.farmsBroken).toBe(1);
+  });
+
+  it("levels a tower up with ⬆ (three levels)", () => {
+    const b = game("valley", [{ kind: "sheep", team: SUN, pilot: "me" }]);
+    const sheep = heroOf(b)!;
+    const at = openPatch(b, 2, 2);
+    const tower = put(b, sheep, at.x, at.y, "slingtower");
+    const hp = tower.maxHp;
+    expect(upgradeAt(b, sheep, "up")).toBe(true);
+    expect(upgradeAt(b, sheep, "up")).toBe(true);
+    expect(tower.level).toBe(3);
+    expect(tower.maxHp).toBeGreaterThan(hp);
+    expect(upgradeOf(b, sheep, "up")!.why).toMatch(/strong/);
+  });
+
+  it("brings a fallen hero back at its fountain, and gives whoever caught it trophies", () => {
+    const b = game("valley", [
+      { kind: "sheep", team: SUN, pilot: "me" },
+      { kind: "wolf", team: MOON, pilot: "w" },
+    ]);
+    const sheep = heroOf(b)!;
+    const wolf = heroOf(b, "w")!;
+    alone(b, sheep, wolf);
+    const at = openPatch(b, 4, 4);
+    place(b, sheep, at.x, at.y);
+    place(b, wolf, at.x + 1, at.y);
     sheep.hp = 5;
     wolf.nextAttack = 0;
-    const gold = wolf.hero.gold;
+    const trophies = wolf.hero.trophies;
     stepBattle(b, 0.05, { me: noInput(), w: noInput() }, seeded(4));
     expect(sheep.dead).toBe(true);
     expect(wolf.hero.kills).toBe(1);
-    expect(wolf.hero.gold).toBeGreaterThan(gold + 100);
-    expect(b.kills[FANGS]).toBe(1);
+    expect(wolf.hero.trophies - trophies).toBe(KILL_TROPHIES);
+    expect(b.kills[MOON]).toBe(1);
     stepBattle(b, sheep.hero.respawnAt - b.t + 0.1, { me: noInput(), w: noInput() }, seeded(4));
     expect(sheep.dead).toBe(false);
-    expect(Math.hypot(sheep.x - b.fountains[FLOCK].x, sheep.y - b.fountains[FLOCK].y)).toBeLessThan(BASE_R);
+    expect(Math.hypot(sheep.x - b.fountains[SUN].x, sheep.y - b.fountains[SUN].y)).toBeLessThan(BASE_R);
     expect(sheep.hp).toBe(sheep.maxHp);
   });
 
-  it("gives each hunter two moves, the second from level 4", () => {
+  it("gives hunters skill trees: a point a level, tiers that open as they go, active skills on keys 1–6", () => {
     const b = game("valley", [
-      { kind: "sheep", pilot: "s" },
-      { kind: "wolf", pilot: "me" },
-      { kind: "bear", pilot: "b" },
-      { kind: "dragon", pilot: "d" },
+      { kind: "wolf", team: SUN, pilot: "me" },
+      { kind: "sheep", team: MOON, pilot: "s" },
     ]);
     const wolf = heroOf(b)!;
-    const bear = heroOf(b, "b")!;
-    const dragon = heroOf(b, "d")!;
-    expect(ABILITIES.wolf[1]!.level).toBe(4);
-    expect(castMove(b, wolf, 2)).toBe(false);
-    expect(castMove(b, wolf, 1)).toBe(true);
-    expect(wolf.hero.sprintUntil).toBeGreaterThan(b.t);
-    expect(castMove(b, wolf, 1)).toBe(false);
-    wolf.hero.level = 4;
-    expect(castMove(b, wolf, 2)).toBe(true);
-    expect(wolf.buffUntil).toBeGreaterThan(b.t);
-    // A bear's maul makes its next swipe stun.
-    expect(castMove(b, bear, 1)).toBe(true);
-    expect(bear.hero.maulUntil).toBeGreaterThan(b.t);
-    // A dragon's breath burns what's in front of it.
-    const sheep = heroOf(b, "s")!;
-    const p = b.lanes[1].pts[70];
-    place(b, dragon, Math.floor(p.x), Math.floor(p.y));
-    place(b, sheep, dragon.x + 4, dragon.y);
-    dragon.fx = 1;
-    dragon.fy = 0;
-    const hp = sheep.hp;
-    stepBattle(b, 0.01, {}, seeded(5));
-    expect(castMove(b, dragon, 1)).toBe(true);
-    expect(sheep.hp).toBeLessThan(hp);
+    expect(wolf.hero.points).toBe(1);
+    expect(whyNotLearn(wolf, "maul")).toMatch(/bear/);
+    expect(whyNotLearn(wolf, "howl")).toMatch(/level 5/);
+    expect(learnSkill(b, wolf, "pounce")).toBe(true);
+    expect(wolf.hero.slots).toEqual(["pounce"]);
+    expect(whyNotLearn(wolf, "sprint")).toMatch(/points/);
+    // Its key casts it, then it waits.
+    expect(castSlot(b, wolf, 1)).toBe(true);
+    expect(castSlot(b, wolf, 1)).toBe(false);
+    expect(wolf.hero.ready.pounce).toBeGreaterThan(b.t);
+    // Level 5: the second tier, once two points are spent.
+    wolf.hero.level = 5;
+    wolf.hero.points = 6;
+    expect(whyNotLearn(wolf, "howl")).toMatch(/Spend 2/);
+    // A passive skill makes you stronger without taking a key.
+    const dmg = wolf.dmg;
+    expect(learnSkill(b, wolf, "keen")).toBe(true);
+    expect(wolf.dmg).toBeGreaterThan(dmg);
+    expect(wolf.hero.slots).toEqual(["pounce"]);
+    expect(learnSkill(b, wolf, "howl")).toBe(true);
+    expect(wolf.hero.slots).toEqual(["pounce", "howl"]);
+    // Number keys cast through the game's input.
+    const at = openPatch(b, 4, 4);
+    place(b, wolf, at.x, at.y);
+    stepBattle(b, 0.05, { me: { ...noInput(), ability: 2 }, s: noInput() }, seeded(5));
+    expect(wolf.hero.ready.howl).toBeGreaterThan(b.t);
+    // Lots of skills to choose from: at least eight each, some active, some always on.
+    for (const kind of ["wolf", "bear", "dragon"] as const) {
+      const own = Object.values(SKILLS).filter((s) => s.kind === kind);
+      expect(own.length).toBeGreaterThanOrEqual(8);
+      expect(own.some((s) => s.effect.type === "passive")).toBe(true);
+      expect(new Set(own.map((s) => s.effect.type)).size).toBeGreaterThanOrEqual(5);
+    }
+    expect(SLOTS).toBe(6);
   });
 
-  it("levels hunters up as enemies fall near them; sheep stay as they are and buy instead", () => {
+  it("gives hunters powerups that knock down many farms and fences at once", () => {
+    const b = game("valley", [
+      { kind: "sheep", team: SUN, pilot: "me" },
+      { kind: "bear", team: MOON, pilot: "b" },
+    ]);
+    const sheep = heroOf(b)!;
+    const bear = heroOf(b, "b")!;
+    alone(b, sheep, bear);
+    const at = openPatch(b, 12, 8);
+    // A row of fences and a clover farm five tiles ahead of the bear.
+    const row = [0, 1, 2].map((dy) => put(b, sheep, at.x + 7, at.y + 1 + dy * 2, dy === 1 ? "clover" : "hay"));
+    place(b, sheep, at.x + 40, at.y + 30);
+    place(b, bear, at.x, at.y + 2);
+    bear.fx = 1;
+    bear.fy = 0;
+    expect(firePowerup(b, bear, "bomb")).toBe(false);
+    bear.hero.pouch.bomb = 1;
+    expect(firePowerup(b, bear, "bomb")).toBe(true);
+    stepBattle(b, 1, {}, seeded(6));
+    expect(row.every((s) => s.dead)).toBe(true);
+    expect(bear.hero.pouch.bomb).toBe(0);
+    // A sheep can't use a hunter's powerups; meat heals anyone.
+    sheep.hero.pouch.bomb = 1;
+    expect(firePowerup(b, sheep, "bomb")).toBe(false);
+    sheep.hp = 10;
+    sheep.hero.pouch.meat = 1;
+    expect(firePowerup(b, sheep, "meat")).toBe(true);
+    expect(sheep.hp).toBeGreaterThan(sheep.maxHp / 2);
+  });
+
+  it("drops gold about the map for whoever walks over it", () => {
+    const b = game("valley", [
+      { kind: "sheep", team: SUN, pilot: "me" },
+      { kind: "wolf", team: MOON, pilot: "w" },
+    ]);
+    stepBattle(b, 30, { me: noInput(), w: noInput() }, seeded(7));
+    expect(b.drops.size).toBeGreaterThan(0);
+    expect(b.drops.size).toBeLessThanOrEqual(b.dropMax);
+    const sheep = heroOf(b)!;
+    const [k, v] = [...b.drops][0];
+    const gold = sheep.hero.gold;
+    place(b, sheep, k % b.w, Math.floor(k / b.w));
+    stepBattle(b, 0.05, { me: noInput(), w: noInput() }, seeded(7));
+    expect(b.drops.has(k)).toBe(false);
+    expect(sheep.hero.gold - gold).toBeGreaterThanOrEqual(v);
+  });
+
+  it("levels hunters up and spends their points; sheep buy and build", () => {
     const b = game();
-    const runner = seeded(6);
-    stepBattle(b, 240, {}, runner);
-    const hunters = b.units.filter((u) => u.hero && u.team === FANGS);
-    const sheep = b.units.filter((u) => u.hero && u.team === FLOCK);
+    stepBattle(b, 240, {}, seeded(6));
+    const hunters = b.units.filter((u) => u.hero && u.kind !== "sheep");
+    const sheep = b.units.filter((u) => u.hero && u.kind === "sheep");
     expect(Math.max(...hunters.map((u) => u.hero!.level))).toBeGreaterThan(2);
+    expect(hunters.some((u) => u.hero!.slots.length > 1)).toBe(true);
     expect(sheep.every((u) => u.hero!.level === 1)).toBe(true);
     expect(sheep.some((u) => Object.keys(u.hero!.items).length > 1)).toBe(true);
-  });
+    expect([...b.buildings.values()].some((s) => s.kind === "clover" || s.kind === "goldmine")).toBe(true);
+  }, 60000);
 
-  it("plays a whole game by itself on every map: someone's core falls, or time runs out", () => {
+  it("plays a whole game by itself on every map, to a winner or a draw", () => {
     for (const id of BATTLE_MAP_IDS) {
-      const b = createBattle({ map: id, minutes: 10, heroes: FIVE }, seeded(21));
+      const b = createBattle({ map: id, minutes: 6, heroes: TEN }, seeded(21));
       const runner = seeded(22);
       while (!b.over) stepBattle(b, 0.25, {}, runner);
-      expect(b.t, id).toBeLessThanOrEqual(10 * 60 + 0.3);
-      const fell = [...b.buildings.values()].filter((s) => !isSheepBuilt(s) && s.dead).length;
-      expect(fell, id).toBeGreaterThan(0);
+      expect(b.t, id).toBeLessThanOrEqual(6 * 60 + 0.3);
+      expect(b.kills[0] + b.kills[1] + b.units.reduce((n, u) => n + (u.hero?.minions ?? 0), 0), id).toBeGreaterThan(0);
       expect(b.events.at(-1)!.text, id).toMatch(/win|draw/i);
     }
-  }, 120000);
+  }, 180000);
 
   it("plays the same game twice from the same seed", () => {
     const run = () => {
-      const b = createBattle({ map: "bridges", minutes: 15, heroes: FIVE }, seeded(31));
-      const r = seeded(32);
-      stepBattle(b, 120, {}, r);
+      const b = createBattle({ map: "bridges", minutes: 15, heroes: TEN }, seeded(31));
+      stepBattle(b, 120, {}, seeded(32));
       return [b.kills.join(), b.units.length, b.units.map((u) => `${u.x},${u.y},${Math.round(u.hp)}`).join(";")];
     };
     expect(run()).toEqual(run());
-  });
+  }, 60000);
 
   it("scores a winning game higher", () => {
     const b = game("valley", [
-      { kind: "sheep", pilot: "me" },
-      { kind: "wolf", pilot: null },
+      { kind: "sheep", team: SUN, pilot: "me" },
+      { kind: "wolf", team: MOON, pilot: null },
     ]);
     b.over = true;
-    b.winner = FLOCK;
+    b.winner = SUN;
     const won = battleScore(b);
-    b.winner = FANGS;
+    b.winner = MOON;
     expect(won).toBeGreaterThan(battleScore(b));
   });
 
   it("sends the game from the host's screen to the others", () => {
     const host = game();
     const guest = game();
-    const r = seeded(41);
-    stepBattle(host, 90, {}, r);
+    stepBattle(host, 90, {}, seeded(41));
     applySnapshot(guest, JSON.parse(JSON.stringify(snapshotOf(host, true, 0))));
     expect(guest.t).toBeCloseTo(host.t, 1);
-    expect(guest.units.map((u) => [u.id, u.kind, u.x, u.y, Math.round(u.hp)])).toEqual(host.units.map((u) => [u.id, u.kind, u.x, u.y, Math.round(u.hp)]));
-    expect(guest.units.filter((u) => u.hero).map((u) => [u.hero!.name, Math.floor(u.hero!.gold), u.hero!.level, JSON.stringify(u.hero!.items)])).toEqual(
-      host.units.filter((u) => u.hero).map((u) => [u.hero!.name, Math.floor(u.hero!.gold), u.hero!.level, JSON.stringify(u.hero!.items)]),
-    );
-    expect([...guest.buildings.values()].map((s) => [s.id, s.kind, Math.round(s.hp), s.dead])).toEqual([...host.buildings.values()].map((s) => [s.id, s.kind, Math.round(s.hp), s.dead]));
-  });
+    expect(guest.units.map((u) => [u.id, u.kind, u.team, u.x, u.y, Math.round(u.hp)])).toEqual(host.units.map((u) => [u.id, u.kind, u.team, u.x, u.y, Math.round(u.hp)]));
+    const heroBits = (b: Battle) => b.units.filter((u) => u.hero).map((u) => [u.hero!.name, Math.round(u.hero!.gold), Math.round(u.hero!.trophies), u.hero!.level, JSON.stringify(u.hero!.items), u.hero!.slots.join()]);
+    expect(heroBits(guest)).toEqual(heroBits(host));
+    expect([...guest.buildings.values()].map((s) => [s.id, s.kind, Math.round(s.hp), s.dead, s.level])).toEqual([...host.buildings.values()].map((s) => [s.id, s.kind, Math.round(s.hp), s.dead, s.level]));
+    expect([...guest.drops]).toEqual([...host.drops]);
+  }, 30000);
 
-  it("plans an online game: everyone plays what they picked, five a side at most, the computer the rest", () => {
+  it("plans an online game: everyone plays the side and hero they picked, five a side at most, the computer the rest", () => {
     const people = [
-      { id: "a", name: "Ann", role: "sheep" as HeroKind },
-      { id: "b", name: "Bo", role: "wolf" as HeroKind },
-      ...Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, name: `S${i}`, role: "sheep" as HeroKind })),
+      { id: "a", name: "Ann", role: { kind: "sheep" as HeroKind, team: MOON as Team } },
+      { id: "b", name: "Bo", role: { kind: "wolf" as HeroKind, team: SUN as Team } },
+      ...Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, name: `S${i}`, role: { kind: "bear" as HeroKind, team: SUN as Team } })),
     ];
-    const g = planBattle(people, { map: "rift", flock: 3, fangs: 2, minutes: 10 }, 7, 1);
-    const flock = g.options.heroes.filter((h) => h.kind === "sheep");
-    const fangs = g.options.heroes.filter((h) => h.kind !== "sheep");
-    expect(flock).toHaveLength(5);
-    expect(fangs.filter((h) => h.pilot)).toHaveLength(3);
-    expect(battleSideIn(g, "a")).toBe(FLOCK);
-    expect(battleSideIn(g, "b")).toBe(FANGS);
+    const g = planBattle(people, { map: "rift", sun: 3, moon: 2, minutes: 15 }, 7, 1);
+    const sun = g.options.heroes.filter((h) => h.team === SUN);
+    const moon = g.options.heroes.filter((h) => h.team === MOON);
+    expect(sun).toHaveLength(5);
+    expect(sun.every((h) => h.pilot)).toBe(true);
+    // The sixth and seventh to pick Sun play for Moon.
+    expect(moon.filter((h) => h.pilot)).toHaveLength(3);
+    expect(battleSideIn(g, "a")).toBe(MOON);
+    expect(battleSideIn(g, "b")).toBe(SUN);
     expect(battleSideIn(g, "nobody")).toBeNull();
     const b = createBattle(g.options, seeded(g.seed));
     expect(heroOf(b, "a")!.hero.name).toBe("Ann");
-    // The computer fills up with a mix of hunters.
-    const few = planBattle([{ id: "a", name: "Ann", role: "sheep" }], { map: "valley", flock: 2, fangs: 3, minutes: 15 }, 1, 1);
-    expect(new Set(few.options.heroes.filter((h) => h.kind !== "sheep").map((h) => h.kind)).size).toBe(3);
+    expect(heroOf(b, "a")!.team).toBe(MOON);
+    // The computer fills up with a mix.
+    const few = planBattle([{ id: "a", name: "Ann", role: { kind: "sheep", team: SUN } }], { map: "valley", sun: 5, moon: 5, minutes: 20 }, 1, 1);
+    for (const team of [SUN, MOON]) {
+      const kinds = few.options.heroes.filter((h) => h.team === team).map((h) => h.kind);
+      expect(kinds).toHaveLength(5);
+      expect(kinds).toContain("sheep");
+      expect(kinds.filter((k) => k !== "sheep").length).toBeGreaterThanOrEqual(2);
+    }
     // The host keeps a guest's one-off presses till the game uses them.
     const held = noInput();
-    mergeBattleInput(held, { id: "x", move: [1, 0], act: "up", build: "hay", ability: 2, recall: false, buy: "sling" });
-    mergeBattleInput(held, { id: "x", move: null, act: null, build: "hay", ability: 0, recall: false, buy: null });
-    expect([held.move, held.act, held.ability, held.buy]).toEqual([null, "up", 2, "sling"]);
-  });
-
-  it("has a tower's numbers and fighters' pictures to go with them", () => {
-    expect(STRUCT.tower.hp).toHaveLength(3);
-    for (const k of ["ram", "slinger", "bull", "cub", "crow", "boar"] as const) expect(UNITS[k].bounty).toBeGreaterThan(0);
+    mergeBattleInput(held, { id: "x", move: [1, 0], act: "up", build: "hay", ability: 2, recall: false, buy: "sling", use: "bomb", learn: "pounce" });
+    mergeBattleInput(held, { id: "x", move: null, act: null, build: "upgrade", ability: 0, recall: false, buy: null, use: null, learn: null });
+    expect([held.move, held.act, held.build, held.ability, held.buy, held.use, held.learn]).toEqual([null, "up", "upgrade", 2, "sling", "bomb", "pounce"]);
   });
 });

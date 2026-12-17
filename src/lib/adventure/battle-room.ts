@@ -1,32 +1,37 @@
-import { HUNTER_HEROES, SIDE_MAX, teamOf, type BattleInput, type BattleMapId, type BattleOptions, type BuildId, type HeroKind, type ItemId, type Team } from "./battle";
+import { HUNTER_HEROES, MOON, SIDE_MAX, SUN, type BattleInput, type BattleMapId, type BattleOptions, type BuildChoice, type HeroKind, type PowerupId, type ShopId, type SkillId, type Team } from "./battle";
 import type { Dir } from "./flock";
 
 /**
  * Flock & Fangs: Battle online, the rules for a room (pure; the connection
  * is components/adventure/useGameRoom.ts). Up to ten people, five a side:
- * each picks a hero (a sheep for the Flock, a wolf, bear or dragon for the
- * Fangs) and the host picks the map, how many heroes each side has (the
+ * each picks a side (☀️ Sun or 🌙 Moon) and a hero (a sheep, wolf, bear or
+ * dragon); the host picks the map, how many heroes each side has (the
  * computer plays the rest) and how long it lasts.
  */
 
 export const BATTLE_ROOM_MAX = SIDE_MAX * 2;
 
+/** What someone in the room picked. */
+export interface BattleRole {
+  kind: HeroKind;
+  team: Team;
+}
+
 export interface BattleSetup {
   map: BattleMapId;
   /** Heroes on each side (people first; the computer makes up the rest). */
-  flock: number;
-  fangs: number;
+  sun: number;
+  moon: number;
   minutes: number;
 }
 
-export const DEFAULT_BATTLE_SETUP: BattleSetup = { map: "valley", flock: 5, fangs: 5, minutes: 15 };
+export const DEFAULT_BATTLE_SETUP: BattleSetup = { map: "valley", sun: 5, moon: 5, minutes: 20 };
 
 /** A round, as the host starts it: everyone builds the same map from the seed. */
 export interface BattleGame {
   round: number;
   seed: number;
   options: BattleOptions;
-  /** Everyone's names, by id. */
   names: Record<string, string>;
 }
 
@@ -35,10 +40,12 @@ export interface BattleRemoteInput {
   id: string;
   move: [number, number] | null;
   act: Dir | null;
-  build: BuildId;
-  ability: 0 | 1 | 2;
+  build: BuildChoice;
+  ability: number;
   recall: boolean;
-  buy: ItemId | null;
+  buy: ShopId | null;
+  use: PowerupId | null;
+  learn: SkillId | null;
 }
 
 /** The host keeps each guest's latest: the way they're holding, and one-off presses till the game uses them. */
@@ -49,30 +56,49 @@ export function mergeBattleInput(held: BattleInput, sent: BattleRemoteInput) {
   if (sent.ability) held.ability = sent.ability;
   if (sent.recall) held.recall = true;
   if (sent.buy) held.buy = sent.buy;
+  if (sent.use) held.use = sent.use;
+  if (sent.learn) held.learn = sent.learn;
+}
+
+/** The computer's heroes for a side: a mix, about two sheep to three hunters. */
+export function computerHeroes(have: HeroKind[], want: number): HeroKind[] {
+  const out: HeroKind[] = [];
+  const all = [...have];
+  for (let n = have.length; n < want; n++) {
+    const sheep = all.filter((k) => k === "sheep").length;
+    const hunters = all.length - sheep;
+    let kind: HeroKind;
+    if (sheep * 3 < hunters * 2 + 2) kind = "sheep";
+    else {
+      // The hunter kind the side has fewest of.
+      kind = [...HUNTER_HEROES].sort((a, b) => all.filter((k) => k === a).length - all.filter((k) => k === b).length)[0];
+    }
+    out.push(kind);
+    all.push(kind);
+  }
+  return out;
 }
 
 /**
  * A round for these people: everyone plays what they picked (five a side at
  * most: anyone past that plays for the other side), and the computer makes
- * each side up to the host's numbers with a mix of hunters.
+ * each side up to the host's numbers with a mix of sheep and hunters.
  */
-export function planBattle(people: { id: string; name: string; role: HeroKind }[], setup: BattleSetup, seed: number, round: number): BattleGame {
-  const sides: Record<Team, { kind: HeroKind; pilot: string | null; name?: string }[]> = { 0: [], 1: [] };
+export function planBattle(people: { id: string; name: string; role: BattleRole }[], setup: BattleSetup, seed: number, round: number): BattleGame {
+  const sides: Record<Team, BattleOptions["heroes"]> = { 0: [], 1: [] };
   for (const p of people.slice(0, BATTLE_ROOM_MAX)) {
-    let kind = p.role;
-    let team = teamOf(kind);
-    if (sides[team].length >= SIDE_MAX) {
-      team = (1 - team) as Team;
-      kind = team === 0 ? "sheep" : "wolf";
-    }
-    sides[team].push({ kind, pilot: p.id, name: p.name });
+    let team: Team = p.role?.team === MOON ? MOON : SUN;
+    if (sides[team].length >= SIDE_MAX) team = (1 - team) as Team;
+    sides[team].push({ kind: p.role?.kind ?? "sheep", team, pilot: p.id, name: p.name });
   }
-  const want: Record<Team, number> = { 0: Math.min(SIDE_MAX, Math.max(1, Math.floor(setup.flock), sides[0].length)), 1: Math.min(SIDE_MAX, Math.max(1, Math.floor(setup.fangs), sides[1].length)) };
-  while (sides[0].length < want[0]) sides[0].push({ kind: "sheep", pilot: null });
-  // The computer's hunters: a mix, the kinds people didn't pick first.
-  const picked = sides[1].map((h) => h.kind);
-  const order = [...HUNTER_HEROES].sort((a, b) => picked.filter((k) => k === a).length - picked.filter((k) => k === b).length);
-  for (let i = 0; sides[1].length < want[1]; i++) sides[1].push({ kind: order[i % order.length], pilot: null });
+  for (const team of [SUN, MOON] as Team[]) {
+    const want = Math.min(SIDE_MAX, Math.max(1, Math.floor(team === SUN ? setup.sun : setup.moon), sides[team].length));
+    for (const kind of computerHeroes(
+      sides[team].map((h) => h.kind),
+      want,
+    ))
+      sides[team].push({ kind, team, pilot: null });
+  }
   return {
     round,
     seed,
@@ -84,5 +110,5 @@ export function planBattle(people: { id: string; name: string; role: HeroKind }[
 /** Which side someone plays for in a round (null: they're not in it). */
 export function battleSideIn(game: BattleGame, id: string): Team | null {
   const h = game.options.heroes.find((x) => x.pilot === id);
-  return h ? teamOf(h.kind) : null;
+  return h ? h.team : null;
 }

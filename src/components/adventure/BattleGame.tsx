@@ -5,24 +5,35 @@ import { Button } from "@/components/ui/Button";
 import { useSession } from "@/lib/data/session";
 import { useMe } from "@/lib/data/profiles";
 import {
-  ABILITIES,
   BATTLE_MAPS,
   BATTLE_MAP_IDS,
   BUILDS,
-  BUILD_IDS,
-  FANGS,
-  FLOCK,
+  BUILD_CHOICES,
   HELD_MAX,
   HERO_KINDS,
-  HUNTER_HEROES,
   HUNTER_MAX_LEVEL,
   ITEMS,
   ITEM_IDS,
+  MONEY_MAX,
+  MOON,
+  POUCH_MAX,
+  POWERUPS,
+  POWERUP_IDS,
+  SCATTER,
   SIDE_EMOJI,
   SIDE_MAX,
   SIDE_NAME,
+  SKILLS,
+  SLOTS,
   STRUCT_NAME,
+  SUN,
+  TECH,
+  TECH_IDS,
+  TIER_LEVEL,
+  TIER_SPENT,
+  TOWER_MAX,
   UNITS,
+  WALL_MAX,
   WAVE,
   applySnapshot,
   atShop,
@@ -31,24 +42,46 @@ import {
   createBattle,
   eventGoodFor,
   heroOf,
+  isActive,
+  isItem,
   isSheepBuilt,
+  isTech,
+  mineOf,
   noInput,
+  priceOf,
+  skillsFor,
   snapshotOf,
   stepBattle,
-  teamOf,
   timeLeft,
+  whyNotBuy,
+  whyNotLearn,
   xpToNext,
   type Battle,
   type BattleInput,
   type BattleMapId,
   type BattleOptions,
   type BattleSnapshot,
-  type BuildId,
+  type BuildChoice,
   type HeroKind,
   type ItemId,
+  type PowerupId,
+  type ShopId,
+  type SkillId,
   type Team,
+  type TechId,
 } from "@/lib/adventure/battle";
-import { BATTLE_ROOM_MAX, DEFAULT_BATTLE_SETUP, battleSideIn, mergeBattleInput, planBattle, type BattleGame as RoomBattle, type BattleRemoteInput, type BattleSetup } from "@/lib/adventure/battle-room";
+import {
+  BATTLE_ROOM_MAX,
+  DEFAULT_BATTLE_SETUP,
+  battleSideIn,
+  computerHeroes,
+  mergeBattleInput,
+  planBattle,
+  type BattleGame as RoomBattle,
+  type BattleRemoteInput,
+  type BattleRole,
+  type BattleSetup,
+} from "@/lib/adventure/battle-room";
 import { cleanRoomCode, seeded } from "@/lib/adventure/flock-room";
 import type { Dir } from "@/lib/adventure/flock";
 import { T, placeOf } from "./flock-draw";
@@ -70,9 +103,22 @@ const PAD8: ([number, number] | null)[] = [[-1, -1], [0, -1], [1, -1], [-1, 0], 
 const PAD8_ARROW = ["◤", "▲", "◥", "◀", "", "▶", "◣", "▼", "◢"];
 const PAD4: (Dir | "")[] = ["", "up", "", "left", "", "right", "", "down", ""];
 
+/** A hunter's powerups on 7 8 9 0; meat on R (anyone). */
+const POWER_KEY: Record<PowerupId, string> = { meat: "R", bomb: "7", firejar: "8", stampede: "9", drum: "0" };
+const HUNTER_POWER_KEYS: Record<string, PowerupId> = { "7": "bomb", "8": "firejar", "9": "stampede", "0": "drum" };
+
 const HERO_LABEL: Record<HeroKind, string> = { sheep: "🐑 Sheep", wolf: "🐺 Wolf", bear: "🐻 Bear", dragon: "🐉 Dragon" };
+const TIER_NAME: Record<1 | 2 | 3, string> = { 1: "I", 2: "II", 3: "III" };
+
+/** What a sheep and a hunter can buy. */
+const SHEEP_SHOP: ShopId[] = [...ITEM_IDS.filter((i) => ITEMS[i].group !== "hunter"), ...TECH_IDS, "meat"];
+const HUNTER_SHOP: ShopId[] = [...ITEM_IDS.filter((i) => ITEMS[i].group === "hunter" || ITEMS[i].group === "any"), ...POWERUP_IDS];
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const otherSide = (t: Team) => (1 - t) as Team;
+/** Someone's pick in the room (an old screen may send just a kind). */
+const roleIn = (r: unknown): BattleRole =>
+  r && typeof r === "object" && "kind" in r ? { kind: HERO_KINDS.includes((r as BattleRole).kind) ? (r as BattleRole).kind : "sheep", team: (r as BattleRole).team === MOON ? MOON : SUN } : { kind: "sheep", team: SUN };
 
 const subscribeNarrow = (cb: () => void) => {
   const m = window.matchMedia("(max-width: 639px)");
@@ -93,34 +139,33 @@ const subscribeWide = (cb: () => void) => {
 };
 const wideNow = () => window.matchMedia("(min-width: 1100px)").matches;
 
-const BATTLE_ROOM: RoomConfig<BattleSetup, HeroKind, RoomBattle, BattleInput, BattleRemoteInput> = {
+const BATTLE_ROOM: RoomConfig<BattleSetup, BattleRole, RoomBattle, BattleInput, BattleRemoteInput> = {
   prefix: "battle",
   max: BATTLE_ROOM_MAX,
   defaultSetup: DEFAULT_BATTLE_SETUP,
-  defaultRole: "sheep",
+  defaultRole: { kind: "sheep", team: SUN },
   plan: planBattle,
   blankInput: () => noInput(),
   mergeInput: mergeBattleInput,
 };
 
-/** Your own game: what you play, the map, how many heroes a side, how long. */
+/** Your own game: your side and hero, the map, how many heroes a side, how long. */
 interface SoloSetup {
+  team: Team;
   kind: HeroKind;
   map: BattleMapId;
-  flock: number;
-  fangs: number;
+  sun: number;
+  moon: number;
   minutes: number;
 }
 
-/** The heroes for a game on your own: you, then the computer's (a mix of hunters). */
+/** The heroes for a game on your own: you, then the computer's (sheep and hunters on both sides). */
 function soloOptions(s: SoloSetup, name: string): BattleOptions {
-  const mine = teamOf(s.kind);
-  const heroes: BattleOptions["heroes"] = [{ kind: s.kind, pilot: "me", name }];
-  const flock = Math.max(mine === FLOCK ? 1 : 0, s.flock);
-  const fangs = Math.max(mine === FANGS ? 1 : 0, s.fangs);
-  for (let i = mine === FLOCK ? 1 : 0; i < flock; i++) heroes.push({ kind: "sheep", pilot: null });
-  const mix = HUNTER_HEROES.filter((k) => k !== s.kind).concat(s.kind === "sheep" ? [] : [s.kind]);
-  for (let i = mine === FANGS ? 1 : 0, n = 0; i < fangs; i++, n++) heroes.push({ kind: mix[n % mix.length], pilot: null });
+  const heroes: BattleOptions["heroes"] = [{ kind: s.kind, team: s.team, pilot: "me", name }];
+  for (const team of [SUN, MOON] as Team[]) {
+    const have = heroes.filter((h) => h.team === team).map((h) => h.kind);
+    for (const kind of computerHeroes(have, Math.max(have.length, team === SUN ? s.sun : s.moon))) heroes.push({ kind, team, pilot: null });
+  }
   return { map: s.map, minutes: s.minutes, heroes };
 }
 
@@ -136,13 +181,25 @@ interface Hud {
   hp: number;
   maxHp: number;
   gold: number;
+  trophies: number;
   level: number;
   xp: number;
   xpNext: number;
+  points: number;
   items: Partial<Record<ItemId, number>>;
-  /** Seconds till each move is ready. */
-  a: number;
-  b: number;
+  tech: Partial<Record<TechId, number>>;
+  pouch: Partial<Record<PowerupId, number>>;
+  skills: Partial<Record<SkillId, number>>;
+  /** A hunter's skills on keys 1–6, with the seconds till each is ready. */
+  slots: { id: SkillId; wait: number }[];
+  /** A sheep's Scatter: seconds till it's ready. */
+  scatter: number;
+  /** Why each skill can't take a point (null: it can). */
+  learn: Partial<Record<SkillId, string | null>>;
+  /** The shop: what each thing costs next (null: no more of it) and why you can't buy it now. */
+  shop: Partial<Record<ShopId, { price: { cost: number; in: "trophies" | "gold" } | null; why: string | null }>>;
+  /** A sheep's buildings up. */
+  built: { wall: number; money: number; tower: number };
   dead: boolean;
   respawn: number;
   recalling: boolean;
@@ -161,8 +218,13 @@ function hudOf(b: Battle, me: string): Hud | null {
   const u = heroOf(b, me);
   if (!u) return null;
   const h = u.hero;
+  const sheep = u.kind === "sheep";
   const standing = [0, 0] as [number, number];
   for (const s of b.buildings.values()) if (!isSheepBuilt(s) && !s.dead) standing[s.team]++;
+  const shop: Hud["shop"] = {};
+  for (const id of sheep ? SHEEP_SHOP : HUNTER_SHOP) shop[id] = { price: priceOf(u, id), why: whyNotBuy(b, u, id) };
+  const learn: Hud["learn"] = {};
+  for (const id of skillsFor(u.kind as HeroKind)) learn[id] = whyNotLearn(u, id);
   return {
     t: b.t,
     left: timeLeft(b),
@@ -174,12 +236,20 @@ function hudOf(b: Battle, me: string): Hud | null {
     hp: Math.max(0, Math.round(u.hp)),
     maxHp: Math.round(u.maxHp),
     gold: Math.floor(h.gold),
+    trophies: Math.floor(h.trophies),
     level: h.level,
     xp: Math.floor(h.xp),
     xpNext: xpToNext(h.level),
+    points: h.points,
     items: { ...h.items },
-    a: Math.max(0, Math.ceil(h.aReady - b.t)),
-    b: Math.max(0, Math.ceil(h.bReady - b.t)),
+    tech: { ...h.tech },
+    pouch: { ...h.pouch },
+    skills: { ...h.skills },
+    slots: h.slots.map((id) => ({ id, wait: Math.max(0, Math.ceil((h.ready[id] ?? 0) - b.t)) })),
+    scatter: Math.max(0, Math.ceil(h.moveReady - b.t)),
+    learn,
+    shop,
+    built: sheep ? { wall: mineOf(b, u, "wall").length, money: mineOf(b, u, "money").length, tower: mineOf(b, u, "tower").length } : { wall: 0, money: 0, tower: 0 },
     dead: u.dead,
     respawn: Math.max(0, Math.ceil(h.respawnAt - b.t)),
     recalling: h.recallAt > b.t,
@@ -218,10 +288,17 @@ function handOver(b: Battle, present: Set<string>, away: Record<string, number>,
   }
 }
 
+/** The name, picture and words for anything in the shop. */
+function shopInfo(id: ShopId): { name: string; emoji: string; levels: string[] | null; blurb: string } {
+  if (isItem(id)) return { name: ITEMS[id].name, emoji: ITEMS[id].emoji, levels: ITEMS[id].levels, blurb: ITEMS[id].levels[0] };
+  if (isTech(id)) return { name: TECH[id].name, emoji: TECH[id].emoji, levels: TECH[id].levels, blurb: TECH[id].levels[0] };
+  return { name: POWERUPS[id].name, emoji: POWERUPS[id].emoji, levels: null, blurb: POWERUPS[id].blurb };
+}
+
 function Counter({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (n: number) => void }) {
   return (
     <div className="flex items-center gap-2">
-      <span className="w-28 text-ink">{label}</span>
+      <span className="w-32 text-ink">{label}</span>
       <Button size="sm" variant="dark" onClick={() => onChange(Math.max(min, value - 1))} disabled={value <= min} aria-label={`Fewer: ${label}`}>
         −
       </Button>
@@ -235,6 +312,24 @@ function Counter({ label, value, min, max, onChange }: { label: string; value: n
   );
 }
 
+function SideChoice({ value, onChange, label = "Your side" }: { value: Team; onChange: (t: Team) => void; label?: string }) {
+  return (
+    <div>
+      <div className="label">{label}</div>
+      <div className="flex flex-wrap gap-2">
+        {([SUN, MOON] as Team[]).map((t) => (
+          <button key={t} type="button" aria-pressed={value === t} onClick={() => onChange(t)} className={`tile px-3 py-2 ${value === t ? "tile-locked" : "tile-dark"}`}>
+            <span style={{ color: TEAM_COLOUR[t] }}>{SIDE_EMOJI[t]}</span> {SIDE_NAME[t]}{" "}
+            <span className="text-[13px] opacity-75">
+              ({STRUCT_NAME[t].core[1]} {STRUCT_NAME[t].core[0]})
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function HeroChoice({ value, onChange, label = "Play as" }: { value: HeroKind; onChange: (k: HeroKind) => void; label?: string }) {
   return (
     <div>
@@ -242,7 +337,7 @@ function HeroChoice({ value, onChange, label = "Play as" }: { value: HeroKind; o
       <div className="flex flex-wrap gap-2">
         {HERO_KINDS.map((k) => (
           <button key={k} type="button" aria-pressed={value === k} title={UNITS[k].blurb} onClick={() => onChange(k)} className={`tile px-3 py-2 ${value === k ? "tile-locked" : "tile-dark"}`}>
-            {HERO_LABEL[k]} <span className="text-[13px] opacity-75">({k === "sheep" ? "the Flock" : "the Fangs"})</span>
+            {HERO_LABEL[k]} <span className="text-[13px] opacity-75">({k === "sheep" ? "builds" : "hunts"})</span>
           </button>
         ))}
       </div>
@@ -264,7 +359,7 @@ function MapPick({ value, onChange }: { value: BattleMapId; onChange: (m: Battle
         ))}
       </div>
       <p className="mt-1 text-[14px] text-ink-faint">
-        {def.w} × {def.h} · {def.lanes.length === 1 ? "one lane" : `${def.lanes.length} lanes`} · {def.blurb}
+        {def.w} × {def.h} · {def.lanes.length === 1 ? "one main lane" : `${def.lanes.length} main lanes`} and {def.sides.length} side trails · {def.blurb}
       </p>
     </div>
   );
@@ -275,7 +370,7 @@ function LengthPick({ value, onChange }: { value: number; onChange: (m: number) 
     <div>
       <div className="label">Longest game</div>
       <div className="flex gap-2">
-        {[10, 15, 20].map((m) => (
+        {[15, 20, 30].map((m) => (
           <button key={m} type="button" aria-pressed={value === m} onClick={() => onChange(m)} className={`tile px-3 py-1 ${value === m ? "tile-locked" : "tile-dark"}`}>
             {m} min
           </button>
@@ -286,20 +381,20 @@ function LengthPick({ value, onChange }: { value: number; onChange: (m: number) 
 }
 
 /** How it works: shown on the setup screen. */
-function HowItWorks({ kind }: { kind: HeroKind }) {
-  const sheep = kind === "sheep";
+function HowItWorks() {
   return (
     <div className="space-y-2 text-[15px] text-ink-dim">
       <p>
-        <b className="text-ink">Keys:</b> WASD (or arrows; two at once go slantwise) to move ·{" "}
-        {sheep ? "I J K L to build that way (1–7 picks what; tap twice at your own to take it down, half back)" : "I J K L to go for whatever's that way (walking into a building bites it too)"} · Space {ABILITIES[kind][0].name.toLowerCase()}
-        {ABILITIES[kind][1] ? ` · E ${ABILITIES[kind][1]!.name.toLowerCase()} (from level ${ABILITIES[kind][1]!.level})` : ""} · H home · B shop · Tab who&apos;s who · F full screen. <b className="text-ink">Phone:</b> hold the arrows to move; the buttons do the rest.
+        <b className="text-ink">Keys:</b> WASD (or arrows; two at once go slantwise) to move · I J K L: a sheep builds that way (1–9 picks what, 9 is ⬆ upgrade; tap twice at your own to take it down, half back), a hunter goes for whatever&apos;s that way · Space: a sheep&apos;s {SCATTER.name.toLowerCase()}, a hunter&apos;s first skill · 1–6 a hunter&apos;s skills (T to pick them as you level up) · 7 8 9 0 a hunter&apos;s powerups · R meat · H home · B shop · Tab who&apos;s who · F full screen. <b className="text-ink">Phone:</b> hold the arrows to move; the buttons do the rest.
       </p>
       <p>
-        <b className="text-ink">How it goes:</b> each side&apos;s pens send out a wave every half minute ({UNITS[WAVE[0].melee].emoji} rams and {UNITS[WAVE[0].ranged].emoji} slingers, against {UNITS[WAVE[1].melee].emoji} cubs and {UNITS[WAVE[1].ranged].emoji} crows; every third wave a {UNITS[WAVE[0].siege].emoji} bull or {UNITS[WAVE[1].siege].emoji} boar). They fight their way down the lanes. Each lane&apos;s outer tower falls first, then its inner one, then its pen; the core&apos;s two towers once an inner tower&apos;s down, and the core once both of those are. Buildings shrug off heroes who come without their fighters. Heroes near a fallen enemy share its gold. Fall and you&apos;re back at your fountain a little later (longer as the game goes on). Knock down the other side&apos;s core to win; if time runs out, whoever has more of their base standing wins.
+        <b className="text-ink">How it goes:</b> both sides have sheep and hunters. Each side&apos;s folds send a wave down the main lanes every half minute ({UNITS[WAVE[0].melee].emoji} rams, {UNITS[WAVE[0].ranged].emoji} slingers and {UNITS[WAVE[0].siege].emoji} bulls for {SIDE_NAME[SUN]}; {UNITS[WAVE[1].melee].emoji} cubs, {UNITS[WAVE[1].ranged].emoji} crows and {UNITS[WAVE[1].siege].emoji} boars for {SIDE_NAME[MOON]}), and every third wave small squads take the side trails too. Towers get tougher the nearer they are to the base: each lane&apos;s outer tower falls first, then the middle and inner ones, then its fold; then the base towers, then the core, which shoots back. Buildings shrug off heroes who come without their fighters. Knock down the other side&apos;s core to win; if time runs out, whoever has more of their base standing wins.
       </p>
       <p>
-        <b className="text-ink">The Flock:</b> sheep start weak and buy their strength at home: things to hold that attack by themselves (three at most), thicker wool, quicker hooves, and know-how for building. Fences and walls block the Fangs (your side walks through them); towers shoot. <b className="text-ink">The Fangs:</b> hunters start strong and level up (to {HUNTER_MAX_LEVEL}) as enemies fall near them; their charms make them stronger still.
+        <b className="text-ink">Two kinds of money:</b> 🏆 trophies, for knocking out fighters, heroes and buildings, buy items. 💰 Gold comes in by itself, from money farms, from gold lying about the map, and from knocking down the other side&apos;s money farms (50 for a clover farm, 150 for a gold mine) and buildings; it buys buildings, know-how and powerups.
+      </p>
+      <p>
+        <b className="text-ink">Sheep</b> flick pebbles at anything near, build free hay fences ({WALL_MAX} fences at most: the oldest goes), money farms (🌱 clover, ⬆ to a 💰 gold mine) and towers, anywhere but the other side&apos;s fountain, right up by their towers if you like (🪨 catapults batter buildings from 9 tiles). They hold up to {HELD_MAX} things that attack by themselves. <b className="text-ink">Hunters</b> hit sheep 2½ times as hard, level up (to {HUNTER_MAX_LEVEL}) as enemies fall near them, and put a point a level into skills: three tiers, from levels {TIER_LEVEL[1]}, {TIER_LEVEL[2]} and {TIER_LEVEL[3]}. Powerups (💣 bombs, 🏺 fire jars, 🐗 stampedes, 🥁 thunder drums) knock down many farms at once.
       </p>
     </div>
   );
@@ -308,8 +403,8 @@ function HowItWorks({ kind }: { kind: HeroKind }) {
 /**
  * Flock & Fangs: Battle on screen: setting up (on your own or online with
  * friends), then the game: the map round your hero with a little map in a
- * corner, the numbers along the top, building and moves, and the shop at
- * home.
+ * corner, the numbers along the top, building or skills, powerups, and the
+ * shop at home.
  */
 export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNode; onDone: (score: number, won: boolean) => void; onBack: () => void; note: string | null; busy: boolean }) {
   const { userId } = useSession();
@@ -329,12 +424,12 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
   const coarse = useSyncExternalStore(subscribeCoarse, coarseNow, () => false);
   /** Room beside the map for the shop. */
   const wide = useSyncExternalStore(subscribeWide, wideNow, () => false);
-  const [solo, setSolo] = useState<SoloSetup>({ kind: "sheep", map: "valley", flock: 5, fangs: 5, minutes: 15 });
+  const [solo, setSolo] = useState<SoloSetup>({ team: SUN, kind: "sheep", map: "valley", sun: 5, moon: 5, minutes: 20 });
   const [mode, setMode] = useState<"alone" | "online">("alone");
   const [opts, setOpts] = useState<BattleOptions | null>(null);
   const [round, setRound] = useState(0);
   const [hud, setHud] = useState<Hud | null>(null);
-  const [build, setBuild] = useState<BuildId>("slingtower");
+  const [build, setBuild] = useState<BuildChoice>("hay");
   const [speed, setSpeed] = useState(1);
   const [paused, setPaused] = useState(false);
   const [full, setFull] = useState(false);
@@ -342,8 +437,8 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
   const [online, setOnline] = useState<{ hosting: boolean; names: Record<string, string> } | null>(null);
   /** The shop: null opens by itself at home; true or false once you've chosen. */
   const [shopPick, setShopPick] = useState<boolean | null>(null);
+  const [skillsOpen, setSkillsOpen] = useState(false);
   const [scores, setScores] = useState(false);
-
 
   const begin = (o: BattleOptions, netInfo: { hosting: boolean; names: Record<string, string> } | null = null, seed?: number) => {
     const b = createBattle(o, seed === undefined ? seeded(1 + Math.floor(Math.random() * 2147483640)) : seeded(seed));
@@ -359,6 +454,7 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
     setSpeed(1);
     setPaused(false);
     setShopPick(null);
+    setSkillsOpen(false);
     setScores(false);
     setHud(hudOf(b, netInfo ? userId : "me"));
     setRound((r) => r + 1);
@@ -377,7 +473,7 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
     setRound(0);
   };
 
-  const room = useGameRoom<BattleSetup, HeroKind, RoomBattle, BattleSnapshot, BattleInput, BattleRemoteInput>(
+  const room = useGameRoom<BattleSetup, BattleRole, RoomBattle, BattleSnapshot, BattleInput, BattleRemoteInput>(
     { id: userId, name: myName },
     {
       start: (game, hosting) => {
@@ -406,11 +502,13 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
     const nt = net.current;
     if (!nt || nt.hosting) return;
     const i = input.current;
-    sendInput({ id: userId, move: i.move, act: i.act, build: i.build, ability: i.ability, recall: i.recall, buy: i.buy });
+    sendInput({ id: userId, move: i.move, act: i.act, build: i.build, ability: i.ability, recall: i.recall, buy: i.buy, use: i.use, learn: i.learn });
     i.act = null;
     i.ability = 0;
     i.recall = false;
     i.buy = null;
+    i.use = null;
+    i.learn = null;
   }, [sendInput, userId]);
 
   const moveFromHeld = () => {
@@ -421,7 +519,7 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
     pushInput();
   };
 
-  const pickBuild = (id: BuildId) => {
+  const pickBuild = (id: BuildChoice) => {
     setBuild(id);
     input.current.build = id;
     pushInput();
@@ -446,9 +544,9 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
     }
   };
 
-  const latest = useRef({ onDone, toggleFull, leaveFull, sheep: true, shop: false });
+  const latest = useRef({ onDone, toggleFull, leaveFull, sheep: true, shop: false, skills: false });
   useEffect(() => {
-    latest.current = { onDone, toggleFull, leaveFull, sheep: hud?.kind === "sheep", shop: Boolean(hud && (shopPick ?? hud.home)) };
+    latest.current = { onDone, toggleFull, leaveFull, sheep: hud?.kind === "sheep", shop: Boolean(hud && (shopPick ?? hud.home)), skills: skillsOpen };
   });
 
   useEffect(() => {
@@ -533,7 +631,7 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
         if (now - lastInput > 1000) {
           lastInput = now;
           const i = input.current;
-          sendInput({ id: userId, move: i.move, act: null, build: i.build, ability: 0, recall: false, buy: null });
+          sendInput({ id: userId, move: i.move, act: null, build: i.build, ability: 0, recall: false, buy: null, use: null, learn: null });
         }
         if (now - lastCheck > 1000) {
           lastCheck = now;
@@ -610,11 +708,13 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
         return;
       }
       if (key === "Escape") {
-        if (latest.current.shop) setShopPick(false);
+        if (latest.current.skills) setSkillsOpen(false);
+        else if (latest.current.shop) setShopPick(false);
         else if (full) latest.current.leaveFull();
         return;
       }
       if (!playing) return;
+      const sheep = latest.current.sheep;
       const move = MOVE_KEYS[key];
       const act = ACT_KEYS[key];
       if (move) {
@@ -626,21 +726,34 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
       } else if (act) {
         e.preventDefault();
         if (!e.repeat) press({ act });
-      } else if (key >= "1" && key <= String(BUILD_IDS.length) && latest.current.sheep) {
+      } else if (key >= "0" && key <= "9") {
         e.preventDefault();
-        pickBuild(BUILD_IDS[Number(key) - 1]);
+        if (e.repeat) return;
+        const n = Number(key);
+        if (sheep) {
+          if (n >= 1 && n <= BUILD_CHOICES.length) pickBuild(BUILD_CHOICES[n - 1]);
+        } else if (HUNTER_POWER_KEYS[key]) press({ use: HUNTER_POWER_KEYS[key] });
+        else if (n >= 1 && n <= SLOTS) press({ ability: n });
       } else if (key === " ") {
         e.preventDefault();
         if (!e.repeat) press({ ability: 1 });
-      } else if (key === "e") {
+      } else if (key === "e" && !sheep) {
         e.preventDefault();
         if (!e.repeat) press({ ability: 2 });
+      } else if (key === "r") {
+        e.preventDefault();
+        if (!e.repeat) press({ use: "meat" });
+      } else if (key === "t" && !sheep) {
+        e.preventDefault();
+        setSkillsOpen((v) => !v);
+        setShopPick(false);
       } else if (key === "h") {
         e.preventDefault();
         press({ recall: true });
       } else if (key === "b") {
         e.preventDefault();
         setShopPick(!latest.current.shop);
+        setSkillsOpen(false);
       } else if (key === "Tab") {
         e.preventDefault();
         setScores((v) => !v);
@@ -687,13 +800,8 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
 
   // --- Setting up ---------------------------------------------------------------------------------
   if (!round || !hud || !opts) {
-    const fitSolo = (patch: Partial<SoloSetup>) =>
-      setSolo((s) => {
-        const n = { ...s, ...patch };
-        if (teamOf(n.kind) === FLOCK) n.flock = Math.max(1, n.flock);
-        else n.fangs = Math.max(1, n.fangs);
-        return n;
-      });
+    const mySide = mode === "alone" ? solo.team : roleIn(room.role).team;
+    const myKind = mode === "alone" ? solo.kind : roleIn(room.role).kind;
     return (
       <div className="space-y-3">
         <Button size="sm" variant="dark" icon="left" onClick={onBack}>
@@ -703,7 +811,7 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
           <p className="font-display text-[12px] text-ink">🐑 Flock & Fangs 🐺</p>
           {tabs}
           <p className="text-[16px] text-ink-dim">
-            ⚔️ <b className="text-ink">Battle:</b> two sides, two bases. The Flock&apos;s sheep against the Fangs&apos; wolves, bears and dragons, up to {SIDE_MAX} heroes a side, with waves of fighters from each base and towers down each lane. Knock down the other side&apos;s core: the Flock&apos;s {STRUCT_NAME[0].core[1]} {STRUCT_NAME[0].core[0]} or the Fangs&apos; {STRUCT_NAME[1].core[1]} {STRUCT_NAME[1].core[0]}.
+            ⚔️ <b className="text-ink">Battle:</b> two bases, {SIDE_EMOJI[SUN]} {SIDE_NAME[SUN]} against {SIDE_EMOJI[MOON]} {SIDE_NAME[MOON]}, each with sheep that build and hunters (wolves, bears and dragons) that fight, up to {SIDE_MAX} heroes a side. Waves of fighters march down the lanes and side trails, past towers that get tougher near each base. Knock down the other side&apos;s core: the {STRUCT_NAME[SUN].core[1]} {STRUCT_NAME[SUN].core[0]} or the {STRUCT_NAME[MOON].core[1]} {STRUCT_NAME[MOON].core[0]}.
           </p>
           <div className="flex flex-wrap gap-2" role="tablist" aria-label="Who with">
             {(
@@ -719,15 +827,16 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
           </div>
           {mode === "alone" ? (
             <>
-              <HeroChoice value={solo.kind} onChange={(kind) => fitSolo({ kind })} />
-              <MapPick value={solo.map} onChange={(map) => fitSolo({ map })} />
+              <SideChoice value={solo.team} onChange={(team) => setSolo((s) => ({ ...s, team }))} />
+              <HeroChoice value={solo.kind} onChange={(kind) => setSolo((s) => ({ ...s, kind }))} />
+              <MapPick value={solo.map} onChange={(map) => setSolo((s) => ({ ...s, map }))} />
               <div className="space-y-2">
-                <div className="label">Heroes</div>
-                <Counter label="🐑 The Flock" value={solo.flock} min={teamOf(solo.kind) === FLOCK ? 1 : 1} max={SIDE_MAX} onChange={(flock) => fitSolo({ flock })} />
-                <Counter label="🐺 The Fangs" value={solo.fangs} min={1} max={SIDE_MAX} onChange={(fangs) => fitSolo({ fangs })} />
-                <p className="text-[14px] text-ink-faint">The computer plays everyone else ({solo.flock + solo.fangs - 1} more heroes). With fewer heroes on your side, your score counts for more.</p>
+                <div className="label">Heroes a side</div>
+                <Counter label={`${SIDE_EMOJI[SUN]} ${SIDE_NAME[SUN]}`} value={solo.sun} min={1} max={SIDE_MAX} onChange={(sun) => setSolo((s) => ({ ...s, sun }))} />
+                <Counter label={`${SIDE_EMOJI[MOON]} ${SIDE_NAME[MOON]}`} value={solo.moon} min={1} max={SIDE_MAX} onChange={(moon) => setSolo((s) => ({ ...s, moon }))} />
+                <p className="text-[14px] text-ink-faint">The computer plays everyone else ({solo.sun + solo.moon - 1} more heroes, about two sheep to every three hunters). With fewer heroes on your side, your score counts for more.</p>
               </div>
-              <LengthPick value={solo.minutes} onChange={(minutes) => fitSolo({ minutes })} />
+              <LengthPick value={solo.minutes} onChange={(minutes) => setSolo((s) => ({ ...s, minutes }))} />
               <Button variant="join" onClick={() => begin(soloOptions(solo, myName))}>
                 Start
               </Button>
@@ -735,8 +844,8 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
           ) : (
             <BattleLobby room={room} myId={userId} />
           )}
-          <HowItWorks kind={mode === "alone" ? solo.kind : room.role} />
-          <ShopList team={mode === "alone" ? teamOf(solo.kind) : teamOf(room.role)} />
+          <HowItWorks />
+          <ShopList kind={myKind} team={mySide} />
         </div>
       </div>
     );
@@ -746,7 +855,7 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
   const sheep = hud.kind === "sheep";
   const hosting = online?.hosting === true;
   const guest = online !== null && !hosting;
-  const shopOpen = shopPick ?? (hud.home && !hud.dead);
+  const shopOpen = !skillsOpen && (shopPick ?? (hud.home && !hud.dead));
   const minTile = coarse ? 20 : 14;
   const [tilesW, tilesH] =
     full && stage
@@ -758,47 +867,77 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
   const fullStyle: CSSProperties | undefined = full
     ? { padding: "max(4px, env(safe-area-inset-top)) max(4px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left))" }
     : undefined;
-  const [moveA, moveB] = ABILITIES[hud.kind];
-  const levelGate = sheep ? 99 : hud.level;
-  const abilityButton = (which: 1 | 2) => {
-    const def = which === 1 ? moveA : moveB;
-    if (!def) return null;
-    const wait = which === 1 ? hud.a : hud.b;
-    const locked = !sheep && levelGate < def.level;
-    return (
-      <button
-        key={which}
-        type="button"
-        disabled={locked || hud.dead}
-        onPointerDown={(e) => {
-          e.preventDefault();
-          press({ ability: which });
-        }}
-        title={`${def.name} (${which === 1 ? "Space" : "E"}): ${def.blurb}`}
-        className={`tile tile-dark relative h-11 min-w-11 touch-none px-2 text-[15px] ${locked || wait > 0 ? "opacity-55" : ""}`}
-      >
-        {def.emoji}
-        <span className="ml-1 hidden text-[12px] sm:inline">{def.name}</span>
-        {locked ? <span className="absolute -top-1 -right-1 text-[11px]">🔒{def.level}</span> : wait > 0 ? <span className="absolute -top-1 -right-1 rounded bg-black/70 px-1 text-[11px] text-white">{wait}</span> : null}
-      </button>
-    );
+  const openShop = (v: boolean) => {
+    setShopPick(v);
+    if (v) setSkillsOpen(false);
   };
+  const openSkills = (v: boolean) => {
+    setSkillsOpen(v);
+    if (v) setShopPick(false);
+  };
+  const moveButton = (key: string, emoji: string, name: string, wait: number, blurb: string, ability: number, keyLabel: string) => (
+    <button
+      key={key}
+      type="button"
+      disabled={hud.dead}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        press({ ability });
+      }}
+      title={`${name} (${keyLabel}): ${blurb}`}
+      className={`tile tile-dark relative h-11 min-w-11 touch-none px-2 text-[15px] ${wait > 0 ? "opacity-55" : ""}`}
+    >
+      {emoji}
+      <span className="ml-1 hidden text-[12px] lg:inline">{name}</span>
+      {!coarse && <span className="absolute bottom-0 left-0.5 text-[10px] text-ink-faint">{keyLabel}</span>}
+      {wait > 0 && <span className="absolute -top-1 -right-1 rounded bg-black/70 px-1 text-[11px] text-white">{wait}</span>}
+    </button>
+  );
+  const skillButtons = sheep
+    ? [moveButton("scatter", SCATTER.emoji, SCATTER.name, hud.scatter, SCATTER.blurb, 1, "Space")]
+    : hud.slots.map((s, i) => moveButton(s.id, SKILLS[s.id].emoji, SKILLS[s.id].name, s.wait, SKILLS[s.id].blurb, i + 1, String(i + 1)));
+  const powerButtons = POWERUP_IDS.filter((id) => (hud.pouch[id] ?? 0) > 0 && (!sheep || !POWERUPS[id].hunters)).map((id) => (
+    <button
+      key={id}
+      type="button"
+      disabled={hud.dead}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        press({ use: id });
+      }}
+      title={`${POWERUPS[id].name} (${POWER_KEY[id]}): ${POWERUPS[id].blurb}`}
+      className="tile tile-dark relative h-11 min-w-11 touch-none px-2 text-[15px]"
+    >
+      {POWERUPS[id].emoji}
+      <span className="absolute -top-1 -right-1 rounded bg-black/70 px-1 text-[11px] text-white">{hud.pouch[id]}</span>
+      {!coarse && <span className="absolute bottom-0 left-0.5 text-[10px] text-ink-faint">{POWER_KEY[id]}</span>}
+    </button>
+  ));
   const moveButtons = (
     <div className={`flex flex-wrap items-center gap-1 ${full ? "pointer-events-auto" : ""}`}>
-      {abilityButton(1)}
-      {abilityButton(2)}
+      {skillButtons}
+      {!sheep && hud.slots.length === 0 && <span className="px-1 text-[13px] text-ink-dim">No skills yet: pick one ⭐</span>}
+      {powerButtons.length > 0 && <span className="mx-0.5 h-8 w-px bg-black/40" aria-hidden="true" />}
+      {powerButtons}
       <button type="button" disabled={hud.dead || hud.home} onPointerDown={(e) => (e.preventDefault(), press({ recall: true }))} title="Go home (H): 3 seconds, keep still" className={`tile tile-dark h-11 touch-none px-2 text-[15px] ${hud.recalling ? "tile-locked" : ""}`}>
         🏠<span className="ml-1 hidden text-[12px] sm:inline">{hud.recalling ? "Going…" : "Home"}</span>
       </button>
-      <button type="button" onClick={() => setShopPick(!shopOpen)} aria-pressed={shopOpen} title="The shop (B): at home" className={`tile h-11 px-2 text-[15px] ${shopOpen ? "tile-locked" : "tile-dark"}`}>
+      <button type="button" onClick={() => openShop(!shopOpen)} aria-pressed={shopOpen} title="The shop (B): at home" className={`tile h-11 px-2 text-[15px] ${shopOpen ? "tile-locked" : "tile-dark"}`}>
         🛒<span className="ml-1 hidden text-[12px] sm:inline">Shop</span>
       </button>
+      {!sheep && (
+        <button type="button" onClick={() => openSkills(!skillsOpen)} aria-pressed={skillsOpen} title="Skills (T)" className={`tile relative h-11 px-2 text-[15px] ${skillsOpen ? "tile-locked" : "tile-dark"}`}>
+          ⭐<span className="ml-1 hidden text-[12px] sm:inline">Skills</span>
+          {hud.points > 0 && <span className="absolute -top-1 -right-1 rounded bg-[#e2533c] px-1 text-[11px] text-white">+{hud.points}</span>}
+        </button>
+      )}
       <button type="button" onClick={() => setScores((v) => !v)} aria-pressed={scores} title="Who's who (Tab)" className={`tile h-11 px-2 text-[15px] ${scores ? "tile-locked" : "tile-dark"}`}>
         👥
       </button>
     </div>
   );
 
+  const buildLabel = build === "upgrade" ? "⬆ Upgrade" : `Build ${BUILDS[build].emoji}`;
   const pads = touch && (
     <div className={full ? "pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-2 select-none" : "flex items-start justify-between gap-3 px-1 select-none"}>
       <div className={`grid grid-cols-3 gap-1 ${full ? "pointer-events-auto opacity-80" : ""}`} aria-label="Move">
@@ -823,14 +962,14 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
         )}
       </div>
       <div className={`flex flex-col items-center gap-1 ${full ? "pointer-events-auto opacity-80" : ""}`}>
-        {!full && <span className="text-[13px] text-ink-dim">{sheep ? `Build ${BUILDS[build].emoji}` : "Go for"}</span>}
-        <div className="grid grid-cols-3 gap-1" aria-label={sheep ? "Build" : "Go for"}>
+        {!full && <span className="text-[13px] text-ink-dim">{sheep ? buildLabel : "Go for"}</span>}
+        <div className="grid grid-cols-3 gap-1" aria-label={sheep ? buildLabel : "Go for"}>
           {PAD4.map((d, i) =>
             d ? (
               <button
                 key={i}
                 type="button"
-                aria-label={`${sheep ? "Build" : "Go for"} ${d}`}
+                aria-label={`${sheep ? buildLabel : "Go for"} ${d}`}
                 className="tile tile-locked h-10 w-10 touch-none text-[14px]"
                 onPointerDown={(e) => {
                   e.preventDefault();
@@ -864,8 +1003,29 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
     </div>
   );
 
+  // A hunter with a point to spend: the skills it can take, one tap each.
+  const canLearn = sheep ? [] : skillsFor(hud.kind).filter((id) => hud.learn[id] === null);
+  const learnStrip = canLearn.length > 0 && !skillsOpen && (
+    <div className="flex shrink-0 items-center gap-1 overflow-x-auto pb-1 sm:flex-wrap sm:pb-0" aria-label="Learn a skill">
+      <span className="shrink-0 text-[13px] text-[#ffd23f]">
+        ⭐ {hud.points} point{hud.points === 1 ? "" : "s"}:
+      </span>
+      {canLearn.map((id) => (
+        <button key={id} type="button" onClick={() => press({ learn: id })} title={SKILLS[id].blurb} className="tile tile-dark shrink-0 px-2 py-1 text-[14px]">
+          {SKILLS[id].emoji} {SKILLS[id].name}
+          {hud.skills[id] ? ` ${hud.skills[id]! + 1}` : ""} <span className="text-ink-faint">+</span>
+        </button>
+      ))}
+    </div>
+  );
+
   const won = hud.winner !== null && hud.winner === hud.team;
-  const endTitle = hud.winner === null ? (online && hud.t < (opts.minutes ?? 15) * 60 - 1 ? "The game's over." : "A draw!") : won ? `${SIDE_EMOJI[hud.team]} ${SIDE_NAME[hud.team][0].toUpperCase()}${SIDE_NAME[hud.team].slice(1)} win!` : `${SIDE_EMOJI[(1 - hud.team) as Team]} ${SIDE_NAME[(1 - hud.team) as Team][0].toUpperCase()}${SIDE_NAME[(1 - hud.team) as Team].slice(1)} win.`;
+  const endTitle = hud.winner === null ? (online && hud.t < (opts.minutes ?? 20) * 60 - 1 ? "The game's over." : "A draw!") : won ? `${SIDE_EMOJI[hud.team]} ${SIDE_NAME[hud.team]} wins!` : `${SIDE_EMOJI[otherSide(hud.team)]} ${SIDE_NAME[otherSide(hud.team)]} wins.`;
+  const panel = shopOpen ? (
+    <Shop hud={hud} onBuy={(id) => press({ buy: id })} onClose={() => openShop(false)} />
+  ) : skillsOpen ? (
+    <SkillTree hud={hud} onLearn={(id) => press({ learn: id })} onClose={() => openSkills(false)} />
+  ) : null;
 
   return (
     <div ref={top} className={full ? "fixed inset-0 z-[100] flex flex-col gap-1 overflow-hidden bg-panel" : "scroll-mt-24 space-y-2"} style={fullStyle}>
@@ -881,17 +1041,28 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
         </span>
         {online && <span title="Playing online">🌐</span>}
         <span>⏱ {clock(hud.left)}</span>
-        <span title="Heroes caught: the Flock against the Fangs">
-          <span style={{ color: TEAM_COLOUR[0] }}>🐑 {hud.kills[0]}</span> – <span style={{ color: TEAM_COLOUR[1] }}>{hud.kills[1]} 🐺</span>
+        <span title={`Heroes caught: ${SIDE_NAME[SUN]} against ${SIDE_NAME[MOON]}`}>
+          <span style={{ color: TEAM_COLOUR[SUN] }}>
+            {SIDE_EMOJI[SUN]} {hud.kills[0]}
+          </span>{" "}
+          –{" "}
+          <span style={{ color: TEAM_COLOUR[MOON] }}>
+            {hud.kills[1]} {SIDE_EMOJI[MOON]}
+          </span>
         </span>
-        <span className="hidden sm:inline" title="Base buildings standing: the Flock's, the Fangs'">
+        <span className="hidden sm:inline" title={`Base buildings standing: ${SIDE_NAME[SUN]}'s, ${SIDE_NAME[MOON]}'s`}>
           🏰 {hud.standing[0]}/{hud.standing[1]}
         </span>
-        <span title="Your gold">💰 {hud.gold}</span>
+        <span title="Gold: buildings, know-how and powerups">💰 {hud.gold}</span>
+        <span title="Trophies: items">🏆 {hud.trophies}</span>
         {!sheep && (
           <span title={`Level ${hud.level}: ${hud.level < HUNTER_MAX_LEVEL ? `${hud.xp}/${hud.xpNext} to the next` : "the top"}`}>
             ⭐ {hud.level}
-            {hud.level < HUNTER_MAX_LEVEL && <span className="ml-1 inline-block h-1.5 w-10 bg-[#333] align-middle"><span className="block h-full bg-[#ffd23f]" style={{ width: `${(hud.xp / hud.xpNext) * 100}%` }} /></span>}
+            {hud.level < HUNTER_MAX_LEVEL && (
+              <span className="ml-1 inline-block h-1.5 w-10 bg-[#333] align-middle">
+                <span className="block h-full bg-[#ffd23f]" style={{ width: `${(hud.xp / hud.xpNext) * 100}%` }} />
+              </span>
+            )}
           </span>
         )}
         <span title="Caught / fell / helped">
@@ -931,19 +1102,38 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
           </span>
         </span>
         <span className="text-ink-dim" title="What you hold and have bought">
-          {UNITS[hud.kind].emoji}{" "}
+          <span style={{ color: TEAM_COLOUR[hud.team] }}>{SIDE_EMOJI[hud.team]}</span> {UNITS[hud.kind].emoji}{" "}
           {ITEM_IDS.filter((i) => hud.items[i])
             .map((i) => `${ITEMS[i].emoji}${hud.items[i]! > 1 ? hud.items[i] : ""}`)
             .join(" ") || (sheep ? "nothing yet: go shopping" : "no charms yet")}
         </span>
+        {sheep && (
+          <span className="text-ink-faint" title="Your fences, money farms and towers up (and the most you can have)">
+            🌾 {hud.built.wall}/{WALL_MAX} · 🌱 {hud.built.money}/{MONEY_MAX} · 🏹 {hud.built.tower}/{TOWER_MAX}
+          </span>
+        )}
         <span className="ml-auto hidden text-ink-faint sm:inline">Next wave {hud.nextWave}s</span>
       </div>
 
       {sheep && (
         <div className="flex shrink-0 gap-1 overflow-x-auto pb-1 sm:flex-wrap sm:pb-0" role="radiogroup" aria-label="What to build">
-          {BUILD_IDS.map((id, i) => {
+          {BUILD_CHOICES.map((id, i) => {
+            if (id === "upgrade")
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={build === id}
+                  onClick={() => pickBuild(id)}
+                  title="Upgrade what's beside you: a hay fence into stone (with Masonry), a clover farm into a gold mine (with Mining), a tower up a level (three levels)"
+                  className={`tile shrink-0 px-2 py-1 text-[14px] ${build === id ? "tile-locked" : "tile-dark"}`}
+                >
+                  {!coarse && <span className="hidden text-ink-faint sm:inline">{i + 1} </span>}⬆ Upgrade
+                </button>
+              );
             const def = BUILDS[id];
-            const locked = def.needs && !hud.items[def.needs];
+            const locked = Boolean(def.needs && !hud.tech[def.needs]);
             return (
               <button
                 key={id}
@@ -951,140 +1141,133 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
                 role="radio"
                 aria-checked={build === id}
                 onClick={() => pickBuild(id)}
-                title={locked ? `Buy ${ITEMS[def.needs!].emoji} ${ITEMS[def.needs!].name} first` : def.blurb}
+                title={locked ? `Learn ${TECH[def.needs!].emoji} ${TECH[def.needs!].name} first (in the shop)` : def.blurb}
                 className={`tile shrink-0 px-2 py-1 text-[14px] ${build === id ? "tile-locked" : "tile-dark"} ${locked || hud.gold < def.cost ? "opacity-50" : ""}`}
               >
-                <span className="hidden text-ink-faint sm:inline">{i + 1} </span>
-                {def.emoji} {def.name.replace(" tower", "").replace(" patch", "").replace(" fence", "").replace(" wall", "")} {def.cost}💰{locked ? " 🔒" : ""}
+                {!coarse && <span className="hidden text-ink-faint sm:inline">{i + 1} </span>}
+                {def.emoji} {def.name.replace(" tower", "").replace(" farm", "").replace(" fence", "").replace(" wall", "")} {def.cost ? `${def.cost}💰` : "free"}
+                {locked ? " 🔒" : ""}
               </button>
             );
           })}
         </div>
       )}
+      {learnStrip}
 
       {events}
       <div className={full ? "contents" : "flex items-start justify-center gap-2"}>
-      <div ref={stageRef} className={full ? "relative min-h-0 flex-1 bg-black" : "relative w-full min-w-0"} style={full ? undefined : { maxWidth: narrow ? 480 : 960 }}>
-        <canvas
-          ref={canvas}
-          width={tilesW * T}
-          height={tilesH * T}
-          className={full ? "absolute inset-0 block h-full w-full touch-none object-contain" : "block w-full touch-none border-4 border-black bg-[#4f7a38]"}
-          style={{ imageRendering: "pixelated" }}
-          aria-label={`${BATTLE_MAPS[hud.map].name}: your hero has the gold marker; the little map is in the top right`}
-        />
-        {full && (
-          <div className="pointer-events-none absolute top-2 left-2 flex flex-col gap-1">
-            <div className="pointer-events-auto">{moveButtons}</div>
-          </div>
-        )}
-        {full && pads}
-        {shopOpen && !hud.over && (full || !wide) && (
-          <div className={full ? "absolute top-14 left-2 z-10 max-h-[70%] w-[min(360px,90%)] overflow-auto" : "absolute top-2 left-2 z-10 max-h-[85%] w-[min(360px,85%)] overflow-auto"}>
-            <Shop hud={hud} onBuy={(item) => press({ buy: item })} onClose={() => setShopPick(false)} />
-          </div>
-        )}
-        {scores && !hud.over && (
-          <div className="absolute inset-x-2 top-2 z-20 max-h-[85%] overflow-auto">
-            <ScoreBoard hud={hud} onClose={() => setScores(false)} />
-          </div>
-        )}
-        {hud.dead && !hud.over && (
-          <div className="pointer-events-none absolute inset-x-0 top-1/3 text-center font-display text-[12px] text-white drop-shadow">
-            Caught! Back in {hud.respawn}…
-          </div>
-        )}
-        {paused && !hud.over && (
-          <button type="button" className="absolute inset-0 z-30 flex items-center justify-center bg-black/50 font-display text-[12px] text-white" onClick={() => setPaused(false)}>
-            Paused: tap to carry on
-          </button>
-        )}
-        {hud.over && (
-          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 overflow-auto bg-black/70 p-4 text-center text-white">
-            <p className="font-display text-[12px]">{endTitle}</p>
-            <p className="text-[16px]">
-              {hud.kills[0]}–{hud.kills[1]} · you caught {hud.kda[0]}, fell {hud.kda[1]}, helped {hud.kda[2]} · score {hud.score}
-              {hud.odds !== 1 ? ` (×${hud.odds.toFixed(1)} for the odds)` : ""}
-            </p>
-            <p className="text-[16px]">{busy ? "Saving…" : (note ?? "")}</p>
-            <div className="flex flex-wrap justify-center gap-2">
-              {online ? (
-                hosting ? (
-                  <>
-                    <Button variant="join" onClick={room.start}>
-                      Play again
-                    </Button>
-                    <Button variant="dark" onClick={room.toLobby}>
-                      Lobby
-                    </Button>
-                  </>
+        <div ref={stageRef} className={full ? "relative min-h-0 flex-1 bg-black" : "relative w-full min-w-0"} style={full ? undefined : { maxWidth: narrow ? 480 : 960 }}>
+          <canvas
+            ref={canvas}
+            width={tilesW * T}
+            height={tilesH * T}
+            className={full ? "absolute inset-0 block h-full w-full touch-none object-contain" : "block w-full touch-none border-4 border-black bg-[#4f7a38]"}
+            style={{ imageRendering: "pixelated" }}
+            aria-label={`${BATTLE_MAPS[hud.map].name}: your hero has the gold marker; the little map is in a corner`}
+          />
+          {full && (
+            <div className="pointer-events-none absolute top-2 left-2 flex flex-col gap-1">
+              <div className="pointer-events-auto">{moveButtons}</div>
+            </div>
+          )}
+          {full && pads}
+          {panel && !hud.over && (full || !wide) && <div className={full ? "absolute top-14 left-2 z-10 max-h-[70%] w-[min(380px,90%)] overflow-auto" : "absolute top-2 left-2 z-10 max-h-[85%] w-[min(380px,85%)] overflow-auto"}>{panel}</div>}
+          {scores && !hud.over && (
+            <div className="absolute inset-x-2 top-2 z-20 max-h-[85%] overflow-auto">
+              <ScoreBoard hud={hud} onClose={() => setScores(false)} />
+            </div>
+          )}
+          {hud.dead && !hud.over && <div className="pointer-events-none absolute inset-x-0 top-1/3 text-center font-display text-[12px] text-white drop-shadow">Caught! Back in {hud.respawn}…</div>}
+          {paused && !hud.over && (
+            <button type="button" className="absolute inset-0 z-30 flex items-center justify-center bg-black/50 font-display text-[12px] text-white" onClick={() => setPaused(false)}>
+              Paused: tap to carry on
+            </button>
+          )}
+          {hud.over && (
+            <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 overflow-auto bg-black/70 p-4 text-center text-white">
+              <p className="font-display text-[12px]">{endTitle}</p>
+              <p className="text-[16px]">
+                {hud.kills[0]}–{hud.kills[1]} · you caught {hud.kda[0]}, fell {hud.kda[1]}, helped {hud.kda[2]} · score {hud.score}
+                {hud.odds !== 1 ? ` (×${hud.odds.toFixed(1)} for the odds)` : ""}
+              </p>
+              <p className="text-[16px]">{busy ? "Saving…" : (note ?? "")}</p>
+              <div className="flex flex-wrap justify-center gap-2">
+                {online ? (
+                  hosting ? (
+                    <>
+                      <Button variant="join" onClick={room.start}>
+                        Play again
+                      </Button>
+                      <Button variant="dark" onClick={room.toLobby}>
+                        Lobby
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      {hud.winner !== null && <span className="self-center text-[15px]">Waiting for the host…</span>}
+                      <Button
+                        variant="dark"
+                        onClick={() => {
+                          room.leave();
+                          toSetup();
+                        }}
+                      >
+                        Leave
+                      </Button>
+                    </>
+                  )
                 ) : (
                   <>
-                    {hud.winner !== null && <span className="self-center text-[15px]">Waiting for the host…</span>}
-                    <Button
-                      variant="dark"
-                      onClick={() => {
-                        room.leave();
-                        toSetup();
-                      }}
-                    >
-                      Leave
+                    <Button variant="join" onClick={() => begin(opts)}>
+                      {won ? "Play again" : "Try again"}
+                    </Button>
+                    <Button variant="dark" onClick={toSetup}>
+                      Change setup
                     </Button>
                   </>
-                )
-              ) : (
-                <>
-                  <Button variant="join" onClick={() => begin(opts)}>
-                    {won ? "Play again" : "Try again"}
-                  </Button>
-                  <Button variant="dark" onClick={toSetup}>
-                    Change setup
-                  </Button>
-                </>
-              )}
+                )}
+              </div>
+              <div className="w-full max-w-xl text-left">
+                <ScoreBoard hud={hud} />
+              </div>
             </div>
-            <div className="w-full max-w-xl text-left">
-              <ScoreBoard hud={hud} />
-            </div>
-          </div>
-        )}
-      </div>
-      {/* With room to spare, the shop sits beside the map. */}
-      {shopOpen && !hud.over && !full && wide && (
-        <div className="w-[340px] shrink-0">
-          <Shop hud={hud} onBuy={(item) => press({ buy: item })} onClose={() => setShopPick(false)} />
+          )}
         </div>
-      )}
+        {/* With room to spare, the shop and skills sit beside the map. */}
+        {panel && !hud.over && !full && wide && <div className="w-[360px] shrink-0">{panel}</div>}
       </div>
       {!full && <div className="flex flex-wrap items-center justify-between gap-2">{moveButtons}</div>}
       {!full && pads}
       {!coarse && !narrow && !hud.over && !full && (
         <p className="text-center text-[14px] text-ink-faint">
-          WASD move · {sheep ? "IJKL build · 1–7 what" : "IJKL go for"} · Space {moveA.name.toLowerCase()}
-          {moveB ? ` · E ${moveB.name.toLowerCase()}` : ""} · H home · B shop · Tab who&apos;s who · F full screen{online ? "" : " · P pause"}
+          WASD move · {sheep ? `IJKL build · 1–9 what · Space ${SCATTER.name.toLowerCase()} · R meat` : "IJKL go for · 1–6 or Space/E skills · T learn · 7 8 9 0 powerups · R meat"} · H home · B shop · Tab who&apos;s who · F full screen{online ? "" : " · P pause"}
         </p>
       )}
     </div>
   );
 }
 
-/** The shop at home: what your side can buy, with what each level gives. */
-function Shop({ hud, onBuy, onClose }: { hud: Hud; onBuy: (item: ItemId) => void; onClose: () => void }) {
-  const team = hud.team;
-  const groups: [string, ItemId[]][] =
-    team === FLOCK
-      ? [
-          [`To hold (${HELD_MAX} at most): they attack by themselves`, ITEM_IDS.filter((i) => ITEMS[i].group === "held")],
-          ["Stronger sheep", ITEM_IDS.filter((i) => ITEMS[i].group === "self")],
-          ["Building", ITEM_IDS.filter((i) => ITEMS[i].group === "build")],
-        ]
-      : [["Charms", ITEM_IDS.filter((i) => ITEMS[i].group === "trophy")]];
-  const heldNow = ITEM_IDS.filter((i) => ITEMS[i].group === "held" && hud.items[i]).length;
+/** The shop at home: items for trophies; know-how and powerups for gold. */
+function Shop({ hud, onBuy, onClose }: { hud: Hud; onBuy: (id: ShopId) => void; onClose: () => void }) {
+  const sheep = hud.kind === "sheep";
+  const groups: [string, ShopId[]][] = sheep
+    ? [
+        [`To hold (${HELD_MAX} at most): they attack by themselves · 🏆`, ITEM_IDS.filter((i) => ITEMS[i].group === "held")],
+        ["Stronger sheep · 🏆", ITEM_IDS.filter((i) => ITEMS[i].group === "sheep" || ITEMS[i].group === "any")],
+        ["Know-how · 💰", TECH_IDS],
+        ["Powerups · 💰", ["meat"]],
+      ]
+    : [
+        ["Charms · 🏆", ITEM_IDS.filter((i) => ITEMS[i].group === "hunter" || ITEMS[i].group === "any")],
+        ["Powerups (keys 7 8 9 0, R for meat) · 💰", POWERUP_IDS],
+      ];
   return (
     <div className="slot space-y-2 bg-panel/95 p-2 text-[14px] shadow-lg">
       <div className="flex items-center gap-2">
-        <span className="font-display text-[11px] text-ink">🛒 {team === FLOCK ? "The Barn's shop" : "The Den's charms"}</span>
-        <span className="text-ink-dim">💰 {hud.gold}</span>
+        <span className="font-display text-[11px] text-ink">🛒 {STRUCT_NAME[hud.team].core[0]}</span>
+        <span className="text-ink-dim">
+          💰 {hud.gold} · 🏆 {hud.trophies}
+        </span>
         <button type="button" className="ml-auto px-1 text-ink-dim" onClick={onClose} aria-label="Close the shop">
           ✕
         </button>
@@ -1095,32 +1278,105 @@ function Shop({ hud, onBuy, onClose }: { hud: Hud; onBuy: (item: ItemId) => void
           <div className="text-[12px] text-ink-faint">{title}</div>
           <ul className="grid gap-1">
             {ids.map((id) => {
-              const def = ITEMS[id];
-              const level = hud.items[id] ?? 0;
-              const maxed = level >= def.costs.length;
-              const cost = maxed ? 0 : def.costs[level];
-              const full = def.group === "held" && level === 0 && heldNow >= HELD_MAX;
-              const can = hud.home && !maxed && !full && hud.gold >= cost && !hud.dead;
+              const info = shopInfo(id);
+              const entry = hud.shop[id];
+              if (!entry) return null;
+              const powerup = !isItem(id) && !isTech(id);
+              const level = powerup ? (hud.pouch[id as PowerupId] ?? 0) : isItem(id) ? (hud.items[id] ?? 0) : (hud.tech[id as TechId] ?? 0);
+              const levels = info.levels;
+              const can = entry.why === null;
               return (
                 <li key={id} className="flex items-center gap-2">
                   <span className="w-6 text-center text-[18px]" aria-hidden="true">
-                    {def.emoji}
+                    {info.emoji}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="text-ink">
-                      {def.name}
-                      {def.costs.length > 1 && <span className="text-ink-faint"> {level}/{def.costs.length}</span>}
+                      {info.name}
+                      {levels && levels.length > 1 && (
+                        <span className="text-ink-faint">
+                          {" "}
+                          {level}/{levels.length}
+                        </span>
+                      )}
+                      {powerup && level > 0 && (
+                        <span className="text-ink-faint">
+                          {" "}
+                          ×{level} (of {POUCH_MAX})
+                        </span>
+                      )}
                     </span>
-                    <span className="block text-[12px] leading-snug text-ink-dim">{maxed ? "The best there is." : full ? `You hold ${HELD_MAX} things already.` : def.levels[level]}</span>
+                    <span className="block text-[12px] leading-snug text-ink-dim">{entry.price === null ? (powerup ? "Your pouch is full." : "The best there is.") : levels ? levels[level] : info.blurb}</span>
                   </span>
-                  {!maxed && (
-                    <Button size="sm" variant={can ? "join" : "dark"} disabled={!can} onClick={() => onBuy(id)}>
-                      {cost}💰
+                  {entry.price && (
+                    <Button size="sm" variant={can ? "join" : "dark"} disabled={!can} onClick={() => onBuy(id)} title={entry.why ?? undefined}>
+                      {entry.price.cost}
+                      {entry.price.in === "trophies" ? "🏆" : "💰"}
                     </Button>
                   )}
                 </li>
               );
             })}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** A hunter's skills: three tiers; a point a level; active ones go on keys 1–6. */
+function SkillTree({ hud, onLearn, onClose }: { hud: Hud; onLearn: (id: SkillId) => void; onClose: () => void }) {
+  const all = skillsFor(hud.kind);
+  return (
+    <div className="slot space-y-2 bg-panel/95 p-2 text-[14px] shadow-lg">
+      <div className="flex items-center gap-2">
+        <span className="font-display text-[11px] text-ink">⭐ Skills</span>
+        <span className={hud.points > 0 ? "text-[#ffd23f]" : "text-ink-dim"}>
+          {hud.points} point{hud.points === 1 ? "" : "s"} · level {hud.level}
+        </span>
+        <button type="button" className="ml-auto px-1 text-ink-dim" onClick={onClose} aria-label="Close skills">
+          ✕
+        </button>
+      </div>
+      <p className="text-[12px] text-ink-faint">A point every level. Skills you use go on keys 1–{SLOTS} in the order you learn them; the rest are always on.</p>
+      {([1, 2, 3] as const).map((tier) => (
+        <div key={tier}>
+          <div className="text-[12px] text-ink-faint">
+            Tier {TIER_NAME[tier]} · from level {TIER_LEVEL[tier]}
+            {TIER_SPENT[tier] ? `, once ${TIER_SPENT[tier]} points are spent` : ""}
+          </div>
+          <ul className="grid gap-1">
+            {all
+              .filter((id) => SKILLS[id].tier === tier)
+              .map((id) => {
+                const def = SKILLS[id];
+                const rank = hud.skills[id] ?? 0;
+                const why = hud.learn[id];
+                const slot = hud.slots.findIndex((s) => s.id === id);
+                return (
+                  <li key={id} className="flex items-center gap-2">
+                    <span className="w-6 text-center text-[18px]" aria-hidden="true">
+                      {def.emoji}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="text-ink">
+                        {def.name}{" "}
+                        <span className="text-[#ffd23f]" aria-label={`rank ${rank} of ${def.max}`}>
+                          {"●".repeat(rank)}
+                          <span className="text-ink-faint">{"○".repeat(def.max - rank)}</span>
+                        </span>
+                        <span className="text-[12px] text-ink-faint"> {isActive(id) ? (slot >= 0 ? `key ${slot + 1}` : "to use") : "always on"}</span>
+                      </span>
+                      <span className="block text-[12px] leading-snug text-ink-dim">{def.blurb}</span>
+                    </span>
+                    {rank < def.max && (
+                      <Button size="sm" variant={why === null ? "join" : "dark"} disabled={why !== null} onClick={() => onLearn(id)} title={why ?? undefined} aria-label={`Learn ${def.name}`}>
+                        +
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
           </ul>
         </div>
       ))}
@@ -1141,11 +1397,10 @@ function ScoreBoard({ hud, onClose }: { hud: Hud; onClose?: () => void }) {
         )}
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
-        {([FLOCK, FANGS] as Team[]).map((team) => (
+        {([SUN, MOON] as Team[]).map((team) => (
           <div key={team}>
             <div style={{ color: TEAM_COLOUR[team] }}>
-              {SIDE_EMOJI[team]} {SIDE_NAME[team][0].toUpperCase()}
-              {SIDE_NAME[team].slice(1)} · {hud.kills[team]} caught · {hud.standing[team]} standing
+              {SIDE_EMOJI[team]} {SIDE_NAME[team]} · {hud.kills[team]} caught · {hud.standing[team]} standing
             </div>
             <ul>
               {hud.heroes
@@ -1176,26 +1431,42 @@ function ScoreBoard({ hud, onClose }: { hud: Hud; onClose?: () => void }) {
   );
 }
 
-/** Everything in each side's shop, for the setup screen. */
-function ShopList({ team }: { team: Team }) {
+/** Everything a hero can buy, build and learn, for the setup screen. */
+function ShopList({ kind, team }: { kind: HeroKind; team: Team }) {
+  const sheep = kind === "sheep";
+  const items = ITEM_IDS.filter((i) => (sheep ? ITEMS[i].group !== "hunter" : ITEMS[i].group === "hunter" || ITEMS[i].group === "any"));
   return (
     <details className="text-[14px] text-ink-dim">
-      <summary className="cursor-pointer text-ink">{team === FLOCK ? "🛒 The Flock's shop and buildings" : "🛒 The Fangs' charms and moves"}</summary>
+      <summary className="cursor-pointer text-ink">
+        {sheep ? "🛒 A sheep's shop and buildings" : `🛒 A ${UNITS[kind].name.toLowerCase()}'s charms, powerups and skills`} ({SIDE_EMOJI[team]} {STRUCT_NAME[team].core[0]})
+      </summary>
       <ul className="mt-1 grid gap-1">
-        {ITEM_IDS.filter((i) => ITEMS[i].team === team).map((i) => (
+        {items.map((i) => (
           <li key={i}>
-            {ITEMS[i].emoji} <span className="text-ink">{ITEMS[i].name}</span> ({ITEMS[i].costs.join(" / ")} gold): {ITEMS[i].levels.join(" ")}
+            {ITEMS[i].emoji} <span className="text-ink">{ITEMS[i].name}</span> ({ITEMS[i].costs.join(" / ")} 🏆): {ITEMS[i].levels.join(" ")}
           </li>
         ))}
-        {team === FLOCK
-          ? BUILD_IDS.map((id) => (
-              <li key={id}>
-                {BUILDS[id].emoji} <span className="text-ink">{BUILDS[id].name}</span> ({BUILDS[id].cost} gold{BUILDS[id].needs ? `, needs ${ITEMS[BUILDS[id].needs!].emoji}` : ""}): {BUILDS[id].blurb}
+        {sheep &&
+          TECH_IDS.map((id) => (
+            <li key={id}>
+              {TECH[id].emoji} <span className="text-ink">{TECH[id].name}</span> ({TECH[id].costs.join(" / ")} 💰): {TECH[id].levels.join(" ")}
+            </li>
+          ))}
+        {POWERUP_IDS.filter((id) => !sheep || !POWERUPS[id].hunters).map((id) => (
+          <li key={id}>
+            {POWERUPS[id].emoji} <span className="text-ink">{POWERUPS[id].name}</span> ({POWERUPS[id].cost} 💰, key {POWER_KEY[id]}): {POWERUPS[id].blurb}
+          </li>
+        ))}
+        {sheep
+          ? Object.values(BUILDS).map((def) => (
+              <li key={def.name}>
+                {def.emoji} <span className="text-ink">{def.name}</span> ({def.upgradeOnly ? "⬆ only" : def.cost ? `${def.cost} 💰` : "free"}
+                {def.needs ? `, needs ${TECH[def.needs].emoji}` : ""}): {def.blurb}
               </li>
             ))
-          : HUNTER_HEROES.map((k) => (
-              <li key={k}>
-                {UNITS[k].emoji} <span className="text-ink">{UNITS[k].name}</span>: {ABILITIES[k].filter(Boolean).map((a) => `${a!.emoji} ${a!.name} (${a!.blurb})`).join(" · ")}
+          : skillsFor(kind).map((id) => (
+              <li key={id}>
+                {SKILLS[id].emoji} <span className="text-ink">{SKILLS[id].name}</span> (tier {TIER_NAME[SKILLS[id].tier]}, {isActive(id) ? "a key" : "always on"}): {SKILLS[id].blurb}
               </li>
             ))}
       </ul>
@@ -1203,8 +1474,8 @@ function ShopList({ team }: { team: Team }) {
   );
 }
 
-/** Online: make a game or join one; in the room, pick your hero while the host sets it up. */
-function BattleLobby({ room, myId }: { room: ReturnType<typeof useGameRoom<BattleSetup, HeroKind, RoomBattle, BattleSnapshot, BattleInput, BattleRemoteInput>>; myId: string }) {
+/** Online: make a game or join one; in the room, pick your side and hero while the host sets it up. */
+function BattleLobby({ room, myId }: { room: ReturnType<typeof useGameRoom<BattleSetup, BattleRole, RoomBattle, BattleSnapshot, BattleInput, BattleRemoteInput>>; myId: string }) {
   const [typed, setTyped] = useState("");
   const [copied, setCopied] = useState(false);
   const code = cleanRoomCode(typed);
@@ -1212,7 +1483,7 @@ function BattleLobby({ room, myId }: { room: ReturnType<typeof useGameRoom<Battl
     return (
       <div className="space-y-3">
         <p className="text-[15px] text-ink-dim">
-          Play with friends, up to {BATTLE_ROOM_MAX} of you ({SIDE_MAX} a side): one makes a game and shares its code, the rest join with it. Each picks a hero; the computer plays the rest of each side.
+          Play with friends, up to {BATTLE_ROOM_MAX} of you ({SIDE_MAX} a side): one makes a game and shares its code, the rest join with it. Each picks a side and a hero; the computer plays the rest of each side.
         </p>
         {room.error && (
           <p className="text-[15px] text-[#c0392b]" role="alert">
@@ -1242,7 +1513,8 @@ function BattleLobby({ room, myId }: { room: ReturnType<typeof useGameRoom<Battl
   }
   const s = room.setup;
   const host = room.people.find((p) => p.host);
-  const onSide = (team: Team) => room.people.filter((p) => teamOf(p.role) === team).length;
+  const mine = roleIn(room.role);
+  const onSide = (team: Team) => room.people.filter((p) => roleIn(p.role).team === team).length;
   const share = async () => {
     try {
       await navigator.clipboard.writeText(room.code ?? "");
@@ -1267,29 +1539,33 @@ function BattleLobby({ room, myId }: { room: ReturnType<typeof useGameRoom<Battl
         </Button>
       </div>
       <ul className="grid gap-1 sm:grid-cols-2" aria-label="Who's here">
-        {room.people.map((p) => (
-          <li key={p.id} className="slot flex items-center gap-2 px-3 py-1">
-            <span className="text-[20px]" aria-hidden="true">
-              {UNITS[p.role].emoji}
-            </span>
-            <span className="text-ink">{p.name}</span>
-            <span className="text-[14px] text-ink-faint">
-              {teamOf(p.role) === FLOCK ? "the Flock" : "the Fangs"}
-              {p.host ? " · host" : ""}
-              {p.id === myId ? " · you" : ""}
-            </span>
-          </li>
-        ))}
+        {room.people.map((p) => {
+          const r = roleIn(p.role);
+          return (
+            <li key={p.id} className="slot flex items-center gap-2 px-3 py-1">
+              <span className="text-[20px]" aria-hidden="true">
+                {UNITS[r.kind].emoji}
+              </span>
+              <span className="text-ink">{p.name}</span>
+              <span className="text-[14px] text-ink-faint">
+                <span style={{ color: TEAM_COLOUR[r.team] }}>{SIDE_EMOJI[r.team]}</span> {SIDE_NAME[r.team]}
+                {p.host ? " · host" : ""}
+                {p.id === myId ? " · you" : ""}
+              </span>
+            </li>
+          );
+        })}
       </ul>
-      <HeroChoice value={room.role} onChange={room.pickRole} label="You play" />
-      {(onSide(FLOCK) > SIDE_MAX || onSide(FANGS) > SIDE_MAX) && <p className="text-[14px] text-[#c0392b]">More than {SIDE_MAX} want one side: the last to pick will play for the other.</p>}
+      <SideChoice value={mine.team} onChange={(team) => room.pickRole({ ...mine, team })} label="Your side" />
+      <HeroChoice value={mine.kind} onChange={(kind) => room.pickRole({ ...mine, kind })} label="You play" />
+      {(onSide(SUN) > SIDE_MAX || onSide(MOON) > SIDE_MAX) && <p className="text-[14px] text-[#c0392b]">More than {SIDE_MAX} want one side: the last to pick will play for the other.</p>}
       {room.hosting ? (
         <>
           <MapPick value={s.map} onChange={(map) => room.changeSetup({ map })} />
           <div className="space-y-2">
-            <div className="label">Heroes (the computer makes up the rest)</div>
-            <Counter label="🐑 The Flock" value={s.flock} min={Math.max(1, Math.min(SIDE_MAX, onSide(FLOCK)))} max={SIDE_MAX} onChange={(flock) => room.changeSetup({ flock })} />
-            <Counter label="🐺 The Fangs" value={s.fangs} min={Math.max(1, Math.min(SIDE_MAX, onSide(FANGS)))} max={SIDE_MAX} onChange={(fangs) => room.changeSetup({ fangs })} />
+            <div className="label">Heroes a side (the computer makes up the rest)</div>
+            <Counter label={`${SIDE_EMOJI[SUN]} ${SIDE_NAME[SUN]}`} value={s.sun} min={Math.max(1, Math.min(SIDE_MAX, onSide(SUN)))} max={SIDE_MAX} onChange={(sun) => room.changeSetup({ sun })} />
+            <Counter label={`${SIDE_EMOJI[MOON]} ${SIDE_NAME[MOON]}`} value={s.moon} min={Math.max(1, Math.min(SIDE_MAX, onSide(MOON)))} max={SIDE_MAX} onChange={(moon) => room.changeSetup({ moon })} />
           </div>
           <LengthPick value={s.minutes} onChange={(minutes) => room.changeSetup({ minutes })} />
           <p className="text-[14px] text-ink-faint">Your screen runs the game for everyone: keep it open while you play.</p>
@@ -1299,7 +1575,7 @@ function BattleLobby({ room, myId }: { room: ReturnType<typeof useGameRoom<Battl
         </>
       ) : (
         <p className="text-[15px] text-ink-dim">
-          {BATTLE_MAPS[s.map].emoji} {BATTLE_MAPS[s.map].name} · 🐑 {Math.max(s.flock, onSide(FLOCK))} against 🐺 {Math.max(s.fangs, onSide(FANGS))} · up to {s.minutes} min
+          {BATTLE_MAPS[s.map].emoji} {BATTLE_MAPS[s.map].name} · {SIDE_EMOJI[SUN]} {Math.max(s.sun ?? 5, onSide(SUN))} against {SIDE_EMOJI[MOON]} {Math.max(s.moon ?? 5, onSide(MOON))} · up to {s.minutes} min
           <br />
           {room.playing ? "A game is on: you'll be in the next one." : `Waiting for ${host?.name ?? "the host"} to start.`}
         </p>
@@ -1307,4 +1583,3 @@ function BattleLobby({ room, myId }: { room: ReturnType<typeof useGameRoom<Battl
     </div>
   );
 }
-
