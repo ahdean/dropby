@@ -16,8 +16,9 @@ import {
   ITEM_IDS,
   ITEM_SLOTS,
   MOON,
+  FARM_ZONES,
+  FARM_ZONE_NAMES,
   PAINTS,
-  PAINT_COST,
   PAINT_IDS,
   POUCH_MAX,
   POWERUPS,
@@ -44,6 +45,7 @@ import {
   battleScore,
   createBattle,
   eventGoodFor,
+  farmZone,
   heroOf,
   isActive,
   isItem,
@@ -52,6 +54,7 @@ import {
   mineOf,
   moneyMax,
   noInput,
+  paintTarget,
   priceOf,
   sellValue,
   skillsFor,
@@ -110,7 +113,7 @@ const PAD8: ([number, number] | null)[] = [[-1, -1], [0, -1], [1, -1], [-1, 0], 
 const PAD8_ARROW = ["◤", "▲", "◥", "◀", "", "▶", "◣", "▼", "◢"];
 const PAD4: (Dir | "")[] = ["", "up", "", "left", "", "right", "", "down", ""];
 
-/** A sheep's keys: 1–9 build, 0 ⬆ upgrade, E 🎨 paint. */
+/** A sheep's keys: 1–9 build, 0 ⬆ upgrade (E paints the tower beside you). */
 const CHOICE_KEY = (i: number) => (i < 9 ? String(i + 1) : i === 9 ? "0" : "E");
 /** A hunter's powerups on 7 8 9 0; meat on R (anyone). */
 const POWER_KEY: Record<PowerupId, string> = { meat: "R", bomb: "7", firejar: "8", stampede: "9", drum: "0" };
@@ -210,8 +213,10 @@ interface Hud {
   /** A sheep's buildings up, and the most money farms it may have. */
   built: { wall: number; money: number; tower: number };
   moneyMax: number;
-  /** Paints it has bought. */
-  paints: PaintId[];
+  /** A sheep's tower right beside it that 🎨 would paint (null: none), and its paint. */
+  paintable: { paint: PaintId | null } | null;
+  /** The money-farm zone it's standing in (0 home … 4 their base). */
+  zone: number;
   /** Trophies back for selling each item. */
   sell: Partial<Record<ItemId, number>>;
   dead: boolean;
@@ -265,7 +270,8 @@ function hudOf(b: Battle, me: string): Hud | null {
     shop,
     built: sheep ? { wall: mineOf(b, u, "wall").length, money: mineOf(b, u, "money").length, tower: mineOf(b, u, "tower").length } : { wall: 0, money: 0, tower: 0 },
     moneyMax: moneyMax(h),
-    paints: PAINT_IDS.filter((p) => h.tech[PAINTS[p].tech]),
+    paintable: sheep ? ((pt) => (pt ? { paint: pt.paint } : null))(paintTarget(b, u)) : null,
+    zone: farmZone(b, u.team as Team, u.x, u.y),
     sell: Object.fromEntries(ITEM_IDS.filter((i) => h.items[i]).map((i) => [i, sellValue(h, i)])),
     dead: u.dead,
     respawn: Math.max(0, Math.ceil(h.respawnAt - b.t)),
@@ -402,7 +408,7 @@ function HowItWorks() {
   return (
     <div className="space-y-2 text-[15px] text-ink-dim">
       <p>
-        <b className="text-ink">Keys:</b> WASD (or arrows; two at once go slantwise) to move · I J K L: a sheep builds that way (1–9 picks what, 0 ⬆ upgrades, E 🎨 paints; tap twice at your own to take it down, half back), a hunter goes for whatever&apos;s that way (wild animals too) · Space: a sheep&apos;s {SCATTER.name.toLowerCase()}, a hunter&apos;s first skill · 1–6 a hunter&apos;s skills (T to pick them as you level up) · 7 8 9 0 a hunter&apos;s powerups · R meat · H home · B shop · Tab who&apos;s who · F full screen. <b className="text-ink">Phone:</b> hold the arrows to move; the buttons do the rest.
+        <b className="text-ink">Keys:</b> WASD (or arrows; two at once go slantwise) to move · <b className="text-ink">tap or click</b> on an enemy, a wild animal (Old Tusk too) or their building to go for it: your hero walks over and keeps at it (red corners show what you&apos;re after) · I J K L: a sheep builds that way (1–9 picks what, 0 ⬆ upgrades; tap twice at your own to take it down, half back), a hunter goes for whatever&apos;s that way · Space: a sheep&apos;s {SCATTER.name.toLowerCase()}, a hunter&apos;s first skill · 1–6 a hunter&apos;s skills (T to pick them as you level up) · 7 8 9 0 a hunter&apos;s powerups · R meat · H home · B shop · Tab who&apos;s who · F full screen. <b className="text-ink">Phone:</b> hold the arrows to move; the buttons do the rest.
       </p>
       <p>
         <b className="text-ink">How it goes:</b> both sides have sheep and hunters. Each side&apos;s folds send a wave down the main lanes every half minute ({SIDE_NAME[SUN]}: {UNITS[WAVE[0].melee].emoji} rams, {UNITS[WAVE[0].ranged].emoji} slingers, {UNITS[WAVE[0].fast].emoji} sheepdogs, {UNITS[WAVE[0].spit].emoji} spitting llamas and {UNITS[WAVE[0].siege].emoji} bulls; {SIDE_NAME[MOON]}: {UNITS[WAVE[1].melee].emoji} cubs, {UNITS[WAVE[1].ranged].emoji} crows, {UNITS[WAVE[1].fast].emoji} bats, {UNITS[WAVE[1].spit].emoji} adders and {UNITS[WAVE[1].siege].emoji} boars), with squads down the side trails, and every fifth wave is a 🌊 great wave, twice the size. Towers get tougher the nearer they are to the base: each lane&apos;s outer tower falls first, then the middle and inner ones, then its fold; then the base towers, then the core, which shoots back. Buildings shrug off heroes who come without their fighters. Knock down the other side&apos;s core to win; if time runs out, whoever has more of their base standing wins.
@@ -411,10 +417,10 @@ function HowItWorks() {
         <b className="text-ink">The wild:</b> camps of 🦊 foxes, 🦡 badgers and 🦌 stags off the lanes leave you be till you go for them; clear one for trophies, and it&apos;s back a little later. Now and then 🦣 Old Tusk, a great mammoth, wakes in the middle of the map: {BOSS_NEAR_TROPHIES} 🏆 for each hero who helps bring it down.
       </p>
       <p>
-        <b className="text-ink">Two kinds of money:</b> 🏆 trophies, for knocking out fighters, wild animals, heroes and buildings, buy items: six slots each, and treasures that make you much stronger (sell one at home to make room). 💰 Gold comes in by itself, from money farms, from gold lying about the map, and from knocking down the other side&apos;s money farms (50 for a clover farm, up to 520 for a crown mine) and buildings; it buys buildings, know-how, paint and powerups.
+        <b className="text-ink">Two kinds of money:</b> 🏆 trophies, for knocking out fighters, wild animals, heroes and buildings, buy items: six slots each, treasures that make you much stronger, and legends, the strongest of all (sell one at home to make room). Every hero heals a little by itself, hunters more each level. 💰 Gold comes in by itself, from money farms, from gold lying about the map, and from knocking down the other side&apos;s money farms (50 for a clover farm, up to 520 for a crown mine) and buildings; it buys buildings, know-how, paint and powerups.
       </p>
       <p>
-        <b className="text-ink">Sheep</b> flick pebbles at anything near and build: free hay fences and 🔱 shock posts (the other side passing between two of your posts gets a shock; {WALL_MAX} fences and posts at most, the oldest goes), money farms (🌱 clover, then ⬆ 💰 gold, 💎 gem, 🔮 crystal and 👑 crown mines; the further toward their base, the more they earn, up to ×2½; 📜 land deeds make room for more), and towers anywhere but by their fountain (🧊 frost towers slow, 🪨 catapults batter buildings, a top-level sling tower ⬆ into a 🧙 wizard tower), painted 🟥 🟦 🟩 🟨 🟪 for a boost. <b className="text-ink">Hunters</b> hit sheep 2½ times as hard, level up (to {HUNTER_MAX_LEVEL}) as enemies fall near them, and put a point a level into skills: three tiers, from levels {TIER_LEVEL[1]}, {TIER_LEVEL[2]} and {TIER_LEVEL[3]}. Powerups (💣 bombs, 🏺 fire jars, 🐗 stampedes, 🥁 thunder drums) knock down many farms at once. Nobody walks (or flies) through the other side&apos;s fences and farms.
+        <b className="text-ink">Sheep</b> flick pebbles at anything near and build: free hay fences and 🔱 shock posts (the other side passing between two of your posts gets a shock; {WALL_MAX} fences and posts at most, the oldest goes), money farms (🌱 clover, then ⬆ 💰 gold, 💎 gem, 🔮 crystal and 👑 crown mines; the further toward their base, the more they earn: five zones, ×1 at home, ×1.5, ×2.25, ×3.25 and ×5 by their base, shown on the map while you pick a farm; 📜 land deeds make room for more), and towers anywhere but by their fountain (🧊 frost towers slow, 🪨 catapults batter buildings, a top-level sling tower ⬆ into a 🧙 wizard tower). <b className="text-ink">Painting:</b> stand right next to one of your towers and tap a colour under the build bar (or E for the last one): 🟥 harder, 🟦 further, 🟩 tougher, 🟨 faster, 🟪 slows and wrecks buildings. <b className="text-ink">Hunters</b> hit sheep 2½ times as hard, level up (to {HUNTER_MAX_LEVEL}) as enemies fall near them, and put a point a level into skills: three tiers, from levels {TIER_LEVEL[1]}, {TIER_LEVEL[2]} and {TIER_LEVEL[3]}. Powerups (💣 bombs, 🏺 fire jars, 🐗 stampedes, 🥁 thunder drums) knock down many farms at once. Nobody, on either side, walks, charges or flies through fences, farms or buildings: leave your side a way round.
       </p>
     </div>
   );
@@ -469,7 +475,7 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
     net.current = netInfo;
     ground.current = drawBattleGround(b);
     mini.current = drawMiniGround(b);
-    input.current = { ...noInput(build), paint };
+    input.current = noInput(build);
     held.current = [];
     reported.current = false;
     setOnline(netInfo);
@@ -525,7 +531,7 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
     const nt = net.current;
     if (!nt || nt.hosting) return;
     const i = input.current;
-    sendInput({ id: userId, move: i.move, act: i.act, build: i.build, ability: i.ability, recall: i.recall, buy: i.buy, use: i.use, learn: i.learn, sell: i.sell, paint: i.paint });
+    sendInput({ id: userId, move: i.move, act: i.act, build: i.build, ability: i.ability, recall: i.recall, buy: i.buy, use: i.use, learn: i.learn, sell: i.sell, tint: i.tint, target: i.target });
     i.act = null;
     i.ability = 0;
     i.recall = false;
@@ -533,6 +539,8 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
     i.use = null;
     i.learn = null;
     i.sell = null;
+    i.tint = null;
+    i.target = -1;
   }, [sendInput, userId]);
 
   const moveFromHeld = () => {
@@ -548,12 +556,10 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
     input.current.build = id;
     pushInput();
   };
-  const pickPaint = (p: PaintId) => {
+  /** 🎨: paint the tower beside you this colour (and remember it for E). */
+  const paintNow = (p: PaintId) => {
     setPaint(p);
-    input.current.paint = p;
-    setBuild("paint");
-    input.current.build = "paint";
-    pushInput();
+    press({ tint: p });
   };
   const press = (patch: Partial<BattleInput>) => {
     Object.assign(input.current, patch);
@@ -575,9 +581,9 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
     }
   };
 
-  const latest = useRef({ onDone, toggleFull, leaveFull, sheep: true, shop: false, skills: false, paints: [] as PaintId[] });
+  const latest = useRef({ onDone, toggleFull, leaveFull, sheep: true, shop: false, skills: false, paint: "red" as PaintId });
   useEffect(() => {
-    latest.current = { onDone, toggleFull, leaveFull, sheep: hud?.kind === "sheep", shop: Boolean(hud && (shopPick ?? hud.home)), skills: skillsOpen, paints: hud?.paints ?? [] };
+    latest.current = { onDone, toggleFull, leaveFull, sheep: hud?.kind === "sheep", shop: Boolean(hud && (shopPick ?? hud.home)), skills: skillsOpen, paint };
   });
 
   useEffect(() => {
@@ -666,7 +672,7 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
         if (now - lastInput > 1000) {
           lastInput = now;
           const i = input.current;
-          sendInput({ id: userId, move: i.move, act: null, build: i.build, ability: 0, recall: false, buy: null, use: null, learn: null, sell: null, paint: i.paint });
+          sendInput({ id: userId, move: i.move, act: null, build: i.build, ability: 0, recall: false, buy: null, use: null, learn: null, sell: null, tint: null, target: -1 });
         }
         if (now - lastCheck > 1000) {
           lastCheck = now;
@@ -683,7 +689,8 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
       const cw = ctx.canvas.width;
       const ch = ctx.canvas.height;
       const cam = { x: Math.max(0, Math.min(b.w * T - cw, camTarget.x * T - cw / 2)), y: Math.max(0, Math.min(b.h * T - ch, camTarget.y * T - ch / 2)) };
-      drawBattle(ctx, b, g, cam, { me: meNow, build: input.current.build, paint: input.current.paint, keys: !coarse });
+      camRef.current = cam;
+      drawBattle(ctx, b, g, cam, { me: meNow, build: input.current.build, keys: !coarse });
       // Sounds: for what happens to you, and what happens near you.
       if (mine) {
         const h = mine.hero;
@@ -726,7 +733,7 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
         return hx > x0 - 2 * T && hx < x0 + mw + 2 * T && hy > y0 - 2 * T && hy < y0 + mh + 2 * T;
       };
       if (under(corner)) corner = { right: hx < cw / 2, bottom: hy < ch / 2 };
-      drawMiniMap(ctx, b, m, cam, { x: corner.right ? cw - b.w * scale - 4 : 4, y: corner.bottom ? ch - b.h * scale - 4 : 4, scale }, meNow);
+      drawMiniMap(ctx, b, m, cam, { x: corner.right ? cw - b.w * scale - 4 : 4, y: corner.bottom ? ch - b.h * scale - 4 : 4, scale }, meNow, input.current.build !== "upgrade" && BUILDS[input.current.build].role === "money");
       if (now - lastHud > 150 || b.over) {
         lastHud = now;
         setHud(hudOf(b, meNow));
@@ -809,12 +816,9 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
         e.preventDefault();
         if (!e.repeat) press({ ability: 2 });
       } else if (key === "e" && sheep) {
-        // 🎨: pick paint; again, the next paint you have.
+        // 🎨: paint the tower beside you your last colour.
         e.preventDefault();
-        if (e.repeat) return;
-        const have = latest.current.paints;
-        if (input.current.build !== "paint" || have.length < 2) pickPaint(have.includes(input.current.paint) ? input.current.paint : (have[0] ?? "red"));
-        else pickPaint(have[(have.indexOf(input.current.paint) + 1) % have.length]);
+        if (!e.repeat) paintNow(latest.current.paint);
       } else if (key === "r") {
         e.preventDefault();
         if (!e.repeat) press({ use: "meat" });
@@ -856,6 +860,37 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
     // pickBuild, press and moveFromHeld only use refs and setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [round, playing, full, pushInput]);
+
+  /** What's under a tap or click on the map (an enemy, a wild animal or the other side's building), or -1. */
+  const camRef = useRef({ x: 0, y: 0 });
+  const targetAt = (clientX: number, clientY: number): number => {
+    const b = battle.current;
+    const el = canvas.current;
+    if (!b || !el) return -1;
+    const me = heroOf(b, net.current ? userId : "me");
+    if (!me) return -1;
+    const r = el.getBoundingClientRect();
+    // The picture keeps its shape inside the element (full screen letterboxes it).
+    const scale = Math.min(r.width / el.width, r.height / el.height);
+    const ox = (r.width - el.width * scale) / 2;
+    const oy = (r.height - el.height * scale) / 2;
+    const wx = (camRef.current.x + (clientX - r.left - ox) / scale) / T;
+    const wy = (camRef.current.y + (clientY - r.top - oy) / scale) / T;
+    let best = -1;
+    let bd = 1.2;
+    for (const u of b.units) {
+      if (u.dead || u.team === me.team) continue;
+      const d = Math.hypot(wx - (u.x + u.size / 2), wy - (u.y + u.size / 2)) - u.size / 2;
+      if (d < bd) {
+        bd = d;
+        best = u.id;
+      }
+    }
+    if (best >= 0) return best;
+    const k = Math.floor(wy) * b.w + Math.floor(wx);
+    const s = b.buildings.get(b.bAt[k] ?? -1);
+    return s && !s.dead && s.team !== me.team ? s.id : -1;
+  };
 
   // Touch: hold a way on the pad to move.
   const touchMove = useRef<[number, number] | null>(null);
@@ -1012,7 +1047,7 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
     </div>
   );
 
-  const buildLabel = build === "upgrade" ? "⬆ Upgrade" : build === "paint" ? `🎨 Paint ${PAINTS[paint].emoji}` : `Build ${BUILDS[build].emoji}`;
+  const buildLabel = build === "upgrade" ? "⬆ Upgrade" : `Build ${BUILDS[build].emoji}`;
   const pads = touch && (
     <div className={full ? "pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-2 select-none" : "flex items-start justify-between gap-3 px-1 select-none"}>
       <div className={`grid grid-cols-3 gap-1 ${full ? "pointer-events-auto opacity-80" : ""}`} aria-label="Move">
@@ -1198,7 +1233,10 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
         </span>
         {sheep && (
           <span className="text-ink-faint" title="Your fences, money farms and towers up (and the most you can have)">
-            🌾 {hud.built.wall}/{WALL_MAX} · 🌱 {hud.built.money}/{hud.moneyMax} · 🏹 {hud.built.tower}/{TOWER_MAX}
+            🌾 {hud.built.wall}/{WALL_MAX} · 🌱 {hud.built.money}/{hud.moneyMax} · 🏹 {hud.built.tower}/{TOWER_MAX} ·{" "}
+            <span className="text-[#c9a227]" title="Money farms earn more the further toward their base: five zones">
+              zone {hud.zone + 1}/{FARM_ZONES.length} ({FARM_ZONE_NAMES[hud.zone]}) ×{FARM_ZONES[hud.zone]}
+            </span>
           </span>
         )}
         <span className="ml-auto hidden text-ink-faint sm:inline">Next wave {hud.nextWave}s</span>
@@ -1222,27 +1260,6 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
                   {keyTag}⬆ Upgrade
                 </button>
               );
-            if (id === "paint")
-              return (
-                <span key={id} className="flex shrink-0 items-center gap-0.5">
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={build === id}
-                    onClick={() => pickPaint(hud.paints.includes(paint) ? paint : (hud.paints[0] ?? paint))}
-                    title={hud.paints.length ? `Paint one of your towers beside you (${PAINT_COST} gold): ${PAINTS[paint].blurb}` : "Buy a paint in the shop (know-how) to colour your towers"}
-                    className={`tile shrink-0 px-2 py-1 text-[14px] ${build === id ? "tile-locked" : "tile-dark"} ${hud.paints.length ? "" : "opacity-50"}`}
-                  >
-                    {keyTag}🎨 {hud.paints.length ? PAINTS[paint].emoji : "🔒"}
-                  </button>
-                  {build === "paint" &&
-                    hud.paints.map((p) => (
-                      <button key={p} type="button" aria-pressed={paint === p} onClick={() => pickPaint(p)} title={`${PAINTS[p].name}: ${PAINTS[p].blurb}`} className={`tile h-8 w-8 shrink-0 text-[14px] ${paint === p ? "tile-locked" : "tile-dark"}`}>
-                        {PAINTS[p].emoji}
-                      </button>
-                    ))}
-                </span>
-              );
             const def = BUILDS[id];
             const locked = Boolean(def.needs && !hud.tech[def.needs]);
             return (
@@ -1263,6 +1280,28 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
           })}
         </div>
       )}
+      {sheep && (
+        <div className="flex shrink-0 items-center gap-1 overflow-x-auto pb-1 text-[13px] sm:flex-wrap sm:pb-0" aria-label="Paint the tower beside you">
+          <span className={`shrink-0 ${hud.paintable ? "text-ink" : "text-ink-faint"}`}>{hud.paintable ? "🎨 Paint this tower:" : "🎨 Stand right next to one of your towers to paint it:"}</span>
+          {PAINT_IDS.map((p) => {
+            const def = PAINTS[p];
+            const can = Boolean(hud.paintable) && hud.paintable!.paint !== p && hud.gold >= def.cost;
+            return (
+              <button
+                key={p}
+                type="button"
+                onClick={() => paintNow(p)}
+                aria-pressed={hud.paintable?.paint === p}
+                title={`${def.name} (${def.cost} gold): ${def.blurb}`}
+                className={`tile shrink-0 px-1.5 py-0.5 ${hud.paintable?.paint === p ? "tile-locked" : "tile-dark"} ${can ? "" : "opacity-45"}`}
+              >
+                {def.emoji} <span className="hidden sm:inline">{def.blurb.replace(/\.$/, "").toLowerCase()}</span> {def.cost}💰
+              </button>
+            );
+          })}
+          {!coarse && <span className="shrink-0 text-ink-faint">(E: {PAINTS[paint].name.toLowerCase()} again)</span>}
+        </div>
+      )}
       {learnStrip}
 
       {events}
@@ -1274,6 +1313,10 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
             height={tilesH * T}
             className={full ? "absolute inset-0 block h-full w-full touch-none object-contain" : "block w-full touch-none border-4 border-black bg-[#4f7a38]"}
             style={{ imageRendering: "pixelated" }}
+            onPointerDown={(e) => {
+              const id = targetAt(e.clientX, e.clientY);
+              if (id >= 0) press({ target: id });
+            }}
             aria-label={`${BATTLE_MAPS[hud.map].name}: your hero has the gold marker; the little map is in a corner`}
           />
           {full && (
@@ -1351,7 +1394,7 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
       {!full && pads}
       {!coarse && !narrow && !hud.over && !full && (
         <p className="text-center text-[14px] text-ink-faint">
-          WASD move · {sheep ? `IJKL build · 1–9 what · 0 ⬆ · E 🎨 · Space ${SCATTER.name.toLowerCase()} · R meat` : "IJKL go for · 1–6 or Space/E skills · T learn · 7 8 9 0 powerups · R meat"} · H home · B shop · Tab who&apos;s who · F full screen{online ? "" : " · P pause"}
+          WASD move · {sheep ? `click to target · IJKL build · 1–9 what · 0 ⬆ · E paint · Space ${SCATTER.name.toLowerCase()} · R meat` : "click to target · IJKL go for · 1–6 or Space/E skills · T learn · 7 8 9 0 powerups · R meat"} · H home · B shop · Tab who&apos;s who · F full screen{online ? "" : " · P pause"}
         </p>
       )}
     </div>
@@ -1365,14 +1408,16 @@ function Shop({ hud, onBuy, onSell, onClose }: { hud: Hud; onBuy: (id: ShopId) =
   const groups: [string, ShopId[]][] = sheep
     ? [
         ["To hold: they attack by themselves · 🏆", ITEM_IDS.filter((i) => ITEMS[i].group === "held")],
-        ["Stronger sheep · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "sheep" || ITEMS[i].group === "any") && !ITEMS[i].treasure)],
+        ["Stronger sheep · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "sheep" || ITEMS[i].group === "any") && !ITEMS[i].treasure && !ITEMS[i].legend)],
         ["Treasures: dear, and much stronger · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "sheep" || ITEMS[i].group === "any") && ITEMS[i].treasure)],
+        ["Legends: the strongest of all · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "sheep" || ITEMS[i].group === "any") && ITEMS[i].legend)],
         ["Know-how · 💰", TECH_IDS],
         ["Powerups · 💰", ["meat"]],
       ]
     : [
-        ["Charms · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "hunter" || ITEMS[i].group === "any") && !ITEMS[i].treasure)],
+        ["Charms · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "hunter" || ITEMS[i].group === "any") && !ITEMS[i].treasure && !ITEMS[i].legend)],
         ["Treasures: dear, and much stronger · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "hunter" || ITEMS[i].group === "any") && ITEMS[i].treasure)],
+        ["Legends: the strongest of all · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "hunter" || ITEMS[i].group === "any") && ITEMS[i].legend)],
         ["Powerups (keys 7 8 9 0, R for meat) · 💰", POWERUP_IDS],
       ];
   return (

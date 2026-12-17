@@ -8,21 +8,21 @@ import {
   buildSpot,
   centre,
   farmBonus,
+  farmZone,
   isHero,
   isSheepBuilt,
+  paintTarget,
   roleOf,
   shockPairs,
   stepTime,
   upgradeOf,
   vulnerable,
   whyNotBuild,
-  whyNotPaint,
   type BBuilding,
   type BUnit,
   type Battle,
   type BuildChoice,
   type BuildId,
-  type PaintId,
   type Shot,
   type Side,
   type Team,
@@ -39,6 +39,8 @@ import { ACT_LETTER, ART, COLOURS, T, drawGround, placeOf, sprite } from "./floc
 
 export const TEAM_COLOUR: Record<Team, string> = { 0: "#4aa3ff", 1: "#ff5a4a" };
 const TEAM_DARK: Record<Team, string> = { 0: "#1d4f86", 1: "#7d1d14" };
+/** The money-farm zones, deeper gold toward the other side's base. */
+const ZONE_TINT = ["rgba(0,0,0,0)", "rgba(255,226,106,0.07)", "rgba(255,210,63,0.13)", "rgba(255,190,40,0.19)", "rgba(255,170,20,0.26)"];
 
 /** The ground, drawn once a game (with each side's fountain). */
 export function drawBattleGround(b: Battle): HTMLCanvasElement {
@@ -895,52 +897,92 @@ function drawBuilt(ctx: CanvasRenderingContext2D, b: Battle, s: BBuilding, mine:
         ctx.fillRect(x + 11, y - 1, 2, 2);
       }
       break;
+    // Each level of mine its own shape and colour: a brown mine with gold, a grey hill with a diamond,
+    // purple crystal spires, a golden temple with a crown.
     case "goldmine":
-      ctx.fillStyle = "#6a5a48";
-      ctx.fillRect(x + 1, y + 3, 14, 12);
-      ctx.fillStyle = "#3a2a1a";
-      ctx.fillRect(x + 4, y + 7, 8, 8);
-      ctx.fillStyle = "#8a6a3a";
-      ctx.fillRect(x + 3, y + 5, 10, 2);
-      ctx.fillRect(x + 3, y + 5, 2, 10);
-      ctx.fillRect(x + 11, y + 5, 2, 10);
-      ctx.fillStyle = "#e8b31f";
-      ctx.fillRect(x + 6, y + 11, 4, 3);
-      ctx.fillStyle = "#ffe26a";
-      ctx.fillRect(x + 7, y + 11, 2, 1);
-      if (Math.floor(b.t * 2 + s.id) % 4 === 0) {
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(x + 12, y + 1, 1, 1);
-      }
+      ctx.fillStyle = "#7a5a3a";
+      ctx.fillRect(x + 1, y + 5, 14, 10);
+      ctx.fillRect(x + 3, y + 3, 10, 2);
+      ctx.fillStyle = "#5a4028";
+      ctx.fillRect(x + 1, y + 13, 14, 2);
+      ctx.fillStyle = "#1a120a";
+      ctx.fillRect(x + 5, y + 8, 6, 7);
+      ctx.fillStyle = "#a07440";
+      ctx.fillRect(x + 4, y + 7, 1, 8);
+      ctx.fillRect(x + 11, y + 7, 1, 8);
+      ctx.fillRect(x + 4, y + 7, 8, 1);
+      ctx.fillStyle = "#ffd23f";
+      ctx.fillRect(x + 2, y + 6, 2, 2);
+      ctx.fillRect(x + 12, y + 5, 2, 2);
+      ctx.fillRect(x + 6, y + 12, 4, 2);
+      ctx.fillStyle = "#fff3a0";
+      ctx.fillRect(x + 12, y + 5, 1, 1);
+      ctx.fillRect(x + 7, y + 12, 1, 1);
       break;
     case "gemmine":
-    case "crystalmine":
-    case "crownmine": {
-      const [rock, gem, shine] = s.kind === "gemmine" ? ["#5a5a6a", "#3fc0e8", "#c8f4ff"] : s.kind === "crystalmine" ? ["#4a4060", "#b070ff", "#efd8ff"] : ["#6a5a3a", "#ffd23f", "#fff6c0"];
-      ctx.fillStyle = rock;
-      ctx.fillRect(x + 1, y + 3, 14, 12);
-      ctx.fillRect(x + 3, y + 1, 10, 2);
-      ctx.fillStyle = "#1a1410";
-      ctx.fillRect(x + 4, y + 7, 8, 8);
-      ctx.fillStyle = "#8a6a3a";
+      ctx.fillStyle = "#7c828a";
+      ctx.fillRect(x + 1, y + 7, 14, 8);
       ctx.fillRect(x + 3, y + 5, 10, 2);
-      ctx.fillRect(x + 3, y + 5, 2, 10);
-      ctx.fillRect(x + 11, y + 5, 2, 10);
-      ctx.fillStyle = gem;
-      ctx.fillRect(x + 6, y + 10, 4, 4);
-      ctx.fillRect(x + 2, y + 2, 2, 2);
-      ctx.fillRect(x + 12, y + 3, 2, 2);
-      if (s.kind === "crownmine") {
-        ctx.fillRect(x + 5, y, 6, 2);
-        ctx.fillRect(x + 5, y - 2, 1, 2);
-        ctx.fillRect(x + 7, y - 2, 2, 2);
-        ctx.fillRect(x + 10, y - 2, 1, 2);
-      }
-      ctx.fillStyle = shine;
-      ctx.fillRect(x + 7, y + 10, 1, 1);
-      if (Math.floor(b.t * 2 + s.id) % 3 === 0) ctx.fillRect(x + 2, y + 2, 1, 1);
+      ctx.fillStyle = "#565b62";
+      ctx.fillRect(x + 1, y + 13, 14, 2);
+      ctx.fillStyle = "#14171b";
+      ctx.fillRect(x + 6, y + 10, 4, 5);
+      // A big diamond on top.
+      ctx.fillStyle = "#2a9ac0";
+      ctx.fillRect(x + 4, y + 1, 8, 2);
+      ctx.fillRect(x + 5, y + 3, 6, 1);
+      ctx.fillRect(x + 6, y + 4, 4, 1);
+      ctx.fillRect(x + 7, y + 5, 2, 1);
+      ctx.fillStyle = "#5fe0ff";
+      ctx.fillRect(x + 5, y, 6, 1);
+      ctx.fillRect(x + 5, y + 1, 5, 2);
+      ctx.fillRect(x + 6, y + 3, 3, 1);
+      ctx.fillStyle = "#e0fbff";
+      ctx.fillRect(x + 6, y + 1, 1, 1);
+      if (Math.floor(b.t * 2 + s.id) % 3 === 0) ctx.fillRect(x + 9, y, 1, 1);
       break;
-    }
+    case "crystalmine":
+      ctx.fillStyle = "#2e2244";
+      ctx.fillRect(x + 1, y + 10, 14, 5);
+      ctx.fillStyle = "rgba(176,112,255,0.35)";
+      ctx.fillRect(x, y + 9, 16, 2);
+      // Three crystal spires, the middle one tall.
+      ctx.fillStyle = "#6a3aa8";
+      ctx.fillRect(x + 2, y + 4, 3, 7);
+      ctx.fillRect(x + 6, y - 3, 4, 14);
+      ctx.fillRect(x + 11, y + 2, 3, 9);
+      ctx.fillStyle = "#b070ff";
+      ctx.fillRect(x + 3, y + 3, 1, 7);
+      ctx.fillRect(x + 7, y - 4, 2, 14);
+      ctx.fillRect(x + 12, y + 1, 1, 9);
+      ctx.fillStyle = "#efd8ff";
+      ctx.fillRect(x + 7, y - 3, 1, 5);
+      ctx.fillRect(x + 3, y + 4, 1, 2);
+      if (Math.floor(b.t * 3 + s.id) % 4 === 0) ctx.fillRect(x + 12, y + 2, 1, 1);
+      break;
+    case "crownmine":
+      ctx.fillStyle = "#a8781a";
+      ctx.fillRect(x, y + 13, 16, 3);
+      ctx.fillStyle = "#e8c22f";
+      ctx.fillRect(x + 1, y + 6, 14, 8);
+      ctx.fillStyle = "#b8860b";
+      ctx.fillRect(x + 1, y + 4, 14, 2);
+      ctx.fillRect(x + 3, y + 3, 10, 1);
+      ctx.fillStyle = "#fff6d0";
+      ctx.fillRect(x + 2, y + 7, 2, 6);
+      ctx.fillRect(x + 7, y + 7, 2, 6);
+      ctx.fillRect(x + 12, y + 7, 2, 6);
+      // The crown on top, with a ruby.
+      ctx.fillStyle = "#ffd23f";
+      ctx.fillRect(x + 4, y, 8, 3);
+      ctx.fillRect(x + 4, y - 2, 1, 2);
+      ctx.fillRect(x + 7, y - 3, 2, 3);
+      ctx.fillRect(x + 11, y - 2, 1, 2);
+      ctx.fillStyle = "#e2453c";
+      ctx.fillRect(x + 7, y + 1, 2, 1);
+      ctx.fillStyle = "#ffffff";
+      if (Math.floor(b.t * 2 + s.id) % 3 === 0) ctx.fillRect(x + 13, y + 5, 1, 1);
+      break;
     case "catapult":
       ctx.fillStyle = "#5a3a1b";
       ctx.fillRect(x + 1, y + 11, 14, 3);
@@ -983,15 +1025,25 @@ function drawBuilt(ctx: CanvasRenderingContext2D, b: Battle, s: BBuilding, mine:
     ctx.fillStyle = c;
     ctx.fillRect(x + 2, y - 3, 4, 3);
   }
+  // A money farm's level, as gold dots across the top (a clover farm has none).
+  const mineLevel = ["goldmine", "gemmine", "crystalmine", "crownmine"].indexOf(s.kind as string) + 1;
+  if (mineLevel > 0) {
+    ctx.fillStyle = "rgba(0,0,0,0.65)";
+    ctx.fillRect(x + 1, y - 6, mineLevel * 3 + 1, 4);
+    ctx.fillStyle = "#ffe26a";
+    for (let i = 0; i < mineLevel; i++) ctx.fillRect(x + 2 + i * 3, y - 5, 2, 2);
+  }
   // A money farm of yours: how much more it earns out here.
   if (mine && roleOf(s) === "money") {
     const bonus = farmBonus(b, s.team, s.x, s.y);
     if (bonus > 1.05) {
       ctx.font = "bold 7px monospace";
+      const text = `×${Number.isInteger(bonus) ? bonus : bonus.toFixed(2).replace(/0$/, "")}`;
+      // Under the farm, clear of its picture.
       ctx.fillStyle = "rgba(0,0,0,0.6)";
-      ctx.fillRect(x, y + T - 8, 15, 7);
+      ctx.fillRect(x, y + T, Math.ceil(ctx.measureText(text).width) + 2, 7);
       ctx.fillStyle = "#ffe26a";
-      ctx.fillText(`×${bonus.toFixed(1)}`, x + 1, y + T - 2);
+      ctx.fillText(text, x + 1, y + T + 6);
     }
   }
   // Whose it is: a strip in its side's colour; a tower's level in gold dots.
@@ -1369,10 +1421,8 @@ function drawShot(ctx: CanvasRenderingContext2D, b: Battle, s: Shot, meId: numbe
 export interface BattleView {
   /** Whose screen: their pilot id. */
   me: string;
-  /** What's picked to build (or ⬆ upgrade, or 🎨 paint), for the outlines round your sheep. */
+  /** What's picked to build (or ⬆ upgrade), for the outlines round your sheep. */
   build: BuildChoice;
-  /** The paint 🎨 uses. */
-  paint: PaintId;
   /** Letters on the outlines (on a keyboard). */
   keys: boolean;
 }
@@ -1456,22 +1506,50 @@ export function drawBattle(ctx: CanvasRenderingContext2D, b: Battle, ground: HTM
       ctx.fillRect(Math.round(z.x * T + Math.cos(a) * rr * z.r * T) - 1, Math.round(z.y * T + Math.sin(a) * rr * z.r * T) - 2 - (Math.floor(b.t * 10 + i) % 3), 3, 3);
     }
   }
+  // Picking where a money farm goes: the five zones, gold-tinted, deeper toward their base.
+  if (me && !me.dead && me.kind === "sheep" && view.build !== "upgrade" && BUILDS[view.build].role === "money") {
+    const x0 = Math.max(0, Math.floor(cam.x / T));
+    const y0 = Math.max(0, Math.floor(cam.y / T));
+    const x1 = Math.min(b.w - 1, Math.ceil((cam.x + vw) / T));
+    const y1 = Math.min(b.h - 1, Math.ceil((cam.y + vh) / T));
+    const team = me.team as Team;
+    for (let ty = y0; ty <= y1; ty++)
+      for (let tx = x0; tx <= x1; tx++) {
+        const z = farmZone(b, team, tx, ty);
+        if (z > 0) {
+          ctx.fillStyle = ZONE_TINT[z];
+          ctx.fillRect(tx * T, ty * T, T, T);
+        }
+        // The edge into the next zone.
+        if (tx < x1 && farmZone(b, team, tx + 1, ty) !== z) {
+          ctx.fillStyle = "rgba(255,226,106,0.7)";
+          ctx.fillRect(tx * T + T - 1, ty * T, 2, T);
+        }
+        if (ty < y1 && farmZone(b, team, tx, ty + 1) !== z) {
+          ctx.fillStyle = "rgba(255,226,106,0.7)";
+          ctx.fillRect(tx * T, ty * T + T - 1, T, 2);
+        }
+      }
+  }
+  // Your tower that 🎨 would paint just now.
+  if (me && !me.dead && me.kind === "sheep") {
+    const pt = paintTarget(b, me);
+    if (pt) {
+      ctx.strokeStyle = "rgba(255,255,255,0.8)";
+      ctx.setLineDash([2, 2]);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(pt.x * T - 0.5, pt.y * T - 0.5, T + 1, T + 1);
+      ctx.setLineDash([]);
+      ctx.font = "9px monospace";
+      ctx.fillText("🎨", pt.x * T + T - 4, pt.y * T - 1);
+    }
+  }
   // Where your sheep would build (or upgrade), for each of I J K L.
   if (me && !me.dead && me.kind === "sheep") {
     ctx.font = "bold 9px monospace";
     ctx.lineWidth = 1;
     for (const dir of ["up", "left", "down", "right"] as Dir[]) {
       const { x, y } = buildSpot(me, dir);
-      if (view.build === "paint") {
-        const there = b.buildings.get(b.bAt[y * b.w + x] ?? -1);
-        if (!there || there.owner !== me.id || roleOf(there) !== "tower") continue;
-        const why = whyNotPaint(b, me, dir, view.paint);
-        ctx.strokeStyle = why ? "rgba(160,30,20,0.5)" : PAINTS[view.paint].colour;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(x * T + 1, y * T + 1, T - 2, T - 2);
-        ctx.lineWidth = 1;
-        continue;
-      }
       if (view.build === "upgrade") {
         const up = upgradeOf(b, me, dir);
         if (!up) continue;
@@ -1498,7 +1576,7 @@ export function drawBattle(ctx: CanvasRenderingContext2D, b: Battle, ground: HTM
         if (bonus > 1.05) {
           ctx.font = "bold 7px monospace";
           ctx.fillStyle = "#ffe26a";
-          ctx.fillText(`×${bonus.toFixed(1)}`, x * T, y * T - 1);
+          ctx.fillText(`×${bonus}`, x * T, y * T - 1);
           ctx.font = "bold 9px monospace";
         }
       }
@@ -1511,6 +1589,27 @@ export function drawBattle(ctx: CanvasRenderingContext2D, b: Battle, ground: HTM
     drawHero(ctx, b, u, false, mineTeam, u.hero.name);
   }
   if (me && !me.dead) drawHero(ctx, b, me, true, mineTeam, me.hero!.name);
+  // What you're going for: red corner marks round it.
+  if (me && me.hero && me.hero.force >= 0 && me.hero.forceUntil > b.t) {
+    const e = b.byId.get(me.hero.force) ?? b.buildings.get(me.hero.force);
+    if (e && !e.dead) {
+      const [ex, ey] = "hero" in e ? placeOf(e, b.t, stepTime(b, e)) : [e.x, e.y];
+      const px = Math.round(ex * T) - 2;
+      const py = Math.round(ey * T) - 2;
+      const size = e.size * T + 4;
+      const k = 3 + (Math.floor(b.t * 4) % 2);
+      ctx.fillStyle = "#ff3b2f";
+      for (const [cx, cy, sx, sy] of [
+        [px, py, 1, 1],
+        [px + size, py, -1, 1],
+        [px, py + size, 1, -1],
+        [px + size, py + size, -1, -1],
+      ]) {
+        ctx.fillRect(sx > 0 ? cx : cx - k, sy > 0 ? cy : cy - 2, k, 2);
+        ctx.fillRect(sx > 0 ? cx : cx - 2, sy > 0 ? cy : cy - k, 2, k);
+      }
+    }
+  }
   const meId = me ? me.id : -2;
   for (const s of b.shots) if (seen(s.x0, s.y0, 8) || seen(s.x1, s.y1, 8)) drawShot(ctx, b, s, meId);
   // Meteors and bombs on their way: a shrinking ring where they'll land, and the rock coming down.
@@ -1536,7 +1635,28 @@ export function drawBattle(ctx: CanvasRenderingContext2D, b: Battle, ground: HTM
 }
 
 /** The little map in a corner: the ground, the bases, everyone, and the part on screen. */
-export function drawMiniMap(ctx: CanvasRenderingContext2D, b: Battle, mini: HTMLCanvasElement, cam: { x: number; y: number }, at: { x: number; y: number; scale: number }, me: string) {
+/** The five money-farm zones for a side, as a picture the size of the little map (made once). */
+const zoneMaps = new WeakMap<Battle, Partial<Record<Team, HTMLCanvasElement>>>();
+function zoneMap(b: Battle, team: Team): HTMLCanvasElement {
+  const kept = zoneMaps.get(b) ?? {};
+  zoneMaps.set(b, kept);
+  if (kept[team]) return kept[team]!;
+  const c = document.createElement("canvas");
+  c.width = b.w;
+  c.height = b.h;
+  const ctx = c.getContext("2d")!;
+  for (let y = 0; y < b.h; y++)
+    for (let x = 0; x < b.w; x++) {
+      const z = farmZone(b, team, x, y);
+      const edge = (x + 1 < b.w && farmZone(b, team, x + 1, y) !== z) || (y + 1 < b.h && farmZone(b, team, x, y + 1) !== z);
+      ctx.fillStyle = edge ? "rgba(255,226,106,0.8)" : ZONE_TINT[z];
+      ctx.fillRect(x, y, 1, 1);
+    }
+  kept[team] = c;
+  return c;
+}
+
+export function drawMiniMap(ctx: CanvasRenderingContext2D, b: Battle, mini: HTMLCanvasElement, cam: { x: number; y: number }, at: { x: number; y: number; scale: number }, me: string, zones = false) {
   const { x, y, scale } = at;
   const w = b.w * scale;
   const h = b.h * scale;
@@ -1547,6 +1667,8 @@ export function drawMiniMap(ctx: CanvasRenderingContext2D, b: Battle, mini: HTML
   ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
   ctx.drawImage(mini, x, y, w, h);
   ctx.globalAlpha = 1;
+  const mine = zones ? b.units.find((u) => u.hero && u.hero.pilot === me) : undefined;
+  if (mine) ctx.drawImage(zoneMap(b, mine.team as Team), x, y, w, h);
   for (const s of b.buildings.values()) {
     if (s.dead) continue;
     ctx.fillStyle = isSheepBuilt(s) ? (s.team === SUN ? "#9fd3ff" : "#ffc2b8") : TEAM_COLOUR[s.team];

@@ -219,6 +219,12 @@ export type ItemId =
   | "eye"
   | "claw"
   | "heart"
+  | "sunheart"
+  | "stormcloak"
+  | "pipes"
+  | "aegis"
+  | "dragonfang"
+  | "comet"
   | "fangs"
   | "hide"
   | "paws"
@@ -238,6 +244,8 @@ export interface ItemDef {
   levels: string[];
   /** A treasure: dear, and much stronger. */
   treasure?: boolean;
+  /** A legend: the dearest of all, and the strongest. */
+  legend?: boolean;
 }
 
 /** Every hero has six item slots: each different item takes one (levelling it up doesn't). */
@@ -261,6 +269,16 @@ export const BOOTS = { step: [0.8, 0.71] };
 export const EYE = { armor: [0.15, 0.25] };
 export const CLAW = { bite: [30, 60], cleave: [0.5, 0.8] };
 export const HEART = { hp: [0.4, 0.75], regen: [8, 16] };
+/** The legends' numbers, level by level. */
+export const SUNHEART = { hp: [0.5, 0.9], dmg: [0.4, 0.7], regen: [20, 35] };
+export const STORMCLOAK = { armor: [0.3, 0.4], step: [0.77, 0.69] };
+export const PIPES = { dmg: [0.5, 1], haste: [1, 1.5] };
+export const AEGIS = { hp: [2000, 3500], reflect: [0.4, 0.7] };
+export const DRAGONFANG = { bite: [100, 180], crit: [0.25, 0.4], lifesteal: [0.2, 0.3] };
+export const COMET = { cdr: [0.35, 0.5], power: [0.6, 1] };
+
+/** Every hero heals by itself: this much a second (hunters a little more each level). */
+export const REGEN = { sheep: 4, hunter: 4, perLevel: 0.5 };
 
 const W = [10, 18, 30, 48];
 export const ITEMS: Record<ItemId, ItemDef> = {
@@ -286,6 +304,12 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   eye: { name: "Evil eye", emoji: "🧿", group: "any", treasure: true, costs: [40, 75], levels: ["Shrug off 15% of every hit.", "25%."] },
   claw: { name: "Titan claw", emoji: "🦴", group: "hunter", treasure: true, costs: [55, 95], levels: ["+30 to every bite, and each bite also hits everything right round what you bite (half as hard).", "+60, and 80% as hard."] },
   heart: { name: "Beast heart", emoji: "❤️‍🔥", group: "hunter", treasure: true, costs: [55, 95], levels: ["40% more health, and heal 8 a second.", "75% more health, and heal 16 a second."] },
+  sunheart: { name: "Heart of the Sun", emoji: "🌞", group: "any", legend: true, costs: [140, 240], levels: ["50% more health, everything you do 40% harder, and heal 20 a second.", "90% more health, 70% harder, heal 35 a second."] },
+  stormcloak: { name: "Storm cloak", emoji: "🌪️", group: "any", legend: true, costs: [120, 210], levels: ["Shrug off 30% of every hit, and 30% quicker.", "40%, and 45% quicker."] },
+  pipes: { name: "Shepherd's pipes", emoji: "🪈", group: "sheep", legend: true, costs: [130, 230], levels: ["Everything you hold attacks twice as often and hits 50% harder.", "Two and a half times as often, and twice as hard."] },
+  aegis: { name: "Aegis fleece", emoji: "🧥", group: "sheep", legend: true, costs: [120, 210], levels: ["+2000 health, and whatever hits you takes 40% of it back.", "+3500 health, and 70% back."] },
+  dragonfang: { name: "Dragon fang", emoji: "🐲", group: "hunter", legend: true, costs: [140, 240], levels: ["+100 to every bite; a 25% chance of a bite three times as hard; heal by 20% of the damage you do.", "+180; 40%; 30%."] },
+  comet: { name: "Comet horn", emoji: "☄️", group: "hunter", legend: true, costs: [130, 220], levels: ["Skills ready 35% sooner, and they hit 60% harder.", "50% sooner, and twice as hard."] },
   fangs: { name: "Sharp fangs", emoji: "🦷", group: "hunter", costs: [10, 16, 24, 34, 46], levels: ["Bite 17% harder.", "34%.", "51%.", "68%.", "85%."] },
   hide: { name: "Thick hide", emoji: "🛡️", group: "hunter", costs: [10, 16, 24, 34, 46], levels: ["17% more health; shrug off 5% more.", "34% and 10%.", "51% and 15%.", "68% and 20%.", "85% and 25%."] },
   paws: { name: "Swift paws", emoji: "🐾", group: "hunter", costs: [12, 18, 26], levels: ["9% quicker.", "18%.", "27%."] },
@@ -300,7 +324,7 @@ export const HELD_IDS = ITEM_IDS.filter((i) => ITEMS[i].group === "held");
 
 // --- Know-how and powerups (bought with gold) ----------------------------------------------------
 
-export type TechId = "masonry" | "mining" | "deeds" | "frostlore" | "tesla" | "wizardry" | "siege" | "sharp" | "redpaint" | "bluepaint" | "greenpaint" | "goldpaint" | "purplepaint";
+export type TechId = "masonry" | "mining" | "deeds" | "frostlore" | "tesla" | "wizardry" | "siege" | "sharp";
 export interface TechDef {
   name: string;
   emoji: string;
@@ -316,32 +340,26 @@ export const TECH: Record<TechId, TechDef> = {
   wizardry: { name: "Wizardry", emoji: "🪄", costs: [300], levels: ["⬆ a top-level 🏹 sling tower into a 🧙 wizard tower: magic bolts that jump between enemies."] },
   siege: { name: "Siegecraft", emoji: "🏗️", costs: [350], levels: ["Build 🪨 catapults: long-range towers that batter buildings."] },
   sharp: { name: "Sharp stones", emoji: "🔪", costs: [120, 220, 360], levels: ["Your towers hit 30% harder.", "60%.", "90%."] },
-  redpaint: { name: "Red paint", emoji: "🟥", costs: [150], levels: ["Paint your towers red (🎨): they hit 35% harder."] },
-  bluepaint: { name: "Blue paint", emoji: "🟦", costs: [150], levels: ["Paint your towers blue (🎨): they reach 2 tiles further."] },
-  greenpaint: { name: "Green paint", emoji: "🟩", costs: [150], levels: ["Paint your towers green (🎨): 60% more health, and they mend themselves."] },
-  goldpaint: { name: "Gold paint", emoji: "🟨", costs: [200], levels: ["Paint your towers gold (🎨): they shoot 40% faster."] },
-  purplepaint: { name: "Purple paint", emoji: "🟪", costs: [200], levels: ["Paint your towers purple (🎨): they slow what they hit, and hit buildings twice as hard."] },
 };
 export const TECH_IDS = Object.keys(TECH) as TechId[];
 
-/** Tower paints: each bought once (with gold, as know-how); then painting a tower (🎨) costs PAINT_COST. */
+/** Tower paints: stand next to one of your towers and pick a colour (🎨); it's painted on the spot, for gold. */
 export type PaintId = "red" | "blue" | "green" | "gold" | "purple";
 export interface PaintDef {
   name: string;
   emoji: string;
   colour: string;
-  tech: TechId;
+  cost: number;
   blurb: string;
 }
 export const PAINTS: Record<PaintId, PaintDef> = {
-  red: { name: "Red", emoji: "🟥", colour: "#e2453c", tech: "redpaint", blurb: "Hits 35% harder." },
-  blue: { name: "Blue", emoji: "🟦", colour: "#3f86e8", tech: "bluepaint", blurb: "Reaches 2 tiles further." },
-  green: { name: "Green", emoji: "🟩", colour: "#3faa4a", tech: "greenpaint", blurb: "60% more health, and mends itself." },
-  gold: { name: "Gold", emoji: "🟨", colour: "#e8c22f", tech: "goldpaint", blurb: "Shoots 40% faster." },
-  purple: { name: "Purple", emoji: "🟪", colour: "#9a5ae0", tech: "purplepaint", blurb: "Slows what it hits, and hits buildings twice as hard." },
+  red: { name: "Red", emoji: "🟥", colour: "#e2453c", cost: 80, blurb: "Hits 35% harder." },
+  blue: { name: "Blue", emoji: "🟦", colour: "#3f86e8", cost: 80, blurb: "Reaches 2 tiles further." },
+  green: { name: "Green", emoji: "🟩", colour: "#3faa4a", cost: 80, blurb: "60% more health, and mends itself." },
+  gold: { name: "Gold", emoji: "🟨", colour: "#e8c22f", cost: 120, blurb: "Shoots 40% faster." },
+  purple: { name: "Purple", emoji: "🟪", colour: "#9a5ae0", cost: 120, blurb: "Slows what it hits, and hits buildings twice as hard." },
 };
 export const PAINT_IDS = Object.keys(PAINTS) as PaintId[];
-export const PAINT_COST = 30;
 
 export type PowerupId = "meat" | "bomb" | "firejar" | "stampede" | "drum";
 export interface PowerupDef {
@@ -407,11 +425,11 @@ export interface BuildDef {
 }
 
 export const BUILDS: Record<BuildId, BuildDef> = {
-  hay: { name: "Hay fence", emoji: "🌾", cost: 0, hp: 220, role: "wall", upgrade: { to: "stone", cost: 20, needs: "masonry" }, blurb: "Free. Blocks the other side; yours walks through it." },
+  hay: { name: "Hay fence", emoji: "🌾", cost: 0, hp: 220, role: "wall", upgrade: { to: "stone", cost: 20, needs: "masonry" }, blurb: "Free. Nobody gets through it, your side included: leave yourselves a way round." },
   bramble: { name: "Bramble", emoji: "🌵", cost: 12, hp: 320, role: "wall", thorns: 15, blurb: "Stings and slows whatever bites it." },
   stone: { name: "Stone wall", emoji: "🪨", cost: 20, hp: 900, role: "wall", needs: "masonry", blurb: "A wall that takes a lot of breaking." },
   post: { name: "Shock post", emoji: "🔱", cost: 20, hp: 300, role: "wall", shock: { dmg: 40, reach: 8, stun: 0.35, cd: 1 }, blurb: "An electric fence: anything of theirs that passes between two of your posts (up to 8 tiles apart) gets a shock, 40 damage and a jolt." },
-  clover: { name: "Clover farm", emoji: "🌱", cost: 30, hp: 220, role: "money", earns: 0.45, bounty: 50, upgrade: { to: "goldmine", cost: 100, needs: "mining", level: 1 }, blurb: "Earns 0.45 gold a second, more the further toward their base it is (up to ×2½). Knocking down someone else's pays 50." },
+  clover: { name: "Clover farm", emoji: "🌱", cost: 30, hp: 220, role: "money", earns: 0.45, bounty: 50, upgrade: { to: "goldmine", cost: 100, needs: "mining", level: 1 }, blurb: "Earns 0.45 gold a second, more the further toward their base it is: five zones, ×1 at home up to ×5 by their base. Knocking down someone else's pays 50." },
   goldmine: { name: "Gold mine", emoji: "💰", cost: 0, hp: 520, role: "money", earns: 1.25, bounty: 150, upgradeOnly: true, upgrade: { to: "gemmine", cost: 200, needs: "mining", level: 2 }, blurb: "A clover farm dug for gold: 1.25 gold a second. Knocking down someone else's pays 150." },
   gemmine: { name: "Gem mine", emoji: "💎", cost: 0, hp: 800, role: "money", earns: 2.1, bounty: 250, upgradeOnly: true, upgrade: { to: "crystalmine", cost: 350, needs: "mining", level: 3 }, blurb: "A gold mine dug deeper: 2.1 gold a second. Knocking down someone else's pays 250." },
   crystalmine: { name: "Crystal mine", emoji: "🔮", cost: 0, hp: 1100, role: "money", earns: 3, bounty: 380, upgradeOnly: true, upgrade: { to: "crownmine", cost: 550, needs: "mining", level: 4 }, blurb: "Deeper still: 3 gold a second. Knocking down someone else's pays 380." },
@@ -423,9 +441,9 @@ export const BUILDS: Record<BuildId, BuildDef> = {
   wizard: { name: "Wizard tower", emoji: "🧙", cost: 260, hp: 850, role: "tower", upgradeOnly: true, tower: { dmg: 72, range: 7, cd: 1.5, shot: "magic", chain: 2 }, blurb: "Magic bolts that reach 7 tiles and jump to two more enemies." },
 };
 export const BUILD_IDS = Object.keys(BUILDS) as BuildId[];
-/** What a sheep can pick to build, ⬆ upgrade what's there, or 🎨 paint a tower. */
-export type BuildChoice = BuildId | "upgrade" | "paint";
-export const BUILD_CHOICES: BuildChoice[] = ["hay", "bramble", "stone", "post", "clover", "slingtower", "icetower", "zapper", "catapult", "upgrade", "paint"];
+/** What a sheep can pick to build, or ⬆ upgrade what's there. */
+export type BuildChoice = BuildId | "upgrade";
+export const BUILD_CHOICES: BuildChoice[] = ["hay", "bramble", "stone", "post", "clover", "slingtower", "icetower", "zapper", "catapult", "upgrade"];
 /** Most of each a sheep can have up: regular farms (fences, walls and posts; the oldest goes for a new one), money farms (more with land deeds), towers. */
 export const WALL_MAX = 50;
 export const MONEY_MAX = 12;
@@ -436,8 +454,13 @@ export const TOWER_LEVELS = 3;
 export const towerUpCost = (id: BuildId, level: number) => Math.round(BUILDS[id].cost * (level === 1 ? 0.8 : 1.3));
 export const TOWER_LEVEL_DMG = 0.7;
 export const TOWER_LEVEL_HP = 0.6;
-/** A money farm earns more the further toward the other side's base it is: ×1 on your own side, up to ×(1 + FARM_BONUS). */
-export const FARM_BONUS = 1.5;
+/**
+ * A money farm earns more the further toward the other side's base it is,
+ * in five zones from your core to theirs (each a fifth of the way): home,
+ * your side, the middle, their side, their base.
+ */
+export const FARM_ZONES = [1, 1.5, 2.25, 3.25, 5];
+export const FARM_ZONE_NAMES = ["home", "your side", "the middle", "their side", "their base"];
 
 /** The bases' buildings, by tier: the nearer the core, the stronger. */
 export const TIER = { outer: 0, mid: 1, inner: 2, pen: 3, base: 4, core: 5 } as const;
