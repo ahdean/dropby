@@ -3,14 +3,27 @@ import {
   BASE_R,
   BATTLE_MAPS,
   BATTLE_MAP_IDS,
+  BOSS_FIRST,
+  BOSS_GOLD,
+  BOSS_NEAR_TROPHIES,
+  BOSS_SIDE_TROPHIES,
   BUILDS,
+  CAMP_FIRST,
+  CAMP_KINDS,
+  CAMP_RESPAWN,
+  DEED_FARMS,
+  FARM_BONUS,
   FOUNTAIN_CLEAR,
+  GREAT_WAVE,
   GUARDED,
-  HELD_MAX,
   HUNTER_VS_SHEEP,
   ITEMS,
+  ITEM_SLOTS,
   KILL_TROPHIES,
+  MONEY_MAX,
   MOON,
+  NEUTRAL,
+  PAINT_COST,
   SKILLS,
   SLOTS,
   START_GOLD,
@@ -26,15 +39,22 @@ import {
   battleScore,
   buildAt,
   buy,
+  castSkill,
   castSlot,
   createBattle,
+  farmBonus,
   firePowerup,
   fits,
   heroOf,
   isSheepBuilt,
   learnSkill,
   mineOf,
+  moneyMax,
   noInput,
+  paintAt,
+  sellValue,
+  shockPairs,
+  slotsUsed,
   snapshotOf,
   stepBattle,
   upgradeAt,
@@ -43,6 +63,7 @@ import {
   whyNotBuild,
   whyNotBuy,
   whyNotLearn,
+  whyNotPaint,
   type Battle,
   type BattleOptions,
   type BBuilding,
@@ -265,11 +286,11 @@ describe("Flock & Fangs: Battle", () => {
     for (const team of [SUN, MOON] as Team[]) {
       const mine = fighters.filter((u) => u.team === team);
       for (let li = 0; li < b.mains; li++) expect(mine.filter((u) => u.lane === li).length).toBeGreaterThanOrEqual(5);
-      // Side trails take turns: a squad of three down a third of them each wave.
-      for (let li = b.mains; li < b.lanes.length; li++) expect(mine.filter((u) => u.lane === li)).toHaveLength((1 + li) % 3 === 0 ? 3 : 0);
+      // Side trails take turns: a squad of four down half of them each wave.
+      for (let li = b.mains; li < b.lanes.length; li++) expect(mine.filter((u) => u.lane === li)).toHaveLength((1 + li) % 2 === 0 ? 4 : 0);
     }
-    expect(new Set(fighters.filter((u) => u.team === SUN).map((u) => u.kind))).toEqual(new Set(["ram", "slinger"]));
-    expect(new Set(fighters.filter((u) => u.team === MOON).map((u) => u.kind))).toEqual(new Set(["cub", "crow"]));
+    expect(new Set(fighters.filter((u) => u.team === SUN).map((u) => u.kind))).toEqual(new Set(["ram", "slinger", "dog"]));
+    expect(new Set(fighters.filter((u) => u.team === MOON).map((u) => u.kind))).toEqual(new Set(["cub", "crow", "bat"]));
     // One main lane: bigger waves.
     const p = game("pass");
     stepBattle(p, WAVE_FIRST + 0.1, {}, seeded(2));
@@ -328,13 +349,9 @@ describe("Flock & Fangs: Battle", () => {
     expect(sheep.hero.tech.masonry).toBe(1);
     expect(sheep.hero.gold).toBe(0);
     sheep.hero.trophies = 5000;
-    buy(b, sheep, "bell");
-    buy(b, sheep, "bees");
-    buy(b, sheep, "rod");
-    expect(whyNotBuy(b, sheep, "flask")).toMatch(new RegExp(String(HELD_MAX)));
     const hp = sheep.maxHp;
     buy(b, sheep, "wool");
-    expect(sheep.maxHp).toBe(hp + 200);
+    expect(sheep.maxHp).toBe(hp + 230);
     // A hunter's powerups, five to a pouch.
     wolf.hero.gold = 5000;
     for (let i = 0; i < 5; i++) expect(buy(b, wolf, "bomb")).toBe(true);
@@ -425,7 +442,7 @@ describe("Flock & Fangs: Battle", () => {
     expect(sheep.hero.gold).toBe(5000 - BUILDS.clover.cost);
     const gold = sheep.hero.gold;
     stepBattle(b, 10, {}, seeded(4));
-    expect(sheep.hero.gold - gold).toBeCloseTo(10 * (1 + BUILDS.clover.earns!), 0);
+    expect(sheep.hero.gold - gold).toBeCloseTo(10 * (1 + BUILDS.clover.earns! * farmBonus(b, SUN, at.x, at.y)), 0);
     // ⬆: into a gold mine, with Mining.
     expect(upgradeOf(b, sheep, "up")!.why).toMatch(/Mining/);
     sheep.hero.tech.mining = 1;
@@ -443,7 +460,7 @@ describe("Flock & Fangs: Battle", () => {
     expect(wolf.hero.farmsBroken).toBe(1);
   });
 
-  it("levels a tower up with ⬆ (three levels)", () => {
+  it("levels a tower up with ⬆ (three levels), then makes a top sling tower a wizard tower (with Wizardry)", () => {
     const b = game("valley", [{ kind: "sheep", team: SUN, pilot: "me" }]);
     const sheep = heroOf(b)!;
     const at = openPatch(b, 2, 2);
@@ -453,7 +470,13 @@ describe("Flock & Fangs: Battle", () => {
     expect(upgradeAt(b, sheep, "up")).toBe(true);
     expect(tower.level).toBe(3);
     expect(tower.maxHp).toBeGreaterThan(hp);
-    expect(upgradeOf(b, sheep, "up")!.why).toMatch(/strong/);
+    expect(upgradeOf(b, sheep, "up")!.why).toMatch(/Wizardry/);
+    sheep.hero.tech.wizardry = 1;
+    expect(upgradeAt(b, sheep, "up")).toBe(true);
+    expect([tower.kind, tower.level]).toEqual(["wizard", 1]);
+    expect(BUILDS.wizard.tower!.dmg).toBeGreaterThan(BUILDS.slingtower.tower!.dmg * 2);
+    expect(upgradeAt(b, sheep, "up")).toBe(true);
+    expect(tower.level).toBe(2);
   });
 
   it("brings a fallen hero back at its fountain, and gives whoever caught it trophies", () => {
@@ -584,10 +607,10 @@ describe("Flock & Fangs: Battle", () => {
 
   it("plays a whole game by itself on every map, to a winner or a draw", () => {
     for (const id of BATTLE_MAP_IDS) {
-      const b = createBattle({ map: id, minutes: 6, heroes: TEN }, seeded(21));
+      const b = createBattle({ map: id, minutes: 5, heroes: TEN }, seeded(21));
       const runner = seeded(22);
       while (!b.over) stepBattle(b, 0.25, {}, runner);
-      expect(b.t, id).toBeLessThanOrEqual(6 * 60 + 0.3);
+      expect(b.t, id).toBeLessThanOrEqual(5 * 60 + 0.3);
       expect(b.kills[0] + b.kills[1] + b.units.reduce((n, u) => n + (u.hero?.minions ?? 0), 0), id).toBeGreaterThan(0);
       expect(b.events.at(-1)!.text, id).toMatch(/win|draw/i);
     }
@@ -618,12 +641,14 @@ describe("Flock & Fangs: Battle", () => {
     const host = game();
     const guest = game();
     stepBattle(host, 90, {}, seeded(41));
+    expect(host.units.some((u) => u.team === NEUTRAL)).toBe(true);
+    [...host.buildings.values()][0].paint = "gold";
     applySnapshot(guest, JSON.parse(JSON.stringify(snapshotOf(host, true, 0))));
     expect(guest.t).toBeCloseTo(host.t, 1);
     expect(guest.units.map((u) => [u.id, u.kind, u.team, u.x, u.y, Math.round(u.hp)])).toEqual(host.units.map((u) => [u.id, u.kind, u.team, u.x, u.y, Math.round(u.hp)]));
     const heroBits = (b: Battle) => b.units.filter((u) => u.hero).map((u) => [u.hero!.name, Math.round(u.hero!.gold), Math.round(u.hero!.trophies), u.hero!.level, JSON.stringify(u.hero!.items), u.hero!.slots.join()]);
     expect(heroBits(guest)).toEqual(heroBits(host));
-    expect([...guest.buildings.values()].map((s) => [s.id, s.kind, Math.round(s.hp), s.dead, s.level])).toEqual([...host.buildings.values()].map((s) => [s.id, s.kind, Math.round(s.hp), s.dead, s.level]));
+    expect([...guest.buildings.values()].map((s) => [s.id, s.kind, Math.round(s.hp), s.dead, s.level, s.paint])).toEqual([...host.buildings.values()].map((s) => [s.id, s.kind, Math.round(s.hp), s.dead, s.level, s.paint]));
     expect([...guest.drops]).toEqual([...host.drops]);
   }, 30000);
 
@@ -656,8 +681,316 @@ describe("Flock & Fangs: Battle", () => {
     }
     // The host keeps a guest's one-off presses till the game uses them.
     const held = noInput();
-    mergeBattleInput(held, { id: "x", move: [1, 0], act: "up", build: "hay", ability: 2, recall: false, buy: "sling", use: "bomb", learn: "pounce" });
-    mergeBattleInput(held, { id: "x", move: null, act: null, build: "upgrade", ability: 0, recall: false, buy: null, use: null, learn: null });
-    expect([held.move, held.act, held.build, held.ability, held.buy, held.use, held.learn]).toEqual([null, "up", "upgrade", 2, "sling", "bomb", "pounce"]);
+    mergeBattleInput(held, { id: "x", move: [1, 0], act: "up", build: "hay", ability: 2, recall: false, buy: "sling", use: "bomb", learn: "pounce", sell: "wool", paint: "blue" });
+    mergeBattleInput(held, { id: "x", move: null, act: null, build: "upgrade", ability: 0, recall: false, buy: null, use: null, learn: null, sell: null, paint: "blue" });
+    expect([held.move, held.act, held.build, held.ability, held.buy, held.use, held.learn, held.sell, held.paint]).toEqual([null, "up", "upgrade", 2, "sling", "bomb", "pounce", "wool", "blue"]);
+  });
+
+  it("gives every hero six item slots: a seventh item needs one sold first, for half its trophies back", () => {
+    const b = game("valley", [
+      { kind: "sheep", team: SUN, pilot: "me" },
+      { kind: "wolf", team: MOON, pilot: "w" },
+    ]);
+    const sheep = heroOf(b)!;
+    sheep.hero.trophies = 5000;
+    for (const id of ["sling", "bell", "bees", "rod", "flask", "wool"] as const) expect(buy(b, sheep, id)).toBe(true);
+    expect(slotsUsed(sheep.hero)).toBe(ITEM_SLOTS);
+    expect(whyNotBuy(b, sheep, "crown")).toMatch(/slots/);
+    // Levelling up what you have takes no more room.
+    expect(buy(b, sheep, "sling")).toBe(true);
+    const back = sellValue(sheep.hero, "sling");
+    expect(back).toBe(Math.floor((ITEMS.sling.costs[0] + ITEMS.sling.costs[1]) / 2));
+    const trophies = sheep.hero.trophies;
+    stepBattle(b, 0.05, { me: { ...noInput(), sell: "sling" }, w: noInput() }, seeded(8));
+    expect(sheep.hero.items.sling).toBeUndefined();
+    expect(Math.round(sheep.hero.trophies - trophies)).toBe(back);
+    expect(buy(b, sheep, "crown")).toBe(true);
+  });
+
+  it("makes treasures much stronger than everyday items", () => {
+    const b = game("valley", [
+      { kind: "wolf", team: SUN, pilot: "me" },
+      { kind: "sheep", team: MOON, pilot: "s" },
+    ]);
+    const wolf = heroOf(b)!;
+    const sheep = heroOf(b, "s")!;
+    wolf.hero.trophies = sheep.hero.trophies = 5000;
+    const [hp, dmg] = [wolf.maxHp, wolf.dmg];
+    buy(b, wolf, "crown");
+    expect(wolf.maxHp).toBeCloseTo(hp * 1.25, 0);
+    expect(wolf.dmg).toBeCloseTo(dmg * 1.25, 5);
+    buy(b, wolf, "claw");
+    expect(wolf.dmg).toBeCloseTo((UNITS.wolf.dmg + 30) * 1.25, 5);
+    expect(wolf.hero.stat.cleave).toBeGreaterThanOrEqual(0.5);
+    const shp = sheep.maxHp;
+    buy(b, sheep, "fleece");
+    expect(sheep.maxHp).toBe(shp + 700);
+    expect(sheep.hero.stat.regen).toBe(6);
+    for (const id of ["fleece", "crook", "crown", "boots", "eye", "claw", "heart"] as const) {
+      expect(ITEMS[id].treasure).toBe(true);
+      expect(ITEMS[id].costs[0]).toBeGreaterThan(30);
+    }
+  });
+
+  it("pays more for money farms further toward the other side's base, and land deeds make room for more", () => {
+    const b = game("valley", [{ kind: "sheep", team: SUN, pilot: "me" }]);
+    const sheep = heroOf(b)!;
+    const [sun, moon] = b.cores;
+    expect(farmBonus(b, SUN, Math.round(sun.x), Math.round(sun.y))).toBe(1);
+    expect(farmBonus(b, SUN, Math.round(moon.x), Math.round(moon.y))).toBe(1 + FARM_BONUS);
+    expect(farmBonus(b, MOON, Math.round(sun.x), Math.round(sun.y))).toBe(1 + FARM_BONUS);
+    const mid = farmBonus(b, SUN, Math.round((sun.x + moon.x) / 2), Math.round((sun.y + moon.y) / 2));
+    expect(mid).toBeGreaterThan(1);
+    expect(mid).toBeLessThan(1 + FARM_BONUS);
+    expect(moneyMax(sheep.hero)).toBe(MONEY_MAX);
+    sheep.hero.gold = 5000;
+    for (let i = 1; i <= 3; i++) {
+      expect(buy(b, sheep, "deeds")).toBe(true);
+      expect(moneyMax(sheep.hero)).toBe(MONEY_MAX + i * DEED_FARMS);
+    }
+  });
+
+  it("digs a gold mine deeper: gem, crystal and crown mines, each with more Mining", () => {
+    const b = game("valley", [{ kind: "sheep", team: SUN, pilot: "me" }]);
+    const sheep = heroOf(b)!;
+    const at = openPatch(b, 2, 2);
+    const farm = put(b, sheep, at.x, at.y, "clover");
+    sheep.hero.tech.mining = 1;
+    expect(upgradeAt(b, sheep, "up")).toBe(true);
+    expect(farm.kind).toBe("goldmine");
+    expect(upgradeOf(b, sheep, "up")!.why).toMatch(/Mining 2/);
+    let earns = BUILDS.goldmine.earns!;
+    for (const [level, kind] of [
+      [2, "gemmine"],
+      [3, "crystalmine"],
+      [4, "crownmine"],
+    ] as const) {
+      sheep.hero.tech.mining = level;
+      expect(upgradeAt(b, sheep, "up")).toBe(true);
+      expect(farm.kind).toBe(kind);
+      expect(BUILDS[kind].earns!).toBeGreaterThan(earns);
+      earns = BUILDS[kind].earns!;
+    }
+    expect(upgradeOf(b, sheep, "up")!.why).toMatch(/doesn't upgrade/);
+    expect(BUILDS.crownmine.bounty!).toBeGreaterThan(BUILDS.goldmine.bounty!);
+  });
+
+  it("has frost towers that slow (with Frost lore) in place of hive towers", () => {
+    expect("beehive" in BUILDS).toBe(false);
+    const b = game("valley", [
+      { kind: "sheep", team: SUN, pilot: "me" },
+      { kind: "wolf", team: MOON, pilot: "w" },
+    ]);
+    const sheep = heroOf(b)!;
+    const wolf = heroOf(b, "w")!;
+    alone(b, sheep, wolf);
+    const at = openPatch(b, 8, 4);
+    place(b, sheep, at.x, at.y + 1);
+    expect(whyNotBuild(b, sheep, "up", "icetower")).toMatch(/Frost lore/);
+    sheep.hero.tech.frostlore = 1;
+    const tower = put(b, sheep, at.x, at.y, "icetower");
+    place(b, sheep, at.x + 40, at.y + 30);
+    place(b, wolf, at.x + 3, at.y);
+    tower.nextAttack = 0;
+    wolf.nextAttack = 99;
+    stepBattle(b, 0.05, {}, seeded(9));
+    expect(wolf.slowUntil).toBeGreaterThan(b.t + 1);
+  });
+
+  it("paints towers with bought paint for a boost: red hits harder, green is tougher", () => {
+    const b = game("valley", [
+      { kind: "sheep", team: SUN, pilot: "me" },
+      { kind: "wolf", team: MOON, pilot: "w" },
+    ]);
+    const sheep = heroOf(b)!;
+    const wolf = heroOf(b, "w")!;
+    alone(b, sheep, wolf);
+    const at = openPatch(b, 8, 4);
+    const tower = put(b, sheep, at.x, at.y, "slingtower");
+    expect(whyNotPaint(b, sheep, "up", "red")).toMatch(/Red paint/);
+    sheep.hero.tech.redpaint = 1;
+    sheep.hero.buildReady = 0;
+    const gold = sheep.hero.gold;
+    stepBattle(b, 0.05, { me: { ...noInput("paint"), act: "up", paint: "red" }, w: noInput() }, seeded(10));
+    expect(tower.paint).toBe("red");
+    expect(sheep.hero.gold).toBeLessThan(gold - PAINT_COST + 1);
+    // Red: 35% harder.
+    place(b, sheep, at.x + 40, at.y + 30);
+    place(b, wolf, at.x + 3, at.y);
+    tower.nextAttack = 0;
+    wolf.nextAttack = 99;
+    const hp = wolf.hp;
+    stepBattle(b, 0.05, { me: noInput(), w: noInput() }, seeded(10));
+    expect(hp - wolf.hp).toBeCloseTo(BUILDS.slingtower.tower!.dmg * 1.35 * (1 - wolf.hero.stat.armor), 0);
+    // Green: much tougher.
+    sheep.hero.tech.greenpaint = 1;
+    sheep.hero.buildReady = 0;
+    place(b, sheep, at.x, at.y + 1);
+    const max = tower.maxHp;
+    expect(paintAt(b, sheep, "up", "green")).toBe(true);
+    expect(tower.maxHp).toBe(Math.round(max * 1.6));
+  });
+
+  it("shocks the other side passing between two of a sheep's shock posts, but not its own side", () => {
+    const b = game("valley", [
+      { kind: "sheep", team: SUN, pilot: "me" },
+      { kind: "wolf", team: MOON, pilot: "w" },
+      { kind: "wolf", team: SUN, pilot: "mate" },
+    ]);
+    const sheep = heroOf(b)!;
+    const wolf = heroOf(b, "w")!;
+    const mate = heroOf(b, "mate")!;
+    alone(b, sheep, wolf, mate);
+    const at = openPatch(b, 10, 6);
+    put(b, sheep, at.x, at.y, "post");
+    put(b, sheep, at.x + 6, at.y, "post");
+    expect(shockPairs(b)).toHaveLength(1);
+    place(b, sheep, at.x + 40, at.y + 30);
+    place(b, wolf, at.x + 3, at.y);
+    place(b, mate, at.x + 1, at.y - 1);
+    wolf.nextAttack = mate.nextAttack = 99;
+    const [hw, hm] = [wolf.hp, mate.hp];
+    stepBattle(b, 0.05, {}, seeded(11));
+    expect(hw - wolf.hp).toBeGreaterThan(30);
+    expect(wolf.stunUntil).toBeGreaterThan(b.t);
+    expect(mate.hp).toBe(hm);
+    // Once a second at most.
+    const h2 = wolf.hp;
+    stepBattle(b, 0.3, {}, seeded(11));
+    expect(h2 - wolf.hp).toBeLessThan(1);
+  });
+
+  it("lets no enemy hero walk or soar through a sheep's fences and farms", () => {
+    const b = game("valley", [
+      { kind: "sheep", team: SUN, pilot: "me" },
+      { kind: "wolf", team: MOON, pilot: "w" },
+      { kind: "dragon", team: MOON, pilot: "d" },
+    ]);
+    const sheep = heroOf(b)!;
+    const wolf = heroOf(b, "w")!;
+    const dragon = heroOf(b, "d")!;
+    alone(b, sheep, wolf, dragon);
+    const at = openPatch(b, 12, 9);
+    // A line of fences and clover farms across the way.
+    for (let y = at.y; y < at.y + 9; y++) {
+      const s = put(b, sheep, at.x + 6, y, y % 3 === 0 ? "clover" : "hay");
+      s.hp = s.maxHp = 1e6;
+    }
+    place(b, sheep, at.x + 40, at.y + 30);
+    place(b, wolf, at.x + 2, at.y + 2);
+    wolf.ready = 0;
+    const onFence = () => [0, 1].some((dx) => [0, 1].some((dy) => b.bAt[(wolf.y + dy) * b.w + wolf.x + dx] >= 0));
+    for (let i = 0; i < 20; i++) {
+      stepBattle(b, 0.25, { w: { ...noInput(), move: [1, 0] }, d: noInput(), me: noInput() }, seeded(12));
+      expect(onFence()).toBe(false);
+    }
+    expect(wolf.x + wolf.size - 1).toBeLessThan(at.x + 6);
+    // Slantwise it slides along them (and round the end), never through.
+    for (let i = 0; i < 16; i++) {
+      stepBattle(b, 0.25, { w: { ...noInput(), move: [1, 1] }, d: noInput(), me: noInput() }, seeded(12));
+      expect(onFence()).toBe(false);
+      if (wolf.y <= at.y + 7) expect(wolf.x + wolf.size - 1).toBeLessThan(at.x + 6);
+    }
+    // Soaring stops short of them.
+    place(b, dragon, at.x + 1, at.y + 5);
+    dragon.fx = 1;
+    dragon.fy = 0;
+    dragon.hero.skills.soar = 1;
+    expect(castSkill(b, dragon, "soar")).toBe(true);
+    expect(dragon.x + dragon.size - 1).toBeLessThan(at.x + 6);
+  });
+
+  it("fills wild camps, mirrored on both halves, that leave passers-by alone, fight back, pay trophies and come back", () => {
+    const b = game("valley", [
+      { kind: "wolf", team: SUN, pilot: "me" },
+      { kind: "sheep", team: MOON, pilot: "s" },
+    ]);
+    const quiet = { me: noInput(), s: noInput() };
+    expect(b.camps.length).toBeGreaterThanOrEqual(4);
+    expect(b.camps.filter((c) => c.half === SUN).length).toBe(b.camps.filter((c) => c.half === MOON).length);
+    b.nextWave = 999;
+    stepBattle(b, CAMP_FIRST + 0.1, quiet, seeded(13));
+    const camp = b.camps[0];
+    const animals = camp.ids.map((id) => b.byId.get(id)!);
+    expect(animals).toHaveLength(CAMP_KINDS.find((c) => c.kind === camp.kind)!.n);
+    expect(animals.every((a) => a.team === NEUTRAL && a.kind === camp.kind)).toBe(true);
+    // Standing right by them: nobody picks on anybody.
+    const wolf = heroOf(b)!;
+    const first = animals[0];
+    place(b, wolf, first.x + 1, first.y);
+    wolf.nextAttack = 0;
+    const [hp, whp] = [first.hp, wolf.hp];
+    stepBattle(b, 1, quiet, seeded(13));
+    expect(first.hp).toBe(hp);
+    expect(wolf.hp).toBe(whp);
+    // Go for one (I J K L): the whole camp turns on you.
+    wolf.hero.force = first.id;
+    wolf.hero.forceUntil = b.t + 10;
+    wolf.nextAttack = 0;
+    stepBattle(b, 0.05, quiet, seeded(13));
+    expect(first.hp).toBeLessThan(hp);
+    expect(animals.every((a) => a.target === wolf.id)).toBe(true);
+    // Knock it out: trophies, shown over it for the wolf's eyes.
+    first.hp = 1;
+    wolf.nextAttack = 0;
+    const trophies = wolf.hero.trophies;
+    stepBattle(b, 0.05, quiet, seeded(13));
+    expect(first.dead).toBe(true);
+    expect(wolf.hero.trophies - trophies).toBeCloseTo(UNITS[first.kind].bounty, 5);
+    expect(b.shots.some((s) => s.kind === "trophy" && s.who === wolf.id)).toBe(true);
+    // Cleared, it comes back a while later.
+    for (const a of animals) a.dead = true;
+    stepBattle(b, 0.05, quiet, seeded(13));
+    expect(camp.ids).toHaveLength(0);
+    expect(camp.respawnAt).toBeCloseTo(b.t + CAMP_RESPAWN, 0);
+    stepBattle(b, CAMP_RESPAWN + 0.2, quiet, seeded(13));
+    expect(camp.ids.length).toBe(animals.length);
+  });
+
+  it("wakes Old Tusk now and then in the middle, worth a lot to the side that brings it down", () => {
+    const b = game("valley", [
+      { kind: "wolf", team: SUN, pilot: "me" },
+      { kind: "wolf", team: SUN, pilot: "mate" },
+      { kind: "sheep", team: MOON, pilot: "s" },
+    ]);
+    const quiet = { me: noInput(), mate: noInput(), s: noInput() };
+    expect(b.boss.spot).not.toBeNull();
+    expect(b.boss.nextAt).toBeGreaterThanOrEqual(BOSS_FIRST);
+    b.boss.nextAt = 0.05;
+    stepBattle(b, 0.1, quiet, seeded(14));
+    const boss = b.units.find((u) => u.kind === "mammoth")!;
+    expect(boss.team).toBe(NEUTRAL);
+    expect(b.events.some((e) => /Old Tusk/.test(e.text))).toBe(true);
+    const wolf = heroOf(b)!;
+    const mate = heroOf(b, "mate")!;
+    place(b, wolf, boss.x + 2, boss.y);
+    place(b, mate, boss.x + 40, boss.y + 30);
+    wolf.hero.force = boss.id;
+    wolf.hero.forceUntil = b.t + 5;
+    wolf.nextAttack = 0;
+    boss.hp = 1;
+    const [t1, t2, g1] = [wolf.hero.trophies, mate.hero.trophies, wolf.hero.gold];
+    stepBattle(b, 0.05, quiet, seeded(14));
+    expect(boss.dead).toBe(true);
+    expect(wolf.hero.trophies - t1).toBe(BOSS_NEAR_TROPHIES);
+    expect(mate.hero.trophies - t2).toBe(BOSS_SIDE_TROPHIES);
+    expect(wolf.hero.gold - g1).toBeGreaterThan(BOSS_GOLD);
+    expect(b.boss.nextAt).toBeGreaterThan(b.t);
+  });
+
+  it("sends a great wave every fifth wave: twice the fighters, and squads down every side trail", () => {
+    const b = game("valley");
+    b.units.forEach((u) => (u.ready = 1e9));
+    const at = WAVE_FIRST + WAVE_EVERY * (GREAT_WAVE - 1);
+    stepBattle(b, at - 0.2, {}, seeded(15));
+    const before = b.nextId;
+    stepBattle(b, 0.3, {}, seeded(15));
+    expect(b.wave).toBe(GREAT_WAVE);
+    const fresh = b.units.filter((u) => !u.hero && u.id >= before && u.team !== NEUTRAL);
+    for (const team of [SUN, MOON]) {
+      for (let li = 0; li < b.mains; li++) expect(fresh.filter((u) => u.team === team && u.lane === li).length).toBeGreaterThanOrEqual(12);
+      for (let li = b.mains; li < b.lanes.length; li++) expect(fresh.filter((u) => u.team === team && u.lane === li)).toHaveLength(6);
+    }
+    expect(b.events.some((e) => /great wave/i.test(e.text))).toBe(true);
   });
 });

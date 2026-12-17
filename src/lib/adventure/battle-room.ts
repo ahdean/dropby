@@ -1,4 +1,4 @@
-import { HUNTER_HEROES, MOON, SIDE_MAX, SUN, type BattleInput, type BattleMapId, type BattleOptions, type BuildChoice, type HeroKind, type PowerupId, type ShopId, type SkillId, type Team } from "./battle";
+import { HUNTER_HEROES, MOON, PAINT_IDS, SIDE_MAX, SUN, type BattleInput, type BattleMapId, type BattleOptions, type BuildChoice, type HeroKind, type ItemId, type PaintId, type PowerupId, type ShopId, type SkillId, type Team } from "./battle";
 import type { Dir } from "./flock";
 
 /**
@@ -46,6 +46,8 @@ export interface BattleRemoteInput {
   buy: ShopId | null;
   use: PowerupId | null;
   learn: SkillId | null;
+  sell: ItemId | null;
+  paint: PaintId;
 }
 
 /** The host keeps each guest's latest: the way they're holding, and one-off presses till the game uses them. */
@@ -58,6 +60,8 @@ export function mergeBattleInput(held: BattleInput, sent: BattleRemoteInput) {
   if (sent.buy) held.buy = sent.buy;
   if (sent.use) held.use = sent.use;
   if (sent.learn) held.learn = sent.learn;
+  if (sent.sell) held.sell = sent.sell;
+  if (PAINT_IDS.includes(sent.paint)) held.paint = sent.paint;
 }
 
 /** The computer's heroes for a side: a mix, about two sheep to three hunters. */
