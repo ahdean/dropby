@@ -868,7 +868,16 @@ function drawCastle(ctx: CanvasRenderingContext2D, b: Battle, s: BBuilding, mine
   ctx.fillStyle = flag;
   ctx.fillRect(x + size - 6, y - 10, 9, 6);
   if (s.hp < s.maxHp) bar(ctx, x + 2, y - 4, size - 4, s.hp / s.maxHp, s.team === NEUTRAL ? "#e8e8e8" : mineTeam !== null && s.team === mineTeam ? "#6ad06a" : "#e2533c");
-  nameTag(ctx, `${def.emoji} ${def.name}`, x + size / 2, y - 6, s.team === NEUTRAL ? "#ffffff" : flag);
+  // Just taken: a golden ring round it, and how long till it can be attacked again.
+  const locked = s.lockedUntil - b.t;
+  if (locked > 0) {
+    ctx.strokeStyle = `rgba(255,210,63,${0.55 + 0.3 * Math.sin(b.t * 4)})`;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(x - 3, y - 3, size + 6, size + 6);
+    ctx.setLineDash([]);
+  }
+  nameTag(ctx, locked > 0 ? `🔒 ${Math.ceil(locked)}s ${def.emoji} ${def.name}` : `${def.emoji} ${def.name}`, x + size / 2, y - 6, s.team === NEUTRAL ? "#ffffff" : flag);
   if (b.t - s.struckAt < 0.12) {
     ctx.fillStyle = "rgba(255,255,255,0.25)";
     ctx.fillRect(x, y, size, size);

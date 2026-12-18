@@ -95,6 +95,10 @@ import {
   HUNTER_MAX_LEVEL,
   ITEM_SLOTS,
   LEASH,
+  CASTLE_LOCK,
+  ITEM_IDS,
+  TECH_IDS,
+  POWERUP_IDS,
   BLINK,
   DECOY,
   DEFENCES,
@@ -377,6 +381,8 @@ export interface BBuilding {
   level: number;
   /** A castle held: when it next sends out recruits. */
   recruitAt: number;
+  /** A castle just taken: nobody can attack it (or take it back) till then. */
+  lockedUntil: number;
   /** A sheep's tower's paint (null: none). */
   paint: PaintId | null;
   /** When it went up (the oldest fence goes first). */
@@ -1124,7 +1130,7 @@ function fillPockets(b: Battle) {
 }
 
 function addBuilding(b: Battle, kind: BuildingKind, team: Side, x: number, y: number, size: number, hp: number, lane: number, tier: number, owner: number, spent = 0): BBuilding {
-  const s: BBuilding = { id: b.nextId++, kind, team, x, y, size, hp, maxHp: hp, lane, tier, owner, spent, level: 1, recruitAt: 0, paint: null, born: b.t, nextAttack: 0, target: -1, struckAt: -9, dead: false };
+  const s: BBuilding = { id: b.nextId++, kind, team, x, y, size, hp, maxHp: hp, lane, tier, owner, spent, level: 1, recruitAt: 0, lockedUntil: 0, paint: null, born: b.t, nextAttack: 0, target: -1, struckAt: -9, dead: false };
   b.buildings.set(s.id, s);
   for (let yy = y; yy < y + size; yy++) for (let xx = x; xx < x + size; xx++) if (inside(b, xx, yy)) b.bAt[idx(b, xx, yy)] = s.id;
   b.wallVersion++;
@@ -1606,13 +1612,14 @@ function takeCastle(b: Battle, s: BBuilding, from: BUnit | BBuilding | null) {
   s.team = side;
   s.hp = s.maxHp * 0.6;
   s.recruitAt = b.t + 4;
+  s.lockedUntil = b.t + CASTLE_LOCK;
   // It's theirs now: nobody of theirs keeps going for it.
   for (const o of b.units) if (o.hero && o.team === side && o.hero.force === s.id) o.hero.force = -1;
   b.wallVersion++;
   const at = centre(s);
   for (const hu of heroesNear(b, side, at, SHARE_R * 1.3)) reward(b, hu, at, CASTLE_TROPHIES, CASTLE_GOLD);
   const def = CASTLES[s.kind as CastleKind];
-  say(b, `${def.emoji} ${SIDE_NAME[side]} took the ${def.name.toLowerCase()}${def.recruit ? `: ${UNITS[def.recruit].emoji} ${UNITS[def.recruit].name.toLowerCase()}s will march for them` : `: their heroes hit harder, heal faster and earn more`}.`, side);
+  say(b, `${def.emoji} ${SIDE_NAME[side]} took the ${def.name.toLowerCase()} (safe for ${CASTLE_LOCK} s)${def.recruit ? `: ${UNITS[def.recruit].emoji} ${UNITS[def.recruit].name.toLowerCase()}s will march for them` : `: their heroes hit harder, heal faster and earn more`}.`, side);
 }
 
 /** Castles held send out recruits; shrines held power their side's heroes. */
@@ -1951,7 +1958,9 @@ const vulnCache = new WeakMap<Battle, { version: number; open: Set<number> }>();
  */
 export function vulnerable(b: Battle, s: BBuilding): boolean {
   if (s.dead) return false;
-  if (isSheepBuilt(s) || s.tier === TIER.outer || s.tier === TIER.castle) return true;
+  // A castle just taken: nobody can touch it for a while.
+  if (s.tier === TIER.castle) return b.t >= s.lockedUntil;
+  if (isSheepBuilt(s) || s.tier === TIER.outer) return true;
   const cache = vulnCache.get(b);
   if (cache && cache.version === b.wallVersion) return cache.open.has(s.id);
   const open = new Set<number>();
@@ -2007,7 +2016,7 @@ function pickTarget(b: Battle, me: Who, reach: number, order: "heroes" | "fighte
   });
   buildingsNear(b, c.x, c.y, reach + 4, (s) => {
     if (s.team === me.team || !targetable(b, s)) return;
-    if (s.team === NEUTRAL && !hero) return;
+    if (s.team === NEUTRAL && !hero && !sheepTower) return;
     const g = gapOf(me, s);
     if (g > reach) return;
     const score = g + (order === "buildings" ? 0 : sheepTower && !isSheepBuilt(s) ? 20 : 100) + (isSheepBuilt(s) ? 0 : 5);
@@ -2230,8 +2239,9 @@ function reward(b: Battle, hu: BUnit & { hero: HeroState }, at: Pt, trophies: nu
 /** Hurt something (armour, guards and charms counted); it falls at no health. */
 function hurt(b: Battle, target: BUnit | BBuilding, amount: number, from: BUnit | BBuilding | null, melee = false) {
   if (target.dead || amount <= 0) return;
-  // Nobody knocks down their own side's buildings (a castle just taken, say).
+  // Nobody knocks down their own side's buildings (a castle just taken, say), and a castle just taken can't be hurt at all.
   if (from && !isUnit(target) && from.team === target.team) return;
+  if (!isUnit(target) && target.tier === TIER.castle && b.t < target.lockedUntil) return;
   // A sheep's copy: gone at a touch (and worth nothing).
   if (isUnit(target) && target.kind === "decoy") {
     target.dead = true;
@@ -2432,7 +2442,10 @@ function wildFall(b: Battle, target: BUnit, from: BUnit | BBuilding | null, at: 
       if (isHero(u) && u.team === side) {
         const near = !u.dead && Math.hypot(u.x + u.size / 2 - at.x, u.y + u.size / 2 - at.y) <= SHARE_R * 1.5;
         reward(b, u, near ? at : centre(u), near ? BOSS_NEAR_TROPHIES : BOSS_SIDE_TROPHIES, BOSS_GOLD);
-        if (near) giveXp(b, u, 600);
+        if (near) {
+          giveXp(b, u, 600);
+          u.hero.minions++;
+        }
       }
     say(b, `🦣 ${SIDE_NAME[side]} brought down Old Tusk! ${BOSS_NEAR_TROPHIES} 🏆 for each hero there, ${BOSS_SIDE_TROPHIES} for the rest, and ${BOSS_GOLD} gold each.`, side);
     return;
@@ -2446,6 +2459,7 @@ function wildFall(b: Battle, target: BUnit, from: BUnit | BBuilding | null, at: 
     for (const hu of near) {
       reward(b, hu, at, bounty, BEAST_GOLD);
       giveXp(b, hu, 300);
+      hu.hero.minions++;
     }
     say(b, `${UNITS[target.kind].emoji} ${SIDE_NAME[side]} brought down ${UNITS[target.kind].name}: ${bounty} 🏆 and ${BEAST_GOLD} gold for each hero there.`, side);
     return;
@@ -2455,6 +2469,7 @@ function wildFall(b: Battle, target: BUnit, from: BUnit | BBuilding | null, at: 
   for (const hu of near) {
     reward(b, hu, at, bounty * each);
     giveXp(b, hu, bounty * 15 * each);
+    hu.hero.minions++;
   }
 }
 
@@ -4947,7 +4962,7 @@ function aiCastle(b: Battle, u: BUnit, ai: HeroAI, inp: BattleInput, hpr: number
   let bd = 60;
   for (const id of b.castles) {
     const s = b.buildings.get(id);
-    if (!s || s.dead || s.team === team) continue;
+    if (!s || s.dead || s.team === team || b.t < s.lockedUntil) continue;
     const g = gapOf(u, s) - (s.team === NEUTRAL ? 8 : 0);
     if (g >= bd) continue;
     const busy = b.units.filter((o) => o !== u && o.hero && !o.dead && o.team === team && o.hero.force === s.id).length;
@@ -5388,6 +5403,19 @@ function nextStep(b: Battle, u: BUnit, field: Float64Array): [number, number] | 
 
 // --- Scores, and who's who -----------------------------------------------------------------------
 
+/** What a hero has, all told, in gold: gold in hand, trophies (and the items they bought) at 10 gold each, know-how, powerups, and its buildings standing. */
+export const TROPHY_GOLD = 10;
+export function netWorth(b: Battle, u: BUnit): number {
+  const h = u.hero;
+  if (!h) return 0;
+  let n = h.gold + h.trophies * TROPHY_GOLD;
+  for (const id of ITEM_IDS) for (let i = 0; i < (h.items[id] ?? 0); i++) n += (ITEMS[id].costs[i] ?? 0) * TROPHY_GOLD;
+  for (const id of TECH_IDS) for (let i = 0; i < (h.tech[id] ?? 0); i++) n += TECH[id].costs[i] ?? 0;
+  for (const id of POWERUP_IDS) n += (h.pouch[id] ?? 0) * POWERUPS[id].cost;
+  for (const s of b.buildings.values()) if (s.owner === u.id && !s.dead) n += s.spent;
+  return Math.round(n);
+}
+
 export function heroOf(b: Battle, pilot = "me"): (BUnit & { hero: HeroState }) | null {
   return (b.units.find((u) => isHero(u) && u.hero.pilot === pilot) as (BUnit & { hero: HeroState }) | undefined) ?? null;
 }
@@ -5469,7 +5497,7 @@ export function snapshotOf(b: Battle, withBuildings: boolean, since: number): Ba
     shots: b.shots.filter((s) => s.at > since).map((s) => [SHOT_KINDS.indexOf(s.kind), s.team, r2(s.x0), r2(s.y0), r2(s.x1), r2(s.y1), r2(s.at), r2(s.r ?? 0), s.who ?? -1]),
     events: b.events,
   };
-  if (withBuildings) snap.buildings = [...b.buildings.values()].map((s) => [s.id, BKINDS.indexOf(s.kind), s.team, s.x, s.y, s.size, Math.round(s.hp), s.maxHp, s.lane, s.tier, s.owner, s.dead ? 1 : 0, r2(s.struckAt), s.level, s.paint ? PAINT_IDS.indexOf(s.paint) : -1]);
+  if (withBuildings) snap.buildings = [...b.buildings.values()].map((s) => [s.id, BKINDS.indexOf(s.kind), s.team, s.x, s.y, s.size, Math.round(s.hp), s.maxHp, s.lane, s.tier, s.owner, s.dead ? 1 : 0, r2(s.struckAt), s.level, s.paint ? PAINT_IDS.indexOf(s.paint) : -1, r2(s.lockedUntil)]);
   return snap;
 }
 
@@ -5522,8 +5550,8 @@ export function applySnapshot(b: Battle, snap: BattleSnapshot) {
   if (snap.buildings) {
     b.buildings.clear();
     b.bAt.fill(-1);
-    for (const [id, kind, team, x, y, size, hp, maxHp, lane, tier, owner, dead, struckAt, level, paint] of snap.buildings) {
-      const s: BBuilding = { id, kind: BKINDS[kind] ?? "hay", team: sideIn(team), x, y, size, hp, maxHp, lane, tier, owner, spent: 0, level: level ?? 1, recruitAt: 0, paint: PAINT_IDS[paint ?? -1] ?? null, born: 0, nextAttack: 0, target: -1, struckAt, dead: dead === 1 };
+    for (const [id, kind, team, x, y, size, hp, maxHp, lane, tier, owner, dead, struckAt, level, paint, lockedUntil] of snap.buildings) {
+      const s: BBuilding = { id, kind: BKINDS[kind] ?? "hay", team: sideIn(team), x, y, size, hp, maxHp, lane, tier, owner, spent: 0, level: level ?? 1, recruitAt: 0, lockedUntil: lockedUntil ?? 0, paint: PAINT_IDS[paint ?? -1] ?? null, born: 0, nextAttack: 0, target: -1, struckAt, dead: dead === 1 };
       b.buildings.set(id, s);
       for (let yy = y; yy < y + size; yy++) for (let xx = x; xx < x + size; xx++) if (inside(b, xx, yy)) b.bAt[idx(b, xx, yy)] = id;
     }

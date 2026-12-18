@@ -358,16 +358,16 @@ export interface ItemStats {
 /** Every hero has six item slots: each different item takes one (levelling it up doesn't). */
 export const ITEM_SLOTS = 6;
 
-export const SLING = { dmg: [23, 39, 60, 86], range: [4, 4.5, 5, 5.5], cd: 1, targets: [1, 1, 2, 2] };
-export const BELL = { dmg: [18, 32, 50, 74], radius: [2.2, 2.6, 3, 3.4], cd: 1.8, slow: [0, 0, 1, 1] };
-export const BEES = { bees: [1, 2, 3, 4], dmg: [25, 28, 32, 39], range: 6, cd: 1.6 };
-export const ROD = { dmg: [41, 63, 92, 126], chain: [1, 2, 3, 4], range: 5, cd: 2.5, stun: [0, 0, 0.3, 0.4] };
+export const SLING = { dmg: [28, 45, 66, 90], range: [4, 4.5, 5, 5.5], cd: 1, targets: [1, 1, 2, 2] };
+export const BELL = { dmg: [22, 37, 55, 78], radius: [2.2, 2.6, 3, 3.4], cd: 1.8, slow: [0, 0, 1, 1] };
+export const BEES = { bees: [1, 2, 3, 4], dmg: [30, 32, 35, 41], range: 6, cd: 1.6 };
+export const ROD = { dmg: [49, 72, 101, 132], chain: [1, 2, 3, 4], range: 5, cd: 2.5, stun: [0, 0, 0.3, 0.4] };
 export const COAT = { hp: [140, 250, 400, 575], reflect: [0.2, 0.3, 0.4, 0.5] };
-export const FLASK = { dmg: [30, 46, 69, 98], burn: [9, 15, 23, 32], range: 5, r: 1.5, cd: 2.2 };
-export const FROST = { dmg: [14, 23, 34, 48], r: [2.6, 2.9, 3.2, 3.6], cd: 2 };
-export const CROSSBOW = { dmg: [46, 71, 103, 144], range: [7, 7.5, 8, 9], pierce: [2, 3, 3, 4], cd: 2 };
-export const WAND = { dmg: [35, 55, 83, 115], range: 6, cd: 1.4 };
-export const BOOMERANG = { dmg: [28, 41, 60, 83], hops: [3, 4, 5, 6], range: 4, cd: 1.8 };
+export const FLASK = { dmg: [36, 53, 76, 103], burn: [11, 17, 25, 34], range: 5, r: 1.5, cd: 2.2 };
+export const FROST = { dmg: [17, 26, 37, 50], r: [2.6, 2.9, 3.2, 3.6], cd: 2 };
+export const CROSSBOW = { dmg: [55, 82, 113, 151], range: [7, 7.5, 8, 9], pierce: [2, 3, 3, 4], cd: 2 };
+export const WAND = { dmg: [42, 63, 91, 121], range: 6, cd: 1.4 };
+export const BOOMERANG = { dmg: [34, 47, 66, 87], hops: [3, 4, 5, 6], range: 4, cd: 1.8 };
 /** The treasures' numbers, level by level. */
 export const FLEECE = { hp: [700, 1200], regen: [6, 12] };
 export const CROOK = { dmg: [0.3, 0.6], haste: [0.15, 0.3] };
@@ -385,12 +385,12 @@ export const DRAGONFANG = { bite: [100, 180], crit: [0.25, 0.4], lifesteal: [0.2
 export const COMET = { cdr: [0.35, 0.5], power: [0.6, 1] };
 
 /** The new things to hold, level by level. */
-export const BOLAS = { dmg: [20, 32, 48, 70], stun: [0.6, 0.8, 1, 1.2], range: 5, cd: 2 };
-export const MIRROR = { dmg: [30, 48, 70, 98], range: 6, cd: 2.4 };
-export const SEEDS = { dps: [14, 22, 32, 45], range: 5, r: 1.5, cd: 3 };
-export const HONEY = { dmg: [10, 16, 24, 34], r: [2.5, 2.8, 3.1, 3.5], cd: 2.5 };
+export const BOLAS = { dmg: [24, 37, 53, 74], stun: [0.6, 0.8, 1, 1.2], range: 5, cd: 2 };
+export const MIRROR = { dmg: [36, 55, 77, 103], range: 6, cd: 2.4 };
+export const SEEDS = { dps: [17, 25, 35, 47], range: 5, r: 1.5, cd: 3 };
+export const HONEY = { dmg: [12, 18, 26, 36], r: [2.5, 2.8, 3.1, 3.5], cd: 2.5 };
 export const MAGNET = { r: [4, 6, 8, 10] };
-export const LANTERN = { dmg: [9, 14, 20, 28], r: [1.8, 2.1, 2.4, 2.8], cd: 1 };
+export const LANTERN = { dmg: [11, 16, 22, 29], r: [1.8, 2.1, 2.4, 2.8], cd: 1 };
 /** A sheep's defences, level by level (dur: seconds; cd: seconds till it's ready again). */
 export const VANISH = { dur: [4, 6, 8], cd: [30, 26, 22], speed: 1.3 };
 export const DECOY = { n: [4, 6, 8], dur: [6, 7, 8], cd: [30, 26, 22] };
@@ -410,16 +410,16 @@ export const REGEN = { sheep: 4, hunter: 4, perLevel: 0.5 };
 
 const W = [10, 18, 30, 48];
 export const ITEMS: Record<ItemId, ItemDef> = {
-  sling: { name: "Sling", emoji: "🪃", group: "held", costs: W, levels: ["A stone a second at the nearest enemy: 23 damage, 4 tiles.", "39 damage, 4½ tiles.", "60 damage, 5 tiles, two stones at once.", "86 damage, 5½ tiles."] },
-  bell: { name: "Bell", emoji: "🔔", group: "held", costs: W, levels: ["Rings every 1.8 s: 18 damage to every enemy within 2 tiles.", "32 damage, 2½ tiles.", "50 damage, 3 tiles, and slows them.", "74 damage, 3½ tiles."] },
-  bees: { name: "Bee box", emoji: "🐝", group: "held", costs: W, levels: ["A bee every 1.6 s finds an enemy within 6 tiles: 25 damage.", "Two bees at a time, 28 damage.", "Three bees, 32 damage.", "Four bees, 39 damage."] },
-  rod: { name: "Lightning rod", emoji: "⚡", group: "held", costs: W, levels: ["Every 2.5 s a bolt that jumps to one more enemy: 41 damage.", "63 damage, jumps to two more.", "92 damage, three more, and stuns.", "126 damage, four more."] },
+  sling: { name: "Sling", emoji: "🪃", group: "held", costs: W, levels: ["A stone a second at the nearest enemy: 28 damage, 4 tiles.", "45 damage, 4½ tiles.", "66 damage, 5 tiles, two stones at once.", "90 damage, 5½ tiles."] },
+  bell: { name: "Bell", emoji: "🔔", group: "held", costs: W, levels: ["Rings every 1.8 s: 22 damage to every enemy within 2 tiles.", "37 damage, 2½ tiles.", "55 damage, 3 tiles, and slows them.", "78 damage, 3½ tiles."] },
+  bees: { name: "Bee box", emoji: "🐝", group: "held", costs: W, levels: ["A bee every 1.6 s finds an enemy within 6 tiles: 30 damage.", "Two bees at a time, 32 damage.", "Three bees, 35 damage.", "Four bees, 41 damage."] },
+  rod: { name: "Lightning rod", emoji: "⚡", group: "held", costs: W, levels: ["Every 2.5 s a bolt that jumps to one more enemy: 49 damage.", "72 damage, jumps to two more.", "101 damage, three more, and stuns.", "132 damage, four more."] },
   coat: { name: "Thorn coat", emoji: "🌵", group: "held", costs: W, levels: ["+140 health; whatever bites you takes a fifth back.", "+250 health; 30% back.", "+400 health; 40% back.", "+575 health; half back."] },
-  flask: { name: "Fire flask", emoji: "🧪", group: "held", costs: W, levels: ["Every 2.2 s, a flask of fire at an enemy within 5 tiles: 30 damage, and the ground burns.", "46 damage, hotter flames.", "69 damage.", "98 damage, fierce flames."] },
-  frost: { name: "Frost charm", emoji: "❄️", group: "held", costs: W, levels: ["Every 2 s, a chill on every enemy within 2½ tiles: 14 damage and slowed.", "23 damage, 3 tiles.", "34 damage.", "48 damage, 3½ tiles."] },
-  crossbow: { name: "Crossbow", emoji: "🏹", group: "held", costs: W, levels: ["Every 2 s, a bolt 7 tiles long that goes through 2 enemies: 46 damage.", "71 damage, through 3.", "103 damage, 8 tiles.", "144 damage, 9 tiles, through 4."] },
-  wand: { name: "Star wand", emoji: "🌟", group: "held", costs: W, levels: ["A star at the weakest enemy within 6 tiles every 1.4 s: 35 damage.", "55 damage.", "83 damage.", "115 damage."] },
-  boomerang: { name: "Boomerang", emoji: "🪀", group: "held", costs: W, levels: ["Every 1.8 s, bounces between 3 enemies: 28 damage each.", "41 damage, 4 enemies.", "60 damage, 5.", "83 damage, 6."] },
+  flask: { name: "Fire flask", emoji: "🧪", group: "held", costs: W, levels: ["Every 2.2 s, a flask of fire at an enemy within 5 tiles: 36 damage, and the ground burns.", "53 damage, hotter flames.", "76 damage.", "103 damage, fierce flames."] },
+  frost: { name: "Frost charm", emoji: "❄️", group: "held", costs: W, levels: ["Every 2 s, a chill on every enemy within 2½ tiles: 17 damage and slowed.", "26 damage, 3 tiles.", "37 damage.", "50 damage, 3½ tiles."] },
+  crossbow: { name: "Crossbow", emoji: "🏹", group: "held", costs: W, levels: ["Every 2 s, a bolt 7 tiles long that goes through 2 enemies: 55 damage.", "82 damage, through 3.", "113 damage, 8 tiles.", "151 damage, 9 tiles, through 4."] },
+  wand: { name: "Star wand", emoji: "🌟", group: "held", costs: W, levels: ["A star at the weakest enemy within 6 tiles every 1.4 s: 42 damage.", "63 damage.", "91 damage.", "121 damage."] },
+  boomerang: { name: "Boomerang", emoji: "🪀", group: "held", costs: W, levels: ["Every 1.8 s, bounces between 3 enemies: 34 damage each.", "47 damage, 4 enemies.", "66 damage, 5.", "87 damage, 6."] },
   wool: { name: "Thick wool", emoji: "🧶", group: "sheep", costs: [8, 12, 16, 20, 26], levels: ["+230 health.", "+230 health.", "+230 health.", "+230 health.", "+230 health."] },
   hooves: { name: "Swift hooves", emoji: "👟", group: "sheep", costs: [10, 16, 24], levels: ["11% quicker.", "22% quicker.", "33% quicker."] },
   cloak: { name: "Shepherd's cloak", emoji: "🧣", group: "sheep", costs: [10, 16, 24], levels: ["Shrug off 9% of every hit.", "18%.", "27%."] },
@@ -439,12 +439,12 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   dragonfang: { name: "Dragon fang", emoji: "🐲", group: "hunter", legend: true, costs: [140, 240], levels: ["+100 to every bite; a 25% chance of a bite three times as hard; heal by 20% of the damage you do.", "+180; 40%; 30%."] },
   comet: { name: "Comet horn", emoji: "☄️", group: "hunter", legend: true, costs: [130, 220], levels: ["Skills ready 35% sooner, and they hit 60% harder.", "50% sooner, and twice as hard."] },
   // More things to hold.
-  bolas: { name: "Bolas", emoji: "🪢", group: "held", costs: W, levels: ["Every 2 s, snares an enemy within 5 tiles: 20 damage and held still 0.6 s.", "32 damage, 0.8 s.", "48 damage, 1 s.", "70 damage, 1.2 s."] },
-  mirror: { name: "Sun mirror", emoji: "🪞", group: "held", costs: W, levels: ["Every 2.4 s, a beam of sunlight 6 tiles long through everything in it: 30 damage.", "48 damage.", "70 damage.", "98 damage."] },
-  seeds: { name: "Thorn seeds", emoji: "🌰", group: "held", costs: W, levels: ["Every 3 s, thorns spring up under an enemy within 5 tiles: 14 a second for 3 s to everything there.", "22 a second.", "32 a second.", "45 a second."] },
-  honey: { name: "Honey pot", emoji: "🍯", group: "held", costs: W, levels: ["Every 2.5 s, sticky honey on everything within 2½ tiles: 10 damage and slowed.", "16 damage, nearly 3 tiles.", "24 damage, 3 tiles.", "34 damage, 3½ tiles."] },
+  bolas: { name: "Bolas", emoji: "🪢", group: "held", costs: W, levels: ["Every 2 s, snares an enemy within 5 tiles: 24 damage and held still 0.6 s.", "37 damage, 0.8 s.", "53 damage, 1 s.", "74 damage, 1.2 s."] },
+  mirror: { name: "Sun mirror", emoji: "🪞", group: "held", costs: W, levels: ["Every 2.4 s, a beam of sunlight 6 tiles long through everything in it: 36 damage.", "55 damage.", "77 damage.", "103 damage."] },
+  seeds: { name: "Thorn seeds", emoji: "🌰", group: "held", costs: W, levels: ["Every 3 s, thorns spring up under an enemy within 5 tiles: 17 a second for 3 s to everything there.", "25 a second.", "35 a second.", "47 a second."] },
+  honey: { name: "Honey pot", emoji: "🍯", group: "held", costs: W, levels: ["Every 2.5 s, sticky honey on everything within 2½ tiles: 12 damage and slowed.", "18 damage, nearly 3 tiles.", "26 damage, 3 tiles.", "36 damage, 3½ tiles."] },
   magnet: { name: "Gold magnet", emoji: "🧲", group: "held", costs: W, levels: ["Gold lying within 4 tiles flies to you.", "6 tiles.", "8 tiles.", "10 tiles."] },
-  lantern: { name: "Fire lantern", emoji: "🏮", group: "held", costs: W, levels: ["Every second, scorches every enemy within 2 tiles: 9 damage.", "14 damage.", "20 damage, 2½ tiles.", "28 damage, nearly 3 tiles."] },
+  lantern: { name: "Fire lantern", emoji: "🏮", group: "held", costs: W, levels: ["Every second, scorches every enemy within 2 tiles: 11 damage.", "16 damage.", "22 damage, 2½ tiles.", "29 damage, nearly 3 tiles."] },
   // More for sheep, hunters and anyone.
   gloves: { name: "Shepherd's gloves", emoji: "🧤", group: "sheep", costs: [12, 18, 26], levels: ["Everything you hold hits 12% harder.", "24%.", "36%."], stats: [{ heldDmg: 0.12 }, { heldDmg: 0.24 }, { heldDmg: 0.36 }] },
   beads: { name: "Prayer beads", emoji: "📿", group: "sheep", costs: [10, 16, 24], levels: ["Heal 3 more a second.", "6.", "9."], stats: [{ regen: 3 }, { regen: 6 }, { regen: 9 }] },
@@ -578,6 +578,8 @@ export const CASTLES: Record<CastleKind, CastleDef> = {
   shrine: { name: "Sun-and-moon shrine", emoji: "⛩️", blurb: "Hold it and every hero of your side hits 20% harder, heals 5 more a second and earns 1 more gold a second." },
 };
 export const CASTLE_KINDS = Object.keys(CASTLES) as CastleKind[];
+/** Once a castle (or shrine) changes hands, nobody can attack or take it for this long (seconds). */
+export const CASTLE_LOCK = 30;
 export const RECRUIT_EVERY = 25;
 /** Taking one: trophies and gold for each hero of the side near. */
 export const CASTLE_TROPHIES = 10;

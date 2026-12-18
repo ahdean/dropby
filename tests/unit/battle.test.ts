@@ -10,6 +10,7 @@ import {
   BEAST_FIRST,
   BLINK,
   CASTLES,
+  CASTLE_LOCK,
   DECOY,
   DEFENCES,
   SHELL,
@@ -65,6 +66,8 @@ import {
   heightOf,
   towerMax,
   whyNotDefend,
+  netWorth,
+  TROPHY_GOLD,
   firePowerup,
   fits,
   heroOf,
@@ -1711,5 +1714,101 @@ describe("Flock & Fangs: Battle", () => {
     expect(g.hero.shellUntil).toBeCloseTo(sheep.hero.shellUntil, 1);
     expect(g.hero.itemReady.decoy).toBeCloseTo(sheep.hero.itemReady.decoy!, 1);
     expect(guest.units.filter((u) => u.kind === "decoy").map((u) => u.owner)).toEqual(host.units.filter((u) => u.kind === "decoy").map((u) => u.owner));
+  });
+
+  it("keeps a castle just taken safe for a while: nobody can attack it or take it back", () => {
+    const b = game("serpent", [
+      { kind: "wolf", team: SUN, pilot: "me" },
+      { kind: "bear", team: MOON, pilot: "m" },
+    ]);
+    const quiet = { me: noInput(), m: noInput() };
+    b.nextWave = 999;
+    const keep = b.castles.map((c) => b.buildings.get(c)!).find((s) => s.kind === "keep")!;
+    const wolf = heroOf(b)!;
+    const bear = heroOf(b, "m")!;
+    alone(b, wolf, bear);
+    place(b, wolf, keep.x + 3, keep.y);
+    keep.hp = 1;
+    wolf.nextAttack = 0;
+    wolf.hero.force = keep.id;
+    wolf.hero.forceUntil = b.t + 2;
+    stepBattle(b, 0.05, quiet, seeded(50));
+    expect(keep.team).toBe(SUN);
+    expect(keep.lockedUntil).toBeCloseTo(b.t + CASTLE_LOCK, 0);
+    // Team Moon's bear right by it can't touch it…
+    place(b, wolf, keep.x - 30, keep.y);
+    place(b, bear, keep.x + 3, keep.y);
+    const hp = keep.hp;
+    for (let i = 0; i < 20; i++) {
+      bear.nextAttack = 0;
+      bear.hero.force = keep.id;
+      bear.hero.forceUntil = b.t + 2;
+      stepBattle(b, 0.1, quiet, seeded(50));
+    }
+    expect(keep.hp).toBeGreaterThanOrEqual(hp);
+    expect(keep.team).toBe(SUN);
+    // …till the lock wears off.
+    stepBattle(b, CASTLE_LOCK, quiet, seeded(50));
+    const later = keep.hp;
+    place(b, bear, keep.x + 3, keep.y);
+    bear.nextAttack = 0;
+    bear.hero.force = keep.id;
+    bear.hero.forceUntil = b.t + 2;
+    stepBattle(b, 0.1, quiet, seeded(50));
+    expect(keep.hp).toBeLessThan(later);
+  });
+
+  it("lets a sheep's towers knock down a castle no one holds, and take it for their side", () => {
+    const b = game("serpent", [{ kind: "sheep", team: SUN, pilot: "me" }]);
+    b.nextWave = 999;
+    const sheep = heroOf(b)!;
+    alone(b, sheep);
+    const keep = b.castles.map((c) => b.buildings.get(c)!).find((s) => s.kind === "keep")!;
+    let tower: BBuilding | null = null;
+    for (let dx = -3; dx <= 5 && !tower; dx++)
+      for (let dy = -3; dy <= 5 && !tower; dy++) {
+        const x = keep.x + dx;
+        const y = keep.y + dy;
+        if (b.land[y * b.w + x] || b.bAt[y * b.w + x] >= 0 || b.land[(y + 1) * b.w + x] || b.bAt[(y + 1) * b.w + x] >= 0) continue;
+        place(b, sheep, x, y + 1);
+        sheep.hero.gold = 5000;
+        if (!whyNotBuild(b, sheep, "up", "slingtower") && buildAt(b, sheep, "up", "slingtower")) tower = b.buildings.get(b.bAt[y * b.w + x])!;
+      }
+    expect(tower).not.toBeNull();
+    place(b, sheep, keep.x - 30, keep.y);
+    keep.hp = 1;
+    tower!.nextAttack = 0;
+    stepBattle(b, 0.3, { me: noInput() }, seeded(51));
+    expect(keep.team).toBe(SUN);
+  });
+
+  it("counts what each hero is worth, and the creeps it knocked out", () => {
+    const b = game("valley", [{ kind: "sheep", team: SUN, pilot: "me" }]);
+    const sheep = heroOf(b)!;
+    alone(b, sheep);
+    sheep.hero.gold = 100;
+    sheep.hero.trophies = 5;
+    sheep.hero.items = {};
+    sheep.hero.tech = {};
+    sheep.hero.pouch = {};
+    expect(netWorth(b, sheep)).toBe(100 + 5 * TROPHY_GOLD);
+    sheep.hero.items.sling = 2;
+    expect(netWorth(b, sheep)).toBe(100 + 5 * TROPHY_GOLD + (ITEMS.sling.costs[0] + ITEMS.sling.costs[1]) * TROPHY_GOLD);
+    const at = openPatch(b, 2, 2);
+    const tower = put(b, sheep, at.x, at.y, "slingtower");
+    expect(netWorth(b, sheep)).toBeGreaterThanOrEqual(tower.spent);
+    // A fox knocked out next to it counts as a creep.
+    stepBattle(b, CAMP_FIRST + 0.1, { me: noInput() }, seeded(52));
+    const fox = b.byId.get(b.camps.find((c) => c.ids.length)!.ids[0])!;
+    place(b, sheep, fox.x + 2, fox.y);
+    const creeps = sheep.hero.minions;
+    fox.hp = 1;
+    for (let i = 0; i < 30 && !fox.dead; i++) {
+      fox.hp = Math.min(fox.hp, 1);
+      sheep.nextAttack = 0;
+      stepBattle(b, 0.1, { me: noInput() }, seeded(52));
+    }
+    expect(fox.dead).toBe(true);
+    expect(sheep.hero.minions).toBeGreaterThan(creeps);
   });
 });

@@ -56,6 +56,7 @@ import {
   isTech,
   mineOf,
   moneyMax,
+  netWorth,
   noInput,
   paintTarget,
   towerMax,
@@ -241,7 +242,7 @@ interface Hud {
   recalling: boolean;
   home: boolean;
   kda: [number, number, number];
-  heroes: { team: Team; kind: HeroKind; name: string; level: number; kills: number; deaths: number; assists: number; items: Partial<Record<ItemId, number>>; dead: boolean; you: boolean; person: boolean }[];
+  heroes: { team: Team; kind: HeroKind; name: string; level: number; kills: number; deaths: number; assists: number; creeps: number; worth: number; items: Partial<Record<ItemId, number>>; dead: boolean; you: boolean; person: boolean }[];
   events: { text: string; good: boolean | null; key: string }[];
   over: boolean;
   winner: Team | null;
@@ -300,7 +301,7 @@ function hudOf(b: Battle, me: string, pick = -1): Hud | null {
     kda: [h.kills, h.deaths, h.assists],
     heroes: b.units
       .filter((o) => o.hero)
-      .map((o) => ({ team: o.team as Team, kind: o.kind as HeroKind, name: o.hero!.name, level: o.hero!.level, kills: o.hero!.kills, deaths: o.hero!.deaths, assists: o.hero!.assists, items: { ...o.hero!.items }, dead: o.dead, you: o === u, person: o.hero!.pilot !== null })),
+      .map((o) => ({ team: o.team as Team, kind: o.kind as HeroKind, name: o.hero!.name, level: o.hero!.level, kills: o.hero!.kills, deaths: o.hero!.deaths, assists: o.hero!.assists, creeps: o.hero!.minions, worth: netWorth(b, o), items: { ...o.hero!.items }, dead: o.dead, you: o === u, person: o.hero!.pilot !== null })),
     events: b.events
       .filter((e) => (!e.to || e.to === me) && b.t - e.t < 4)
       .map((e, i) => ({ text: e.text, good: e.tone === "info" ? null : eventGoodFor(e, u.team as Team), key: `${i}:${e.t}:${e.text}` })),
@@ -434,7 +435,7 @@ function HowItWorks() {
         <b className="text-ink">How it goes:</b> both sides have sheep and hunters. Each side&apos;s folds send a wave down the main lanes every half minute ({SIDE_NAME[SUN]}: {UNITS[WAVE[0].melee].emoji} rams, {UNITS[WAVE[0].ranged].emoji} slingers, {UNITS[WAVE[0].fast].emoji} sheepdogs, {UNITS[WAVE[0].spit].emoji} spitting llamas and {UNITS[WAVE[0].siege].emoji} bulls; {SIDE_NAME[MOON]}: {UNITS[WAVE[1].melee].emoji} cubs, {UNITS[WAVE[1].ranged].emoji} crows, {UNITS[WAVE[1].fast].emoji} bats, {UNITS[WAVE[1].spit].emoji} adders and {UNITS[WAVE[1].siege].emoji} boars), with squads down the side trails, and every fifth wave is a 🌊 great wave, twice the size. Towers get tougher the nearer they are to the base: each lane&apos;s outer tower falls first, then the middle and inner ones, then its fold; then the base towers, then the core, which shoots back. Buildings shrug off heroes who come without their fighters. Knock down the other side&apos;s core to win; if time runs out, whoever has more of their base standing wins.
       </p>
       <p>
-        <b className="text-ink">The wild:</b> camps of 🦊 foxes, 🦡 badgers and 🦌 stags off the lanes, and great beasts in their lairs (🦍 Silverback, 🦏 Ironhide, 🐊 Old Snapper) back every 2½ minutes after they fall; heroes and a sheep&apos;s towers go for them by themselves like any enemy, and once hurt they only mend when they&apos;ve been left alone a while (tap one, and your towers in reach shoot it too). Every 4 minutes or so 🦣 Old Tusk, a great mammoth, wakes in the middle of the map: {BOSS_NEAR_TROPHIES} 🏆 for each hero who helps bring it down. Paths cross the wild between the lanes: the wide ones for anyone, the one-tile ones for sheep only. Knock down one of their folds and your fighters grow stronger everywhere (a gold mark on them). <b className="text-ink">Castles</b> stand out on the map, flying a white flag: knock one down and it&apos;s yours (it shoots for you, and can be taken back). A 🏰 knights&apos; keep sends knights down the nearest lane, a 🎯 archery range archers, a ⚒️ giants&apos; forge stone golems that wreck buildings; hold the ⛩️ shrine and all your heroes hit harder, heal faster and earn more. <b className="text-ink">Hills</b>: lighter ground with dark cliff edges, climbed by the striped ramps (wolves hop straight down). From high ground you shoot further; shooting up a hill misses now and then.
+        <b className="text-ink">The wild:</b> camps of 🦊 foxes, 🦡 badgers and 🦌 stags off the lanes, and great beasts in their lairs (🦍 Silverback, 🦏 Ironhide, 🐊 Old Snapper) back every 2½ minutes after they fall; heroes and a sheep&apos;s towers go for them by themselves like any enemy, and once hurt they only mend when they&apos;ve been left alone a while (tap one, and your towers in reach shoot it too). Every 4 minutes or so 🦣 Old Tusk, a great mammoth, wakes in the middle of the map: {BOSS_NEAR_TROPHIES} 🏆 for each hero who helps bring it down. Paths cross the wild between the lanes: the wide ones for anyone, the one-tile ones for sheep only. Knock down one of their folds and your fighters grow stronger everywhere (a gold mark on them). <b className="text-ink">Castles</b> stand out on the map, flying a white flag: knock one down (a sheep&apos;s towers can too) and it&apos;s yours: it shoots for you, and nobody can attack it or take it back for 30 seconds (a golden ring and 🔒 show how long). A 🏰 knights&apos; keep sends knights down the nearest lane, a 🎯 archery range archers, a ⚒️ giants&apos; forge stone golems that wreck buildings; hold the ⛩️ shrine and all your heroes hit harder, heal faster and earn more. <b className="text-ink">Hills</b>: lighter ground with dark cliff edges, climbed by the striped ramps (wolves hop straight down). From high ground you shoot further; shooting up a hill misses now and then.
       </p>
       <p>
         <b className="text-ink">Two kinds of money:</b> 🏆 trophies, for knocking out fighters, wild animals, heroes and buildings, buy items: six slots each, and above the everyday ones treasures, legends and, strongest of all, mythic items (tap an item in your item bar to sell it, anywhere). Every hero heals a little by itself, hunters more each level. 💰 Gold comes in by itself, from money farms, from gold lying about the map, and from knocking down the other side&apos;s money farms (50 for a clover farm, up to 520 for a crown mine) and buildings; it buys buildings, know-how, paint and powerups.
@@ -1426,6 +1427,7 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
                 {hud.odds !== 1 ? ` (×${hud.odds.toFixed(1)} for the odds)` : ""}
               </p>
               <p className="text-[16px]">{busy ? "Saving…" : (note ?? "")}</p>
+              <FinalSummary hud={hud} />
               <div className="flex flex-wrap justify-center gap-2">
                 {online ? (
                   hosting ? (
@@ -1656,6 +1658,65 @@ function SkillTree({ hud, onLearn, onClose }: { hud: Hud; onLearn: (id: SkillId)
 }
 
 /** Who's who: every hero, by side. */
+/** Thousands as "12.3k". */
+const worthText = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+
+/** At the end: every hero, side by side: caught, fell, helped, creeps knocked out and net worth, with each side's totals. */
+function FinalSummary({ hud }: { hud: Hud }) {
+  return (
+    <div className="grid w-full max-w-[760px] gap-2 text-left text-[13px] sm:grid-cols-2">
+      {([SUN, MOON] as Team[]).map((team) => {
+        const heroes = hud.heroes.filter((h) => h.team === team).sort((a, z) => z.worth - a.worth);
+        const sum = (f: (h: Hud["heroes"][number]) => number) => heroes.reduce((n, h) => n + f(h), 0);
+        return (
+          <table key={team} className="w-full border-collapse bg-black/40">
+            <thead>
+              <tr style={{ color: TEAM_COLOUR[team] }}>
+                <th className="px-1 py-0.5 text-left font-normal">
+                  {SIDE_EMOJI[team]} {SIDE_NAME[team]}
+                  {hud.winner === team ? " 🏆" : ""}
+                </th>
+                <th className="px-1 font-normal" title="Caught / fell / helped">
+                  K/D/A
+                </th>
+                <th className="px-1 font-normal" title="Creeps knocked out: fighters and wild animals">
+                  🐾
+                </th>
+                <th className="px-1 text-right font-normal" title="Net worth: gold, plus trophies and items at 10 gold a trophy, know-how, powerups and buildings standing">
+                  💰
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {heroes.map((h, i) => (
+                <tr key={i} className={h.you ? "text-[#ffd23f]" : ""}>
+                  <td className="truncate px-1">
+                    {UNITS[h.kind].emoji} {h.name}
+                    {h.kind !== "sheep" ? ` ⭐${h.level}` : ""}
+                  </td>
+                  <td className="px-1 text-center">
+                    {h.kills}/{h.deaths}/{h.assists}
+                  </td>
+                  <td className="px-1 text-center">{h.creeps}</td>
+                  <td className="px-1 text-right">{worthText(h.worth)}</td>
+                </tr>
+              ))}
+              <tr className="border-t border-white/20 text-ink-faint">
+                <td className="px-1">All</td>
+                <td className="px-1 text-center">
+                  {sum((h) => h.kills)}/{sum((h) => h.deaths)}/{sum((h) => h.assists)}
+                </td>
+                <td className="px-1 text-center">{sum((h) => h.creeps)}</td>
+                <td className="px-1 text-right">{worthText(sum((h) => h.worth))}</td>
+              </tr>
+            </tbody>
+          </table>
+        );
+      })}
+    </div>
+  );
+}
+
 function ScoreBoard({ hud, onClose }: { hud: Hud; onClose?: () => void }) {
   return (
     <div className="slot bg-panel/95 p-2 text-[13px] text-ink shadow-lg">
@@ -1686,6 +1747,9 @@ function ScoreBoard({ hud, onClose }: { hud: Hud; onClose?: () => void }) {
                     </span>
                     <span className="text-ink-dim">
                       {h.kills}/{h.deaths}/{h.assists}
+                    </span>
+                    <span className="text-ink-faint" title="Creeps knocked out, and net worth">
+                      🐾{h.creeps} 💰{worthText(h.worth)}
                     </span>
                     <span className="hidden truncate text-ink-faint sm:inline">
                       {ITEM_IDS.filter((it) => h.items[it])
