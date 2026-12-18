@@ -48,6 +48,7 @@ export interface BattleRemoteInput {
   learn: SkillId | null;
   sell: ItemId | null;
   tint: PaintId | null;
+  tintAt: number;
   target: number;
 }
 
@@ -62,7 +63,10 @@ export function mergeBattleInput(held: BattleInput, sent: BattleRemoteInput) {
   if (sent.use) held.use = sent.use;
   if (sent.learn) held.learn = sent.learn;
   if (sent.sell) held.sell = sent.sell;
-  if (sent.tint) held.tint = sent.tint;
+  if (sent.tint) {
+    held.tint = sent.tint;
+    held.tintAt = typeof sent.tintAt === "number" ? sent.tintAt : -1;
+  }
   if (typeof sent.target === "number" && sent.target >= 0) held.target = sent.target;
 }
 

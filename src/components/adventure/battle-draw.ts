@@ -1,10 +1,12 @@
 import {
   BUILDS,
+  CASTLES,
   FOUNTAIN_R,
   MOON,
   NEUTRAL,
   PAINTS,
   SUN,
+  TIER,
   UNITS,
   buildSpot,
   centre,
@@ -24,6 +26,7 @@ import {
   type Battle,
   type BuildChoice,
   type BuildId,
+  type CastleKind,
   type Shot,
   type Side,
   type Team,
@@ -80,7 +83,50 @@ export function drawBattleGround(b: Battle): HTMLCanvasElement {
       ctx.fillRect(Math.round(cx + Math.cos(a) * 1.55 * T) - 2, Math.round(cy + Math.sin(a) * 1.55 * T) - 2, 4, 4);
     }
   }
+  drawHills(ctx, b);
   return c;
+}
+
+/** High ground: a lighter wash the higher it is, a dark cliff edge (and shadow below) where it drops, and steps on the ramps. */
+function drawHills(ctx: CanvasRenderingContext2D, b: Battle) {
+  const { w, h } = b;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const k = y * w + x;
+      const ht = b.height[k];
+      if (!ht) continue;
+      const px = x * T;
+      const py = y * T;
+      ctx.fillStyle = `rgba(255,244,214,${0.09 * ht})`;
+      ctx.fillRect(px, py, T, T);
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ] as const) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const n = ny * w + nx;
+        if (b.height[n] >= ht || b.ramp[k] || b.ramp[n]) continue;
+        // The cliff's lip on this tile, and its shadow on the one below.
+        ctx.fillStyle = "rgba(40,28,16,0.75)";
+        if (dx === 1) ctx.fillRect(px + T - 3, py, 3, T);
+        if (dx === -1) ctx.fillRect(px, py, 3, T);
+        if (dy === 1) ctx.fillRect(px, py + T - 4, T, 4);
+        if (dy === -1) ctx.fillRect(px, py, T, 2);
+        ctx.fillStyle = "rgba(0,0,0,0.22)";
+        if (dy === 1) ctx.fillRect(nx * T, ny * T, T, 5);
+        if (dx === 1) ctx.fillRect(nx * T, ny * T, 4, T);
+      }
+      if (b.ramp[k]) {
+        ctx.fillStyle = "rgba(255,255,255,0.28)";
+        for (let i = 2; i < T; i += 5) ctx.fillRect(px + 1, py + i, T - 2, 2);
+        ctx.fillStyle = "rgba(90,60,30,0.3)";
+        for (let i = 4; i < T; i += 5) ctx.fillRect(px + 1, py + i, T - 2, 1);
+      }
+    }
 }
 
 /** The little map's ground: a pixel or two a tile. */
@@ -106,7 +152,8 @@ export function drawMiniGround(b: Battle): HTMLCanvasElement {
                 : g === GROUND.sand
                   ? [190, 175, 130]
                   : [80, 120, 70];
-    img.data.set([r, gg, bb, 255], k * 4);
+    const lift = 1 + 0.16 * b.height[k];
+    img.data.set([Math.min(255, r * lift), Math.min(255, gg * lift), Math.min(255, bb * lift), 255], k * 4);
   }
   ctx.putImageData(img, 0, 0);
   return c;
@@ -115,8 +162,62 @@ export function drawMiniGround(b: Battle): HTMLCanvasElement {
 // --- Fighters ------------------------------------------------------------------------------------
 
 /** Each fighter from above, facing down, one dot a pixel (16 across). The cubs are the wolf, drawn small. */
-type MiniKind = "ram" | "slinger" | "bull" | "crow" | "boar" | "dog" | "llama" | "bat" | "adder" | "fox" | "badger" | "stag" | "mammoth" | "silverback" | "rhino" | "croc";
+type MiniKind = "ram" | "slinger" | "bull" | "crow" | "boar" | "dog" | "llama" | "bat" | "adder" | "fox" | "badger" | "stag" | "mammoth" | "silverback" | "rhino" | "croc" | "knight" | "archer" | "golem";
 const MINI_ART: Record<MiniKind, string[]> = {
+  knight: [
+    "................",
+    "......pp........",
+    ".....pmmp.......",
+    "....mmmmmm......",
+    "...mmssssmm.....",
+    "...msssssssm....",
+    "..sssssssssss...",
+    "..sssssssssss...",
+    "..mssssssssm.l..",
+    "...mssssssm..l..",
+    "....mhhhhm...l..",
+    "....hhmmhh...l..",
+    "....hmeemh...l..",
+    "....hhhhhh..lll.",
+    ".....hhhh....w..",
+    "................",
+  ],
+  archer: [
+    "................",
+    "................",
+    "......gggg......",
+    ".....gggggg.....",
+    "....gggggggg....",
+    "....gggqgggg....",
+    "....gggggggg....",
+    ".....gggggg.....",
+    "..b...ffff...b..",
+    "...b..feef..b...",
+    "....b.ffff.b....",
+    ".....bbbbbb.....",
+    ".......aa.......",
+    ".......aa.......",
+    ".......tt.......",
+    "................",
+  ],
+  golem: [
+    "................",
+    "....rrrrrrrr....",
+    "...rRRrRRRrRr...",
+    "..rRRRRRRRRRRr..",
+    "..rRrRRRRRRrRr..",
+    "rrrRRRRRRRRRRrrr",
+    "rRrRRRRggRRRRrRr",
+    "rRrRRRRRRRRRRrRr",
+    "rrrRRRRRRRRRRrrr",
+    "..rRRRRRRRRRRr..",
+    "...rRRRRRRRRr...",
+    "....rRRggRRr....",
+    "....rRggggRr....",
+    ".....rRRRRr.....",
+    "......rrrr......",
+    "................",
+  ],
   silverback: [
     "................",
     "....gggggggg....",
@@ -407,6 +508,9 @@ const MINI_ART: Record<MiniKind, string[]> = {
   ],
 };
 const MINI_COLOURS: Record<MiniKind, Record<string, string>> = {
+  knight: { p: "#e2453c", m: "#6f7680", s: "#c8ced6", h: "#9aa2ac", e: "#1a1a1a", l: "#8a6a3a", w: "#d8dde4" },
+  archer: { g: "#3f6a32", q: "#5f8a4a", f: "#d8b48a", e: "#2a1a10", b: "#8a5a2a", a: "#e8e0cc", t: "#9a9a9a" },
+  golem: { r: "#4f4a44", R: "#8a847c", g: "#7fe0ff" },
   silverback: { g: "#2e2e33", s: "#a8a8b0", k: "#1a1a1e", f: "#4a4038", e: "#e8d8a0", n: "#222222" },
   rhino: { r: "#8a8f96", d: "#5a5f66", h: "#efe8d8", e: "#111111" },
   croc: { c: "#4a7a3a", d: "#2e4e22", e: "#ffd23f", t: "#f2efe0" },
@@ -671,7 +775,95 @@ function drawHero(ctx: CanvasRenderingContext2D, b: Battle, u: BUnit, mine: bool
 
 // --- Buildings -----------------------------------------------------------------------------------
 
+/** A castle (or shrine) out on the map: grey and flying no flag till someone takes it. */
+function drawCastle(ctx: CanvasRenderingContext2D, b: Battle, s: BBuilding, mineTeam: Team | null) {
+  const x = s.x * T;
+  const y = s.y * T;
+  const size = s.size * T;
+  const kind = s.kind as CastleKind;
+  const def = CASTLES[kind];
+  const flag = s.team === NEUTRAL ? "#e8e8e8" : TEAM_COLOUR[s.team as Team];
+  ctx.fillStyle = "rgba(0,0,0,0.3)";
+  ctx.fillRect(x + 3, y + size - 4, size - 2, 6);
+  if (kind === "shrine") {
+    // A torii gate over a glowing stone.
+    ctx.fillStyle = "#6a6058";
+    ctx.fillRect(x + 6, y + 14, size - 12, size - 18);
+    ctx.fillStyle = "#c8342a";
+    ctx.fillRect(x + 6, y + 6, size - 12, 4);
+    ctx.fillRect(x + 4, y + 4, size - 8, 3);
+    ctx.fillRect(x + 10, y + 7, 4, size - 10);
+    ctx.fillRect(x + size - 14, y + 7, 4, size - 10);
+    ctx.fillRect(x + 8, y + 13, size - 16, 3);
+    const glow = 0.5 + 0.3 * Math.sin(b.t * 3);
+    ctx.fillStyle = s.team === NEUTRAL ? `rgba(255,240,200,${glow})` : `${flag}`;
+    ctx.globalAlpha = s.team === NEUTRAL ? 1 : glow;
+    ctx.fillRect(x + size / 2 - 5, y + size / 2, 10, 10);
+    ctx.globalAlpha = 1;
+  } else {
+    // Walls, four turrets, a gate.
+    ctx.fillStyle = "#6f6a63";
+    ctx.fillRect(x + 3, y + 8, size - 6, size - 10);
+    ctx.fillStyle = "#8f8a82";
+    ctx.fillRect(x + 5, y + 10, size - 10, size - 14);
+    ctx.fillStyle = "#5a554e";
+    for (const [tx, ty] of [
+      [0, 4],
+      [size - 11, 4],
+      [0, size - 13],
+      [size - 11, size - 13],
+    ]) {
+      ctx.fillRect(x + tx, y + ty, 11, 13);
+      ctx.fillStyle = "#7a756e";
+      ctx.fillRect(x + tx + 1, y + ty, 3, 3);
+      ctx.fillRect(x + tx + 7, y + ty, 3, 3);
+      ctx.fillStyle = "#5a554e";
+    }
+    ctx.fillStyle = "#2a2520";
+    ctx.fillRect(x + size / 2 - 5, y + size - 14, 10, 12);
+    // What it is.
+    if (kind === "keep") {
+      ctx.fillStyle = "#c8ced6";
+      ctx.fillRect(x + size / 2 - 6, y + 16, 12, 10);
+      ctx.fillRect(x + size / 2 - 4, y + 26, 8, 3);
+      ctx.fillStyle = "#e2453c";
+      ctx.fillRect(x + size / 2 - 1, y + 17, 2, 10);
+    } else if (kind === "range") {
+      for (const [r, c] of [
+        [7, "#f2efe8"],
+        [5, "#e2453c"],
+        [3, "#f2efe8"],
+        [1, "#e2453c"],
+      ] as const) {
+        ctx.fillStyle = c;
+        ctx.fillRect(x + size / 2 - r, y + 22 - r, r * 2, r * 2);
+      }
+    } else {
+      ctx.fillStyle = "#3a3632";
+      ctx.fillRect(x + size / 2 - 8, y + 18, 16, 5);
+      ctx.fillRect(x + size / 2 - 4, y + 23, 8, 5);
+      ctx.fillStyle = `rgba(255,140,40,${0.5 + 0.4 * Math.sin(b.t * 5)})`;
+      ctx.fillRect(x + size / 2 - 6, y + 15, 12, 3);
+    }
+  }
+  // Its flag.
+  ctx.fillStyle = "#2a1a0a";
+  ctx.fillRect(x + size - 8, y - 10, 2, 16);
+  ctx.fillStyle = flag;
+  ctx.fillRect(x + size - 6, y - 10, 9, 6);
+  if (s.hp < s.maxHp) bar(ctx, x + 2, y - 4, size - 4, s.hp / s.maxHp, s.team === NEUTRAL ? "#e8e8e8" : mineTeam !== null && s.team === mineTeam ? "#6ad06a" : "#e2533c");
+  nameTag(ctx, `${def.emoji} ${def.name}`, x + size / 2, y - 6, s.team === NEUTRAL ? "#ffffff" : flag);
+  if (b.t - s.struckAt < 0.12) {
+    ctx.fillStyle = "rgba(255,255,255,0.25)";
+    ctx.fillRect(x, y, size, size);
+  }
+}
+
 function drawStruct(ctx: CanvasRenderingContext2D, b: Battle, s: BBuilding, mineTeam: Team | null) {
+  if (s.tier === TIER.castle) {
+    drawCastle(ctx, b, s, mineTeam);
+    return;
+  }
   const x = s.x * T;
   const y = s.y * T;
   const size = s.size * T;
@@ -1100,7 +1292,7 @@ function drawBuilt(ctx: CanvasRenderingContext2D, b: Battle, s: BBuilding, mine:
   }
   // A money farm of yours: how much more it earns out here.
   if (mine && roleOf(s) === "money") {
-    const bonus = farmBonus(b, s.team, s.x, s.y);
+    const bonus = farmBonus(b, s.team as Team, s.x, s.y);
     if (bonus > 1.05) {
       ctx.font = "bold 7px monospace";
       const text = `×${Number.isInteger(bonus) ? bonus : bonus.toFixed(2).replace(/0$/, "")}`;
@@ -1112,7 +1304,7 @@ function drawBuilt(ctx: CanvasRenderingContext2D, b: Battle, s: BBuilding, mine:
     }
   }
   // Whose it is: a strip in its side's colour; a tower's level in gold dots.
-  ctx.fillStyle = TEAM_COLOUR[s.team];
+  ctx.fillStyle = TEAM_COLOUR[s.team as Team];
   ctx.fillRect(x + 2, y + T - 2, T - 4, 2);
   if (roleOf(s) === "tower" && s.level > 1) {
     ctx.fillStyle = "#ffd23f";
@@ -1140,6 +1332,13 @@ function drawShot(ctx: CanvasRenderingContext2D, b: Battle, s: Shot, meId: numbe
   const y1 = s.y1 * T;
   const along = (dur: number) => Math.min(1, age / dur);
   switch (s.kind) {
+    case "miss": {
+      if (age > 0.6) return;
+      ctx.font = "bold 8px monospace";
+      ctx.fillStyle = `rgba(230,230,230,${1 - age * 1.5})`;
+      ctx.fillText("miss", Math.round(x1) - 9, Math.round(y1 - 6 - age * 14));
+      return;
+    }
     case "trophy": {
       // Trophies you won: "+N 🏆" rising where you won them.
       if (s.who !== meId || age > 1.1) return;
@@ -1490,6 +1689,8 @@ export interface BattleView {
   build: BuildChoice;
   /** Letters on the outlines (on a keyboard). */
   keys: boolean;
+  /** The tower you've picked to paint (-1: none; then the nearest of yours within reach). */
+  paintPick?: number;
 }
 
 export function drawBattle(ctx: CanvasRenderingContext2D, b: Battle, ground: HTMLCanvasElement, cam: { x: number; y: number }, view: BattleView) {
@@ -1598,7 +1799,7 @@ export function drawBattle(ctx: CanvasRenderingContext2D, b: Battle, ground: HTM
   }
   // Your tower that 🎨 would paint just now.
   if (me && !me.dead && me.kind === "sheep") {
-    const pt = paintTarget(b, me);
+    const pt = paintTarget(b, me, view.paintPick ?? -1) ?? paintTarget(b, me);
     if (pt) {
       ctx.strokeStyle = "rgba(255,255,255,0.8)";
       ctx.setLineDash([2, 2]);
@@ -1736,11 +1937,12 @@ export function drawMiniMap(ctx: CanvasRenderingContext2D, b: Battle, mini: HTML
   if (mine) ctx.drawImage(zoneMap(b, mine.team as Team), x, y, w, h);
   for (const s of b.buildings.values()) {
     if (s.dead) continue;
-    ctx.fillStyle = isSheepBuilt(s) ? (s.team === SUN ? "#9fd3ff" : "#ffc2b8") : TEAM_COLOUR[s.team];
+    // Castles no one holds: white.
+    ctx.fillStyle = isSheepBuilt(s) ? (s.team === SUN ? "#9fd3ff" : "#ffc2b8") : s.team === NEUTRAL ? "#f2f2f2" : TEAM_COLOUR[s.team];
     const size = isSheepBuilt(s) ? 1 : Math.max(2, s.size);
     ctx.fillRect(x + s.x * scale, y + s.y * scale, size * scale, size * scale);
     if (!isSheepBuilt(s)) {
-      ctx.strokeStyle = TEAM_DARK[s.team];
+      ctx.strokeStyle = s.team === NEUTRAL ? "#555555" : TEAM_DARK[s.team];
       ctx.lineWidth = 1;
       ctx.strokeRect(x + s.x * scale + 0.5, y + s.y * scale + 0.5, size * scale - 1, size * scale - 1);
     }

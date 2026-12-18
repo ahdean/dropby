@@ -8,6 +8,11 @@ import {
   BOSS_NEAR_TROPHIES,
   BOSS_SIDE_TROPHIES,
   BEAST_FIRST,
+  CASTLES,
+  GARRISON_TOWERS,
+  HILL_REACH,
+  SPELL_VS_SHEEP,
+  TOWER_MAX,
   BEAST_KINDS,
   FOLD_BOOST,
   ITEM_IDS,
@@ -50,6 +55,8 @@ import {
   createBattle,
   farmBonus,
   farmZone,
+  heightOf,
+  towerMax,
   firePowerup,
   fits,
   heroOf,
@@ -100,7 +107,7 @@ const structs = (b: Battle, team: number) => [...b.buildings.values()].filter((s
 
 /** A patch of open ground w × h, well away from both fountains and the base buildings. */
 function openPatch(b: Battle, w: number, h: number, skip = 0): { x: number; y: number } {
-  const free = (x: number, y: number) => x > 1 && y > 1 && x < b.w - 2 && y < b.h - 2 && !b.land[y * b.w + x] && b.bAt[y * b.w + x] < 0;
+  const free = (x: number, y: number) => x > 1 && y > 1 && x < b.w - 2 && y < b.h - 2 && !b.land[y * b.w + x] && b.bAt[y * b.w + x] < 0 && !b.height[y * b.w + x] && !b.ramp[y * b.w + x];
   let found = 0;
   for (let y = Math.floor(b.h / 2) - 20; y < b.h - h - 2; y++)
     for (let x = 4; x < b.w - w - 4; x++) {
@@ -131,11 +138,11 @@ function put(b: Battle, sheep: BUnit, x: number, y: number, id: Parameters<typeo
 
 describe("Flock & Fangs: Battle", () => {
   it("makes five big maps, each with main lanes, side trails and two bases: a core, its two towers, and a fold and three towers down each main lane", () => {
-    expect(BATTLE_MAP_IDS).toHaveLength(5);
+    expect(BATTLE_MAP_IDS).toHaveLength(10);
     for (const id of BATTLE_MAP_IDS) {
       const def = BATTLE_MAPS[id];
       expect(Math.max(def.w, def.h), id).toBeGreaterThanOrEqual(144);
-      expect(def.sides.length, id).toBeGreaterThanOrEqual(3);
+      expect(def.sides.length, id).toBeGreaterThanOrEqual(2);
       const b = game(id);
       const mains = def.lanes.length;
       expect(b.mains).toBe(mains);
@@ -692,9 +699,9 @@ describe("Flock & Fangs: Battle", () => {
     }
     // The host keeps a guest's one-off presses till the game uses them.
     const held = noInput();
-    mergeBattleInput(held, { id: "x", move: [1, 0], act: "up", build: "hay", ability: 2, recall: false, buy: "sling", use: "bomb", learn: "pounce", sell: "wool", tint: "blue", target: 42 });
-    mergeBattleInput(held, { id: "x", move: null, act: null, build: "upgrade", ability: 0, recall: false, buy: null, use: null, learn: null, sell: null, tint: null, target: -1 });
-    expect([held.move, held.act, held.build, held.ability, held.buy, held.use, held.learn, held.sell, held.tint, held.target]).toEqual([null, "up", "upgrade", 2, "sling", "bomb", "pounce", "wool", "blue", 42]);
+    mergeBattleInput(held, { id: "x", move: [1, 0], act: "up", build: "hay", ability: 2, recall: false, buy: "sling", use: "bomb", learn: "pounce", sell: "wool", tint: "blue", tintAt: 7, target: 42 });
+    mergeBattleInput(held, { id: "x", move: null, act: null, build: "upgrade", ability: 0, recall: false, buy: null, use: null, learn: null, sell: null, tint: null, tintAt: -1, target: -1 });
+    expect([held.move, held.act, held.build, held.ability, held.buy, held.use, held.learn, held.sell, held.tint, held.tintAt, held.target]).toEqual([null, "up", "upgrade", 2, "sling", "bomb", "pounce", "wool", "blue", 7, 42]);
   });
 
   it("gives every hero six item slots: a seventh item needs one sold first, for half its trophies back", () => {
@@ -828,7 +835,7 @@ describe("Flock & Fangs: Battle", () => {
     const at = openPatch(b, 8, 4);
     // Nothing beside it: nothing to paint.
     place(b, sheep, at.x + 3, at.y + 3);
-    expect(whyNotPaint(b, sheep, "red")).toMatch(/next to one of your towers/);
+    expect(whyNotPaint(b, sheep, "red")).toMatch(/Tap one of your towers/);
     const tower = put(b, sheep, at.x, at.y, "slingtower");
     sheep.hero.buildReady = 0;
     const gold = sheep.hero.gold;
@@ -1302,5 +1309,200 @@ describe("Flock & Fangs: Battle", () => {
     expect(sun.filter((u) => u.lane === 1).every((u) => u.power === 1 + FOLD_BOOST)).toBe(true);
     expect(sun.filter((u) => u.lane === 0).every((u) => Math.abs(u.power - MEGA * (1 + FOLD_BOOST)) < 0.01)).toBe(true);
     expect(moon.every((u) => u.power === 1)).toBe(true);
+  });
+
+  it("makes a sheep's towers shoot wild animals too", () => {
+    const b = game("valley", [{ kind: "sheep", team: SUN, pilot: "me" }]);
+    const sheep = heroOf(b)!;
+    b.nextWave = 999;
+    stepBattle(b, CAMP_FIRST + 0.1, { me: noInput() }, seeded(30));
+    const camp = b.camps.find((c) => c.ids.length)!;
+    const animal = b.byId.get(camp.ids[0])!;
+    // A sling tower put up right by it.
+    let tower: BBuilding | null = null;
+    for (let dx = -4; dx <= 4 && !tower; dx++)
+      for (let dy = -4; dy <= 4 && !tower; dy++) {
+        const x = animal.x + dx;
+        const y = animal.y + dy;
+        if (Math.hypot(dx, dy) < 2 || !fits(b, sheep, x, y + 1) || b.land[y * b.w + x] || b.bAt[y * b.w + x] >= 0) continue;
+        place(b, sheep, x, y + 1);
+        sheep.hero.gold = 5000;
+        if (!whyNotBuild(b, sheep, "up", "slingtower")) {
+          buildAt(b, sheep, "up", "slingtower");
+          tower = b.buildings.get(b.bAt[y * b.w + x])!;
+        }
+      }
+    expect(tower).not.toBeNull();
+    place(b, sheep, sheep.x + 40, sheep.y);
+    tower!.nextAttack = 0;
+    const pack = camp.ids.map((id) => b.byId.get(id)!);
+    const hp = pack.reduce((n, u) => n + u.hp, 0);
+    stepBattle(b, 0.3, { me: noInput() }, seeded(30));
+    expect(pack.reduce((n, u) => n + u.hp, 0)).toBeLessThan(hp);
+    // Stung, they go for the tower rather than the sheep far away.
+    expect(pack.every((u) => u.target === tower!.id)).toBe(true);
+  });
+
+  it("lets a sheep buy a bigger garrison, and a new tower past the limit takes the oldest down (half its gold back)", () => {
+    const b = game("valley", [{ kind: "sheep", team: SUN, pilot: "me" }]);
+    const sheep = heroOf(b)!;
+    sheep.hero.gold = 99999;
+    expect(towerMax(sheep.hero)).toBe(TOWER_MAX);
+    for (let i = 1; i <= 3; i++) {
+      expect(buy(b, sheep, "garrison")).toBe(true);
+      expect(towerMax(sheep.hero)).toBe(TOWER_MAX + i * GARRISON_TOWERS);
+    }
+    sheep.hero.tech.garrison = 0;
+    const towers: BBuilding[] = [];
+    for (let skip = 0; towers.length < TOWER_MAX; skip++) {
+      const p = openPatch(b, 1, 2, skip * 3);
+      b.t += 0.01;
+      towers.push(put(b, sheep, p.x, p.y, "slingtower"));
+    }
+    expect(mineOf(b, sheep, "tower")).toHaveLength(TOWER_MAX);
+    const gold = sheep.hero.gold;
+    const p = openPatch(b, 1, 2, 999);
+    b.t += 0.01;
+    put(b, sheep, p.x, p.y, "slingtower");
+    expect(mineOf(b, sheep, "tower")).toHaveLength(TOWER_MAX);
+    expect(towers[0].dead).toBe(true);
+    expect(sheep.hero.gold).toBe(gold - BUILDS.slingtower.cost + Math.floor(BUILDS.slingtower.cost / 2));
+  });
+
+  it("lets a hunter's skills do less to sheep than its bites", () => {
+    const b = game("valley", [
+      { kind: "sheep", team: SUN, pilot: "me" },
+      { kind: "wolf", team: MOON, pilot: "w" },
+    ]);
+    const sheep = heroOf(b)!;
+    const wolf = heroOf(b, "w")!;
+    alone(b, sheep, wolf);
+    const at = openPatch(b, 6, 4);
+    place(b, sheep, at.x, at.y);
+    place(b, wolf, at.x + 1, at.y);
+    wolf.hero.skills.snarl = 1;
+    sheep.nextAttack = 99;
+    const hp = sheep.hp;
+    expect(castSkill(b, wolf, "snarl")).toBe(true);
+    expect(hp - sheep.hp).toBeCloseTo(50 * SPELL_VS_SHEEP, 0);
+  });
+
+  it("raises hills with cliffs and ramps: up and down only by ramps (wolves hop down), further shots from the top, misses shooting up", () => {
+    const hilly = game("highlands");
+    let tops = 0;
+    let ramps = 0;
+    for (let k = 0; k < hilly.w * hilly.h; k++) {
+      if (hilly.height[k]) tops++;
+      if (hilly.ramp[k]) ramps++;
+    }
+    expect(tops).toBeGreaterThan(1000);
+    expect(ramps).toBeGreaterThan(50);
+    // A hill made by hand on open ground: a step up, no ramp.
+    const b = game("valley", [
+      { kind: "sheep", team: SUN, pilot: "me" },
+      { kind: "wolf", team: MOON, pilot: "w" },
+    ]);
+    const sheep = heroOf(b)!;
+    const wolf = heroOf(b, "w")!;
+    alone(b, sheep, wolf);
+    const at = openPatch(b, 12, 6);
+    for (let y = at.y; y < at.y + 6; y++) for (let x = at.x + 5; x < at.x + 12; x++) b.height[y * b.w + x] = 1;
+    place(b, sheep, at.x + 4, at.y + 2);
+    sheep.ready = 0;
+    stepBattle(b, 0.4, { me: { ...noInput(), move: [1, 0] }, w: noInput() }, seeded(31));
+    expect(sheep.x).toBe(at.x + 4);
+    // A ramp, and up it goes.
+    for (let y = at.y; y < at.y + 6; y++) b.ramp[y * b.w + at.x + 5] = 1;
+    stepBattle(b, 0.4, { me: { ...noInput(), move: [1, 0] }, w: noInput() }, seeded(31));
+    expect(sheep.x).toBeGreaterThan(at.x + 4);
+    for (let y = at.y; y < at.y + 6; y++) b.ramp[y * b.w + at.x + 5] = 0;
+    // A wolf on top hops straight down; it can't come back up.
+    place(b, wolf, at.x + 6, at.y + 1);
+    wolf.ready = 0;
+    stepBattle(b, 0.6, { me: noInput(), w: { ...noInput(), move: [-1, 0] } }, seeded(31));
+    expect(wolf.x).toBeLessThan(at.x + 5);
+    const x = wolf.x;
+    stepBattle(b, 0.6, { me: noInput(), w: { ...noInput(), move: [1, 0] } }, seeded(31));
+    expect(wolf.x + 1).toBeLessThan(at.x + 5);
+    expect(wolf.x).toBeGreaterThanOrEqual(x);
+    // From the top a sheep's pebble reaches further.
+    place(b, sheep, at.x + 10, at.y + 2);
+    expect(heightOf(b, sheep)).toBe(1);
+    place(b, wolf, at.x + 10 - 1 - Math.floor(UNITS.sheep.range + HILL_REACH) + 1, at.y + 2);
+    wolf.nextAttack = 99;
+    sheep.nextAttack = 0;
+    const hp = wolf.hp;
+    stepBattle(b, 0.05, { me: noInput(), w: noInput() }, seeded(31));
+    expect(wolf.hp).toBeLessThan(hp);
+    // Shooting up from below: some shots miss.
+    place(b, sheep, at.x + 3, at.y + 2);
+    place(b, wolf, at.x + 6, at.y + 2);
+    wolf.hp = wolf.maxHp = 1e6;
+    let hits = 0;
+    let shots = 0;
+    for (let i = 0; i < 60; i++) {
+      const before = wolf.hp;
+      sheep.nextAttack = 0;
+      wolf.nextAttack = 99;
+      stepBattle(b, 0.05 + (i % 7) * 0.013, { me: noInput(), w: noInput() }, seeded(31));
+      shots++;
+      if (wolf.hp < before) hits++;
+    }
+    expect(hits).toBeGreaterThan(shots * 0.5);
+    expect(hits).toBeLessThan(shots);
+  });
+
+  it("puts castles on the maps to take: they change hands when knocked down, recruit for their side, and a shrine powers its side's heroes", () => {
+    for (const id of ["crater", "serpent", "crossroads", "highlands", "archipelago"] as const) {
+      const def = BATTLE_MAPS[id];
+      expect(def.w * def.h, id).toBeGreaterThan(BATTLE_MAPS.valley.w * BATTLE_MAPS.valley.h);
+      const m = game(id);
+      expect(m.castles.length, id).toBeGreaterThanOrEqual(def.castles.length * 2);
+      if (def.shrine) expect(m.castles.some((c) => m.buildings.get(c)!.kind === "shrine"), id).toBe(true);
+    }
+    const b = game("serpent", [
+      { kind: "wolf", team: SUN, pilot: "me" },
+      { kind: "sheep", team: MOON, pilot: "s" },
+    ]);
+    const quiet = { me: noInput(), s: noInput() };
+    b.nextWave = 999;
+    const keep = b.castles.map((c) => b.buildings.get(c)!).find((s) => s.kind === "keep")!;
+    expect(keep.team).toBe(NEUTRAL);
+    const wolf = heroOf(b)!;
+    // It shoots heroes who come near.
+    place(b, wolf, keep.x + 3, keep.y);
+    wolf.nextAttack = 99;
+    const hp = wolf.hp;
+    stepBattle(b, 1.5, quiet, seeded(32));
+    expect(wolf.hp).toBeLessThan(hp);
+    // Knocked down: Team Sun's, and knights march out.
+    keep.hp = 1;
+    wolf.hero.force = keep.id;
+    wolf.hero.forceUntil = b.t + 5;
+    wolf.nextAttack = 0;
+    const trophies = wolf.hero.trophies;
+    stepBattle(b, 0.05, quiet, seeded(32));
+    expect(keep.team).toBe(SUN);
+    expect(keep.dead).toBe(false);
+    expect(wolf.hero.trophies - trophies).toBeGreaterThanOrEqual(10);
+    stepBattle(b, 5, quiet, seeded(32));
+    expect(b.units.filter((u) => u.kind === "knight" && u.team === SUN)).toHaveLength(CASTLES.keep.n!);
+    // The shrine: Team Sun's heroes hit harder while it's theirs.
+    const shrine = b.castles.map((c) => b.buildings.get(c)!).find((s) => s.kind === "shrine")!;
+    shrine.team = SUN;
+    stepBattle(b, 0.05, quiet, seeded(32));
+    expect(b.shrines[SUN]).toBe(1);
+  });
+
+  it("paints a tower a sheep has picked, wherever it is", () => {
+    const b = game("valley", [{ kind: "sheep", team: SUN, pilot: "me" }]);
+    const sheep = heroOf(b)!;
+    const at = openPatch(b, 2, 2);
+    const tower = put(b, sheep, at.x, at.y, "slingtower");
+    place(b, sheep, at.x + 30, at.y + 20);
+    sheep.hero.buildReady = 0;
+    expect(whyNotPaint(b, sheep, "gold")).toMatch(/Tap one of your towers/);
+    stepBattle(b, 0.05, { me: { ...noInput(), tint: "gold", tintAt: tower.id } }, seeded(33));
+    expect(tower.paint).toBe("gold");
   });
 });

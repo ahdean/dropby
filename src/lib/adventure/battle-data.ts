@@ -27,7 +27,7 @@ export const isHunterKind = (k: string): k is HunterKind => k === "wolf" || k ==
 /** The most heroes on a side. */
 export const SIDE_MAX = 5;
 
-export type MinionKind = "ram" | "slinger" | "bull" | "dog" | "llama" | "cub" | "crow" | "boar" | "bat" | "adder";
+export type MinionKind = "ram" | "slinger" | "bull" | "dog" | "llama" | "cub" | "crow" | "boar" | "bat" | "adder" | "knight" | "archer" | "golem";
 /** The wild animals in their camps, and the great beast that turns up now and then. */
 export type WildKind = "fox" | "badger" | "stag" | "silverback" | "rhino" | "croc" | "mammoth";
 export type UnitKind = HeroKind | MinionKind | WildKind;
@@ -69,7 +69,8 @@ export type ShotKind =
   | "trophy"
   | "shock"
   | "magic"
-  | "ice";
+  | "ice"
+  | "miss";
 export const SHOT_KINDS: ShotKind[] = [
   "bump",
   "bite",
@@ -107,6 +108,7 @@ export const SHOT_KINDS: ShotKind[] = [
   "shock",
   "magic",
   "ice",
+  "miss",
 ];
 
 export interface UnitDef {
@@ -147,6 +149,9 @@ export const UNITS: Record<UnitKind, UnitDef> = {
   rhino: { name: "Ironhide", emoji: "🦏", hp: 5200, dmg: 85, range: 0.5, cd: 1.6, step: 0.26, size: 2, bounty: 30, armor: 0.35, vsBuild: 1, shot: "horn", blurb: "A great beast of the wild: a rhino with a hide like iron. 30 trophies for each hero near when it falls; back 2½ minutes later." },
   croc: { name: "Old Snapper", emoji: "🐊", hp: 3800, dmg: 95, range: 0.5, cd: 1.5, step: 0.28, size: 2, bounty: 25, armor: 0.25, vsBuild: 1, shot: "bite", blurb: "A great beast of the wild: a crocodile with a terrible bite. 25 trophies for each hero near when it falls; back 2½ minutes later." },
   mammoth: { name: "Old Tusk", emoji: "🦣", hp: 9000, dmg: 90, range: 0.5, cd: 1.8, step: 0.3, size: 2, bounty: 60, armor: 0.25, vsBuild: 1, shot: "tusk", splash: 2, blurb: "A great woolly mammoth that wakes in the middle of the map now and then. Its stamps hit everything round it. Worth 60 trophies to each hero near when it falls (20 to the rest of the side), and gold." },
+  knight: { name: "Knight", emoji: "🛡️", hp: 900, dmg: 40, range: 0.5, cd: 1.1, step: 0.3, size: 1, bounty: 5, armor: 0.3, vsBuild: 1.5, shot: "claw", blurb: "Recruited at a knights' keep you hold: armoured, and hard to stop." },
+  archer: { name: "Archer", emoji: "🏹", hp: 380, dmg: 34, range: 6, cd: 1.4, step: 0.26, size: 1, bounty: 4, armor: 0, vsBuild: 1, shot: "arrow", blurb: "Recruited at an archery range you hold: arrows six tiles off." },
+  golem: { name: "Golem", emoji: "🗿", hp: 1800, dmg: 60, range: 0.5, cd: 1.8, step: 0.4, size: 1, bounty: 8, armor: 0.35, vsBuild: 4, shot: "rock", blurb: "Recruited at a forge you hold: slow stone giants, four times as hard on buildings." },
   ram: { name: "Ram", emoji: "🐏", hp: 300, dmg: 15, range: 0.5, cd: 1, step: 0.24, size: 1, bounty: 2, armor: 0, vsBuild: 1, shot: "horn", blurb: "Team Sun's fighters: they butt whatever's in front of them." },
   slinger: { name: "Slinger", emoji: "🐑", hp: 200, dmg: 17, range: 4, cd: 1.3, step: 0.24, size: 1, bounty: 2, armor: 0, vsBuild: 1, shot: "pebble", blurb: "Lambs with slings, four tiles' reach." },
   bull: { name: "Bull", emoji: "🐂", hp: 650, dmg: 32, range: 0.5, cd: 1.6, step: 0.28, size: 1, bounty: 5, armor: 0.2, vsBuild: 3, shot: "horn", blurb: "Every third wave: slow, tough, and three times as hard on buildings." },
@@ -190,6 +195,8 @@ export const BOSS_GOLD = 150;
 
 /** Hunters hit sheep this much harder (as in the chase game: a hunter is a sheep's worst fear). */
 export const HUNTER_VS_SHEEP = 2.5;
+/** A hunter's skills (spells) on a sheep: this much of their damage (not the bite bonus). */
+export const SPELL_VS_SHEEP = 0.7;
 export const HUNTER_MAX_LEVEL = 20;
 /** Experience from one level to the next. */
 export const xpToNext = (level: number) => 110 + 55 * level;
@@ -461,7 +468,7 @@ export const HELD_IDS = ITEM_IDS.filter((i) => ITEMS[i].group === "held");
 
 // --- Know-how and powerups (bought with gold) ----------------------------------------------------
 
-export type TechId = "masonry" | "mining" | "deeds" | "frostlore" | "tesla" | "wizardry" | "siege" | "sharp";
+export type TechId = "masonry" | "mining" | "deeds" | "garrison" | "frostlore" | "tesla" | "wizardry" | "siege" | "sharp";
 export interface TechDef {
   name: string;
   emoji: string;
@@ -472,6 +479,7 @@ export const TECH: Record<TechId, TechDef> = {
   masonry: { name: "Masonry", emoji: "🧱", costs: [150, 300], levels: ["Build 🪨 stone walls; your buildings get 35% more health.", "70% more health."] },
   mining: { name: "Mining", emoji: "⛏️", costs: [250, 400, 600, 850], levels: ["⬆ 🌱 clover farms into 💰 gold mines.", "⬆ 💰 gold mines into 💎 gem mines.", "⬆ 💎 gem mines into 🔮 crystal mines.", "⬆ 🔮 crystal mines into 👑 crown mines."] },
   deeds: { name: "Land deeds", emoji: "📜", costs: [120, 240, 400], levels: ["Room for 4 more money farms (16).", "4 more (20).", "4 more (24)."] },
+  garrison: { name: "Garrison", emoji: "🏰", costs: [150, 300, 500], levels: ["Room for 4 more attack towers (20).", "4 more (24).", "4 more (28)."] },
   frostlore: { name: "Frost lore", emoji: "🧊", costs: [200], levels: ["Build 🧊 frost towers: they chill and slow everything round what they hit."] },
   tesla: { name: "Tesla coil", emoji: "🔌", costs: [300], levels: ["Build ⚡ zap towers."] },
   wizardry: { name: "Wizardry", emoji: "🪄", costs: [300], levels: ["⬆ a top-level 🏹 sling tower into a 🧙 wizard tower: magic bolts that jump between enemies."] },
@@ -522,7 +530,30 @@ export const POWERUP_IDS = Object.keys(POWERUPS) as PowerupId[];
 
 export type BuildId = "hay" | "bramble" | "stone" | "post" | "clover" | "goldmine" | "gemmine" | "crystalmine" | "crownmine" | "slingtower" | "icetower" | "zapper" | "catapult" | "wizard";
 export type StructKind = "core" | "pen" | "tower";
-export type BuildingKind = StructKind | BuildId;
+/** Neutral strongholds out on the map: knock one down to take it; it then fights (and recruits) for you, till it's taken back. */
+export type CastleKind = "keep" | "range" | "forge" | "shrine";
+export type BuildingKind = StructKind | CastleKind | BuildId;
+
+export interface CastleDef {
+  name: string;
+  emoji: string;
+  /** What it recruits (and how many every RECRUIT_EVERY seconds); a shrine recruits nothing. */
+  recruit?: MinionKind;
+  n?: number;
+  blurb: string;
+}
+export const CASTLES: Record<CastleKind, CastleDef> = {
+  keep: { name: "Knights' keep", emoji: "🏰", recruit: "knight", n: 2, blurb: "Take it and it sends two armoured knights down the nearest lane every 25 seconds." },
+  range: { name: "Archery range", emoji: "🎯", recruit: "archer", n: 3, blurb: "Take it and it sends three archers down the nearest lane every 25 seconds." },
+  forge: { name: "Giants' forge", emoji: "⚒️", recruit: "golem", n: 1, blurb: "Take it and it sends a stone golem, four times as hard on buildings, every 25 seconds." },
+  shrine: { name: "Sun-and-moon shrine", emoji: "⛩️", blurb: "Hold it and every hero of your side hits 20% harder, heals 5 more a second and earns 1 more gold a second." },
+};
+export const CASTLE_KINDS = Object.keys(CASTLES) as CastleKind[];
+export const RECRUIT_EVERY = 25;
+/** Taking one: trophies and gold for each hero of the side near. */
+export const CASTLE_TROPHIES = 10;
+export const CASTLE_GOLD = 100;
+export const SHRINE = { dmg: 0.2, regen: 5, gold: 1 };
 
 export interface TowerDef {
   dmg: number;
@@ -586,6 +617,8 @@ export const WALL_MAX = 50;
 export const MONEY_MAX = 12;
 export const DEED_FARMS = 4;
 export const TOWER_MAX = 16;
+/** Each level of garrison: room for this many more attack towers. */
+export const GARRISON_TOWERS = 4;
 /** A tower's levels (⬆): each costs this much of the tower's price and makes it stronger. */
 export const TOWER_LEVELS = 3;
 export const towerUpCost = (id: BuildId, level: number) => Math.round(BUILDS[id].cost * (level === 1 ? 0.8 : 1.3));
@@ -600,7 +633,7 @@ export const FARM_ZONES = [1, 1.5, 2.25, 3.25, 5];
 export const FARM_ZONE_NAMES = ["home", "your side", "the middle", "their side", "their base"];
 
 /** The bases' buildings, by tier: the nearer the core, the stronger. */
-export const TIER = { outer: 0, mid: 1, inner: 2, pen: 3, base: 4, core: 5 } as const;
+export const TIER = { outer: 0, mid: 1, inner: 2, pen: 3, base: 4, core: 5, castle: 6 } as const;
 export const STRUCT_STATS: Record<number, { hp: number; dmg: number; range: number; cd: number; size: number }> = {
   [TIER.outer]: { hp: 1300, dmg: 55, range: 6, cd: 1, size: 2 },
   [TIER.mid]: { hp: 1800, dmg: 75, range: 6.5, cd: 1, size: 2 },
@@ -608,6 +641,7 @@ export const STRUCT_STATS: Record<number, { hp: number; dmg: number; range: numb
   [TIER.pen]: { hp: 2000, dmg: 0, range: 0, cd: 1, size: 3 },
   [TIER.base]: { hp: 3200, dmg: 130, range: 7.5, cd: 1, size: 2 },
   [TIER.core]: { hp: 6000, dmg: 120, range: 8, cd: 1.2, size: 4 },
+  [TIER.castle]: { hp: 1600, dmg: 30, range: 6, cd: 1.2, size: 3 },
 };
 export const STRUCT_NAME: Record<Team, Record<StructKind, [string, string]>> = {
   0: { core: ["Sun Barn", "🏠"], pen: ["Sheep fold", "🐏"], tower: ["Watchtower", "🗼"] },
@@ -743,7 +777,7 @@ export const isActive = (s: SkillId) => SKILLS[s].effect.type !== "passive";
 
 // --- Maps ----------------------------------------------------------------------------------------
 
-export type BattleMapId = "valley" | "bridges" | "pass" | "rift" | "sky";
+export type BattleMapId = "valley" | "bridges" | "pass" | "rift" | "sky" | "crater" | "serpent" | "crossroads" | "highlands" | "archipelago";
 
 export interface BattleMapDef {
   name: string;
@@ -758,8 +792,13 @@ export interface BattleMapDef {
   laneWide: number;
   /** Side lanes: narrow ways through the wild that small squads take now and then. */
   sides: [number, number][][];
-  wild: "woods" | "lava" | "snowfield" | "sky";
+  wild: "woods" | "lava" | "snowfield" | "sky" | "sea";
   river?: { path: [number, number][]; wide: number; fords: number[]; planks: number[]; lava?: boolean };
+  /** Castles to take (pairs, one on each half) and whether there's a shrine near the middle. */
+  castles: CastleKind[];
+  shrine: boolean;
+  /** How hilly (0 flat … 1 very). */
+  hills: number;
 }
 
 /** Three main lanes for a square map with the cores in opposite corners: round two edges and straight across. */
@@ -813,6 +852,9 @@ export const BATTLE_MAPS: Record<BattleMapId, BattleMapDef> = {
     sides: [-50, -24, 24, 50].map((bow) => bowed([20, 132], [132, 20], bow, 4)),
     wild: "woods",
     river: { path: [[24, 24], [128, 128]], wide: 5, fords: [0.2, 0.8], planks: [0.34, 0.66] },
+    castles: ["keep"],
+    shrine: false,
+    hills: 0.35,
   },
   bridges: {
     name: "Twin Bridges",
@@ -840,6 +882,9 @@ export const BATTLE_MAPS: Record<BattleMapId, BattleMapDef> = {
     sides: [bowed([14, 48], [162, 48], 0, 6), bowed([14, 48], [162, 48], -17, 3), bowed([14, 48], [162, 48], 17, 3)],
     wild: "woods",
     river: { path: [[88, 2], [88, 94]], wide: 6, fords: [0.27, 0.73], planks: [0.4, 0.6] },
+    castles: ["range"],
+    shrine: false,
+    hills: 0.3,
   },
   pass: {
     name: "Frost Pass",
@@ -858,6 +903,9 @@ export const BATTLE_MAPS: Record<BattleMapId, BattleMapDef> = {
     laneWide: 9,
     sides: [-26, -14, 14, 26].map((bow) => bowed([16, 36], [176, 36], bow, 2)),
     wild: "snowfield",
+    castles: ["forge"],
+    shrine: false,
+    hills: 0.7,
   },
   rift: {
     name: "Ember Rift",
@@ -872,6 +920,9 @@ export const BATTLE_MAPS: Record<BattleMapId, BattleMapDef> = {
     sides: [-50, -24, 24, 50].map((bow) => bowed([20, 132], [132, 20], bow, 5)),
     wild: "lava",
     river: { path: [[24, 24], [128, 128]], wide: 5, fords: [0.2, 0.8], planks: [0.34, 0.66], lava: true },
+    castles: ["forge"],
+    shrine: false,
+    hills: 0.35,
   },
   sky: {
     name: "Sky Fortress",
@@ -885,9 +936,167 @@ export const BATTLE_MAPS: Record<BattleMapId, BattleMapDef> = {
     laneWide: 7,
     sides: [-46, -22, 22, 46].map((bow) => bowed([18, 126], [126, 18], bow, 3)),
     wild: "sky",
+    castles: ["range"],
+    shrine: false,
+    hills: 0.25,
+  },
+  crater: {
+    name: "Crater Lake",
+    emoji: "🌊",
+    terrain: "coast",
+    w: 200,
+    h: 200,
+    blurb: "A great lake in an old crater: main lanes round each shore and a long bridge straight over, side trails through the woods, castles on both shores and a shrine by the water.",
+    lanes: [bowed([24, 100], [176, 100], -62, 4), [[24, 100], [176, 100]], bowed([24, 100], [176, 100], 62, 4)],
+    laneNames: ["north shore", "the bridge", "south shore"],
+    laneWide: 7,
+    sides: [-86, -34, 34, 86].map((bow) => bowed([24, 100], [176, 100], bow, 5)),
+    wild: "woods",
+    river: { path: [[100, 72], [100, 128]], wide: 46, fords: [], planks: [0.5] },
+    castles: ["keep", "range"],
+    shrine: true,
+    hills: 0.5,
+  },
+  serpent: {
+    name: "Serpent Canyon",
+    emoji: "🐍",
+    terrain: "summit",
+    w: 260,
+    h: 110,
+    blurb: "Two main lanes snaking through a long canyon, crossing in the middle at a shrine; terraces of high ground all along, and a castle of each kind to fight over.",
+    lanes: [
+      [
+        [20, 55],
+        [50, 18],
+        [95, 18],
+        [130, 55],
+        [165, 92],
+        [210, 92],
+        [240, 55],
+      ],
+      [
+        [20, 55],
+        [50, 92],
+        [95, 92],
+        [130, 55],
+        [165, 18],
+        [210, 18],
+        [240, 55],
+      ],
+    ],
+    laneNames: ["north", "south"],
+    laneWide: 7,
+    sides: [bowed([20, 55], [240, 55], 0, 10), bowed([20, 55], [240, 55], -46, 4), bowed([20, 55], [240, 55], 46, 4)],
+    wild: "woods",
+    castles: ["keep", "range", "forge"],
+    shrine: true,
+    hills: 0.8,
+  },
+  crossroads: {
+    name: "Crossroads",
+    emoji: "✚",
+    terrain: "meadow",
+    w: 220,
+    h: 220,
+    blurb: "Meadows and copses round a great crossroads in the middle, with a shrine at its heart: three main lanes, four side trails, and castles on every quarter.",
+    lanes: [
+      [
+        [28, 110],
+        [60, 36],
+        [160, 36],
+        [192, 110],
+      ],
+      [
+        [28, 110],
+        [192, 110],
+      ],
+      [
+        [28, 110],
+        [60, 184],
+        [160, 184],
+        [192, 110],
+      ],
+    ],
+    laneNames: ["north", "middle", "south"],
+    laneWide: 7,
+    sides: [-50, -24, 24, 50].map((bow) => bowed([28, 110], [192, 110], bow, 8)),
+    wild: "woods",
+    castles: ["keep", "forge", "range"],
+    shrine: true,
+    hills: 0.5,
+  },
+  highlands: {
+    name: "The Highlands",
+    emoji: "⛰️",
+    terrain: "goldmtn",
+    w: 180,
+    h: 260,
+    blurb: "A tall map of hills and terraces with ramps up and down: the high ground shoots further, shots up the hill miss. Three lanes north to south, castles on the heights.",
+    lanes: [
+      [
+        [90, 24],
+        [30, 64],
+        [30, 196],
+        [90, 236],
+      ],
+      [
+        [90, 24],
+        [90, 236],
+      ],
+      [
+        [90, 24],
+        [150, 64],
+        [150, 196],
+        [90, 236],
+      ],
+    ],
+    laneNames: ["west", "middle", "east"],
+    laneWide: 7,
+    sides: [-40, -20, 20, 40].map((bow) => bowed([90, 24], [90, 236], bow, 6)),
+    wild: "woods",
+    castles: ["keep", "range"],
+    shrine: true,
+    hills: 1,
+  },
+  archipelago: {
+    name: "Archipelago",
+    emoji: "🏝️",
+    terrain: "islands",
+    w: 240,
+    h: 160,
+    blurb: "Islands in a warm sea, the lanes long bridges between them: castles on the islands, a shrine in the middle, and dragons free to fly anywhere.",
+    lanes: [
+      [
+        [24, 80],
+        [60, 24],
+        [180, 24],
+        [216, 80],
+      ],
+      [
+        [24, 80],
+        [216, 80],
+      ],
+      [
+        [24, 80],
+        [60, 136],
+        [180, 136],
+        [216, 80],
+      ],
+    ],
+    laneNames: ["north", "middle", "south"],
+    laneWide: 7,
+    sides: [-32, 32].map((bow) => bowed([24, 80], [216, 80], bow, 6)),
+    wild: "sea",
+    castles: ["keep", "forge"],
+    shrine: true,
+    hills: 0.8,
   },
 };
 export const BATTLE_MAP_IDS = Object.keys(BATTLE_MAPS) as BattleMapId[];
+/** High ground: from a hill you shoot further (per level up); shooting up a hill misses more often (per level). */
+export const HILL_REACH = 1.5;
+export const HILL_MISS = 0.25;
+
 /** The base round each core (a clearing). */
 export const BASE_R = 16;
 /** Side lanes' width. */
