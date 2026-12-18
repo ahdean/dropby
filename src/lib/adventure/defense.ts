@@ -1,6 +1,7 @@
 /**
- * Tower defense, a training game, on five maps (each opened by winning the
- * one before: more waves, tougher monsters, new kinds). Monsters come in waves from the entrance
+ * Tower defense, a training game, on fifteen maps in two rounds (each opened
+ * by winning the one before: more waves, tougher monsters, new kinds). Round 2's
+ * ten maps build with ten towers of their own (ROUND_TOWERS). Monsters come in waves from the entrance
  * on the left and walk to the village gate on the right, passing every
  * waypoint (1, 2, 3) in order on the way. They always take the shortest way
  * around whatever's in their path, so towers placed on the grass make a maze
@@ -114,6 +115,178 @@ const KEEP = [
     "TTTTTTTTTTTTTTTTTTTTTTTT",
   ];
 
+// Round 2.
+const FROST_LAKE = [
+  "TTTTTTTTTTTTTTTTTTTTTTTT",
+  "T......................T",
+  "T..1.................3.T",
+  "T......................T",
+  "T.......~~~~~~~~.......T",
+  "T......~~~~~~~~~~......T",
+  "T.....~~~~~~~~~~~~.....T",
+  "S.....~~~~~~~~~~~~.....E",
+  "T.....~~~~~~~~~~~~.....T",
+  "T......~~~~~~~~~~......T",
+  "T.......~~~~~~~~.......T",
+  "T......................T",
+  "T..2...............4...T",
+  "T......................T",
+  "TTTTTTTTTTTTTTTTTTTTTTTT",
+];
+const RUINS = [
+  "TTTTTTTTTTTTTTTTTTTTTTTT",
+  "T....#.......#.......4.T",
+  "T.1..#...#...#...#.....T",
+  "T....#...#.......#.....T",
+  "T........#...#...#..#..T",
+  "T..#.....#...#.........T",
+  "T..#..#......#....#....T",
+  "S.....#..#.......#.....E",
+  "T..#..#..#...#...#.....T",
+  "T..#.....#...#.........T",
+  "T........#...#...#..#..T",
+  "T....#.......#...#.....T",
+  "T....#..2#...#3..#.....T",
+  "T....#.........#.......T",
+  "TTTTTTTTTTTTTTTTTTTTTTTT",
+];
+const TWIN = [
+  "TTTTTTTTTTTTTTTTTTTTTTTT",
+  "T......~~......~~......T",
+  "T..1...~~......~~...4..T",
+  "T......~~......~~......T",
+  "T......~~..2...~~......T",
+  "T......................T",
+  "T......~~......~~......T",
+  "S......~~......~~......E",
+  "T......~~......~~......T",
+  "T......................T",
+  "T......~~..3...~~......T",
+  "T......~~......~~......T",
+  "T......~~......~~......T",
+  "T......~~......~~......T",
+  "TTTTTTTTTTTTTTTTTTTTTTTT",
+];
+const SPIDER = [
+  "TTTTTTTTTTTTTTTTTTTTTTTT",
+  "T...TT......TT......T..T",
+  "T.1.TT..TT..TT..TT..T..T",
+  "T...TT..TT......TT..3..T",
+  "T.......TT..TT..TT.....T",
+  "TTT..T..TT..TT......TT.T",
+  "S....T......TT..TT.....T",
+  "T....T..TT......TT..T..T",
+  "T.TT.T..TT..TT..TT..T..E",
+  "T.TT....TT..TT.........T",
+  "T....TT.....TT..TT..TT.T",
+  "T.2..TT..TT.....TT.....T",
+  "T........TT..TT....4...T",
+  "T............TT........T",
+  "TTTTTTTTTTTTTTTTTTTTTTTT",
+];
+const VOLCANO = [
+  "TTTTTTTTTTTTTTTTTTTTTTTT",
+  "T.........3............T",
+  "T......................T",
+  "T.....~~~~~~~~~~~~.....T",
+  "T....~~..........~~....T",
+  "T....~...######...~....T",
+  "S....~...#....#...~....T",
+  "T....~...#.1..#...~....T",
+  "T....~...#....#...~....E",
+  "T....~...###.##...~....T",
+  "T....~~..........~~....T",
+  "T.....~~~~~..~~~~~.....T",
+  "T......................T",
+  "T.2.................4..T",
+  "TTTTTTTTTTTTTTTTTTTTTTTT",
+];
+const SKY = [
+  "TTTTTTTTTTTTTTTTTTTTTTTT",
+  "T~~~~~~~~~~~~~~~~~~~~~~T",
+  "T~.1....~~~~~~~...3..~~T",
+  "T~......~~~~~~~......~~T",
+  "T~..~~..........~~...~~T",
+  "T~..~~~~~~~~~~~~~~...~~T",
+  "T~..~~~~~~~~~~~~~~...~~T",
+  "S...~~~~~~~~~~~~~~.....E",
+  "T~..~~~~~~~~~~~~~~...~~T",
+  "T~..~~~~~~~~~~~~~~...~~T",
+  "T~..~~..........~~...~~T",
+  "T~......~~~~~~~......~~T",
+  "T~..2...~~~~~~~...4..~~T",
+  "T~~~~~~~~~~~~~~~~~~~~~~T",
+  "TTTTTTTTTTTTTTTTTTTTTTTT",
+];
+const CAVES = [
+  "TTTTTTTTTTTTTTTTTTTTTTTT",
+  "T.........#............T",
+  "T.1.......#.......3....T",
+  "T....###..#..###.......T",
+  "T....#....#....#..###..T",
+  "T....#..####...#....#..T",
+  "S....#.........#....#..T",
+  "T....####..#####....#..E",
+  "T..........#........#..T",
+  "T..###.....#..####..#..T",
+  "T....#..2..#.....#.....T",
+  "T....#.....#..4..#.....T",
+  "T....#####.#.....###...T",
+  "T..........#...........T",
+  "TTTTTTTTTTTTTTTTTTTTTTTT",
+];
+const SUNKEN = [
+  "TTTTTTTTTTTTTTTTTTTTTTTT",
+  "T.....~.....~.....~....T",
+  "T..1..~.....~..3..~....T",
+  "T.....~.....~.....~....T",
+  "T......................T",
+  "T~~.~~~~.~~~~~~.~~~~.~~T",
+  "T.....~.....~.....~....T",
+  "S.....~..2..~.....~..5.E",
+  "T.....~.....~.....~....T",
+  "T~~.~~~~.~~~~~~.~~~~.~~T",
+  "T..........~~~.........T",
+  "T.....~.....~.....~....T",
+  "T.....~.....~..4..~....T",
+  "T.....~.....~.....~....T",
+  "TTTTTTTTTTTTTTTTTTTTTTTT",
+];
+const PEAK = [
+  "TTTTTTTTTTTTTTTTTTTTTTTT",
+  "T...................3..T",
+  "T.##################...T",
+  "T.#................#...T",
+  "T.#.##############.#...T",
+  "T.#.#............#.#...T",
+  "T.#.#.##########.#.#...T",
+  "S.#.#.#....1...#.#.#...E",
+  "T.#.#.#.########.#.#...T",
+  "T.#.#.#..........#.#...T",
+  "T...#.############.#...T",
+  "T.#.#..............#...T",
+  "T.#.################...T",
+  "T.#.........2..........T",
+  "TTTTTTTTTTTTTTTTTTTTTTTT",
+];
+const LAST_GATE = [
+  "TTTTTTTTTTTTTTTTTTTTTTTT",
+  "T...1.......#.......4..T",
+  "T...........#..........T",
+  "T..#####....#....#####.T",
+  "T..#...#.........#...#.T",
+  "T..#.3.#...###...#.5.#.T",
+  "T..#...#...#.#...#...#.T",
+  "S..##.##...#2#...##.##.E",
+  "T..........#.#.........T",
+  "T......................T",
+  "T....~~~...........~~~.T",
+  "T....~~~.....#.....~~~.T",
+  "T............#.........T",
+  "T............#.........T",
+  "TTTTTTTTTTTTTTTTTTTTTTTT",
+];
+
 export type Cell = { x: number; y: number };
 
 /** A map to defend: its ground, its waves, and how hard they hit. */
@@ -132,6 +305,8 @@ export interface TDMap {
   gold: number;
   /** The kinds of monster that join the waves here (beyond the usual), and from which wave flyers come. */
   extras: MonsterKind[];
+  /** Round 1 or 2: each round builds with its own towers. */
+  round: 1 | 2;
   flyersFrom: number;
   start: Cell;
   goal: Cell;
@@ -141,7 +316,7 @@ export interface TDMap {
   legs: Cell[];
 }
 
-function makeMap(m: Omit<TDMap, "start" | "goal" | "waypoints" | "legs">): TDMap {
+function makeMap(m: Omit<TDMap, "start" | "goal" | "waypoints" | "legs" | "round"> & { round?: 1 | 2 }): TDMap {
   const find = (ch: string): Cell | null => {
     for (let y = 0; y < ROWS; y++) {
       const x = m.grid[y].indexOf(ch);
@@ -151,16 +326,26 @@ function makeMap(m: Omit<TDMap, "start" | "goal" | "waypoints" | "legs">): TDMap
   };
   const waypoints = ["1", "2", "3", "4", "5"].map(find).filter((c): c is Cell => c !== null);
   const goal = find("E")!;
-  return { ...m, start: find("S")!, goal, waypoints, legs: [...waypoints, goal] };
+  return { ...m, round: m.round ?? 1, start: find("S")!, goal, waypoints, legs: [...waypoints, goal] };
 }
 
-/** The maps, each opened by winning the one before. */
+/** The maps, each opened by winning the one before: round 1's five, then round 2's ten (with their own towers). */
 export const MAPS: TDMap[] = [
   makeMap({ id: "meadow", name: "Meadow", emoji: "🌼", blurb: "Twenty waves across open grass.", grid: MAP, waves: 20, tough: 1, gold: 80, worth: 1, extras: [], flyersFrom: 99 }),
   makeMap({ id: "river", name: "River Crossing", emoji: "🌊", blurb: "Twenty-five waves crossing and recrossing a river by two fords. Flyers come too: they fly straight over your maze.", grid: RIVER, waves: 25, tough: 1.5, gold: 100, worth: 1.5, extras: ["flyer"], flyersFrom: 6 }),
   makeMap({ id: "pass", name: "Mountain Pass", emoji: "⛰️", blurb: "Thirty waves through narrow gaps in rocky ridges, four waypoints, flyers and armoured ironclads.", grid: PASS, waves: 30, tough: 2.1, gold: 120, worth: 2, extras: ["flyer", "ironclad"], flyersFrom: 5 }),
   makeMap({ id: "marsh", name: "Haunted Marsh", emoji: "🕯️", blurb: "Thirty waves among pools and dead trees, with healers that mend the monsters round them and splitters that burst into swarms.", grid: MARSH, waves: 30, tough: 2.4, gold: 140, worth: 2.5, extras: ["flyer", "healer", "splitter"], flyersFrom: 5 }),
   makeMap({ id: "keep", name: "Dragon's Keep", emoji: "🐉", blurb: "Thirty-five waves of everything, into the heart of a walled keep and out again.", grid: KEEP, waves: 35, tough: 2.6, gold: 170, worth: 3, extras: ["flyer", "healer", "splitter", "ironclad"], flyersFrom: 4 }),
+  makeMap({ id: "frost", name: "Frost Lake", emoji: "❄️", blurb: "Round 2 begins: thirty-five waves round a frozen lake, with flyers.", grid: FROST_LAKE, waves: 35, tough: 2.8, gold: 160, worth: 3.2, extras: ["flyer"], flyersFrom: 5, round: 2 }),
+  makeMap({ id: "ruins", name: "Desert Ruins", emoji: "🏜️", blurb: "Thirty-five waves through broken walls, with splitters that burst into swarms.", grid: RUINS, waves: 35, tough: 3.0, gold: 170, worth: 3.4, extras: ["flyer", "splitter"], flyersFrom: 4, round: 2 }),
+  makeMap({ id: "twin", name: "Twin Rivers", emoji: "🌉", blurb: "Thirty-six waves back and forth over two rivers, with healers.", grid: TWIN, waves: 36, tough: 3.2, gold: 180, worth: 3.6, extras: ["flyer", "healer"], flyersFrom: 4, round: 2 }),
+  makeMap({ id: "spider", name: "Spider Woods", emoji: "🕸️", blurb: "Thirty-six waves weaving through thick woods: splitters and healers, no flyers.", grid: SPIDER, waves: 36, tough: 3.4, gold: 180, worth: 3.8, extras: ["splitter", "healer"], flyersFrom: 99, round: 2 }),
+  makeMap({ id: "volcano", name: "Volcano Rim", emoji: "🌋", blurb: "Thirty-eight waves round a ring of lava and into the crater, with ironclads.", grid: VOLCANO, waves: 38, tough: 3.6, gold: 190, worth: 4, extras: ["flyer", "ironclad"], flyersFrom: 4, round: 2 }),
+  makeMap({ id: "sky", name: "Sky Bridges", emoji: "☁️", blurb: "Thirty-eight waves over narrow bridges in the clouds: little room to build.", grid: SKY, waves: 38, tough: 3.8, gold: 200, worth: 4.2, extras: ["flyer", "healer", "splitter"], flyersFrom: 3, round: 2 }),
+  makeMap({ id: "caves", name: "Crystal Caves", emoji: "💎", blurb: "Forty waves through crystal tunnels: ironclads, splitters and healers.", grid: CAVES, waves: 40, tough: 4.0, gold: 210, worth: 4.4, extras: ["ironclad", "splitter", "healer"], flyersFrom: 99, round: 2 }),
+  makeMap({ id: "sunken", name: "Sunken City", emoji: "🏛️", blurb: "Forty waves across canals and bridges, five flags, everything.", grid: SUNKEN, waves: 40, tough: 4.2, gold: 220, worth: 4.6, extras: ["flyer", "healer", "splitter", "ironclad"], flyersFrom: 4, round: 2 }),
+  makeMap({ id: "peak", name: "Thunder Peak", emoji: "⛈️", blurb: "Forty-two waves spiralling up the mountain and down again.", grid: PEAK, waves: 42, tough: 4.4, gold: 230, worth: 4.8, extras: ["flyer", "healer", "splitter", "ironclad"], flyersFrom: 3, round: 2 }),
+  makeMap({ id: "lastgate", name: "The Last Gate", emoji: "🏯", blurb: "Forty-five waves through two fortresses, five flags: the hardest of all.", grid: LAST_GATE, waves: 45, tough: 4.7, gold: 250, worth: 5, extras: ["flyer", "healer", "splitter", "ironclad"], flyersFrom: 3, round: 2 }),
 ];
 
 /** The first map's entrance, waypoints and gate. */
@@ -173,7 +358,27 @@ export const isGrass = (x: number, y: number, map: TDMap = MAPS[0]) => x >= 0 &&
 
 // --- Towers ---------------------------------------------------------------------------
 
-export type TowerKind = "pebble" | "arrow" | "frost" | "shock" | "fire" | "cannon" | "gust" | "barracks" | "ballista";
+export type TowerKind =
+  | "pebble"
+  | "arrow"
+  | "frost"
+  | "shock"
+  | "fire"
+  | "cannon"
+  | "gust"
+  | "barracks"
+  | "ballista"
+  // Round 2's towers.
+  | "dart"
+  | "harpoon"
+  | "sunbeam"
+  | "storm"
+  | "vortex"
+  | "venom"
+  | "mortar"
+  | "lodge"
+  | "totem"
+  | "goldmine";
 
 export interface TowerDef {
   name: string;
@@ -192,6 +397,16 @@ export interface TowerDef {
   /** Goes straight through armour. */
   pierce?: boolean;
   soldiers?: { count: number; hp: number; perSecond: number; respawn: number };
+  /** A beam this wide (cells) from the tower out to its reach, through the monster it aims at: it hits everything in it. */
+  beam?: number;
+  /** Lightning that jumps on from the monster hit to this many more, each within `reach`, each hit this much of the last. */
+  chain?: { hops: number; reach: number; falloff: number };
+  /** No shots: everything within reach is slowed this much, all the time. */
+  aura?: number;
+  /** No shots: the towers in the eight cells round it hit this much harder. */
+  boost?: number;
+  /** Monsters beaten within its reach drop this much more gold. */
+  bounty?: number;
 }
 
 export const TOWERS: Record<TowerKind, TowerDef> = {
@@ -204,8 +419,24 @@ export const TOWERS: Record<TowerKind, TowerDef> = {
   gust: { name: "Gust", emoji: "🌬️", cost: 35, blurb: "Pushes monsters back along their way.", damage: 1, range: 2.4, every: 2.5, push: 1.5 },
   barracks: { name: "Barracks", emoji: "🛡️", cost: 50, blurb: "Soldiers who stand in the way and fight (not flyers).", damage: 0, range: 2.5, every: 99, soldiers: { count: 2, hp: 50, perSecond: 8, respawn: 6 } },
   ballista: { name: "Ballista", emoji: "🎯", cost: 60, blurb: "Huge bolts that go straight through armour, from far away.", damage: 34, range: 4.4, every: 2.2, pierce: true },
+  // Round 2.
+  dart: { name: "Dart", emoji: "🪡", cost: 6, blurb: "Cheap and quick: little darts, fast. Good for building mazes.", damage: 4, range: 2.2, every: 0.45 },
+  harpoon: { name: "Harpoon", emoji: "🔱", cost: 24, blurb: "Heavy harpoons through armour, a long way.", damage: 22, range: 3.6, every: 1.3, pierce: true },
+  sunbeam: { name: "Sunbeam", emoji: "☀️", cost: 45, blurb: "A beam of sunlight: everything in a line takes the hit.", damage: 16, range: 3.4, every: 1.3, beam: 0.45 },
+  storm: { name: "Storm", emoji: "⛈️", cost: 50, blurb: "Lightning that jumps on to three more monsters (one more each level).", damage: 20, range: 3, every: 1.4, chain: { hops: 3, reach: 1.8, falloff: 0.8 } },
+  vortex: { name: "Vortex", emoji: "🌀", cost: 40, blurb: "No shots: everything within reach is slowed, all the time (flyers too).", damage: 0, range: 2.2, every: 99, aura: 0.35 },
+  venom: { name: "Venom", emoji: "🧪", cost: 32, blurb: "Poison that eats away for six seconds and slows a little; straight through armour.", damage: 3, range: 2.6, every: 1, burn: { perSecond: 9, seconds: 6 }, slow: { amount: 0.2, seconds: 2 } },
+  mortar: { name: "Mortar", emoji: "🌋", cost: 60, blurb: "Lobs fireballs far, splashing wide (but it can't hit flyers).", damage: 30, range: 4.4, every: 2.4, splash: 1.6 },
+  lodge: { name: "Lodge", emoji: "🪓", cost: 55, blurb: "Three woodcutters who stand in the way and fight (not flyers).", damage: 0, range: 2.5, every: 99, soldiers: { count: 3, hp: 70, perSecond: 12, respawn: 5 } },
+  totem: { name: "Totem", emoji: "🗿", cost: 45, blurb: "No shots: the towers in the eight squares round it hit 30% harder (more each level).", damage: 0, range: 1.5, every: 99, boost: 0.3 },
+  goldmine: { name: "Gold mine", emoji: "💰", cost: 50, blurb: "A little damage, and monsters beaten within its reach drop half as much gold again.", damage: 5, range: 2.6, every: 1, bounty: 0.5 },
 };
 export const TOWER_KINDS = Object.keys(TOWERS) as TowerKind[];
+/** The towers each round builds with. */
+export const ROUND_TOWERS: Record<1 | 2, TowerKind[]> = {
+  1: ["pebble", "arrow", "frost", "shock", "fire", "cannon", "gust", "barracks", "ballista"],
+  2: ["dart", "harpoon", "sunbeam", "storm", "vortex", "venom", "mortar", "lodge", "totem", "goldmine"],
+};
 export const MAX_TOWER_LEVEL = 3;
 
 /** What raising a tower to `level` costs. */
@@ -239,6 +470,11 @@ export function towerStats(t: Pick<Tower, "kind" | "level">): TowerDef {
     pierce: d.pierce,
     push: d.push && d.push + 0.5 * up,
     soldiers: d.soldiers && { ...d.soldiers, hp: d.soldiers.hp * 1.4 ** up, perSecond: d.soldiers.perSecond * 1.4 ** up },
+    beam: d.beam && d.beam + 0.1 * up,
+    chain: d.chain && { ...d.chain, hops: d.chain.hops + up },
+    aura: d.aura && Math.min(0.7, d.aura + 0.1 * up),
+    boost: d.boost && d.boost + 0.15 * up,
+    bounty: d.bounty && d.bounty + 0.25 * up,
   };
 }
 
@@ -294,7 +530,7 @@ export interface Soldier {
 }
 
 export interface Effect {
-  kind: "shot" | "boom" | "zap" | "frost" | "fire" | "gust" | "bolt" | "heal";
+  kind: "shot" | "boom" | "zap" | "frost" | "fire" | "gust" | "bolt" | "heal" | "beam" | "chain" | "vortex" | "poison";
   from: { x: number; y: number };
   to: { x: number; y: number };
   until: number;
@@ -413,6 +649,7 @@ export function createDefense(seed: number, mapIndex = 0): Defense {
 
 /** Why a tower can't go on a cell, or null if it can. */
 export function whyNotBuild(d: Defense, kind: TowerKind, x: number, y: number): string | null {
+  if (!ROUND_TOWERS[d.map.round].includes(kind)) return `The ${TOWERS[kind].name.toLowerCase()} tower isn't built in round ${d.map.round}.`;
   if (!isGrass(x, y, d.map)) return "Towers go on the grass.";
   if (d.towers.some((t) => t.x === x && t.y === y)) return "There's a tower there already.";
   if (d.gold < TOWERS[kind].cost) return `A ${TOWERS[kind].name.toLowerCase()} tower costs ${TOWERS[kind].cost} gold.`;
@@ -542,7 +779,7 @@ function hurt(d: Defense, m: Monster, amount: number, pierce = false) {
 /** A soldier's post: the nearest cell of the way, within reach of its barracks. */
 function placeSoldiers(d: Defense) {
   for (const t of d.towers) {
-    if (t.kind !== "barracks") continue;
+    if (!TOWERS[t.kind].soldiers) continue;
     const reach = towerStats(t).range;
     const spots = d.route
       .filter((c) => Math.hypot(c.x - t.x, c.y - t.y) <= reach)
@@ -652,10 +889,22 @@ export function step(d: Defense, dt: number): Defense {
     hurt(d, m, towerStats(t).soldiers!.perSecond * dt, true);
   }
 
+  // Vortexes slow everything within reach, all the time.
+  for (const t of d.towers) {
+    const st = towerStats(t);
+    if (!st.aura) continue;
+    for (const m of d.monsters)
+      if (m.hp > 0 && Math.hypot(m.x - t.x - 0.5, m.y - t.y - 0.5) <= st.range) {
+        m.slowUntil = Math.max(m.slowUntil, now + 0.2);
+        m.slowAmount = Math.max(m.slowUntil > now ? m.slowAmount : 0, st.aura);
+      }
+    if (Math.floor(now * 1.5) !== Math.floor((now - dt) * 1.5)) d.effects.push({ kind: "vortex", from: { x: t.x + 0.5, y: t.y + 0.5 }, to: { x: t.x + 0.5, y: t.y + 0.5 }, until: now + 0.4, radius: st.range });
+  }
+
   // Towers shoot at the monster furthest along within reach.
   for (const t of d.towers) {
     const st = towerStats(t);
-    if (st.soldiers) continue;
+    if (st.soldiers || st.aura || st.boost) continue;
     t.wait -= dt;
     if (t.wait > 0) continue;
     const cx = t.x + 0.5;
@@ -666,14 +915,51 @@ export function step(d: Defense, dt: number): Defense {
     t.wait = st.every;
     const from = { x: cx, y: cy };
     const to = { x: target.x, y: target.y };
-    if (st.splash) {
+    // Totems next to it: harder.
+    const damage = st.damage * boostAt(d, t);
+    if (st.beam) {
+      // Everything within the beam, from the tower out to its reach through the target.
+      const len = Math.hypot(target.x - cx, target.y - cy) || 1;
+      const ux = (target.x - cx) / len;
+      const uy = (target.y - cy) / len;
+      for (const m of d.monsters) {
+        const along = (m.x - cx) * ux + (m.y - cy) * uy;
+        const off = Math.abs((m.x - cx) * uy - (m.y - cy) * ux);
+        if (m.hp > 0 && along >= 0 && along <= st.range && off <= st.beam + MONSTERS[m.kind].size) hurt(d, m, damage);
+      }
+      d.effects.push({ kind: "beam", from, to: { x: cx + ux * st.range, y: cy + uy * st.range }, until: now + 0.2, radius: st.beam });
+    } else if (st.chain) {
+      // Lightning: the target, then on to the nearest not yet struck, again and again.
+      let at = target;
+      let hit = damage;
+      const struck = new Set<Monster>([target]);
+      hurt(d, target, hit);
+      d.effects.push({ kind: "chain", from, to, until: now + 0.2 });
+      for (let i = 0; i < st.chain.hops; i++) {
+        hit *= st.chain.falloff;
+        let next: Monster | null = null;
+        let nd = st.chain.reach;
+        for (const m of d.monsters) {
+          const r = Math.hypot(m.x - at.x, m.y - at.y);
+          if (m.hp > 0 && !struck.has(m) && r <= nd) {
+            nd = r;
+            next = m;
+          }
+        }
+        if (!next) break;
+        struck.add(next);
+        hurt(d, next, hit);
+        d.effects.push({ kind: "chain", from: { x: at.x, y: at.y }, to: { x: next.x, y: next.y }, until: now + 0.2 });
+        at = next;
+      }
+    } else if (st.splash) {
       for (const m of d.monsters) {
         const r = Math.hypot(m.x - target.x, m.y - target.y);
-        if (r <= st.splash && !flies(m)) hurt(d, m, m === target ? st.damage : st.damage * 0.6);
+        if (r <= st.splash && !flies(m)) hurt(d, m, m === target ? damage : damage * 0.6);
       }
       d.effects.push({ kind: "boom", from, to, until: now + 0.25, radius: st.splash });
     } else {
-      hurt(d, target, st.damage, st.pierce);
+      hurt(d, target, damage, st.pierce || Boolean(st.burn && st.slow));
     }
     if (st.slow) {
       target.slowUntil = now + st.slow.seconds;
@@ -685,8 +971,8 @@ export function step(d: Defense, dt: number): Defense {
       target.burnPerSecond = Math.max(target.burnPerSecond, st.burn.perSecond);
     }
     if (st.push && target.heldBy === null && !flies(target)) pushBack(d, target, target.kind === "boss" ? st.push / 2 : st.push);
-    if (!st.splash) {
-      const kind = st.pierce ? "bolt" : st.slow ? "frost" : st.stun ? "zap" : st.burn ? "fire" : st.push ? "gust" : "shot";
+    if (!st.splash && !st.beam && !st.chain) {
+      const kind = st.pierce ? "bolt" : st.burn && st.slow ? "poison" : st.slow ? "frost" : st.stun ? "zap" : st.burn ? "fire" : st.push ? "gust" : "shot";
       d.effects.push({ kind, from, to, until: now + 0.15 });
     }
   }
@@ -694,7 +980,7 @@ export function step(d: Defense, dt: number): Defense {
   // The defeated drop gold; those at the gate cost lives.
   for (const m of d.monsters) {
     if (m.hp <= 0) {
-      d.gold += Math.round(MONSTERS[m.kind].gold * (1 + (d.map.tough - 1) * 0.35));
+      d.gold += Math.round(MONSTERS[m.kind].gold * (1 + (d.map.tough - 1) * 0.35) * (1 + bountyAt(d, m)));
       d.kills += 1;
       if (m.kind === "splitter") for (let i = 0; i < 2; i++) spawn(d, "swarm", { x: m.x + (i ? 0.15 : -0.15), y: m.y, path: m.path, leg: m.leg });
       if (m.heldBy !== null) {
@@ -722,6 +1008,23 @@ export function step(d: Defense, dt: number): Defense {
     if (d.wave >= d.map.waves) d.over = "won";
   }
   return d;
+}
+
+/** How much harder a tower hits for the totems round it. */
+function boostAt(d: Defense, t: Tower): number {
+  let k = 1;
+  for (const o of d.towers) if (o !== t && Math.abs(o.x - t.x) <= 1 && Math.abs(o.y - t.y) <= 1 && TOWERS[o.kind].boost) k += towerStats(o).boost!;
+  return k;
+}
+
+/** How much more gold a monster beaten here drops (the best gold mine within reach). */
+function bountyAt(d: Defense, m: Pick<Monster, "x" | "y">): number {
+  let best = 0;
+  for (const t of d.towers) {
+    const st = towerStats(t);
+    if (st.bounty && Math.hypot(m.x - t.x - 0.5, m.y - t.y - 0.5) <= st.range) best = Math.max(best, st.bounty);
+  }
+  return best;
 }
 
 /** Walk a monster back along the way it came (towards its last waypoint). */

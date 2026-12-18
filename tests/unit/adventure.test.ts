@@ -701,7 +701,7 @@ describe("playing: the rules for every move", () => {
     expect(river.state.players[A].tdMaps).toBe(2);
     // Winning an easier map again doesn't skip ahead.
     expect(play(river.state, A, { type: "training", game: "td", score: 22, map: 0, won: true }).players[A].tdMaps).toBe(2);
-    expect(() => play(s, A, { type: "training", game: "td", score: 1, map: 9 })).toThrow(/No such map/);
+    expect(() => play(s, A, { type: "training", game: "td", score: 1, map: 15 })).toThrow(/No such map/);
   });
 
   it("opens Ant Hill levels by ending a season with the goal's worth of ants", () => {

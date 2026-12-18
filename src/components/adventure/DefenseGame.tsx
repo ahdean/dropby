@@ -9,7 +9,7 @@ import {
   MONSTERS,
   ROWS,
   TOWERS,
-  TOWER_KINDS,
+  ROUND_TOWERS,
   build,
   createDefense,
   defenseScore,
@@ -42,6 +42,16 @@ const TOWER_COLOR: Record<TowerKind, string> = {
   gust: "#e8f0f4",
   barracks: "#4a78c2",
   ballista: "#8a5a3a",
+  dart: "#c8b8e8",
+  harpoon: "#3a7a8a",
+  sunbeam: "#ffe27a",
+  storm: "#6a6aa8",
+  vortex: "#8ad8d0",
+  venom: "#7ac85a",
+  mortar: "#b84a2a",
+  lodge: "#8a6a3a",
+  totem: "#a89a7a",
+  goldmine: "#e8c23a",
 };
 
 /** Each map's ground: two shades of grass, water and its ripples, and whether rocks are walls. */
@@ -51,6 +61,16 @@ const GROUND: Record<string, { grass: [string, string]; water: [string, string];
   pass: { grass: ["#a4aa76", "#9aa06e"], water: ["#5a8ac0", "#9fc0e0"], tree: ["#3a5a3a", "#4a6a42"] },
   marsh: { grass: ["#6f7d4e", "#677548"], water: ["#3a5a50", "#6a8a7a"], tree: ["#3a3a2a", "#4a4232"] },
   keep: { grass: ["#8a9a6a", "#829262"], water: ["#4f8fd0", "#8cc4ef"], tree: ["#2f6a2a", "#3a7a32"], walls: true },
+  frost: { grass: ["#dfe9ee", "#d3e0e7"], water: ["#9cc9e6", "#e8f6ff"], tree: ["#3d6a5a", "#4a7a6a"] },
+  ruins: { grass: ["#d9c08a", "#cfb57e"], water: ["#4f9fb0", "#9fd8e0"], tree: ["#6a7a3a", "#7a8a42"], walls: true },
+  twin: { grass: ["#8cc466", "#82bb5c"], water: ["#3a7ac0", "#8cc4ef"], tree: ["#2f6a2a", "#3a7a32"] },
+  spider: { grass: ["#5f7a4a", "#577244"], water: ["#3a5a50", "#6a8a7a"], tree: ["#1f3a22", "#2a4a2a"] },
+  volcano: { grass: ["#6a5a52", "#62524a"], water: ["#d0461e", "#ffb02e"], tree: ["#3a2a22", "#4a3a2a"] },
+  sky: { grass: ["#e8f0f8", "#dde8f2"], water: ["#86bdf0", "#c8e4ff"], tree: ["#9ab8d0", "#aac8de"] },
+  caves: { grass: ["#5a5470", "#524c68"], water: ["#3a4a7a", "#8a9ae0"], tree: ["#3a3450", "#4a4260"], walls: true },
+  sunken: { grass: ["#b8b09a", "#aea690"], water: ["#2f7a8a", "#7ac0c8"], tree: ["#4a6a4a", "#5a7a52"] },
+  peak: { grass: ["#9a9aa0", "#909096"], water: ["#5a8ac0", "#9fc0e0"], tree: ["#4a5a5a", "#5a6a6a"], walls: true },
+  lastgate: { grass: ["#8a8a6a", "#828262"], water: ["#4f8fd0", "#8cc4ef"], tree: ["#2f5a2a", "#3a6a32"], walls: true },
 };
 
 /** What the page around the board shows (a copy, refreshed from the game a few times a second). */
@@ -281,6 +301,25 @@ function draw(ctx: CanvasRenderingContext2D, d: Defense, hover: Cell | null, pic
       ctx.stroke();
       continue;
     }
+    if (e.kind === "vortex") {
+      ctx.strokeStyle = "rgba(138, 216, 208, 0.35)";
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.arc(tx, ty, (e.radius ?? 1) * CELL, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      continue;
+    }
+    if (e.kind === "beam") {
+      ctx.strokeStyle = "rgba(255, 226, 122, 0.75)";
+      ctx.lineWidth = Math.max(3, (e.radius ?? 0.4) * CELL);
+      ctx.beginPath();
+      ctx.moveTo(fx, fy);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+      ctx.lineWidth = 1;
+      continue;
+    }
     if (e.kind === "boom") {
       ctx.fillStyle = "rgba(240, 138, 42, 0.45)";
       ctx.beginPath();
@@ -288,11 +327,11 @@ function draw(ctx: CanvasRenderingContext2D, d: Defense, hover: Cell | null, pic
       ctx.fill();
       continue;
     }
-    ctx.strokeStyle = e.kind === "frost" ? "#bfe6ff" : e.kind === "zap" ? "#ffe14d" : e.kind === "fire" ? "#ff8a3a" : e.kind === "gust" ? "#ffffff" : e.kind === "bolt" ? "#5a3a1a" : "#fff4d6";
+    ctx.strokeStyle = e.kind === "chain" ? "#c8c8ff" : e.kind === "poison" ? "#7ac85a" : e.kind === "frost" ? "#bfe6ff" : e.kind === "zap" ? "#ffe14d" : e.kind === "fire" ? "#ff8a3a" : e.kind === "gust" ? "#ffffff" : e.kind === "bolt" ? "#5a3a1a" : "#fff4d6";
     ctx.lineWidth = e.kind === "gust" || e.kind === "bolt" ? 3 : 1.5;
     ctx.beginPath();
     ctx.moveTo(fx, fy);
-    if (e.kind === "zap") {
+    if (e.kind === "zap" || e.kind === "chain") {
       ctx.lineTo((fx + tx) / 2 + 4, (fy + ty) / 2 - 4);
       ctx.lineTo((fx + tx) / 2 - 4, (fy + ty) / 2 + 4);
     }
@@ -470,8 +509,18 @@ export function DefenseGame({
         <ul className="grid gap-2" aria-label="Maps">
           {MAPS.map((m, i) => {
             const locked = i > opened;
+            const heading = i === 0 || MAPS[i - 1].round !== m.round;
             return (
               <li key={m.id}>
+                {heading && (
+                  <p className="mt-1 mb-1 font-display text-[11px] text-ink">
+                    Round {m.round}
+                    <span className="ml-2 font-sans text-[14px] text-ink-dim">
+                      {ROUND_TOWERS[m.round].map((k) => TOWERS[k].emoji).join(" ")}
+                      {m.round === 2 ? " · ten new towers" : ""}
+                    </span>
+                  </p>
+                )}
                 <button
                   type="button"
                   disabled={locked}
@@ -587,8 +636,8 @@ export function DefenseGame({
               </span>
             </div>
           )}
-          <ul className="grid grid-cols-5 gap-1 sm:grid-cols-9" aria-label="Towers">
-            {TOWER_KINDS.map((kind) => {
+          <ul className={`grid grid-cols-5 gap-1 ${map.round === 2 ? "sm:grid-cols-10" : "sm:grid-cols-9"}`} aria-label="Towers">
+            {ROUND_TOWERS[map.round].map((kind) => {
               const def = TOWERS[kind];
               const active = picked === kind;
               const afford = (hud?.gold ?? 0) >= def.cost;
