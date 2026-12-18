@@ -603,7 +603,7 @@ describe("playing: the rules for every move", () => {
     s = play(s, B, { type: "story-answer", scene: "breakfast", choice: "ask" });
     expect(s.story.at).toEqual({ [A]: "rook", [B]: "rook" });
     expect(s.story.waiting).toEqual({});
-    expect(s.story.history.at(-1)?.outcome).toMatch(/^You talk all through breakfast/);
+    expect(s.story.history.at(-1)?.outcome).toMatch(/^You talk all breakfast/);
     // A: +1 Honesty for telling, +1 Compassion and +1 Honesty from the outcome; B: +1 Compassion for asking, and the outcome's.
     expect(s.players[A].attributes.honesty - before[A].attributes.honesty).toBe(2);
     expect(s.players[B].attributes.compassion - before[B].attributes.compassion).toBe(2);
