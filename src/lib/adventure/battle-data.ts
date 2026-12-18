@@ -29,7 +29,7 @@ export const SIDE_MAX = 5;
 
 export type MinionKind = "ram" | "slinger" | "bull" | "dog" | "llama" | "cub" | "crow" | "boar" | "bat" | "adder";
 /** The wild animals in their camps, and the great beast that turns up now and then. */
-export type WildKind = "fox" | "badger" | "stag" | "mammoth";
+export type WildKind = "fox" | "badger" | "stag" | "silverback" | "rhino" | "croc" | "mammoth";
 export type UnitKind = HeroKind | MinionKind | WildKind;
 
 /** What a strike or a move looks like on screen. */
@@ -143,6 +143,9 @@ export const UNITS: Record<UnitKind, UnitDef> = {
   fox: { name: "Fox", emoji: "🦊", hp: 380, dmg: 16, range: 0.5, cd: 0.9, step: 0.2, size: 1, bounty: 4, armor: 0, vsBuild: 1, shot: "bite", blurb: "Wild: three to a den. Leave them be and they leave you be." },
   badger: { name: "Badger", emoji: "🦡", hp: 720, dmg: 26, range: 0.5, cd: 1.1, step: 0.26, size: 1, bounty: 6, armor: 0.2, vsBuild: 1, shot: "claw", blurb: "Wild: two to a sett, tough-skinned." },
   stag: { name: "Stag", emoji: "🦌", hp: 950, dmg: 36, range: 0.5, cd: 1.3, step: 0.22, size: 1, bounty: 9, armor: 0.05, vsBuild: 1, shot: "horn", blurb: "Wild: two to a glade, and they hit hard." },
+  silverback: { name: "Silverback", emoji: "🦍", hp: 4200, dmg: 70, range: 0.5, cd: 1.3, step: 0.24, size: 2, bounty: 25, armor: 0.15, vsBuild: 1, shot: "claw", splash: 1.2, blurb: "A great beast of the wild: a silverback gorilla whose blows hit everything round it. 25 trophies for each hero near when it falls; back 2½ minutes later." },
+  rhino: { name: "Ironhide", emoji: "🦏", hp: 5200, dmg: 85, range: 0.5, cd: 1.6, step: 0.26, size: 2, bounty: 30, armor: 0.35, vsBuild: 1, shot: "horn", blurb: "A great beast of the wild: a rhino with a hide like iron. 30 trophies for each hero near when it falls; back 2½ minutes later." },
+  croc: { name: "Old Snapper", emoji: "🐊", hp: 3800, dmg: 95, range: 0.5, cd: 1.5, step: 0.28, size: 2, bounty: 25, armor: 0.25, vsBuild: 1, shot: "bite", blurb: "A great beast of the wild: a crocodile with a terrible bite. 25 trophies for each hero near when it falls; back 2½ minutes later." },
   mammoth: { name: "Old Tusk", emoji: "🦣", hp: 9000, dmg: 90, range: 0.5, cd: 1.8, step: 0.3, size: 2, bounty: 60, armor: 0.25, vsBuild: 1, shot: "tusk", splash: 2, blurb: "A great woolly mammoth that wakes in the middle of the map now and then. Its stamps hit everything round it. Worth 60 trophies to each hero near when it falls (20 to the rest of the side), and gold." },
   ram: { name: "Ram", emoji: "🐏", hp: 300, dmg: 15, range: 0.5, cd: 1, step: 0.24, size: 1, bounty: 2, armor: 0, vsBuild: 1, shot: "horn", blurb: "Team Sun's fighters: they butt whatever's in front of them." },
   slinger: { name: "Slinger", emoji: "🐑", hp: 200, dmg: 17, range: 4, cd: 1.3, step: 0.24, size: 1, bounty: 2, armor: 0, vsBuild: 1, shot: "pebble", blurb: "Lambs with slings, four tiles' reach." },
@@ -168,14 +171,19 @@ export const CAMP_KINDS: { kind: WildKind; n: number; name: string }[] = [
   { kind: "badger", n: 2, name: "badger sett" },
   { kind: "stag", n: 2, name: "stag glade" },
 ];
+/** Great beasts, one to a lair, a few about the map (mirrored): they come at BEAST_FIRST and back BEAST_RESPAWN after they fall. */
+export const BEAST_KINDS: WildKind[] = ["silverback", "rhino", "croc"];
+export const BEAST_FIRST = 150;
+export const BEAST_RESPAWN = 150;
+export const BEAST_GOLD = 40;
 /** Camps fill at this time, and come back this long after they're cleared. */
 export const CAMP_FIRST = 30;
 export const CAMP_RESPAWN = 75;
 /** A wild animal chases no further than this from home. */
 export const LEASH = 9;
-/** Old Tusk: the first chance it wakes, and how long after it falls before it can again. */
+/** Old Tusk: when it first wakes, and how long after it falls before it's back (like clockwork). */
 export const BOSS_FIRST = 420;
-export const BOSS_AGAIN = 300;
+export const BOSS_AGAIN = 240;
 export const BOSS_NEAR_TROPHIES = 60;
 export const BOSS_SIDE_TROPHIES = 20;
 export const BOSS_GOLD = 150;
@@ -225,6 +233,42 @@ export type ItemId =
   | "aegis"
   | "dragonfang"
   | "comet"
+  | "bolas"
+  | "mirror"
+  | "seeds"
+  | "honey"
+  | "magnet"
+  | "lantern"
+  | "gloves"
+  | "beads"
+  | "satchel"
+  | "tools"
+  | "axe"
+  | "bloodstone"
+  | "stride"
+  | "nighteye"
+  | "ember"
+  | "whirlstone"
+  | "feather"
+  | "compass"
+  | "ring"
+  | "tonic"
+  | "hamsa"
+  | "hourglass"
+  | "hammer"
+  | "rainbow"
+  | "helm"
+  | "volcano"
+  | "mushroom"
+  | "sabre"
+  | "pearl"
+  | "charter"
+  | "starcrown"
+  | "stormhammer"
+  | "starfleece"
+  | "phoenix"
+  | "eclipse"
+  | "mountain"
   | "fangs"
   | "hide"
   | "paws"
@@ -244,8 +288,49 @@ export interface ItemDef {
   levels: string[];
   /** A treasure: dear, and much stronger. */
   treasure?: boolean;
-  /** A legend: the dearest of all, and the strongest. */
+  /** A legend: very dear, and very strong. */
   legend?: boolean;
+  /** Mythic: above even the legends. */
+  mythic?: boolean;
+  /** For items that just add numbers: what each level gives. */
+  stats?: ItemStats[];
+}
+
+/** What an item can add to a hero (each a plain amount, or a fraction more). */
+export interface ItemStats {
+  /** Health: flat, and a fraction more. */
+  hp?: number;
+  hpPct?: number;
+  /** Everything it does hits this fraction harder. */
+  dmgPct?: number;
+  /** Flat damage on each bite (hunters). */
+  bite?: number;
+  armor?: number;
+  /** Steps take this many times as long (less is quicker). */
+  step?: number;
+  regen?: number;
+  /** Strikes this fraction faster. */
+  haste?: number;
+  cdr?: number;
+  crit?: number;
+  lifesteal?: number;
+  /** This fraction harder on buildings. */
+  vsBuild?: number;
+  cleave?: number;
+  burn?: number;
+  reflect?: number;
+  /** A sheep's held things: harder, and sooner (fractions). */
+  heldDmg?: number;
+  heldHaste?: number;
+  skillDmg?: number;
+  /** Gold a second. */
+  goldRate?: number;
+  /** A sheep's buildings: this fraction more health; its towers this fraction harder; its money farms this fraction more gold. */
+  buildHp?: number;
+  towerDmg?: number;
+  mineGold?: number;
+  /** Home this fraction sooner. */
+  recall?: number;
 }
 
 /** Every hero has six item slots: each different item takes one (levelling it up doesn't). */
@@ -276,6 +361,17 @@ export const PIPES = { dmg: [0.5, 1], haste: [1, 1.5] };
 export const AEGIS = { hp: [2000, 3500], reflect: [0.4, 0.7] };
 export const DRAGONFANG = { bite: [100, 180], crit: [0.25, 0.4], lifesteal: [0.2, 0.3] };
 export const COMET = { cdr: [0.35, 0.5], power: [0.6, 1] };
+
+/** The new things to hold, level by level. */
+export const BOLAS = { dmg: [20, 32, 48, 70], stun: [0.6, 0.8, 1, 1.2], range: 5, cd: 2 };
+export const MIRROR = { dmg: [30, 48, 70, 98], range: 6, cd: 2.4 };
+export const SEEDS = { dps: [14, 22, 32, 45], range: 5, r: 1.5, cd: 3 };
+export const HONEY = { dmg: [10, 16, 24, 34], r: [2.5, 2.8, 3.1, 3.5], cd: 2.5 };
+export const MAGNET = { r: [4, 6, 8, 10] };
+export const LANTERN = { dmg: [9, 14, 20, 28], r: [1.8, 2.1, 2.4, 2.8], cd: 1 };
+/** The mythic items' own powers. */
+export const STORMHAMMER = { hops: [4, 6] };
+export const PHOENIX = { every: [90, 60] };
 
 /** Every hero heals by itself: this much a second (hunters a little more each level). */
 export const REGEN = { sheep: 4, hunter: 4, perLevel: 0.5 };
@@ -310,6 +406,47 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   aegis: { name: "Aegis fleece", emoji: "🧥", group: "sheep", legend: true, costs: [120, 210], levels: ["+2000 health, and whatever hits you takes 40% of it back.", "+3500 health, and 70% back."] },
   dragonfang: { name: "Dragon fang", emoji: "🐲", group: "hunter", legend: true, costs: [140, 240], levels: ["+100 to every bite; a 25% chance of a bite three times as hard; heal by 20% of the damage you do.", "+180; 40%; 30%."] },
   comet: { name: "Comet horn", emoji: "☄️", group: "hunter", legend: true, costs: [130, 220], levels: ["Skills ready 35% sooner, and they hit 60% harder.", "50% sooner, and twice as hard."] },
+  // More things to hold.
+  bolas: { name: "Bolas", emoji: "🪢", group: "held", costs: W, levels: ["Every 2 s, snares an enemy within 5 tiles: 20 damage and held still 0.6 s.", "32 damage, 0.8 s.", "48 damage, 1 s.", "70 damage, 1.2 s."] },
+  mirror: { name: "Sun mirror", emoji: "🪞", group: "held", costs: W, levels: ["Every 2.4 s, a beam of sunlight 6 tiles long through everything in it: 30 damage.", "48 damage.", "70 damage.", "98 damage."] },
+  seeds: { name: "Thorn seeds", emoji: "🌰", group: "held", costs: W, levels: ["Every 3 s, thorns spring up under an enemy within 5 tiles: 14 a second for 3 s to everything there.", "22 a second.", "32 a second.", "45 a second."] },
+  honey: { name: "Honey pot", emoji: "🍯", group: "held", costs: W, levels: ["Every 2.5 s, sticky honey on everything within 2½ tiles: 10 damage and slowed.", "16 damage, nearly 3 tiles.", "24 damage, 3 tiles.", "34 damage, 3½ tiles."] },
+  magnet: { name: "Gold magnet", emoji: "🧲", group: "held", costs: W, levels: ["Gold lying within 4 tiles flies to you.", "6 tiles.", "8 tiles.", "10 tiles."] },
+  lantern: { name: "Fire lantern", emoji: "🏮", group: "held", costs: W, levels: ["Every second, scorches every enemy within 2 tiles: 9 damage.", "14 damage.", "20 damage, 2½ tiles.", "28 damage, nearly 3 tiles."] },
+  // More for sheep, hunters and anyone.
+  gloves: { name: "Shepherd's gloves", emoji: "🧤", group: "sheep", costs: [12, 18, 26], levels: ["Everything you hold hits 12% harder.", "24%.", "36%."], stats: [{ heldDmg: 0.12 }, { heldDmg: 0.24 }, { heldDmg: 0.36 }] },
+  beads: { name: "Prayer beads", emoji: "📿", group: "sheep", costs: [10, 16, 24], levels: ["Heal 3 more a second.", "6.", "9."], stats: [{ regen: 3 }, { regen: 6 }, { regen: 9 }] },
+  satchel: { name: "Merchant's satchel", emoji: "🎒", group: "sheep", costs: [12, 20, 30], levels: ["Half a gold more a second.", "1 more.", "1½ more."], stats: [{ goldRate: 0.5 }, { goldRate: 1 }, { goldRate: 1.5 }] },
+  tools: { name: "Builder's tools", emoji: "🛠️", group: "sheep", costs: [12, 20, 30], levels: ["Your buildings 15% tougher, your towers 10% harder.", "30% and 20%.", "45% and 30%."], stats: [{ buildHp: 0.15, towerDmg: 0.1 }, { buildHp: 0.3, towerDmg: 0.2 }, { buildHp: 0.45, towerDmg: 0.3 }] },
+  axe: { name: "Bone axe", emoji: "🪓", group: "hunter", costs: [10, 16, 24], levels: ["30% harder on buildings, +6 a bite.", "60%, +12.", "90%, +18."], stats: [{ vsBuild: 0.3, bite: 6 }, { vsBuild: 0.6, bite: 12 }, { vsBuild: 0.9, bite: 18 }] },
+  bloodstone: { name: "Blood stone", emoji: "🩸", group: "hunter", costs: [12, 20, 30], levels: ["Heal by 6% of the damage you do.", "12%.", "18%."], stats: [{ lifesteal: 0.06 }, { lifesteal: 0.12 }, { lifesteal: 0.18 }] },
+  stride: { name: "Hunter's stride", emoji: "🦶", group: "hunter", costs: [10, 16, 24], levels: ["7% quicker.", "13%.", "19%."], stats: [{ step: 0.93 }, { step: 0.87 }, { step: 0.81 }] },
+  nighteye: { name: "Night eye", emoji: "👁️", group: "hunter", costs: [12, 20, 30], levels: ["An 8% chance of a double-damage bite.", "16%.", "24%."], stats: [{ crit: 0.08 }, { crit: 0.16 }, { crit: 0.24 }] },
+  ember: { name: "Ember collar", emoji: "🔥", group: "hunter", costs: [12, 20, 30], levels: ["Your bites leave the ground burning: 8 a second.", "14.", "20."], stats: [{ burn: 8 }, { burn: 14 }, { burn: 20 }] },
+  whirlstone: { name: "Whirl stone", emoji: "🌀", group: "hunter", costs: [12, 20, 30], levels: ["Every bite also hits everything right round it (20%).", "35%.", "50%."], stats: [{ cleave: 0.2 }, { cleave: 0.35 }, { cleave: 0.5 }] },
+  feather: { name: "Feather charm", emoji: "🪶", group: "hunter", costs: [10, 16, 24], levels: ["Shrug off 5% of every hit, 4% quicker.", "10%, 8%.", "15%, 12%."], stats: [{ armor: 0.05, step: 0.96 }, { armor: 0.1, step: 0.92 }, { armor: 0.15, step: 0.88 }] },
+  compass: { name: "Compass", emoji: "🧭", group: "any", costs: [8, 14], levels: ["Home 30% sooner, and 3% quicker.", "60% sooner, 6% quicker."], stats: [{ recall: 0.3, step: 0.97 }, { recall: 0.6, step: 0.94 }] },
+  ring: { name: "Gold ring", emoji: "💍", group: "any", costs: [14, 24, 36], levels: ["0.8 gold more a second.", "1.6.", "2.4."], stats: [{ goldRate: 0.8 }, { goldRate: 1.6 }, { goldRate: 2.4 }] },
+  tonic: { name: "Vigor tonic", emoji: "🧃", group: "any", costs: [10, 16, 24], levels: ["+150 health, heal 1 more a second.", "+300, 2.", "+450, 3."], stats: [{ hp: 150, regen: 1 }, { hp: 300, regen: 2 }, { hp: 450, regen: 3 }] },
+  hamsa: { name: "Hamsa", emoji: "🪬", group: "any", costs: [12, 20, 30], levels: ["Shrug off 6% of every hit.", "12%.", "18%."], stats: [{ armor: 0.06 }, { armor: 0.12 }, { armor: 0.18 }] },
+  hourglass: { name: "Hourglass", emoji: "⏳", group: "any", costs: [12, 20, 30], levels: ["Skills and held things ready 8% sooner.", "16%.", "24%."], stats: [{ cdr: 0.08, heldHaste: 0.08 }, { cdr: 0.16, heldHaste: 0.16 }, { cdr: 0.24, heldHaste: 0.24 }] },
+  // More treasures.
+  hammer: { name: "Master's hammer", emoji: "⚒️", group: "sheep", treasure: true, costs: [50, 90], levels: ["Your buildings 50% tougher, your towers 30% harder.", "90% and 60%."], stats: [{ buildHp: 0.5, towerDmg: 0.3 }, { buildHp: 0.9, towerDmg: 0.6 }] },
+  rainbow: { name: "Rainbow fleece", emoji: "🌈", group: "sheep", treasure: true, costs: [50, 90], levels: ["+900 health, and everything you hold 25% harder.", "+1500 and 45%."], stats: [{ hp: 900, heldDmg: 0.25 }, { hp: 1500, heldDmg: 0.45 }] },
+  helm: { name: "War helm", emoji: "🪖", group: "hunter", treasure: true, costs: [55, 95], levels: ["35% more health, 20% harder hits.", "60% and 35%."], stats: [{ hpPct: 0.35, dmgPct: 0.2 }, { hpPct: 0.6, dmgPct: 0.35 }] },
+  volcano: { name: "Volcano heart", emoji: "🌋", group: "hunter", treasure: true, costs: [55, 95], levels: ["Skills 25% harder and 15% sooner.", "45% and 25%."], stats: [{ skillDmg: 0.25, cdr: 0.15 }, { skillDmg: 0.45, cdr: 0.25 }] },
+  mushroom: { name: "Giant mushroom", emoji: "🍄", group: "any", treasure: true, costs: [45, 85], levels: ["60% more health.", "Twice the health."], stats: [{ hpPct: 0.6 }, { hpPct: 1 }] },
+  sabre: { name: "Sabre tooth", emoji: "🐯", group: "hunter", treasure: true, costs: [50, 90], levels: ["+25 a bite, and a 25% chance of a double-damage bite.", "+50 and 40%."], stats: [{ bite: 25, crit: 0.25 }, { bite: 50, crit: 0.4 }] },
+  // More legends.
+  pearl: { name: "Tide pearl", emoji: "🦪", group: "any", legend: true, costs: [140, 240], levels: ["Heal 40 a second, and by a quarter of the damage you do.", "70 a second, and 35%."], stats: [{ regen: 40, lifesteal: 0.25 }, { regen: 70, lifesteal: 0.35 }] },
+  charter: { name: "Castle charter", emoji: "🏯", group: "sheep", legend: true, costs: [130, 230], levels: ["Your buildings twice as tough, towers 60% harder, money farms 50% more gold.", "2.6 times as tough, towers twice as hard, 80% more gold."], stats: [{ buildHp: 1, towerDmg: 0.6, mineGold: 0.5 }, { buildHp: 1.6, towerDmg: 1, mineGold: 0.8 }] },
+  // Mythic: above even the legends.
+  starcrown: { name: "Starforged crown", emoji: "🌌", group: "any", mythic: true, costs: [300, 500], levels: ["2.2 times the health, everything twice as hard, and heal 50 a second.", "Three times the health, 2.6 times as hard, heal 90 a second."], stats: [{ hpPct: 1.2, dmgPct: 1, regen: 50 }, { hpPct: 2, dmgPct: 1.6, regen: 90 }] },
+  stormhammer: { name: "Storm hammer", emoji: "🌩️", group: "hunter", mythic: true, costs: [300, 500], levels: ["+200 a bite, and every bite sends lightning on to 4 more enemies.", "+350, and on to 6."], stats: [{ bite: 200 }, { bite: 350 }] },
+  starfleece: { name: "Starlight fleece", emoji: "💫", group: "sheep", mythic: true, costs: [300, 500], levels: ["Everything you hold attacks three times as often and three times as hard.", "Four times as often, four times as hard."], stats: [{ heldHaste: 2, heldDmg: 2 }, { heldHaste: 3, heldDmg: 3 }] },
+  phoenix: { name: "Phoenix feather", emoji: "🕊️", group: "any", mythic: true, costs: [300, 500], levels: ["When you'd fall, you rise again on the spot with full health (once every 90 s); heal 20 a second.", "Once every 60 s; heal 40 a second."], stats: [{ regen: 20 }, { regen: 40 }] },
+  eclipse: { name: "Eclipse cloak", emoji: "🌑", group: "any", mythic: true, costs: [300, 500], levels: ["Shrug off 45% of every hit, and 30% quicker.", "55%, and 40% quicker."], stats: [{ armor: 0.45, step: 0.77 }, { armor: 0.55, step: 0.71 }] },
+  mountain: { name: "Mountain heart", emoji: "🏔️", group: "hunter", mythic: true, costs: [300, 500], levels: ["+3000 health, heal 60 a second, and 30% of every hit back.", "+5000, 100 a second, half back."], stats: [{ hp: 3000, regen: 60, reflect: 0.3 }, { hp: 5000, regen: 100, reflect: 0.5 }] },
   fangs: { name: "Sharp fangs", emoji: "🦷", group: "hunter", costs: [10, 16, 24, 34, 46], levels: ["Bite 17% harder.", "34%.", "51%.", "68%.", "85%."] },
   hide: { name: "Thick hide", emoji: "🛡️", group: "hunter", costs: [10, 16, 24, 34, 46], levels: ["17% more health; shrug off 5% more.", "34% and 10%.", "51% and 15%.", "68% and 20%.", "85% and 25%."] },
   paws: { name: "Swift paws", emoji: "🐾", group: "hunter", costs: [12, 18, 26], levels: ["9% quicker.", "18%.", "27%."] },
@@ -443,7 +580,7 @@ export const BUILDS: Record<BuildId, BuildDef> = {
 export const BUILD_IDS = Object.keys(BUILDS) as BuildId[];
 /** What a sheep can pick to build, or ⬆ upgrade what's there. */
 export type BuildChoice = BuildId | "upgrade";
-export const BUILD_CHOICES: BuildChoice[] = ["hay", "bramble", "stone", "post", "clover", "slingtower", "icetower", "zapper", "catapult", "upgrade"];
+export const BUILD_CHOICES: BuildChoice[] = ["hay", "clover", "slingtower", "post", "upgrade", "bramble", "stone", "icetower", "zapper", "catapult"];
 /** Most of each a sheep can have up: regular farms (fences, walls and posts; the oldest goes for a new one), money farms (more with land deeds), towers. */
 export const WALL_MAX = 50;
 export const MONEY_MAX = 12;
@@ -488,12 +625,12 @@ export type Effect =
   | { type: "rain"; ahead: number; r: number; dmg: number[]; delay: number; vsBuild?: number }
   | { type: "zone"; r: number; dps: number[]; dur: number; vsBuild?: number }
   | { type: "buff"; dur: number[]; speed?: number[]; haste?: number[]; dmg?: number[]; guard?: number[] }
-  | { type: "heal"; pct: number[] }
+  | { type: "heal"; pct: number[]; over?: number; guard?: number[] }
   | { type: "team"; r: number; dur: number; dmg: number[] }
   | { type: "summon"; n: number[]; dur: number }
   | { type: "quake"; r: number[]; dmgBuild: number[]; dmgUnit: number[] }
   | { type: "maul"; mult: number[]; stun: number }
-  | { type: "passive"; hp?: number; dmg?: number; armor?: number; lifesteal?: number; vsBuild?: number; cleave?: number; splash?: number; burn?: number };
+  | { type: "passive"; hp?: number; dmg?: number; armor?: number; lifesteal?: number; vsBuild?: number; cleave?: number; splash?: number; burn?: number; regen?: number; speed?: number; crit?: number };
 
 export interface SkillDef {
   name: string;
@@ -510,12 +647,24 @@ export interface SkillDef {
 }
 
 export type SkillId =
-  | "sprint"
+  | "lope"
   | "lick"
-  | "brute"
-  | "keen"
+  | "snarl"
+  | "keenfangs"
+  | "gnaw"
+  | "leanmuscle"
+  | "hibernate"
+  | "thickfat"
+  | "honeyfeast"
+  | "heavypaws"
   | "smash"
   | "shockwave"
+  | "glide"
+  | "kindle"
+  | "searing"
+  | "tailsweep"
+  | "melt"
+  | "wyrmfury"
   | "pounce"
   | "bounce"
   | "howl"
@@ -542,14 +691,13 @@ export type SkillId =
   | "gust";
 
 export const SKILLS: Record<SkillId, SkillDef> = {
-  // Any hunter.
-  sprint: { name: "Sprint", emoji: "💨", kind: "any", tier: 1, max: 3, cd: [12, 11, 10], effect: { type: "buff", dur: [2.5, 3, 3.5], speed: [1.6, 1.75, 1.9] }, blurb: "Run 60/75/90% faster for 2½/3/3½ s." },
-  lick: { name: "Lick wounds", emoji: "👅", kind: "any", tier: 1, max: 3, cd: [22, 20, 18], effect: { type: "heal", pct: [0.25, 0.35, 0.45] }, blurb: "Heal 25/35/45% of your health over 3 s." },
-  brute: { name: "Brute", emoji: "💪", kind: "any", tier: 1, max: 3, effect: { type: "passive", hp: 0.09 }, blurb: "9% more health a rank." },
-  keen: { name: "Keen", emoji: "🗡️", kind: "any", tier: 1, max: 3, effect: { type: "passive", dmg: 0.09 }, blurb: "9% harder bites a rank." },
-  smash: { name: "Smashing blows", emoji: "🔨", kind: "any", tier: 2, max: 3, effect: { type: "passive", vsBuild: 0.4 }, blurb: "40% harder on buildings a rank." },
-  shockwave: { name: "Shockwave", emoji: "💥", kind: "any", tier: 2, max: 3, cd: [12, 11, 10], effect: { type: "nova", r: [2.5, 3, 3.5], dmg: [80, 120, 160], vsBuild: 3 }, blurb: "Slam the ground: 80/120/160 damage to everything within 2½/3/3½ tiles, three times as much to fences and farms." },
-  // Wolf.
+  // Wolf: quick, many bites, the pack.
+  lope: { name: "Lope", emoji: "💨", kind: "wolf", tier: 1, max: 3, cd: [11, 10, 9], effect: { type: "buff", dur: [3, 3.5, 4], speed: [1.7, 1.85, 2] }, blurb: "Run 70/85/100% faster for 3–4 s." },
+  lick: { name: "Lick wounds", emoji: "👅", kind: "wolf", tier: 1, max: 3, cd: [20, 18, 16], effect: { type: "heal", pct: [0.2, 0.28, 0.36] }, blurb: "Heal 20/28/36% of your health over 3 s." },
+  snarl: { name: "Snarl", emoji: "😾", kind: "wolf", tier: 2, max: 3, cd: [12, 11, 10], effect: { type: "nova", r: [3, 3.5, 4], dmg: [50, 80, 110], slow: 2 }, blurb: "Snarl at everything within 3–4 tiles: 50/80/110 damage, and they're slowed." },
+  keenfangs: { name: "Keen fangs", emoji: "🗡️", kind: "wolf", tier: 2, max: 3, effect: { type: "passive", crit: 0.08 }, blurb: "An 8% better chance of a double bite a rank." },
+  gnaw: { name: "Gnaw", emoji: "🦴", kind: "wolf", tier: 3, max: 3, effect: { type: "passive", vsBuild: 0.3 }, blurb: "30% harder on buildings a rank." },
+  leanmuscle: { name: "Lean muscle", emoji: "🏃", kind: "wolf", tier: 3, max: 3, effect: { type: "passive", speed: 0.06, dmg: 0.05 }, blurb: "6% quicker and 5% harder bites a rank." },
   pounce: { name: "Pounce", emoji: "🐺", kind: "wolf", tier: 1, max: 3, cd: [9, 8, 7], effect: { type: "dash", dist: [5, 5, 6], bite: 1.6, stun: [0.5, 0.7, 0.9] }, blurb: "Leap up to 5–6 tiles and bite: 160% damage, stunning." },
   bounce: { name: "Bouncing bite", emoji: "🦷", kind: "wolf", tier: 1, max: 3, cd: [9, 8, 7], effect: { type: "bounce", hops: [3, 4, 5], dmg: [70, 95, 125], range: 3, vsBuild: 1.5, shot: "bite" }, blurb: "A bite that bounces to 3/4/5 more enemies or buildings: 70/95/125 each." },
   howl: { name: "Howl", emoji: "🌕", kind: "wolf", tier: 2, max: 3, cd: [22, 20, 18], effect: { type: "team", r: 8, dur: 6, dmg: [0.3, 0.4, 0.5] }, blurb: "Everyone on your side within 8 tiles hits 30/40/50% harder for 6 s." },
@@ -558,16 +706,28 @@ export const SKILLS: Record<SkillId, SkillDef> = {
   pack: { name: "Call the pack", emoji: "🐾", kind: "wolf", tier: 3, max: 3, cd: [30, 28, 26], effect: { type: "summon", n: [2, 3, 4], dur: 20 }, blurb: "2/3/4 wolf cubs fight beside you for 20 s." },
   whirl: { name: "Whirl", emoji: "🌪️", kind: "wolf", tier: 3, max: 3, cd: [10, 9, 8], effect: { type: "nova", r: [2.5, 3, 3.5], dmg: [120, 170, 230], vsBuild: 3 }, blurb: "Spin and snap at everything within 2½–3½ tiles: 120/170/230, three times as much to buildings." },
   bloodlust: { name: "Bloodlust", emoji: "🩸", kind: "wolf", tier: 3, max: 3, effect: { type: "passive", lifesteal: 0.09 }, blurb: "Heal by 9% of the damage you do a rank." },
-  // Bear.
+  // Bear: tough, slow, heals itself, wrecks buildings.
+  hibernate: { name: "Hibernate", emoji: "💤", kind: "bear", tier: 1, max: 3, cd: [24, 22, 20], effect: { type: "heal", pct: [0.4, 0.55, 0.7], over: 4, guard: [0.6, 0.55, 0.5] }, blurb: "Curl up: heal 40/55/70% of your health over 4 s, taking 40–50% less damage meanwhile." },
+  thickfat: { name: "Thick fat", emoji: "🍖", kind: "bear", tier: 1, max: 3, effect: { type: "passive", hp: 0.1, regen: 3 }, blurb: "10% more health and heal 3 more a second, a rank." },
+  honeyfeast: { name: "Honey feast", emoji: "🍯", kind: "bear", tier: 2, max: 3, cd: [16, 15, 14], effect: { type: "heal", pct: [0.25, 0.35, 0.45], over: 0.5 }, blurb: "Gulp down honey: heal 25/35/45% of your health at once." },
+  heavypaws: { name: "Heavy paws", emoji: "🦾", kind: "bear", tier: 3, max: 3, effect: { type: "passive", dmg: 0.09 }, blurb: "9% harder swipes a rank." },
+  smash: { name: "Smashing blows", emoji: "🔨", kind: "bear", tier: 3, max: 3, effect: { type: "passive", vsBuild: 0.4 }, blurb: "40% harder on buildings a rank." },
+  shockwave: { name: "Shockwave", emoji: "💥", kind: "bear", tier: 2, max: 3, cd: [12, 11, 10], effect: { type: "nova", r: [2.5, 3, 3.5], dmg: [80, 120, 160], vsBuild: 3 }, blurb: "Slam the ground: 80/120/160 damage to everything within 2½/3/3½ tiles, three times as much to fences and farms." },
   maul: { name: "Maul", emoji: "🐾", kind: "bear", tier: 1, max: 3, cd: [9, 8, 7], effect: { type: "maul", mult: [2.5, 2.8, 3.1], stun: 1.2 }, blurb: "Your next swipe does 2½–3 times the damage and stuns." },
   charge: { name: "Charge", emoji: "🐃", kind: "bear", tier: 1, max: 3, cd: [12, 11, 10], effect: { type: "dash", dist: [7, 8, 9], dmg: [120, 160, 200], breaks: [250, 350, 450] }, blurb: "Charge 7–9 tiles, smashing through fences and farms (250/350/450 damage) and knocking enemies aside (120/160/200)." },
   roar: { name: "Roar", emoji: "📢", kind: "bear", tier: 2, max: 3, cd: [22, 20, 18], effect: { type: "nova", r: [3.5, 3.5, 4], dmg: [40, 60, 80], stun: [1, 1.2, 1.4], guard: 4 }, blurb: "Stun everything within 3½–4 tiles for 1–1½ s, and take 40% less damage for 4 s." },
   quake: { name: "Earthquake", emoji: "🌍", kind: "bear", tier: 2, max: 3, cd: [18, 17, 16], effect: { type: "quake", r: [4, 5, 6], dmgBuild: [350, 500, 700], dmgUnit: [100, 140, 180] }, blurb: "Shake the ground: every enemy building within 4/5/6 tiles takes 350/500/700, everyone 100/140/180 and slowed." },
-  ironfur: { name: "Iron fur", emoji: "🛡️", kind: "bear", tier: 2, max: 3, effect: { type: "passive", armor: 0.07 }, blurb: "Shrug off 7% more of every hit a rank." },
+  ironfur: { name: "Iron fur", emoji: "🛡️", kind: "bear", tier: 2, max: 3, effect: { type: "passive", armor: 0.07, regen: 2 }, blurb: "Shrug off 7% more of every hit, and heal 2 more a second, a rank." },
   boulder: { name: "Boulder throw", emoji: "🪨", kind: "bear", tier: 3, max: 3, cd: [10, 9, 8], effect: { type: "line", len: 9, dmg: [160, 220, 290], vsBuild: 2 }, blurb: "Hurl a boulder 9 tiles, through everything in its way: 160/220/290, twice that to buildings." },
   demolish: { name: "Demolisher", emoji: "🏚️", kind: "bear", tier: 3, max: 3, effect: { type: "passive", vsBuild: 0.46 }, blurb: "46% harder on buildings a rank." },
   rampage: { name: "Rampage", emoji: "😤", kind: "bear", tier: 3, max: 3, cd: [25, 23, 21], effect: { type: "buff", dur: [6, 6, 7], dmg: [1.4, 1.5, 1.6], guard: [0.7, 0.7, 0.65] }, blurb: "For 6–7 s: 40/50/60% harder hits and 30–35% less damage taken." },
-  // Dragon.
+  // Dragon: fire from afar, flight, burning ground.
+  glide: { name: "Glide", emoji: "🪂", kind: "dragon", tier: 1, max: 3, cd: [12, 11, 10], effect: { type: "buff", dur: [3, 3.5, 4], speed: [1.5, 1.6, 1.7], dmg: [1.1, 1.15, 1.2] }, blurb: "Glide 50–70% faster for 3–4 s, your fire 10–20% hotter." },
+  kindle: { name: "Kindle", emoji: "🕯️", kind: "dragon", tier: 1, max: 3, cd: [20, 18, 16], effect: { type: "heal", pct: [0.25, 0.35, 0.45] }, blurb: "Stoke your inner fire: heal 25/35/45% of your health over 3 s." },
+  searing: { name: "Searing", emoji: "♨️", kind: "dragon", tier: 2, max: 3, effect: { type: "passive", burn: 6 }, blurb: "Everything you breathe on burns 6 a second more a rank." },
+  tailsweep: { name: "Tail sweep", emoji: "🦎", kind: "dragon", tier: 2, max: 3, cd: [11, 10, 9], effect: { type: "nova", r: [3, 3, 3.5], dmg: [70, 100, 140], vsBuild: 2, stun: [0.4, 0.5, 0.6] }, blurb: "Sweep your tail round: 70/100/140 to everything within 3–3½ tiles, twice to buildings, and a short stun." },
+  melt: { name: "Melt", emoji: "🫠", kind: "dragon", tier: 3, max: 3, effect: { type: "passive", vsBuild: 0.35 }, blurb: "35% harder on buildings a rank." },
+  wyrmfury: { name: "Wyrm fury", emoji: "🌡️", kind: "dragon", tier: 3, max: 3, effect: { type: "passive", dmg: 0.09 }, blurb: "9% hotter fire a rank." },
   breath: { name: "Fire breath", emoji: "🔥", kind: "dragon", tier: 1, max: 3, cd: [8, 7, 6], effect: { type: "cone", len: 5.5, dmg: [110, 160, 220], vsBuild: 1.5 }, blurb: "A cone of fire 5½ tiles long: 110/160/220." },
   soar: { name: "Soar", emoji: "🪽", kind: "dragon", tier: 1, max: 3, cd: [16, 14, 12], effect: { type: "dash", dist: [7, 7, 8], fly: true }, blurb: "Fly 7–8 tiles over anything; nothing can strike you in the air." },
   chain: { name: "Chain flame", emoji: "⛓️", kind: "dragon", tier: 2, max: 3, cd: [10, 9, 8], effect: { type: "bounce", hops: [4, 5, 6], dmg: [90, 120, 150], range: 3.5, vsBuild: 1.5, shot: "fire" }, blurb: "A fireball that bounces between 4/5/6 enemies and buildings: 90/120/150 each." },
@@ -578,7 +738,7 @@ export const SKILLS: Record<SkillId, SkillDef> = {
   gust: { name: "Wing gust", emoji: "🌬️", kind: "dragon", tier: 3, max: 3, cd: [12, 11, 10], effect: { type: "nova", r: [3, 3.5, 4], dmg: [90, 130, 170], vsBuild: 4, stun: [0.5, 0.6, 0.7] }, blurb: "Beat your wings: 90/130/170 to everything within 3–4 tiles, four times as much to fences and farms, and a short stun." },
 };
 export const SKILL_IDS = Object.keys(SKILLS) as SkillId[];
-export const skillsFor = (kind: HeroKind): SkillId[] => (kind === "sheep" ? [] : SKILL_IDS.filter((s) => SKILLS[s].kind === "any" || SKILLS[s].kind === kind));
+export const skillsFor = (kind: HeroKind): SkillId[] => (kind === "sheep" ? [] : SKILL_IDS.filter((s) => SKILLS[s].kind === "any" || SKILLS[s].kind === kind).sort((p, q) => SKILLS[p].tier - SKILLS[q].tier));
 export const isActive = (s: SkillId) => SKILLS[s].effect.type !== "passive";
 
 // --- Maps ----------------------------------------------------------------------------------------

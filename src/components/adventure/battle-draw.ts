@@ -5,6 +5,7 @@ import {
   NEUTRAL,
   PAINTS,
   SUN,
+  UNITS,
   buildSpot,
   centre,
   farmBonus,
@@ -114,8 +115,62 @@ export function drawMiniGround(b: Battle): HTMLCanvasElement {
 // --- Fighters ------------------------------------------------------------------------------------
 
 /** Each fighter from above, facing down, one dot a pixel (16 across). The cubs are the wolf, drawn small. */
-type MiniKind = "ram" | "slinger" | "bull" | "crow" | "boar" | "dog" | "llama" | "bat" | "adder" | "fox" | "badger" | "stag" | "mammoth";
+type MiniKind = "ram" | "slinger" | "bull" | "crow" | "boar" | "dog" | "llama" | "bat" | "adder" | "fox" | "badger" | "stag" | "mammoth" | "silverback" | "rhino" | "croc";
 const MINI_ART: Record<MiniKind, string[]> = {
+  silverback: [
+    "................",
+    "....gggggggg....",
+    "...gggggggggg...",
+    "..ggssssssssgg..",
+    "..gssssssssssg..",
+    ".gggssssssssggg.",
+    "gggggssssssggggg",
+    "gg.gggggggggg.gg",
+    "gg..gggggggg..gg",
+    "gg..gggggggg..gg",
+    "kk...gffffg...kk",
+    ".....ffffff.....",
+    ".....fekkef.....",
+    ".....ffffff.....",
+    "......fnnf......",
+    "................",
+  ],
+  rhino: [
+    "................",
+    "......rrrr......",
+    "....rrrrrrrr....",
+    "...rrrrrrrrrr...",
+    "..rrdrrrrrrdrr..",
+    "..rrrrrrrrrrrr..",
+    "..rrrrdrrdrrrr..",
+    "..rrrrrrrrrrrr..",
+    "..rrrrrrrrrrrr..",
+    "...rrrrrrrrrr...",
+    "..dd.rrrrrr.dd..",
+    ".....rrrrrr.....",
+    ".....rerrer.....",
+    "......rrrr......",
+    ".......hh.......",
+    ".......hh.......",
+  ],
+  croc: [
+    ".......cc.......",
+    ".......cc.......",
+    "......cddc......",
+    "......cccc......",
+    ".....cdccdc.....",
+    "..c..cccccc..c..",
+    "..cccccddccccc..",
+    ".....cccccc.....",
+    ".....cdccdc.....",
+    "..c..cccccc..c..",
+    "..cccccddccccc..",
+    ".....ceccec.....",
+    "......cccc......",
+    "......tcct......",
+    "......cccc......",
+    "......tcct......",
+  ],
   dog: [
     "................",
     "................",
@@ -352,6 +407,9 @@ const MINI_ART: Record<MiniKind, string[]> = {
   ],
 };
 const MINI_COLOURS: Record<MiniKind, Record<string, string>> = {
+  silverback: { g: "#2e2e33", s: "#a8a8b0", k: "#1a1a1e", f: "#4a4038", e: "#e8d8a0", n: "#222222" },
+  rhino: { r: "#8a8f96", d: "#5a5f66", h: "#efe8d8", e: "#111111" },
+  croc: { c: "#4a7a3a", d: "#2e4e22", e: "#ffd23f", t: "#f2efe0" },
   dog: { k: "#1d1a1a", W: "#f2efe8", e: "#3a2a20", n: "#0e0e0e" },
   llama: { d: "#a08a6a", c: "#efe3c8", w: "#ffffff", e: "#222222", n: "#6a5040" },
   bat: { b: "#2a2230", m: "#4a3a58", e: "#ff5a5a" },
@@ -421,7 +479,14 @@ function drawFighter(ctx: CanvasRenderingContext2D, b: Battle, u: BUnit, mineTea
   ctx.fillRect(x + 2, y + size - 4, size - 4, 3);
   const lunge = b.t - u.struckAt < 0.15 ? 2 : 0;
   ctx.drawImage(fighterPicture(u), x + (u.fx > 0 ? lunge : u.fx < 0 ? -lunge : 0), y + (u.fy > 0 ? lunge : u.fy < 0 ? -lunge : 0), size, size);
-  if (u.kind === "mammoth") nameTag(ctx, "🦣 Old Tusk", x + size / 2, y - 4, "#ffd23f");
+  // Great beasts by name.
+  if (wild && u.size === 2) nameTag(ctx, `${u.kind === "mammoth" ? "🦣" : ""} ${u.kind === "mammoth" ? "Old Tusk" : UNITS[u.kind].name}`.trim(), x + size / 2, y - 4, "#ffd23f");
+  // A fighter made stronger (a fold of theirs down): a gold mark, two for a lane whose fold fell.
+  if (!wild && u.power > 1.05) {
+    ctx.fillStyle = "#ffd23f";
+    ctx.fillRect(x + 6, y - 1, 4, 2);
+    if (u.power >= 1.5) ctx.fillRect(x + 7, y - 3, 2, 2);
+  }
   if (b.t < u.buffUntil) {
     ctx.fillStyle = "rgba(255,210,63,0.8)";
     ctx.fillRect(x + 1, y + 1, 2, 2);
@@ -1690,7 +1755,7 @@ export function drawMiniMap(ctx: CanvasRenderingContext2D, b: Battle, mini: HTML
       ctx.fillRect(x + c.x * scale - 2, y + c.y * scale - 2, 5, 5);
       ctx.fillStyle = "#000000";
       ctx.fillRect(x + c.x * scale - 1, y + c.y * scale - 1, 1, 1);
-    } else if (u.kind === "mammoth") {
+    } else if (u.team === NEUTRAL && u.size === 2) {
       ctx.fillStyle = "#ffd23f";
       ctx.fillRect(x + c.x * scale - 3, y + c.y * scale - 3, 7, 7);
       ctx.fillStyle = "#7a4e2c";

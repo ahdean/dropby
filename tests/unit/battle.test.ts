@@ -7,6 +7,11 @@ import {
   BOSS_GOLD,
   BOSS_NEAR_TROPHIES,
   BOSS_SIDE_TROPHIES,
+  BEAST_FIRST,
+  BEAST_KINDS,
+  FOLD_BOOST,
+  ITEM_IDS,
+  MEGA,
   BUILDS,
   CAMP_FIRST,
   CAMP_KINDS,
@@ -519,7 +524,7 @@ describe("Flock & Fangs: Battle", () => {
     expect(whyNotLearn(wolf, "howl")).toMatch(/level 5/);
     expect(learnSkill(b, wolf, "pounce")).toBe(true);
     expect(wolf.hero.slots).toEqual(["pounce"]);
-    expect(whyNotLearn(wolf, "sprint")).toMatch(/points/);
+    expect(whyNotLearn(wolf, "lope")).toMatch(/points/);
     // Its key casts it, then it waits.
     expect(castSlot(b, wolf, 1)).toBe(true);
     expect(castSlot(b, wolf, 1)).toBe(false);
@@ -528,22 +533,24 @@ describe("Flock & Fangs: Battle", () => {
     wolf.hero.level = 5;
     wolf.hero.points = 6;
     expect(whyNotLearn(wolf, "howl")).toMatch(/Spend 2/);
-    // A passive skill makes you stronger without taking a key.
-    const dmg = wolf.dmg;
-    expect(learnSkill(b, wolf, "keen")).toBe(true);
-    expect(wolf.dmg).toBeGreaterThan(dmg);
-    expect(wolf.hero.slots).toEqual(["pounce"]);
+    expect(learnSkill(b, wolf, "lope")).toBe(true);
     expect(learnSkill(b, wolf, "howl")).toBe(true);
-    expect(wolf.hero.slots).toEqual(["pounce", "howl"]);
+    expect(wolf.hero.slots).toEqual(["pounce", "lope", "howl"]);
+    // A passive skill makes you stronger without taking a key.
+    const crit = wolf.hero.stat.crit;
+    expect(learnSkill(b, wolf, "keenfangs")).toBe(true);
+    expect(wolf.hero.stat.crit).toBeGreaterThan(crit);
+    expect(wolf.hero.slots).toEqual(["pounce", "lope", "howl"]);
     // Number keys cast through the game's input.
     const at = openPatch(b, 4, 4);
     place(b, wolf, at.x, at.y);
-    stepBattle(b, 0.05, { me: { ...noInput(), ability: 2 }, s: noInput() }, seeded(5));
+    stepBattle(b, 0.05, { me: { ...noInput(), ability: 3 }, s: noInput() }, seeded(5));
     expect(wolf.hero.ready.howl).toBeGreaterThan(b.t);
-    // Lots of skills to choose from: at least eight each, some active, some always on.
+    // Lots of skills to choose from, every one a hunter's own (none shared): some active, some always on.
+    expect(Object.values(SKILLS).every((s) => s.kind !== "any")).toBe(true);
     for (const kind of ["wolf", "bear", "dragon"] as const) {
       const own = Object.values(SKILLS).filter((s) => s.kind === kind);
-      expect(own.length).toBeGreaterThanOrEqual(8);
+      expect(own.length).toBeGreaterThanOrEqual(14);
       expect(own.some((s) => s.effect.type === "passive")).toBe(true);
       expect(new Set(own.map((s) => s.effect.type)).size).toBeGreaterThanOrEqual(5);
     }
@@ -931,19 +938,20 @@ describe("Flock & Fangs: Battle", () => {
     const animals = camp.ids.map((id) => b.byId.get(id)!);
     expect(animals).toHaveLength(CAMP_KINDS.find((c) => c.kind === camp.kind)!.n);
     expect(animals.every((a) => a.team === NEUTRAL && a.kind === camp.kind)).toBe(true);
-    // Standing right by them: nobody picks on anybody.
+    // Left alone they leave you alone; but a hero right by them goes for them by itself, like any enemy, and the whole camp turns on it.
     const wolf = heroOf(b)!;
     const first = animals[0];
+    expect(animals.every((a) => a.target < 0)).toBe(true);
     place(b, wolf, first.x + 1, first.y);
     wolf.nextAttack = 0;
-    const [hp, whp] = [first.hp, wolf.hp];
     stepBattle(b, 1, quiet, seeded(13));
-    expect(first.hp).toBe(hp);
-    expect(wolf.hp).toBe(whp);
-    // Go for one (I J K L): the whole camp turns on you.
+    expect(animals.some((a) => a.hp < a.maxHp)).toBe(true);
+    expect(animals.every((a) => a.dead || a.target === wolf.id)).toBe(true);
+    // Go for one in particular (I J K L or a tap).
     wolf.hero.force = first.id;
     wolf.hero.forceUntil = b.t + 10;
     wolf.nextAttack = 0;
+    const hp = first.hp;
     stepBattle(b, 0.05, quiet, seeded(13));
     expect(first.hp).toBeLessThan(hp);
     expect(animals.every((a) => a.target === wolf.id)).toBe(true);
@@ -1114,5 +1122,185 @@ describe("Flock & Fangs: Battle", () => {
     expect(buildAt(b, sheep, "left", "hay")).toBe(true);
     expect(buildAt(b, sheep, "right", "hay")).toBe(true);
     expect(whyNotBuild(b, sheep, "down", "hay")).toMatch(/wall you in/);
+  });
+
+  it("has twice the items it had, with a mythic tier above the legends", () => {
+    expect(ITEM_IDS.length).toBeGreaterThanOrEqual(72);
+    const mythic = ITEM_IDS.filter((i) => ITEMS[i].mythic);
+    expect(mythic.length).toBeGreaterThanOrEqual(6);
+    const dearestLegend = Math.max(...ITEM_IDS.filter((i) => ITEMS[i].legend).map((i) => ITEMS[i].costs[0]));
+    for (const id of mythic) expect(ITEMS[id].costs[0]).toBeGreaterThan(dearestLegend);
+    for (const id of ITEM_IDS) {
+      expect(ITEMS[id].levels).toHaveLength(ITEMS[id].costs.length);
+      if (ITEMS[id].stats) expect(ITEMS[id].stats).toHaveLength(ITEMS[id].costs.length);
+    }
+    expect(new Set(ITEM_IDS.map((i) => ITEMS[i].emoji)).size).toBe(ITEM_IDS.length);
+    // Items that just add numbers do what they say.
+    const b = game("valley", [{ kind: "wolf", team: SUN, pilot: "me" }]);
+    const wolf = heroOf(b)!;
+    wolf.hero.trophies = 99999;
+    const [hp, armor] = [wolf.maxHp, wolf.hero.stat.armor];
+    buy(b, wolf, "tonic");
+    expect(wolf.maxHp).toBe(hp + 150);
+    buy(b, wolf, "hamsa");
+    expect(wolf.hero.stat.armor).toBeCloseTo(armor + 0.06, 5);
+    buy(b, wolf, "ring");
+    expect(wolf.hero.stat.goldRate).toBeCloseTo(0.8, 5);
+    const dmg = wolf.dmg;
+    buy(b, wolf, "starcrown");
+    expect(wolf.dmg).toBeCloseTo(dmg * 2, 5);
+  });
+
+  it("brings a hero with a phoenix feather back on the spot, once in a while", () => {
+    const b = game("valley", [
+      { kind: "sheep", team: SUN, pilot: "me" },
+      { kind: "wolf", team: MOON, pilot: "w" },
+    ]);
+    const sheep = heroOf(b)!;
+    const wolf = heroOf(b, "w")!;
+    sheep.hero.trophies = 99999;
+    expect(buy(b, sheep, "phoenix")).toBe(true);
+    alone(b, sheep, wolf);
+    const at = openPatch(b, 6, 4);
+    place(b, sheep, at.x, at.y);
+    place(b, wolf, at.x + 1, at.y);
+    sheep.hp = 5;
+    wolf.nextAttack = 0;
+    stepBattle(b, 0.05, {}, seeded(19));
+    expect(sheep.dead).toBe(false);
+    expect(sheep.hp).toBeGreaterThan(sheep.maxHp * 0.9);
+    expect(sheep.hero.phoenixAt).toBeGreaterThan(b.t + 80);
+    // Not again so soon.
+    sheep.hp = 5;
+    wolf.nextAttack = 0;
+    stepBattle(b, 0.05, {}, seeded(19));
+    expect(sheep.dead).toBe(true);
+  });
+
+  it("lets anyone sell an item anywhere, for half its trophies", () => {
+    const b = game("valley", [{ kind: "sheep", team: SUN, pilot: "me" }]);
+    const sheep = heroOf(b)!;
+    sheep.hero.trophies = 500;
+    buy(b, sheep, "honey");
+    place(b, sheep, Math.floor(b.w / 2), Math.floor(b.h / 2));
+    const t = sheep.hero.trophies;
+    stepBattle(b, 0.05, { me: { ...noInput(), sell: "honey" } }, seeded(20));
+    expect(sheep.hero.items.honey).toBeUndefined();
+    expect(Math.round(sheep.hero.trophies - t)).toBe(Math.floor(ITEMS.honey.costs[0] / 2));
+  });
+
+  it("gives each hunter its own skills, and bears more ways to heal", () => {
+    const b = game("valley", [
+      { kind: "bear", team: SUN, pilot: "me" },
+      { kind: "sheep", team: MOON, pilot: "s" },
+    ]);
+    const bear = heroOf(b)!;
+    const kinds = (k: string) => new Set(Object.keys(SKILLS).filter((id) => SKILLS[id as keyof typeof SKILLS].kind === k));
+    const [wolf, bears, dragon] = [kinds("wolf"), kinds("bear"), kinds("dragon")];
+    for (const id of bears) expect(wolf.has(id) || dragon.has(id)).toBe(false);
+    // Hibernate: a big heal over 4 s, taking less damage meanwhile.
+    bear.hero.skills.hibernate = 1;
+    bear.hp = bear.maxHp / 2;
+    expect(castSkill(b, bear, "hibernate")).toBe(true);
+    expect(bear.hero.guard.until).toBeGreaterThan(b.t + 3);
+    const hp = bear.hp;
+    alone(b, bear);
+    stepBattle(b, 4, { me: noInput() }, seeded(21));
+    expect(bear.hp - hp).toBeGreaterThan(bear.maxHp * 0.4 - 1);
+    // Thick fat: health and healing all the time.
+    const regen = bear.hero.stat.regen;
+    bear.hero.skills.thickfat = 2;
+    refreshHero(b, bear);
+    expect(bear.hero.stat.regen).toBeCloseTo(regen + 6, 5);
+  });
+
+  it("lets a charge or a pounce bound over trees, rocks and water (but never through buildings)", () => {
+    const b = game("valley", [
+      { kind: "bear", team: SUN, pilot: "me" },
+      { kind: "sheep", team: SUN, pilot: "s" },
+    ]);
+    const bear = heroOf(b)!;
+    const sheep = heroOf(b, "s")!;
+    alone(b, bear, sheep);
+    const at = openPatch(b, 14, 4);
+    // A wall of rock across the way, two tiles thick.
+    for (const x of [at.x + 4, at.x + 5]) for (let y = at.y - 2; y < at.y + 4; y++) b.land[y * b.w + x] = 1;
+    place(b, bear, at.x, at.y);
+    bear.fx = 1;
+    bear.fy = 0;
+    bear.hero.skills.charge = 1;
+    expect(castSkill(b, bear, "charge")).toBe(true);
+    expect(bear.x).toBeGreaterThan(at.x + 5);
+    // A building stops it.
+    for (let y = at.y - 2; y < at.y + 4; y++) b.land[y * b.w + at.x + 4] = b.land[y * b.w + at.x + 5] = 0;
+    for (let y = at.y; y < at.y + 2; y++) {
+      const s = put(b, sheep, at.x + 12, y, "hay");
+      s.hp = s.maxHp = 1e6;
+    }
+    place(b, bear, at.x + 3, at.y);
+    bear.hero.ready.charge = 0;
+    expect(castSkill(b, bear, "charge")).toBe(true);
+    expect(bear.x + bear.size - 1).toBeLessThan(at.x + 12);
+  });
+
+  it("puts great beasts in lairs about the map, back on a clock after they fall, worth trophies to every hero there", () => {
+    const b = game("valley", [
+      { kind: "wolf", team: SUN, pilot: "me" },
+      { kind: "wolf", team: SUN, pilot: "mate" },
+      { kind: "sheep", team: MOON, pilot: "s" },
+    ]);
+    const quiet = { me: noInput(), mate: noInput(), s: noInput() };
+    const lairs = b.camps.filter((c) => BEAST_KINDS.includes(c.kind));
+    expect(lairs.length).toBeGreaterThanOrEqual(2);
+    expect(lairs.filter((c) => c.half === SUN)).toHaveLength(lairs.filter((c) => c.half === MOON).length);
+    b.nextWave = 999;
+    stepBattle(b, BEAST_FIRST + 0.1, quiet, seeded(22));
+    const lair = lairs[0];
+    const beast = b.byId.get(lair.ids[0])!;
+    expect(beast.size).toBe(2);
+    expect(beast.team).toBe(NEUTRAL);
+    // Two wolves by it: both get the full bounty.
+    const wolf = heroOf(b)!;
+    const mate = heroOf(b, "mate")!;
+    place(b, wolf, beast.x + 2, beast.y);
+    place(b, mate, beast.x - 2, beast.y);
+    beast.hp = 1;
+    wolf.nextAttack = 0;
+    mate.nextAttack = 99;
+    const [t1, t2] = [wolf.hero.trophies, mate.hero.trophies];
+    stepBattle(b, 0.05, quiet, seeded(22));
+    expect(beast.dead).toBe(true);
+    expect(wolf.hero.trophies - t1).toBe(UNITS[beast.kind].bounty);
+    expect(mate.hero.trophies - t2).toBe(UNITS[beast.kind].bounty);
+    // Back on the clock.
+    stepBattle(b, 0.05, quiet, seeded(22));
+    expect(lair.respawnAt).toBeGreaterThan(b.t + 100);
+    stepBattle(b, lair.respawnAt - b.t + 0.1, quiet, seeded(22));
+    expect(lair.ids).toHaveLength(1);
+  });
+
+  it("cuts paths across the wild between lanes: wide ones and one-tile ones", () => {
+    for (const id of ["valley", "rift"] as const) {
+      const b = game(id);
+      // Open ground well off the lanes, reachable on foot.
+      let open = 0;
+      for (let k = 0; k < b.w * b.h; k++) if (b.laneDist[k] > 5 && !b.land[k]) open++;
+      expect(open, id).toBeGreaterThan(400);
+    }
+  });
+
+  it("makes a side's fighters stronger everywhere for each fold of theirs it knocks down", () => {
+    const b = game("valley");
+    b.units.forEach((u) => (u.ready = 1e9));
+    const pen = structs(b, MOON).find((s) => s.kind === "pen" && s.lane === 0)!;
+    pen.dead = true;
+    pen.hp = 0;
+    b.wallVersion++;
+    stepBattle(b, WAVE_FIRST + 0.1, {}, seeded(23));
+    const sun = b.units.filter((u) => !u.hero && u.team === SUN);
+    const moon = b.units.filter((u) => !u.hero && u.team === MOON);
+    expect(sun.filter((u) => u.lane === 1).every((u) => u.power === 1 + FOLD_BOOST)).toBe(true);
+    expect(sun.filter((u) => u.lane === 0).every((u) => Math.abs(u.power - MEGA * (1 + FOLD_BOOST)) < 0.01)).toBe(true);
+    expect(moon.every((u) => u.power === 1)).toBe(true);
   });
 });

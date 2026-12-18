@@ -113,11 +113,13 @@ const PAD8: ([number, number] | null)[] = [[-1, -1], [0, -1], [1, -1], [-1, 0], 
 const PAD8_ARROW = ["◤", "▲", "◥", "◀", "", "▶", "◣", "▼", "◢"];
 const PAD4: (Dir | "")[] = ["", "up", "", "left", "", "right", "", "down", ""];
 
-/** A sheep's keys: 1–9 build, 0 ⬆ upgrade (E paints the tower beside you). */
-const CHOICE_KEY = (i: number) => (i < 9 ? String(i + 1) : i === 9 ? "0" : "E");
+/** Right-hand letters: a hunter's skills (U O Y H N M) and a sheep's building choices (U O Y H N M , . ; /). */
+const RIGHT_KEYS = ["u", "o", "y", "h", "n", "m", ",", ".", ";", "/"];
+const CHOICE_KEY = (i: number) => RIGHT_KEYS[i]?.toUpperCase() ?? "";
 /** A hunter's powerups on 7 8 9 0; meat on R (anyone). */
-const POWER_KEY: Record<PowerupId, string> = { meat: "R", bomb: "7", firejar: "8", stampede: "9", drum: "0" };
-const HUNTER_POWER_KEYS: Record<string, PowerupId> = { "7": "bomb", "8": "firejar", "9": "stampede", "0": "drum" };
+/** Meat and powerups on the number keys. */
+const POWER_KEY: Record<PowerupId, string> = { meat: "1", bomb: "2", firejar: "3", stampede: "4", drum: "5" };
+const NUMBER_POWER: Record<string, PowerupId> = { "1": "meat", "2": "bomb", "3": "firejar", "4": "stampede", "5": "drum" };
 
 const HERO_LABEL: Record<HeroKind, string> = { sheep: "🐑 Sheep", wolf: "🐺 Wolf", bear: "🐻 Bear", dragon: "🐉 Dragon" };
 const TIER_NAME: Record<1 | 2 | 3, string> = { 1: "I", 2: "II", 3: "III" };
@@ -408,16 +410,16 @@ function HowItWorks() {
   return (
     <div className="space-y-2 text-[15px] text-ink-dim">
       <p>
-        <b className="text-ink">Keys:</b> WASD (or arrows; two at once go slantwise) to move · <b className="text-ink">tap or click</b> on an enemy, a wild animal (Old Tusk too) or their building to go for it: your hero walks over and keeps at it (red corners show what you&apos;re after) · I J K L: a sheep builds that way (1–9 picks what, 0 ⬆ upgrades; tap twice at your own to take it down, half back), a hunter goes for whatever&apos;s that way · Space: a sheep&apos;s {SCATTER.name.toLowerCase()}, a hunter&apos;s first skill · 1–6 a hunter&apos;s skills (T to pick them as you level up) · 7 8 9 0 a hunter&apos;s powerups · R meat · H home · B shop · Tab who&apos;s who · F full screen. <b className="text-ink">Phone:</b> hold the arrows to move; the buttons do the rest.
+        <b className="text-ink">Keys:</b> WASD (or arrows; two at once go slantwise) to move · <b className="text-ink">tap or click</b> on an enemy, a wild animal (Old Tusk too) or their building to go for it: your hero walks over and keeps at it (red corners show what you&apos;re after) · I J K L: a sheep builds that way, a hunter goes for whatever&apos;s that way · <b className="text-ink">right hand</b>: a hunter&apos;s skills on U O Y H N M (T picks them as you level up; Space is the first too); a sheep picks what to build with U O Y H N M , . ; / (⬆ upgrade is N; tap twice at your own building to take it down, half back) and paints with E · <b className="text-ink">numbers</b>: 1 meat, 2 bomb, 3 fire jar, 4 stampede, 5 thunder drum · Q home · B shop · Tab who&apos;s who · F full screen · tap an item in your item bar to sell it, anywhere. <b className="text-ink">Phone:</b> hold the arrows to move; the buttons do the rest.
       </p>
       <p>
         <b className="text-ink">How it goes:</b> both sides have sheep and hunters. Each side&apos;s folds send a wave down the main lanes every half minute ({SIDE_NAME[SUN]}: {UNITS[WAVE[0].melee].emoji} rams, {UNITS[WAVE[0].ranged].emoji} slingers, {UNITS[WAVE[0].fast].emoji} sheepdogs, {UNITS[WAVE[0].spit].emoji} spitting llamas and {UNITS[WAVE[0].siege].emoji} bulls; {SIDE_NAME[MOON]}: {UNITS[WAVE[1].melee].emoji} cubs, {UNITS[WAVE[1].ranged].emoji} crows, {UNITS[WAVE[1].fast].emoji} bats, {UNITS[WAVE[1].spit].emoji} adders and {UNITS[WAVE[1].siege].emoji} boars), with squads down the side trails, and every fifth wave is a 🌊 great wave, twice the size. Towers get tougher the nearer they are to the base: each lane&apos;s outer tower falls first, then the middle and inner ones, then its fold; then the base towers, then the core, which shoots back. Buildings shrug off heroes who come without their fighters. Knock down the other side&apos;s core to win; if time runs out, whoever has more of their base standing wins.
       </p>
       <p>
-        <b className="text-ink">The wild:</b> camps of 🦊 foxes, 🦡 badgers and 🦌 stags off the lanes leave you be till you go for them; clear one for trophies, and it&apos;s back a little later. Now and then 🦣 Old Tusk, a great mammoth, wakes in the middle of the map: {BOSS_NEAR_TROPHIES} 🏆 for each hero who helps bring it down.
+        <b className="text-ink">The wild:</b> camps of 🦊 foxes, 🦡 badgers and 🦌 stags off the lanes, and great beasts in their lairs (🦍 Silverback, 🦏 Ironhide, 🐊 Old Snapper) back every 2½ minutes after they fall; heroes go for them by themselves like any enemy. Every 4 minutes or so 🦣 Old Tusk, a great mammoth, wakes in the middle of the map: {BOSS_NEAR_TROPHIES} 🏆 for each hero who helps bring it down. Paths cross the wild between the lanes: the wide ones for anyone, the one-tile ones for sheep only. Knock down one of their folds and your fighters grow stronger everywhere (a gold mark on them).
       </p>
       <p>
-        <b className="text-ink">Two kinds of money:</b> 🏆 trophies, for knocking out fighters, wild animals, heroes and buildings, buy items: six slots each, treasures that make you much stronger, and legends, the strongest of all (sell one at home to make room). Every hero heals a little by itself, hunters more each level. 💰 Gold comes in by itself, from money farms, from gold lying about the map, and from knocking down the other side&apos;s money farms (50 for a clover farm, up to 520 for a crown mine) and buildings; it buys buildings, know-how, paint and powerups.
+        <b className="text-ink">Two kinds of money:</b> 🏆 trophies, for knocking out fighters, wild animals, heroes and buildings, buy items: six slots each, and above the everyday ones treasures, legends and, strongest of all, mythic items (tap an item in your item bar to sell it, anywhere). Every hero heals a little by itself, hunters more each level. 💰 Gold comes in by itself, from money farms, from gold lying about the map, and from knocking down the other side&apos;s money farms (50 for a clover farm, up to 520 for a crown mine) and buildings; it buys buildings, know-how, paint and powerups.
       </p>
       <p>
         <b className="text-ink">Sheep</b> flick pebbles at anything near and build: free hay fences and 🔱 shock posts (the other side passing between two of your posts gets a shock; {WALL_MAX} fences and posts at most, the oldest goes), money farms (🌱 clover, then ⬆ 💰 gold, 💎 gem, 🔮 crystal and 👑 crown mines; the further toward their base, the more they earn: five zones, ×1 at home, ×1.5, ×2.25, ×3.25 and ×5 by their base, shown on the map while you pick a farm; 📜 land deeds make room for more), and towers anywhere but by their fountain (🧊 frost towers slow, 🪨 catapults batter buildings, a top-level sling tower ⬆ into a 🧙 wizard tower). <b className="text-ink">Painting:</b> stand right next to one of your towers and tap a colour under the build bar (or E for the last one): 🟥 harder, 🟦 further, 🟩 tougher, 🟨 faster, 🟪 slows and wrecks buildings. <b className="text-ink">Hunters</b> hit sheep 2½ times as hard, level up (to {HUNTER_MAX_LEVEL}) as enemies fall near them, and put a point a level into skills: three tiers, from levels {TIER_LEVEL[1]}, {TIER_LEVEL[2]} and {TIER_LEVEL[3]}. Powerups (💣 bombs, 🏺 fire jars, 🐗 stampedes, 🥁 thunder drums) knock down many farms at once. Nobody, on either side, walks, charges or flies through fences, farms or buildings: leave your side a way round.
@@ -457,6 +459,8 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
   const [hud, setHud] = useState<Hud | null>(null);
   const [build, setBuild] = useState<BuildChoice>("hay");
   const [paint, setPaint] = useState<PaintId>("red");
+  /** The item picked in the item bar, to sell. */
+  const [sellPick, setSellPick] = useState<ItemId | null>(null);
   // Only read once a game starts (in the browser), so the first guess never shows.
   const [sound, setSound] = useState(() => typeof window === "undefined" || soundOn());
   const [speed, setSpeed] = useState(1);
@@ -800,15 +804,18 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
       } else if (act) {
         e.preventDefault();
         if (!e.repeat) press({ act });
-      } else if (key >= "0" && key <= "9") {
+      } else if (NUMBER_POWER[key]) {
+        // Numbers: meat and powerups.
+        e.preventDefault();
+        if (!e.repeat) press({ use: NUMBER_POWER[key] });
+      } else if (RIGHT_KEYS.includes(key)) {
+        // Right-hand letters: a hunter's skills, a sheep's building choice.
         e.preventDefault();
         if (e.repeat) return;
-        const n = Number(key);
+        const n = RIGHT_KEYS.indexOf(key);
         if (sheep) {
-          if (n >= 1 && n <= 9) pickBuild(BUILD_CHOICES[n - 1]);
-          else if (n === 0) pickBuild("upgrade");
-        } else if (HUNTER_POWER_KEYS[key]) press({ use: HUNTER_POWER_KEYS[key] });
-        else if (n >= 1 && n <= SLOTS) press({ ability: n });
+          if (n < BUILD_CHOICES.length) pickBuild(BUILD_CHOICES[n]);
+        } else if (n < SLOTS) press({ ability: n + 1 });
       } else if (key === " ") {
         e.preventDefault();
         if (!e.repeat) press({ ability: 1 });
@@ -826,7 +833,7 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
         e.preventDefault();
         setSkillsOpen((v) => !v);
         setShopPick(false);
-      } else if (key === "h") {
+      } else if (key === "q") {
         e.preventDefault();
         press({ recall: true });
       } else if (key === "b") {
@@ -1005,7 +1012,7 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
   );
   const skillButtons = sheep
     ? [moveButton("scatter", SCATTER.emoji, SCATTER.name, hud.scatter, SCATTER.blurb, 1, "Space")]
-    : hud.slots.map((s, i) => moveButton(s.id, SKILLS[s.id].emoji, SKILLS[s.id].name, s.wait, SKILLS[s.id].blurb, i + 1, String(i + 1)));
+    : hud.slots.map((s, i) => moveButton(s.id, SKILLS[s.id].emoji, SKILLS[s.id].name, s.wait, SKILLS[s.id].blurb, i + 1, RIGHT_KEYS[i].toUpperCase()));
   const powerButtons = POWERUP_IDS.filter((id) => (hud.pouch[id] ?? 0) > 0 && (!sheep || !POWERUPS[id].hunters)).map((id) => (
     <button
       key={id}
@@ -1029,7 +1036,7 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
       {!sheep && hud.slots.length === 0 && <span className="px-1 text-[13px] text-ink-dim">No skills yet: pick one ⭐</span>}
       {powerButtons.length > 0 && <span className="mx-0.5 h-8 w-px bg-black/40" aria-hidden="true" />}
       {powerButtons}
-      <button type="button" disabled={hud.dead || hud.home} onPointerDown={(e) => (e.preventDefault(), press({ recall: true }))} title="Go home (H): 3 seconds, keep still" className={`tile tile-dark h-11 touch-none px-2 text-[15px] ${hud.recalling ? "tile-locked" : ""}`}>
+      <button type="button" disabled={hud.dead || hud.home} onPointerDown={(e) => (e.preventDefault(), press({ recall: true }))} title="Go home (Q): 3 seconds, keep still" className={`tile tile-dark h-11 touch-none px-2 text-[15px] ${hud.recalling ? "tile-locked" : ""}`}>
         🏠<span className="ml-1 hidden text-[12px] sm:inline">{hud.recalling ? "Going…" : "Home"}</span>
       </button>
       <button type="button" onClick={() => openShop(!shopOpen)} aria-pressed={shopOpen} title="The shop (B): at home" className={`tile h-11 px-2 text-[15px] ${shopOpen ? "tile-locked" : "tile-dark"}`}>
@@ -1225,11 +1232,40 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
             </span>
           </span>
         </span>
-        <span className="text-ink-dim" title="What you hold and have bought">
-          <span style={{ color: TEAM_COLOUR[hud.team] }}>{SIDE_EMOJI[hud.team]}</span> {UNITS[hud.kind].emoji}{" "}
-          {ITEM_IDS.filter((i) => hud.items[i])
-            .map((i) => `${ITEMS[i].emoji}${hud.items[i]! > 1 ? hud.items[i] : ""}`)
-            .join(" ") || (sheep ? "nothing yet: go shopping" : "no charms yet")}
+        <span className="inline-flex items-center gap-1 text-ink-dim" aria-label="Your items: tap one to sell it">
+          <span style={{ color: TEAM_COLOUR[hud.team] }}>{SIDE_EMOJI[hud.team]}</span> {UNITS[hud.kind].emoji}
+          {Array.from({ length: ITEM_SLOTS }, (_, n) => {
+            const id = ITEM_IDS.filter((i) => hud.items[i])[n];
+            if (!id)
+              return (
+                <span key={`empty${n}`} className="inline-block h-7 w-7 border border-dashed border-ink-faint/40" title="An empty item slot: buy something at home (B)" />
+              );
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setSellPick(sellPick === id ? null : id)}
+                aria-pressed={sellPick === id}
+                title={`${ITEMS[id].name} ${hud.items[id]}/${ITEMS[id].costs.length}: tap to sell it`}
+                className={`relative h-7 w-7 text-[15px] leading-none ${sellPick === id ? "bg-[#7a2a1a]/40 outline outline-2 outline-[#e2533c]" : "bg-black/10"}`}
+              >
+                {ITEMS[id].emoji}
+                {hud.items[id]! > 1 && <span className="absolute right-0 bottom-0 text-[9px] text-ink">{hud.items[id]}</span>}
+              </button>
+            );
+          })}
+          {sellPick && hud.items[sellPick] ? (
+            <Button
+              size="sm"
+              variant="dark"
+              onClick={() => {
+                press({ sell: sellPick });
+                setSellPick(null);
+              }}
+            >
+              Sell {ITEMS[sellPick].emoji} for {hud.sell[sellPick] ?? 0}🏆
+            </Button>
+          ) : null}
         </span>
         {sheep && (
           <span className="text-ink-faint" title="Your fences, money farms and towers up (and the most you can have)">
@@ -1394,7 +1430,7 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
       {!full && pads}
       {!coarse && !narrow && !hud.over && !full && (
         <p className="text-center text-[14px] text-ink-faint">
-          WASD move · {sheep ? `click to target · IJKL build · 1–9 what · 0 ⬆ · E paint · Space ${SCATTER.name.toLowerCase()} · R meat` : "click to target · IJKL go for · 1–6 or Space/E skills · T learn · 7 8 9 0 powerups · R meat"} · H home · B shop · Tab who&apos;s who · F full screen{online ? "" : " · P pause"}
+          WASD move · {sheep ? `click to target · IJKL build · U O Y H N M , . ; / what · E paint · Space ${SCATTER.name.toLowerCase()} · 1 meat` : "click to target · IJKL go for · U O Y H N M (or Space) skills · T learn · 1 meat · 2 3 4 5 powerups"} · Q home · B shop · Tab who&apos;s who · F full screen{online ? "" : " · P pause"}
         </p>
       )}
     </div>
@@ -1408,17 +1444,19 @@ function Shop({ hud, onBuy, onSell, onClose }: { hud: Hud; onBuy: (id: ShopId) =
   const groups: [string, ShopId[]][] = sheep
     ? [
         ["To hold: they attack by themselves · 🏆", ITEM_IDS.filter((i) => ITEMS[i].group === "held")],
-        ["Stronger sheep · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "sheep" || ITEMS[i].group === "any") && !ITEMS[i].treasure && !ITEMS[i].legend)],
+        ["Stronger sheep · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "sheep" || ITEMS[i].group === "any") && !ITEMS[i].treasure && !ITEMS[i].legend && !ITEMS[i].mythic)],
         ["Treasures: dear, and much stronger · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "sheep" || ITEMS[i].group === "any") && ITEMS[i].treasure)],
-        ["Legends: the strongest of all · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "sheep" || ITEMS[i].group === "any") && ITEMS[i].legend)],
+        ["Legends: very dear, very strong · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "sheep" || ITEMS[i].group === "any") && ITEMS[i].legend)],
+        ["Mythic: above even the legends · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "sheep" || ITEMS[i].group === "any") && ITEMS[i].mythic)],
         ["Know-how · 💰", TECH_IDS],
-        ["Powerups · 💰", ["meat"]],
+        ["Powerups (key 1) · 💰", ["meat"]],
       ]
     : [
-        ["Charms · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "hunter" || ITEMS[i].group === "any") && !ITEMS[i].treasure && !ITEMS[i].legend)],
+        ["Charms · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "hunter" || ITEMS[i].group === "any") && !ITEMS[i].treasure && !ITEMS[i].legend && !ITEMS[i].mythic)],
         ["Treasures: dear, and much stronger · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "hunter" || ITEMS[i].group === "any") && ITEMS[i].treasure)],
-        ["Legends: the strongest of all · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "hunter" || ITEMS[i].group === "any") && ITEMS[i].legend)],
-        ["Powerups (keys 7 8 9 0, R for meat) · 💰", POWERUP_IDS],
+        ["Legends: very dear, very strong · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "hunter" || ITEMS[i].group === "any") && ITEMS[i].legend)],
+        ["Mythic: above even the legends · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "hunter" || ITEMS[i].group === "any") && ITEMS[i].mythic)],
+        ["Powerups (keys 1 meat, 2 3 4 5) · 💰", POWERUP_IDS],
       ];
   return (
     <div className="slot space-y-2 bg-panel/95 p-2 text-[14px] shadow-lg">
@@ -1450,7 +1488,7 @@ function Shop({ hud, onBuy, onSell, onClose }: { hud: Hud; onBuy: (id: ShopId) =
               <span key={id} className="relative flex h-11 flex-col items-center justify-center bg-black/10" title={`${ITEMS[id].name} ${hud.items[id]}/${ITEMS[id].costs.length}`}>
                 <span className="text-[18px] leading-none">{ITEMS[id].emoji}</span>
                 <span className="text-[10px] text-ink-dim">{hud.items[id]}</span>
-                {hud.home && !hud.dead && (
+                {!hud.dead && (
                   <button type="button" onClick={() => onSell(id)} className="absolute -top-1 -right-1 rounded bg-[#7a2a1a] px-0.5 text-[9px] leading-tight text-white" title={`Sell for ${hud.sell[id] ?? 0} trophies`} aria-label={`Sell ${ITEMS[id].name} for ${hud.sell[id] ?? 0} trophies`}>
                     ✕{hud.sell[id] ?? 0}
                   </button>
