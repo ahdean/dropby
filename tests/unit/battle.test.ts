@@ -8,7 +8,13 @@ import {
   BOSS_NEAR_TROPHIES,
   BOSS_SIDE_TROPHIES,
   BEAST_FIRST,
+  BLINK,
   CASTLES,
+  DECOY,
+  DEFENCES,
+  SHELL,
+  VANISH,
+  WILD_MEND_AFTER,
   GARRISON_TOWERS,
   HILL_REACH,
   SPELL_VS_SHEEP,
@@ -24,6 +30,7 @@ import {
   DEED_FARMS,
   FARM_ZONES,
   FOUNTAIN_CLEAR,
+  FOUNTAIN_R,
   GREAT_WAVE,
   GUARDED,
   HUNTER_VS_SHEEP,
@@ -57,6 +64,7 @@ import {
   farmZone,
   heightOf,
   towerMax,
+  whyNotDefend,
   firePowerup,
   fits,
   heroOf,
@@ -114,7 +122,7 @@ function openPatch(b: Battle, w: number, h: number, skip = 0): { x: number; y: n
       let ok = true;
       for (let yy = y - 2; yy < y + h + 2 && ok; yy++) for (let xx = x - 2; xx < x + w + 2 && ok; xx++) if (!free(xx, yy)) ok = false;
       if (!ok) continue;
-      if (b.fountains.some((f) => Math.hypot(f.x - x, f.y - y) < FOUNTAIN_CLEAR + 8)) continue;
+      if (b.fountains.some((f) => Math.hypot(f.x - x, f.y - y) < FOUNTAIN_CLEAR + 11)) continue;
       if (found++ === skip) return { x, y };
     }
   throw new Error("No open ground");
@@ -1341,6 +1349,13 @@ describe("Flock & Fangs: Battle", () => {
     expect(pack.reduce((n, u) => n + u.hp, 0)).toBeLessThan(hp);
     // Stung, they go for the tower rather than the sheep far away.
     expect(pack.every((u) => u.target === tower!.id)).toBe(true);
+    // And when the tower brings one down, its sheep gets the trophies, however far off it is.
+    const trophies = sheep.hero.trophies;
+    for (const u of pack) u.hp = 1;
+    tower!.nextAttack = 0;
+    stepBattle(b, 0.3, { me: noInput() }, seeded(30));
+    expect(pack.some((u) => u.dead)).toBe(true);
+    expect(sheep.hero.trophies).toBeGreaterThan(trophies);
   });
 
   it("lets a sheep buy a bigger garrison, and a new tower past the limit takes the oldest down (half its gold back)", () => {
@@ -1504,5 +1519,197 @@ describe("Flock & Fangs: Battle", () => {
     expect(whyNotPaint(b, sheep, "gold")).toMatch(/Tap one of your towers/);
     stepBattle(b, 0.05, { me: { ...noInput(), tint: "gold", tintAt: tower.id } }, seeded(33));
     expect(tower.paint).toBe("gold");
+  });
+
+  it("never lets a side knock down its own castle: once it's theirs, nobody of theirs keeps hitting it", () => {
+    const b = game("serpent", [{ kind: "wolf", team: SUN, pilot: "me" }]);
+    b.nextWave = 999;
+    const keep = b.castles.map((c) => b.buildings.get(c)!).find((s) => s.kind === "keep")!;
+    const wolf = heroOf(b)!;
+    place(b, wolf, keep.x + 3, keep.y);
+    keep.hp = 1;
+    wolf.hero.force = keep.id;
+    wolf.hero.forceUntil = b.t + 60;
+    wolf.nextAttack = 0;
+    stepBattle(b, 0.05, { me: noInput() }, seeded(40));
+    expect(keep.team).toBe(SUN);
+    expect(wolf.hero.force).toBe(-1);
+    // Even still set on it (from a tap before), it doesn't hurt it.
+    const hp = keep.hp;
+    for (let i = 0; i < 20; i++) {
+      wolf.hero.force = keep.id;
+      wolf.nextAttack = 0;
+      stepBattle(b, 0.1, { me: noInput() }, seeded(40));
+    }
+    expect(keep.hp).toBeGreaterThanOrEqual(hp);
+    expect(keep.team).toBe(SUN);
+  });
+
+  it("lets wild animals mend only once nothing has hurt them for a while", () => {
+    const b = game("valley", [{ kind: "sheep", team: SUN, pilot: "me" }]);
+    b.nextWave = 999;
+    stepBattle(b, CAMP_FIRST + 0.1, { me: noInput() }, seeded(41));
+    const fox = b.byId.get(b.camps.find((c) => c.ids.length)!.ids[0])!;
+    fox.hp = fox.maxHp / 2;
+    fox.hurtAt = b.t;
+    stepBattle(b, WILD_MEND_AFTER - 0.5, { me: noInput() }, seeded(41));
+    expect(fox.hp).toBe(fox.maxHp / 2);
+    stepBattle(b, 2, { me: noInput() }, seeded(41));
+    expect(fox.hp).toBeGreaterThan(fox.maxHp / 2);
+  });
+
+  it("makes a sheep's towers shoot what it has picked out (tapped), if it's in reach", () => {
+    const b = game("valley", [
+      { kind: "sheep", team: SUN, pilot: "me" },
+      { kind: "wolf", team: MOON, pilot: "w" },
+      { kind: "bear", team: MOON, pilot: "b" },
+    ]);
+    const sheep = heroOf(b)!;
+    const wolf = heroOf(b, "w")!;
+    const bear = heroOf(b, "b")!;
+    alone(b, sheep, wolf, bear);
+    const at = openPatch(b, 12, 4);
+    const tower = put(b, sheep, at.x + 2, at.y + 1, "slingtower");
+    place(b, wolf, at.x + 3, at.y + 1);
+    place(b, bear, at.x + 6, at.y);
+    place(b, sheep, at.x + 2, at.y + 9);
+    wolf.nextAttack = bear.nextAttack = sheep.nextAttack = 99;
+    for (const s of structs(b, SUN)) s.nextAttack = 999;
+    const quiet = { me: noInput(), w: noInput(), b: noInput() };
+    // On its own it goes for the nearest hero; told, it goes for the bear.
+    sheep.hero.force = bear.id;
+    sheep.hero.forceUntil = b.t + 60;
+    const [wh, bh] = [wolf.hp, bear.hp];
+    tower.nextAttack = 0;
+    stepBattle(b, 0.05, quiet, seeded(42));
+    expect(bear.hp).toBeLessThan(bh);
+    expect(wolf.hp).toBeGreaterThanOrEqual(wh);
+  });
+
+  it("gives sheep defences on Z X C V: a tortoise shell, a ghost veil, a mirror flock and a blink charm", () => {
+    const b = game("valley", [
+      { kind: "sheep", team: SUN, pilot: "me" },
+      { kind: "wolf", team: MOON, pilot: "w" },
+    ]);
+    const sheep = heroOf(b)!;
+    const wolf = heroOf(b, "w")!;
+    alone(b, sheep, wolf);
+    const quiet = { me: noInput(), w: noInput() };
+    const at = openPatch(b, 16, 5);
+    place(b, sheep, at.x + 6, at.y + 2);
+    place(b, wolf, at.x + 7, at.y + 2);
+    sheep.hp = sheep.maxHp = 1e5;
+    sheep.nextAttack = 99;
+    expect(DEFENCES.every((id) => ITEMS[id].defence && ITEMS[id].group === "sheep")).toBe(true);
+    expect(whyNotDefend(b, sheep, "shell")).toMatch(/Buy/);
+    expect(castSlot(b, sheep, 4)).toBe(false);
+    for (const id of DEFENCES) sheep.hero.items[id] = 1;
+    // A bite, then a bite in the shell: the shell's share of it.
+    let hp = sheep.hp;
+    wolf.nextAttack = 0;
+    stepBattle(b, 0.05, quiet, seeded(43));
+    const bite = hp - sheep.hp;
+    expect(bite).toBeGreaterThan(20);
+    expect(castSlot(b, sheep, 4)).toBe(true);
+    expect(whyNotDefend(b, sheep, "shell")).toMatch(/ready in/);
+    hp = sheep.hp;
+    wolf.nextAttack = 0;
+    stepBattle(b, 0.05, quiet, seeded(43));
+    expect((hp - sheep.hp) / bite).toBeCloseTo(SHELL.mult[0], 1);
+    // The ghost veil: the wolf loses it and can't touch it; it doesn't attack either.
+    wolf.hero.force = sheep.id;
+    wolf.hero.forceUntil = b.t + 60;
+    expect(castSlot(b, sheep, 2)).toBe(true);
+    expect(wolf.hero.force).toBe(-1);
+    hp = sheep.hp;
+    const whp = wolf.hp;
+    wolf.nextAttack = 0;
+    sheep.nextAttack = 0;
+    stepBattle(b, 0.05, quiet, seeded(43));
+    expect(sheep.hp).toBeGreaterThanOrEqual(hp);
+    expect(wolf.hp).toBeGreaterThanOrEqual(whp);
+    stepBattle(b, VANISH.dur[0], quiet, seeded(43));
+    expect(b.t).toBeGreaterThan(sheep.hero.vanishUntil);
+    // The mirror flock: copies run every way, go at a touch, and are gone in a while.
+    place(b, wolf, at.x + 6, at.y - 30);
+    sheep.ready = 0;
+    expect(castSlot(b, sheep, 3)).toBe(true);
+    const copies = b.units.filter((u) => u.kind === "decoy");
+    expect(copies).toHaveLength(DECOY.n[0]);
+    expect(copies.every((c) => c.owner === sheep.id)).toBe(true);
+    stepBattle(b, 1, quiet, seeded(43));
+    expect(copies.filter((c) => Math.hypot(c.x - sheep.x, c.y - sheep.y) >= 3).length).toBeGreaterThanOrEqual(2);
+    const copy = copies[0];
+    place(b, wolf, copy.x + 1, copy.y);
+    wolf.hero.force = copy.id;
+    wolf.hero.forceUntil = b.t + 5;
+    wolf.nextAttack = 0;
+    stepBattle(b, 0.05, quiet, seeded(43));
+    expect(copy.dead).toBe(true);
+    stepBattle(b, DECOY.dur[0], quiet, seeded(43));
+    expect(b.units.some((u) => u.kind === "decoy")).toBe(false);
+    // The blink charm: straight the way it's facing, there and then.
+    place(b, wolf, at.x + 6, at.y - 30);
+    place(b, sheep, at.x + 4, at.y + 2);
+    sheep.fx = 1;
+    sheep.fy = 0;
+    expect(castSlot(b, sheep, 5)).toBe(true);
+    expect(sheep.x - (at.x + 4)).toBeGreaterThan(2);
+    expect(sheep.x - (at.x + 4)).toBeLessThanOrEqual(BLINK.range[0]);
+    expect(sheep.y).toBe(at.y + 2);
+    expect(castSlot(b, sheep, 5)).toBe(false);
+  });
+
+  it("lets a sheep build towers close enough to knock down their core", () => {
+    const b = game("valley", [{ kind: "sheep", team: SUN, pilot: "me" }]);
+    const sheep = heroOf(b)!;
+    alone(b, sheep);
+    for (const s of structs(b, MOON))
+      if (s.kind !== "core") {
+        s.dead = true;
+        s.hp = 0;
+      }
+    b.wallVersion++;
+    const core = structs(b, MOON).find((s) => s.kind === "core")!;
+    const f = b.fountains[MOON];
+    let tower: BBuilding | null = null;
+    for (let dx = -3; dx <= core.size + 2 && !tower; dx++)
+      for (let dy = -3; dy <= core.size + 2 && !tower; dy++) {
+        const x = core.x + dx;
+        const y = core.y + dy;
+        if (Math.hypot(x + 0.5 - f.x, y + 0.5 - f.y) >= FOUNTAIN_R + 4 || b.land[y * b.w + x] || b.bAt[y * b.w + x] >= 0 || b.land[(y + 1) * b.w + x]) continue;
+        place(b, sheep, x, y + 1);
+        sheep.hero.gold = 5000;
+        if (!whyNotBuild(b, sheep, "up", "slingtower") && buildAt(b, sheep, "up", "slingtower")) tower = b.buildings.get(b.bAt[y * b.w + x])!;
+      }
+    // (Nearer their fountain than anyone could build before.)
+    expect(tower).not.toBeNull();
+    place(b, sheep, sheep.x - 30, sheep.y);
+    const hp = core.hp;
+    tower!.nextAttack = 0;
+    stepBattle(b, 0.3, { me: noInput() }, seeded(44));
+    expect(core.hp).toBeLessThan(hp);
+  });
+
+  it("sends what a ghost veil, a shell and a mirror flock look like to the other screens", () => {
+    const host = game("valley", [
+      { kind: "sheep", team: SUN, pilot: "me" },
+      { kind: "wolf", team: MOON, pilot: "w" },
+    ]);
+    const sheep = heroOf(host)!;
+    for (const id of DEFENCES) sheep.hero.items[id] = 1;
+    castSlot(host, sheep, 2);
+    castSlot(host, sheep, 3);
+    castSlot(host, sheep, 4);
+    const guest = game("valley", [
+      { kind: "sheep", team: SUN, pilot: "me" },
+      { kind: "wolf", team: MOON, pilot: "w" },
+    ]);
+    applySnapshot(guest, JSON.parse(JSON.stringify(snapshotOf(host, true, 0))));
+    const g = heroOf(guest)!;
+    expect(g.hero.vanishUntil).toBeCloseTo(sheep.hero.vanishUntil, 1);
+    expect(g.hero.shellUntil).toBeCloseTo(sheep.hero.shellUntil, 1);
+    expect(g.hero.itemReady.decoy).toBeCloseTo(sheep.hero.itemReady.decoy!, 1);
+    expect(guest.units.filter((u) => u.kind === "decoy").map((u) => u.owner)).toEqual(host.units.filter((u) => u.kind === "decoy").map((u) => u.owner));
   });
 });

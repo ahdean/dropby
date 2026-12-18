@@ -735,6 +735,14 @@ function drawHero(ctx: CanvasRenderingContext2D, b: Battle, u: BUnit, mine: bool
     ctx.fillStyle = "rgba(200,200,210,0.35)";
     ctx.fillRect(x - 2, y - 2, size + 4, size + 4);
   }
+  // A tortoise shell: brown plates with green edges round it.
+  const shell = b.t < h.shellUntil;
+  if (shell) {
+    ctx.fillStyle = "rgba(90,120,50,0.55)";
+    ctx.fillRect(x - 3, y - 3, size + 6, size + 6);
+  }
+  const hidden = b.t < h.vanishUntil;
+  if (hidden) ctx.globalAlpha = 0.4;
   if (b.t < u.buffUntil) {
     ctx.strokeStyle = "rgba(255,210,63,0.75)";
     ctx.strokeRect(x - 1.5, y - 1.5, size + 3, size + 3);
@@ -756,6 +764,14 @@ function drawHero(ctx: CanvasRenderingContext2D, b: Battle, u: BUnit, mine: bool
       ctx.fillRect(x + size - 6, y + 2, 4, 4);
     }
   }
+  if (shell) {
+    ctx.fillStyle = "#7a5a2a";
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if ((i + j) % 2 === 0) ctx.fillRect(x + 1 + i * (size / 3), y + 1 + j * (size / 3), size / 3 - 2, size / 3 - 2);
+    ctx.strokeStyle = "#3f6a2a";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x - 1.5, y - 1.5, size + 3, size + 3);
+  }
+  ctx.globalAlpha = 1;
   if (b.t < u.stunUntil) stars(ctx, x + size / 2, y - 2, b.t);
   // Name and health.
   const colour = mine ? "#ffd23f" : mineTeam === null || u.team === mineTeam ? "#bfe6ff" : "#ffb3a3";
@@ -1332,6 +1348,35 @@ function drawShot(ctx: CanvasRenderingContext2D, b: Battle, s: Shot, meId: numbe
   const y1 = s.y1 * T;
   const along = (dur: number) => Math.min(1, age / dur);
   switch (s.kind) {
+    case "puff": {
+      // A puff of grey smoke (vanishing, copies bursting out or going).
+      if (age > 0.6) return;
+      const r = (s.r ?? 1) * T * (0.4 + age * 1.6);
+      for (let i = 0; i < 10; i++) {
+        const a = i * 2.39996;
+        ctx.fillStyle = `rgba(${i % 2 ? 220 : 180},${i % 2 ? 220 : 180},${i % 2 ? 230 : 190},${0.75 - age * 1.2})`;
+        ctx.fillRect(Math.round(x0 + Math.cos(a) * r * ((i % 3) / 3 + 0.5)) - 2, Math.round(y0 + Math.sin(a) * r * ((i % 3) / 3 + 0.5) - age * 10) - 2, 5, 5);
+      }
+      return;
+    }
+    case "blink": {
+      // A jump: a purple swirl where it left and where it landed, and a faint trail between.
+      if (age > 0.5) return;
+      ctx.fillStyle = `rgba(190,140,255,${0.5 - age})`;
+      for (let i = 0; i <= 10; i++) ctx.fillRect(Math.round(x0 + ((x1 - x0) * i) / 10) - 1, Math.round(y0 + ((y1 - y0) * i) / 10) - 1, 2, 2);
+      for (const [cx, cy] of [
+        [x0, y0],
+        [x1, y1],
+      ]) {
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2 + age * 12;
+          const r = 3 + age * 18;
+          ctx.fillStyle = i % 2 ? "rgba(220,180,255,0.9)" : "rgba(140,90,230,0.9)";
+          ctx.fillRect(Math.round(cx + Math.cos(a) * r) - 1, Math.round(cy + Math.sin(a) * r) - 1, 3, 3);
+        }
+      }
+      return;
+    }
     case "miss": {
       if (age > 0.6) return;
       ctx.font = "bold 8px monospace";
@@ -1849,9 +1894,21 @@ export function drawBattle(ctx: CanvasRenderingContext2D, b: Battle, ground: HTM
     }
   }
   // Fighters, then heroes (yours last, on top).
-  for (const u of b.units) if (!u.hero && !u.dead && seen(u.x, u.y)) drawFighter(ctx, b, u, mineTeam);
+  for (const u of b.units) if (!u.hero && !u.dead && u.kind !== "decoy" && seen(u.x, u.y)) drawFighter(ctx, b, u, mineTeam);
+  // A sheep's copies look just like it (your own side's a little see-through, so you know).
+  for (const u of b.units) {
+    if (u.kind !== "decoy" || u.dead || !seen(u.x, u.y)) continue;
+    const owner = b.byId.get(u.owner);
+    if (!owner || !isHero(owner)) continue;
+    const ours = mineTeam !== null && u.team === mineTeam;
+    if (ours) ctx.globalAlpha = 0.55;
+    drawHero(ctx, b, { ...u, kind: owner.kind, hero: owner.hero } as BUnit, false, mineTeam, owner.hero.name);
+    ctx.globalAlpha = 1;
+  }
   for (const u of b.units) {
     if (!isHero(u) || u.dead || u === me || !seen(u.x, u.y)) continue;
+    // Hidden by a ghost veil: only its own side sees it (faintly).
+    if (b.t < u.hero.vanishUntil && u.team !== mineTeam) continue;
     drawHero(ctx, b, u, false, mineTeam, u.hero.name);
   }
   if (me && !me.dead) drawHero(ctx, b, me, true, mineTeam, me.hero!.name);
@@ -1949,9 +2006,21 @@ export function drawMiniMap(ctx: CanvasRenderingContext2D, b: Battle, mini: HTML
   }
   ctx.fillStyle = "#ffd23f";
   for (const k of b.drops.keys()) ctx.fillRect(x + (k % b.w) * scale, y + Math.floor(k / b.w) * scale, Math.max(1, scale), Math.max(1, scale));
+  const meUnit = b.units.find((u) => u.hero && u.hero.pilot === me);
+  const meTeam = meUnit ? meUnit.team : null;
   for (const u of b.units) {
     if (u.dead) continue;
     const c = centre(u);
+    // Hidden heroes don't show to the other side; a sheep's copies show to them as the sheep.
+    if (u.hero && b.t < u.hero.vanishUntil && u.team !== meTeam) continue;
+    if (u.kind === "decoy") {
+      if (u.team === meTeam) continue;
+      ctx.fillStyle = TEAM_COLOUR[u.team as Team];
+      ctx.fillRect(x + c.x * scale - 2, y + c.y * scale - 2, 5, 5);
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(x + c.x * scale - 1, y + c.y * scale - 1, 1, 1);
+      continue;
+    }
     if (u.hero) {
       ctx.fillStyle = u.hero.pilot === me ? "#ffd23f" : TEAM_COLOUR[u.team as Team];
       ctx.fillRect(x + c.x * scale - 2, y + c.y * scale - 2, 5, 5);

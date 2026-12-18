@@ -30,7 +30,9 @@ export const SIDE_MAX = 5;
 export type MinionKind = "ram" | "slinger" | "bull" | "dog" | "llama" | "cub" | "crow" | "boar" | "bat" | "adder" | "knight" | "archer" | "golem";
 /** The wild animals in their camps, and the great beast that turns up now and then. */
 export type WildKind = "fox" | "badger" | "stag" | "silverback" | "rhino" | "croc" | "mammoth";
-export type UnitKind = HeroKind | MinionKind | WildKind;
+/** A sheep's copy (from a mirror flock): it runs off and goes at a touch. */
+export type DecoyKind = "decoy";
+export type UnitKind = HeroKind | MinionKind | WildKind | DecoyKind;
 
 /** What a strike or a move looks like on screen. */
 export type ShotKind =
@@ -70,7 +72,9 @@ export type ShotKind =
   | "shock"
   | "magic"
   | "ice"
-  | "miss";
+  | "miss"
+  | "puff"
+  | "blink";
 export const SHOT_KINDS: ShotKind[] = [
   "bump",
   "bite",
@@ -109,6 +113,8 @@ export const SHOT_KINDS: ShotKind[] = [
   "magic",
   "ice",
   "miss",
+  "puff",
+  "blink",
 ];
 
 export interface UnitDef {
@@ -151,6 +157,7 @@ export const UNITS: Record<UnitKind, UnitDef> = {
   mammoth: { name: "Old Tusk", emoji: "🦣", hp: 9000, dmg: 90, range: 0.5, cd: 1.8, step: 0.3, size: 2, bounty: 60, armor: 0.25, vsBuild: 1, shot: "tusk", splash: 2, blurb: "A great woolly mammoth that wakes in the middle of the map now and then. Its stamps hit everything round it. Worth 60 trophies to each hero near when it falls (20 to the rest of the side), and gold." },
   knight: { name: "Knight", emoji: "🛡️", hp: 900, dmg: 40, range: 0.5, cd: 1.1, step: 0.3, size: 1, bounty: 5, armor: 0.3, vsBuild: 1.5, shot: "claw", blurb: "Recruited at a knights' keep you hold: armoured, and hard to stop." },
   archer: { name: "Archer", emoji: "🏹", hp: 380, dmg: 34, range: 6, cd: 1.4, step: 0.26, size: 1, bounty: 4, armor: 0, vsBuild: 1, shot: "arrow", blurb: "Recruited at an archery range you hold: arrows six tiles off." },
+  decoy: { name: "Copy", emoji: "🐑", hp: 1, dmg: 0, range: 0, cd: 9, step: 0.15, size: 1, bounty: 0, armor: 0, vsBuild: 0, shot: "pebble", blurb: "A sheep's copy from a mirror flock: it runs off one way and is gone at a touch." },
   golem: { name: "Golem", emoji: "🗿", hp: 1800, dmg: 60, range: 0.5, cd: 1.8, step: 0.4, size: 1, bounty: 8, armor: 0.35, vsBuild: 4, shot: "rock", blurb: "Recruited at a forge you hold: slow stone giants, four times as hard on buildings." },
   ram: { name: "Ram", emoji: "🐏", hp: 300, dmg: 15, range: 0.5, cd: 1, step: 0.24, size: 1, bounty: 2, armor: 0, vsBuild: 1, shot: "horn", blurb: "Team Sun's fighters: they butt whatever's in front of them." },
   slinger: { name: "Slinger", emoji: "🐑", hp: 200, dmg: 17, range: 4, cd: 1.3, step: 0.24, size: 1, bounty: 2, armor: 0, vsBuild: 1, shot: "pebble", blurb: "Lambs with slings, four tiles' reach." },
@@ -186,6 +193,8 @@ export const CAMP_FIRST = 30;
 export const CAMP_RESPAWN = 75;
 /** A wild animal chases no further than this from home. */
 export const LEASH = 9;
+/** A wild animal only mends once nothing has hurt it for this long (seconds). */
+export const WILD_MEND_AFTER = 4;
 /** Old Tusk: when it first wakes, and how long after it falls before it's back (like clockwork). */
 export const BOSS_FIRST = 420;
 export const BOSS_AGAIN = 240;
@@ -283,7 +292,11 @@ export type ItemId =
   | "rage"
   | "wreck"
   | "tooth"
-  | "totem";
+  | "totem"
+  | "vanish"
+  | "decoy"
+  | "shell"
+  | "blink";
 
 export interface ItemDef {
   name: string;
@@ -301,6 +314,8 @@ export interface ItemDef {
   mythic?: boolean;
   /** For items that just add numbers: what each level gives. */
   stats?: ItemStats[];
+  /** A sheep's defence: used on its key (Z X C V, or tapped), then a wait till it's ready again. */
+  defence?: true;
 }
 
 /** What an item can add to a hero (each a plain amount, or a fraction more). */
@@ -376,6 +391,16 @@ export const SEEDS = { dps: [14, 22, 32, 45], range: 5, r: 1.5, cd: 3 };
 export const HONEY = { dmg: [10, 16, 24, 34], r: [2.5, 2.8, 3.1, 3.5], cd: 2.5 };
 export const MAGNET = { r: [4, 6, 8, 10] };
 export const LANTERN = { dmg: [9, 14, 20, 28], r: [1.8, 2.1, 2.4, 2.8], cd: 1 };
+/** A sheep's defences, level by level (dur: seconds; cd: seconds till it's ready again). */
+export const VANISH = { dur: [4, 6, 8], cd: [30, 26, 22], speed: 1.3 };
+export const DECOY = { n: [4, 6, 8], dur: [6, 7, 8], cd: [30, 26, 22] };
+export const SHELL = { mult: [0.5, 0.35, 0.2], dur: [4, 5, 6], cd: [24, 21, 18] };
+export const BLINK = { range: [8, 11, 14], cd: [16, 13, 10] };
+/** The defences in key order: Z X C V (a sheep's moves 2–5; Scatter is 1). */
+export const DEFENCES = ["vanish", "decoy", "shell", "blink"] as const;
+export type DefenceId = (typeof DEFENCES)[number];
+export const DEFENCE_KEY: Record<DefenceId, string> = { vanish: "z", decoy: "x", shell: "c", blink: "v" };
+
 /** The mythic items' own powers. */
 export const STORMHAMMER = { hops: [4, 6] };
 export const PHOENIX = { every: [90, 60] };
@@ -461,6 +486,10 @@ export const ITEMS: Record<ItemId, ItemDef> = {
   rage: { name: "Rage stone", emoji: "💢", group: "hunter", costs: [12, 20, 30, 44], levels: ["Strike 14% faster.", "28%.", "42%.", "56%."] },
   wreck: { name: "Wrecking claws", emoji: "🔨", group: "hunter", costs: [10, 18, 28, 40], levels: ["46% harder on buildings.", "92%.", "138%.", "184%."] },
   tooth: { name: "Lucky tooth", emoji: "🎲", group: "hunter", costs: [14, 24, 36], levels: ["A 12% chance of a double-damage bite.", "24%.", "36%."] },
+  vanish: { name: "Ghost veil", emoji: "👻", group: "sheep", defence: true, costs: [20, 35, 55], levels: ["Z: vanish for 4 s: nothing can see or hit you, and you're 30% quicker (you don't attack while hidden). Ready again in 30 s.", "6 s; every 26 s.", "8 s; every 22 s."] },
+  decoy: { name: "Mirror flock", emoji: "👥", group: "sheep", defence: true, costs: [20, 35, 55], levels: ["X: four copies of you burst out and run every way for 6 s; whoever's after you may chase a copy instead. A copy goes at a touch. Ready again in 30 s.", "Six copies, 7 s; every 26 s.", "Eight copies, 8 s; every 22 s."] },
+  shell: { name: "Tortoise shell", emoji: "🐢", group: "sheep", defence: true, costs: [20, 35, 55], levels: ["C: grow a tough skin and take half the damage for 4 s. Ready again in 24 s.", "65% less for 5 s; every 21 s.", "80% less for 6 s; every 18 s."] },
+  blink: { name: "Blink charm", emoji: "🌠", group: "sheep", defence: true, costs: [20, 35, 55], levels: ["V: jump to a spot up to 8 tiles the way you're facing, there and then, over anything. Ready again in 16 s.", "11 tiles; every 13 s.", "14 tiles; every 10 s."] },
   totem: { name: "Spirit totem", emoji: "🔮", group: "hunter", costs: [16, 26, 40], levels: ["Skills ready 11% sooner.", "22%.", "33%."] },
 };
 export const ITEM_IDS = Object.keys(ITEMS) as ItemId[];

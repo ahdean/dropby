@@ -10,6 +10,8 @@ import {
   BUILDS,
   BOSS_NEAR_TROPHIES,
   BUILD_CHOICES,
+  DEFENCES,
+  DEFENCE_KEY,
   HERO_KINDS,
   HUNTER_MAX_LEVEL,
   ITEMS,
@@ -125,6 +127,8 @@ const NUMBER_POWER: Record<string, PowerupId> = { "1": "meat", "2": "bomb", "3":
 /** A sheep's paints on 6 7 8 9 0. */
 const PAINT_KEY: Record<PaintId, string> = { red: "6", blue: "7", green: "8", gold: "9", purple: "0" };
 const NUMBER_PAINT: Record<string, PaintId> = { "6": "red", "7": "blue", "8": "green", "9": "gold", "0": "purple" };
+/** A sheep's defences: Z X C V. */
+const DEFENCE_KEYS = DEFENCES.map((id) => DEFENCE_KEY[id]);
 
 const HERO_LABEL: Record<HeroKind, string> = { sheep: "🐑 Sheep", wolf: "🐺 Wolf", bear: "🐻 Bear", dragon: "🐉 Dragon" };
 const TIER_NAME: Record<1 | 2 | 3, string> = { 1: "I", 2: "II", 3: "III" };
@@ -213,6 +217,10 @@ interface Hud {
   slots: { id: SkillId; wait: number }[];
   /** A sheep's Scatter: seconds till it's ready. */
   scatter: number;
+  /** A sheep's defences it has, with their waits (seconds). */
+  defences: { id: (typeof DEFENCES)[number]; wait: number }[];
+  /** Hidden (ghost veil) or in its shell: seconds left. */
+  hidden: number;
   /** Why each skill can't take a point (null: it can). */
   learn: Partial<Record<SkillId, string | null>>;
   /** The shop: what each thing costs next (null: no more of it) and why you can't buy it now. */
@@ -275,6 +283,8 @@ function hudOf(b: Battle, me: string, pick = -1): Hud | null {
     skills: { ...h.skills },
     slots: h.slots.map((id) => ({ id, wait: Math.max(0, Math.ceil((h.ready[id] ?? 0) - b.t)) })),
     scatter: Math.max(0, Math.ceil(h.moveReady - b.t)),
+    defences: DEFENCES.filter((id) => h.items[id]).map((id) => ({ id, wait: Math.max(0, Math.ceil((h.itemReady[id] ?? 0) - b.t)) })),
+    hidden: Math.max(0, Math.ceil(h.vanishUntil - b.t)),
     learn,
     shop,
     built: sheep ? { wall: mineOf(b, u, "wall").length, money: mineOf(b, u, "money").length, tower: mineOf(b, u, "tower").length } : { wall: 0, money: 0, tower: 0 },
@@ -418,19 +428,19 @@ function HowItWorks() {
   return (
     <div className="space-y-2 text-[15px] text-ink-dim">
       <p>
-        <b className="text-ink">Keys:</b> WASD (or arrows; two at once go slantwise) to move · <b className="text-ink">tap or click</b> on an enemy, a wild animal (Old Tusk too) or their building to go for it: your hero walks over and keeps at it (red corners show what you&apos;re after) · I J K L: a sheep builds that way, a hunter goes for whatever&apos;s that way · <b className="text-ink">right hand</b>: a hunter&apos;s skills on U O Y H N M (T picks them as you level up; Space is the first too); a sheep picks what to build with U O Y H N M , . ; / (⬆ upgrade is N; tap twice at your own building to take it down, half back) and paints with 6 7 8 9 0 (🟥 🟦 🟩 🟨 🟪: tap one of your towers first, or stand by one; E repeats the last colour) · <b className="text-ink">numbers</b>: 1 meat, 2 bomb, 3 fire jar, 4 stampede, 5 thunder drum · Q home · B shop · Tab who&apos;s who · F full screen · tap an item in your item bar to sell it, anywhere. <b className="text-ink">Phone:</b> hold the arrows to move; the buttons do the rest.
+        <b className="text-ink">Keys:</b> WASD (or arrows; two at once go slantwise) to move · <b className="text-ink">tap or click</b> on an enemy, a wild animal (Old Tusk too) or their building to go for it: your hero walks over and keeps at it (red corners show what you&apos;re after) · I J K L: a sheep builds that way, a hunter goes for whatever&apos;s that way · <b className="text-ink">right hand</b>: a hunter&apos;s skills on U O Y H N M (T picks them as you level up; Space is the first too); a sheep picks what to build with U O Y H N M , . ; / (⬆ upgrade is N; tap twice at your own building to take it down, half back) and paints with 6 7 8 9 0 (🟥 🟦 🟩 🟨 🟪: tap one of your towers first, or stand by one; E repeats the last colour); a sheep&apos;s defences on Z X C V (👻 vanish, 👥 copies, 🐢 shell, 🌠 blink) · <b className="text-ink">numbers</b>: 1 meat, 2 bomb, 3 fire jar, 4 stampede, 5 thunder drum · Q home · B shop · Tab who&apos;s who · F full screen · tap an item in your item bar to sell it, anywhere. <b className="text-ink">Phone:</b> hold the arrows to move; the buttons do the rest.
       </p>
       <p>
         <b className="text-ink">How it goes:</b> both sides have sheep and hunters. Each side&apos;s folds send a wave down the main lanes every half minute ({SIDE_NAME[SUN]}: {UNITS[WAVE[0].melee].emoji} rams, {UNITS[WAVE[0].ranged].emoji} slingers, {UNITS[WAVE[0].fast].emoji} sheepdogs, {UNITS[WAVE[0].spit].emoji} spitting llamas and {UNITS[WAVE[0].siege].emoji} bulls; {SIDE_NAME[MOON]}: {UNITS[WAVE[1].melee].emoji} cubs, {UNITS[WAVE[1].ranged].emoji} crows, {UNITS[WAVE[1].fast].emoji} bats, {UNITS[WAVE[1].spit].emoji} adders and {UNITS[WAVE[1].siege].emoji} boars), with squads down the side trails, and every fifth wave is a 🌊 great wave, twice the size. Towers get tougher the nearer they are to the base: each lane&apos;s outer tower falls first, then the middle and inner ones, then its fold; then the base towers, then the core, which shoots back. Buildings shrug off heroes who come without their fighters. Knock down the other side&apos;s core to win; if time runs out, whoever has more of their base standing wins.
       </p>
       <p>
-        <b className="text-ink">The wild:</b> camps of 🦊 foxes, 🦡 badgers and 🦌 stags off the lanes, and great beasts in their lairs (🦍 Silverback, 🦏 Ironhide, 🐊 Old Snapper) back every 2½ minutes after they fall; heroes go for them by themselves like any enemy. Every 4 minutes or so 🦣 Old Tusk, a great mammoth, wakes in the middle of the map: {BOSS_NEAR_TROPHIES} 🏆 for each hero who helps bring it down. Paths cross the wild between the lanes: the wide ones for anyone, the one-tile ones for sheep only. Knock down one of their folds and your fighters grow stronger everywhere (a gold mark on them). <b className="text-ink">Castles</b> stand out on the map, flying a white flag: knock one down and it&apos;s yours (it shoots for you, and can be taken back). A 🏰 knights&apos; keep sends knights down the nearest lane, a 🎯 archery range archers, a ⚒️ giants&apos; forge stone golems that wreck buildings; hold the ⛩️ shrine and all your heroes hit harder, heal faster and earn more. <b className="text-ink">Hills</b>: lighter ground with dark cliff edges, climbed by the striped ramps (wolves hop straight down). From high ground you shoot further; shooting up a hill misses now and then.
+        <b className="text-ink">The wild:</b> camps of 🦊 foxes, 🦡 badgers and 🦌 stags off the lanes, and great beasts in their lairs (🦍 Silverback, 🦏 Ironhide, 🐊 Old Snapper) back every 2½ minutes after they fall; heroes and a sheep&apos;s towers go for them by themselves like any enemy, and once hurt they only mend when they&apos;ve been left alone a while (tap one, and your towers in reach shoot it too). Every 4 minutes or so 🦣 Old Tusk, a great mammoth, wakes in the middle of the map: {BOSS_NEAR_TROPHIES} 🏆 for each hero who helps bring it down. Paths cross the wild between the lanes: the wide ones for anyone, the one-tile ones for sheep only. Knock down one of their folds and your fighters grow stronger everywhere (a gold mark on them). <b className="text-ink">Castles</b> stand out on the map, flying a white flag: knock one down and it&apos;s yours (it shoots for you, and can be taken back). A 🏰 knights&apos; keep sends knights down the nearest lane, a 🎯 archery range archers, a ⚒️ giants&apos; forge stone golems that wreck buildings; hold the ⛩️ shrine and all your heroes hit harder, heal faster and earn more. <b className="text-ink">Hills</b>: lighter ground with dark cliff edges, climbed by the striped ramps (wolves hop straight down). From high ground you shoot further; shooting up a hill misses now and then.
       </p>
       <p>
         <b className="text-ink">Two kinds of money:</b> 🏆 trophies, for knocking out fighters, wild animals, heroes and buildings, buy items: six slots each, and above the everyday ones treasures, legends and, strongest of all, mythic items (tap an item in your item bar to sell it, anywhere). Every hero heals a little by itself, hunters more each level. 💰 Gold comes in by itself, from money farms, from gold lying about the map, and from knocking down the other side&apos;s money farms (50 for a clover farm, up to 520 for a crown mine) and buildings; it buys buildings, know-how, paint and powerups.
       </p>
       <p>
-        <b className="text-ink">Sheep</b> flick pebbles at anything near and build: free hay fences and 🔱 shock posts (the other side passing between two of your posts gets a shock; {WALL_MAX} fences and posts at most, the oldest goes), money farms (🌱 clover, then ⬆ 💰 gold, 💎 gem, 🔮 crystal and 👑 crown mines; the further toward their base, the more they earn: five zones, ×1 at home, ×1.5, ×2.25, ×3.25 and ×5 by their base, shown on the map while you pick a farm; 📜 land deeds make room for more), and towers anywhere but by their fountain (🧊 frost towers slow, 🪨 catapults batter buildings, a top-level sling tower ⬆ into a 🧙 wizard tower; your towers shoot wild animals too). Sixteen towers at most (🏰 garrison know-how makes room for 4 more a level, up to 28); building another takes your oldest down, half its gold back. <b className="text-ink">Painting:</b> tap one of your towers (or stand by one), then a colour in the paint row or the keys 6 7 8 9 0: 🟥 harder, 🟦 further, 🟩 tougher, 🟨 faster, 🟪 slows and wrecks buildings. <b className="text-ink">Hunters</b> bite sheep 2½ times as hard (their skills, though, do less to sheep), level up (to {HUNTER_MAX_LEVEL}) as enemies fall near them, and put a point a level into skills: three tiers, from levels {TIER_LEVEL[1]}, {TIER_LEVEL[2]} and {TIER_LEVEL[3]}. Powerups (💣 bombs, 🏺 fire jars, 🐗 stampedes, 🥁 thunder drums) knock down many farms at once. Nobody, on either side, walks, charges or flies through fences, farms or buildings: leave your side a way round.
+        <b className="text-ink">Sheep</b> flick pebbles at anything near and build: free hay fences and 🔱 shock posts (the other side passing between two of your posts gets a shock; {WALL_MAX} fences and posts at most, the oldest goes), money farms (🌱 clover, then ⬆ 💰 gold, 💎 gem, 🔮 crystal and 👑 crown mines; the further toward their base, the more they earn: five zones, ×1 at home, ×1.5, ×2.25, ×3.25 and ×5 by their base, shown on the map while you pick a farm; 📜 land deeds make room for more), and towers anywhere but in their fountain, right up to their core (🧊 frost towers slow, 🪨 catapults batter buildings, a top-level sling tower ⬆ into a 🧙 wizard tower; your towers shoot wild animals too). Sixteen towers at most (🏰 garrison know-how makes room for 4 more a level, up to 28); building another takes your oldest down, half its gold back. <b className="text-ink">Defences</b> (🏆 in the shop, used on Z X C V or tapped): 👻 ghost veil (vanish: nothing can see or hit you), 👥 mirror flock (copies of you run every way; whoever was after you may chase one), 🐢 tortoise shell (take far less damage for a few seconds) and 🌠 blink charm (jump straight the way you&apos;re facing). <b className="text-ink">Painting:</b> tap one of your towers (or stand by one), then a colour in the paint row or the keys 6 7 8 9 0: 🟥 harder, 🟦 further, 🟩 tougher, 🟨 faster, 🟪 slows and wrecks buildings. <b className="text-ink">Hunters</b> bite sheep 2½ times as hard (their skills, though, do less to sheep), level up (to {HUNTER_MAX_LEVEL}) as enemies fall near them, and put a point a level into skills: three tiers, from levels {TIER_LEVEL[1]}, {TIER_LEVEL[2]} and {TIER_LEVEL[3]}. Powerups (💣 bombs, 🏺 fire jars, 🐗 stampedes, 🥁 thunder drums) knock down many farms at once. Nobody, on either side, walks, charges or flies through fences, farms or buildings: leave your side a way round.
       </p>
     </div>
   );
@@ -831,6 +841,10 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
         if (sheep) {
           if (n < BUILD_CHOICES.length) pickBuild(BUILD_CHOICES[n]);
         } else if (n < SLOTS) press({ ability: n + 1 });
+      } else if (sheep && DEFENCE_KEYS.includes(key)) {
+        // Z X C V: a sheep's defences (ghost veil, mirror flock, tortoise shell, blink charm).
+        e.preventDefault();
+        if (!e.repeat) press({ ability: 2 + DEFENCE_KEYS.indexOf(key) });
       } else if (key === " ") {
         e.preventDefault();
         if (!e.repeat) press({ ability: 1 });
@@ -1031,7 +1045,10 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
     </button>
   );
   const skillButtons = sheep
-    ? [moveButton("scatter", SCATTER.emoji, SCATTER.name, hud.scatter, SCATTER.blurb, 1, "Space")]
+    ? [
+        moveButton("scatter", SCATTER.emoji, SCATTER.name, hud.scatter, SCATTER.blurb, 1, "Space"),
+        ...hud.defences.map((d) => moveButton(d.id, ITEMS[d.id].emoji, ITEMS[d.id].name, d.wait, ITEMS[d.id].levels[(hud.items[d.id] ?? 1) - 1], 2 + DEFENCES.indexOf(d.id), DEFENCE_KEY[d.id].toUpperCase())),
+      ]
     : hud.slots.map((s, i) => moveButton(s.id, SKILLS[s.id].emoji, SKILLS[s.id].name, s.wait, SKILLS[s.id].blurb, i + 1, RIGHT_KEYS[i].toUpperCase()));
   const powerButtons = POWERUP_IDS.filter((id) => (hud.pouch[id] ?? 0) > 0 && (!sheep || !POWERUPS[id].hunters)).map((id) => (
     <button
@@ -1252,6 +1269,11 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
             </span>
           </span>
         </span>
+        {hud.hidden > 0 && (
+          <span className="text-[#bfe6ff]" title="Ghost veil: nothing can see or hit you (and you don't attack)">
+            👻 hidden {hud.hidden}s
+          </span>
+        )}
         <span className="inline-flex items-center gap-1 text-ink-dim" aria-label="Your items: tap one to sell it">
           <span style={{ color: TEAM_COLOUR[hud.team] }}>{SIDE_EMOJI[hud.team]}</span> {UNITS[hud.kind].emoji}
           {Array.from({ length: ITEM_SLOTS }, (_, n) => {
@@ -1467,7 +1489,8 @@ function Shop({ hud, onBuy, onSell, onClose }: { hud: Hud; onBuy: (id: ShopId) =
   const groups: [string, ShopId[]][] = sheep
     ? [
         ["To hold: they attack by themselves · 🏆", ITEM_IDS.filter((i) => ITEMS[i].group === "held")],
-        ["Stronger sheep · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "sheep" || ITEMS[i].group === "any") && !ITEMS[i].treasure && !ITEMS[i].legend && !ITEMS[i].mythic)],
+        ["Defences: use them on Z X C V (or tap) · 🏆", ITEM_IDS.filter((i) => ITEMS[i].defence)],
+        ["Stronger sheep · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "sheep" || ITEMS[i].group === "any") && !ITEMS[i].defence && !ITEMS[i].treasure && !ITEMS[i].legend && !ITEMS[i].mythic)],
         ["Treasures: dear, and much stronger · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "sheep" || ITEMS[i].group === "any") && ITEMS[i].treasure)],
         ["Legends: very dear, very strong · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "sheep" || ITEMS[i].group === "any") && ITEMS[i].legend)],
         ["Mythic: above even the legends · 🏆", ITEM_IDS.filter((i) => (ITEMS[i].group === "sheep" || ITEMS[i].group === "any") && ITEMS[i].mythic)],
