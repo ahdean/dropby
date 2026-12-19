@@ -3,10 +3,11 @@ import type { Dir } from "./flock";
 
 /**
  * Flock & Fangs: Battle online, the rules for a room (pure; the connection
- * is components/adventure/useGameRoom.ts). Up to ten people, five a side:
- * each picks a side (☀️ Sun or 🌙 Moon) and a hero (a sheep, wolf, bear or
- * dragon); the host picks the map, how many heroes each side has (the
- * computer plays the rest) and how long it lasts.
+ * is components/adventure/useGameRoom.ts). Up to fourteen people, seven a
+ * side: each picks a side (☀️ Sun or 🌙 Moon) and a hero (a sheep, wolf,
+ * bear or dragon); the host picks the map, how many heroes each side has,
+ * what each of the computer's heroes on each side is (or leaves it to the
+ * computer), and how long it lasts.
  */
 
 export const BATTLE_ROOM_MAX = SIDE_MAX * 2;
@@ -22,7 +23,16 @@ export interface BattleSetup {
   /** Heroes on each side (people first; the computer makes up the rest). */
   sun: number;
   moon: number;
+  /** What each of the computer's heroes on a side is, in turn (null, or left out: the computer's choice). */
+  sunPicks?: (HeroKind | null)[];
+  moonPicks?: (HeroKind | null)[];
   minutes: number;
+}
+
+const KINDS_OK = new Set<string>(["sheep", ...HUNTER_HEROES]);
+/** A side's picks, as sent: kinds kept, anything else the computer's choice, seven at most. */
+export function cleanPicks(v: unknown): (HeroKind | null)[] {
+  return Array.isArray(v) ? v.slice(0, SIDE_MAX).map((k) => (typeof k === "string" && KINDS_OK.has(k) ? (k as HeroKind) : null)) : [];
 }
 
 export const DEFAULT_BATTLE_SETUP: BattleSetup = { map: "valley", sun: 5, moon: 5, minutes: 20 };
@@ -70,15 +80,17 @@ export function mergeBattleInput(held: BattleInput, sent: BattleRemoteInput) {
   if (typeof sent.target === "number" && sent.target >= 0) held.target = sent.target;
 }
 
-/** The computer's heroes for a side: a mix, about two sheep to three hunters. */
-export function computerHeroes(have: HeroKind[], want: number): HeroKind[] {
+/** The computer's heroes for a side: what's been picked for each in turn, the rest a mix, about two sheep to three hunters. */
+export function computerHeroes(have: HeroKind[], want: number, picks: (HeroKind | null)[] = []): HeroKind[] {
   const out: HeroKind[] = [];
   const all = [...have];
   for (let n = have.length; n < want; n++) {
     const sheep = all.filter((k) => k === "sheep").length;
     const hunters = all.length - sheep;
     let kind: HeroKind;
-    if (sheep * 3 < hunters * 2 + 2) kind = "sheep";
+    const picked = picks[n - have.length];
+    if (picked) kind = picked;
+    else if (sheep * 3 < hunters * 2 + 2) kind = "sheep";
     else {
       // The hunter kind the side has fewest of.
       kind = [...HUNTER_HEROES].sort((a, b) => all.filter((k) => k === a).length - all.filter((k) => k === b).length)[0];
@@ -90,9 +102,10 @@ export function computerHeroes(have: HeroKind[], want: number): HeroKind[] {
 }
 
 /**
- * A round for these people: everyone plays what they picked (five a side at
- * most: anyone past that plays for the other side), and the computer makes
- * each side up to the host's numbers with a mix of sheep and hunters.
+ * A round for these people: everyone plays what they picked (seven a side
+ * at most: anyone past that plays for the other side), and the computer
+ * makes each side up to the host's numbers, with the heroes the host picked
+ * for it (or a mix of sheep and hunters).
  */
 export function planBattle(people: { id: string; name: string; role: BattleRole }[], setup: BattleSetup, seed: number, round: number): BattleGame {
   const sides: Record<Team, BattleOptions["heroes"]> = { 0: [], 1: [] };
@@ -106,6 +119,7 @@ export function planBattle(people: { id: string; name: string; role: BattleRole 
     for (const kind of computerHeroes(
       sides[team].map((h) => h.kind),
       want,
+      cleanPicks(team === SUN ? setup.sunPicks : setup.moonPicks),
     ))
       sides[team].push({ kind, team, pilot: null });
   }

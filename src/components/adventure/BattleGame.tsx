@@ -57,6 +57,10 @@ import {
   mineOf,
   moneyMax,
   netWorth,
+  trophyWorth,
+  WAVE_FIRST,
+  coopedUp,
+  COOPED_AFTER,
   noInput,
   paintTarget,
   towerMax,
@@ -88,6 +92,7 @@ import {
   BATTLE_ROOM_MAX,
   DEFAULT_BATTLE_SETUP,
   battleSideIn,
+  cleanPicks,
   computerHeroes,
   mergeBattleInput,
   planBattle,
@@ -180,6 +185,9 @@ interface SoloSetup {
   map: BattleMapId;
   sun: number;
   moon: number;
+  /** What each of the computer's heroes on a side is (null: the computer's choice). */
+  sunPicks: (HeroKind | null)[];
+  moonPicks: (HeroKind | null)[];
   minutes: number;
 }
 
@@ -188,7 +196,7 @@ function soloOptions(s: SoloSetup, name: string): BattleOptions {
   const heroes: BattleOptions["heroes"] = [{ kind: s.kind, team: s.team, pilot: "me", name }];
   for (const team of [SUN, MOON] as Team[]) {
     const have = heroes.filter((h) => h.team === team).map((h) => h.kind);
-    for (const kind of computerHeroes(have, Math.max(have.length, team === SUN ? s.sun : s.moon))) heroes.push({ kind, team, pilot: null });
+    for (const kind of computerHeroes(have, Math.max(have.length, team === SUN ? s.sun : s.moon), team === SUN ? s.sunPicks : s.moonPicks)) heroes.push({ kind, team, pilot: null });
   }
   return { map: s.map, minutes: s.minutes, heroes };
 }
@@ -200,6 +208,10 @@ interface Hud {
   /** Base buildings standing, each side. */
   standing: [number, number];
   nextWave: number;
+  /** Before the first waves: shopping time. */
+  shopping: boolean;
+  /** Cooped up in your own base: the fighters you knock out there earn you nothing. */
+  cooped: boolean;
   team: Team;
   kind: HeroKind;
   hp: number;
@@ -242,7 +254,7 @@ interface Hud {
   recalling: boolean;
   home: boolean;
   kda: [number, number, number];
-  heroes: { team: Team; kind: HeroKind; name: string; level: number; kills: number; deaths: number; assists: number; creeps: number; worth: number; items: Partial<Record<ItemId, number>>; dead: boolean; you: boolean; person: boolean }[];
+  heroes: { team: Team; kind: HeroKind; name: string; level: number; kills: number; deaths: number; assists: number; creeps: number; worth: number; trophyWorth: number; items: Partial<Record<ItemId, number>>; dead: boolean; you: boolean; person: boolean }[];
   events: { text: string; good: boolean | null; key: string }[];
   over: boolean;
   winner: Team | null;
@@ -268,6 +280,8 @@ function hudOf(b: Battle, me: string, pick = -1): Hud | null {
     kills: [b.kills[0], b.kills[1]],
     standing,
     nextWave: Math.max(0, Math.ceil(b.nextWave - b.t)),
+    shopping: b.wave === 0,
+    cooped: coopedUp(b, u),
     team: u.team as Team,
     kind: u.kind as HeroKind,
     hp: Math.max(0, Math.round(u.hp)),
@@ -301,7 +315,7 @@ function hudOf(b: Battle, me: string, pick = -1): Hud | null {
     kda: [h.kills, h.deaths, h.assists],
     heroes: b.units
       .filter((o) => o.hero)
-      .map((o) => ({ team: o.team as Team, kind: o.kind as HeroKind, name: o.hero!.name, level: o.hero!.level, kills: o.hero!.kills, deaths: o.hero!.deaths, assists: o.hero!.assists, creeps: o.hero!.minions, worth: netWorth(b, o), items: { ...o.hero!.items }, dead: o.dead, you: o === u, person: o.hero!.pilot !== null })),
+      .map((o) => ({ team: o.team as Team, kind: o.kind as HeroKind, name: o.hero!.name, level: o.hero!.level, kills: o.hero!.kills, deaths: o.hero!.deaths, assists: o.hero!.assists, creeps: o.hero!.minions, worth: netWorth(b, o), trophyWorth: trophyWorth(o), items: { ...o.hero!.items }, dead: o.dead, you: o === u, person: o.hero!.pilot !== null })),
     events: b.events
       .filter((e) => (!e.to || e.to === me) && b.t - e.t < 4)
       .map((e, i) => ({ text: e.text, good: e.tone === "info" ? null : eventGoodFor(e, u.team as Team), key: `${i}:${e.t}:${e.text}` })),
@@ -352,6 +366,36 @@ function Counter({ label, value, min, max, onChange }: { label: string; value: n
       <Button size="sm" variant="dark" onClick={() => onChange(Math.min(max, value + 1))} disabled={value >= max} aria-label={`More: ${label}`}>
         +
       </Button>
+    </div>
+  );
+}
+
+/** What each of the computer's heroes on a side is: a pick for each (🎲: the computer's choice). */
+function SidePicks({ team, count, picks, onChange }: { team: Team; count: number; picks: (HeroKind | null)[]; onChange: (picks: (HeroKind | null)[]) => void }) {
+  if (count <= 0) return null;
+  return (
+    <div className="ml-2 flex flex-wrap items-center gap-1 text-[14px]">
+      <span className="text-ink-faint">The computer&apos;s {SIDE_NAME[team]}:</span>
+      {Array.from({ length: count }, (_, i) => (
+        <select
+          key={i}
+          value={picks[i] ?? ""}
+          aria-label={`${SIDE_NAME[team]}: the computer's hero ${i + 1}`}
+          onChange={(e) => {
+            const next = Array.from({ length: Math.max(count, picks.length) }, (_, k) => picks[k] ?? null);
+            next[i] = (e.target.value || null) as HeroKind | null;
+            onChange(next);
+          }}
+          className="border-2 border-black bg-panel px-1 py-0.5 text-[14px] text-ink"
+        >
+          <option value="">🎲 Any</option>
+          {HERO_KINDS.map((k) => (
+            <option key={k} value={k}>
+              {HERO_LABEL[k]}
+            </option>
+          ))}
+        </select>
+      ))}
     </div>
   );
 }
@@ -435,6 +479,9 @@ function HowItWorks() {
         <b className="text-ink">How it goes:</b> both sides have sheep and hunters. Each side&apos;s folds send a wave down the main lanes every half minute ({SIDE_NAME[SUN]}: {UNITS[WAVE[0].melee].emoji} rams, {UNITS[WAVE[0].ranged].emoji} slingers, {UNITS[WAVE[0].fast].emoji} sheepdogs, {UNITS[WAVE[0].spit].emoji} spitting llamas and {UNITS[WAVE[0].siege].emoji} bulls; {SIDE_NAME[MOON]}: {UNITS[WAVE[1].melee].emoji} cubs, {UNITS[WAVE[1].ranged].emoji} crows, {UNITS[WAVE[1].fast].emoji} bats, {UNITS[WAVE[1].spit].emoji} adders and {UNITS[WAVE[1].siege].emoji} boars), with squads down the side trails, and every fifth wave is a 🌊 great wave, twice the size. Towers get tougher the nearer they are to the base: each lane&apos;s outer tower falls first, then the middle and inner ones, then its fold; then the base towers, then the core, which shoots back. Buildings shrug off heroes who come without their fighters. Knock down the other side&apos;s core to win; if time runs out, whoever has more of their base standing wins.
       </p>
       <p>
+        <b className="text-ink">New in this version:</b> 🛒 {WAVE_FIRST} seconds to shop before the first waves set out. Four in five fighters reaching a base go round to the core&apos;s flanks and back instead of coming at it head on, so guard it from every side. A base&apos;s towers hit more enemies at once the nearer the core: one at the outer towers, two in the middle, three at the inner ones, four by the core and five from the core itself. 🏠 Stay {COOPED_AFTER} seconds in your own base and you&apos;re cooped up: the fighters you knock out there earn you nothing, so go out and meet them. Tap or drag on the little map to look somewhere else; moving takes you back to your hero.
+      </p>
+      <p>
         <b className="text-ink">The wild:</b> camps of 🦊 foxes, 🦡 badgers and 🦌 stags off the lanes, and great beasts in their lairs (🦍 Silverback, 🦏 Ironhide, 🐊 Old Snapper) back every 2½ minutes after they fall; heroes and a sheep&apos;s towers go for them by themselves like any enemy, and once hurt they only mend when they&apos;ve been left alone a while (tap one, and your towers in reach shoot it too). Every 4 minutes or so 🦣 Old Tusk, a great mammoth, wakes in the middle of the map: {BOSS_NEAR_TROPHIES} 🏆 for each hero who helps bring it down. Paths cross the wild between the lanes: the wide ones for anyone, the one-tile ones for sheep only. Knock down one of their folds and your fighters grow stronger everywhere (a gold mark on them). <b className="text-ink">Castles</b> stand out on the map, flying a white flag: knock one down (a sheep&apos;s towers can too) and it&apos;s yours: it shoots for you, and nobody can attack it or take it back for 30 seconds (a golden ring and 🔒 show how long). A 🏰 knights&apos; keep sends knights down the nearest lane, a 🎯 archery range archers, a ⚒️ giants&apos; forge stone golems that wreck buildings; hold the ⛩️ shrine and all your heroes hit harder, heal faster and earn more. <b className="text-ink">Hills</b>: lighter ground with dark cliff edges, climbed by the striped ramps (wolves hop straight down). From high ground you shoot further; shooting up a hill misses now and then.
       </p>
       <p>
@@ -463,6 +510,9 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
   const battle = useRef<Battle | null>(null);
   const ground = useRef<HTMLCanvasElement | null>(null);
   const mini = useRef<HTMLCanvasElement | null>(null);
+  /** The little map's place on the canvas (pixels), and where a tap on it is looking (tiles), till the hero moves from where it stood. */
+  const miniRef = useRef<{ x: number; y: number; w: number; h: number; scale: number } | null>(null);
+  const lookRef = useRef<{ x: number; y: number; fromX: number; fromY: number; dead: boolean } | null>(null);
   const input = useRef<BattleInput>(noInput());
   const held = useRef<Dir[]>([]);
   const reported = useRef(false);
@@ -471,7 +521,7 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
   const coarse = useSyncExternalStore(subscribeCoarse, coarseNow, () => false);
   /** Room beside the map for the shop. */
   const wide = useSyncExternalStore(subscribeWide, wideNow, () => false);
-  const [solo, setSolo] = useState<SoloSetup>({ team: SUN, kind: "sheep", map: "valley", sun: 5, moon: 5, minutes: 20 });
+  const [solo, setSolo] = useState<SoloSetup>({ team: SUN, kind: "sheep", map: "valley", sun: 5, moon: 5, sunPicks: [], moonPicks: [], minutes: 20 });
   const [mode, setMode] = useState<"alone" | "online">("alone");
   const [opts, setOpts] = useState<BattleOptions | null>(null);
   const [round, setRound] = useState(0);
@@ -713,6 +763,12 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
         camTarget = { x: x + mine.size / 2, y: y + mine.size / 2 };
       } else if (!mine) camTarget = { x: b.w / 2, y: b.h / 2 };
       else if (camTarget.x === 0 && camTarget.y === 0) camTarget = { x: b.fountains[mine.team as Team].x, y: b.fountains[mine.team as Team].y };
+      // Looking somewhere else (a tap on the little map): till your hero moves (or falls, or comes back).
+      const look = lookRef.current;
+      if (look) {
+        if (mine && (mine.x !== look.fromX || mine.y !== look.fromY || mine.dead !== look.dead)) lookRef.current = null;
+        else camTarget = { x: look.x, y: look.y };
+      }
       const cw = ctx.canvas.width;
       const ch = ctx.canvas.height;
       const cam = { x: Math.max(0, Math.min(b.w * T - cw, camTarget.x * T - cw / 2)), y: Math.max(0, Math.min(b.h * T - ch, camTarget.y * T - ch / 2)) };
@@ -760,7 +816,20 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
         return hx > x0 - 2 * T && hx < x0 + mw + 2 * T && hy > y0 - 2 * T && hy < y0 + mh + 2 * T;
       };
       if (under(corner)) corner = { right: hx < cw / 2, bottom: hy < ch / 2 };
-      drawMiniMap(ctx, b, m, cam, { x: corner.right ? cw - b.w * scale - 4 : 4, y: corner.bottom ? ch - b.h * scale - 4 : 4, scale }, meNow, input.current.build !== "upgrade" && BUILDS[input.current.build].role === "money");
+      const miniAt = { x: corner.right ? cw - b.w * scale - 4 : 4, y: corner.bottom ? ch - b.h * scale - 4 : 4, scale };
+      miniRef.current = { ...miniAt, w: b.w * scale, h: b.h * scale };
+      drawMiniMap(ctx, b, m, cam, miniAt, meNow, input.current.build !== "upgrade" && BUILDS[input.current.build].role === "money");
+      if (lookRef.current) {
+        ctx.font = "bold 14px monospace";
+        ctx.textAlign = "center";
+        const text = "👁 Looking about: move to go back";
+        const w = ctx.measureText(text).width + 12;
+        ctx.fillStyle = "rgba(0,0,0,0.6)";
+        ctx.fillRect(cw / 2 - w / 2, ch - 30, w, 22);
+        ctx.fillStyle = "#fff";
+        ctx.fillText(text, cw / 2, ch - 14);
+        ctx.textAlign = "start";
+      }
       if (now - lastHud > 150 || b.over) {
         lastHud = now;
         setHud(hudOf(b, meNow, paintPickRef.current));
@@ -900,6 +969,22 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
 
   /** What's under a tap or click on the map (an enemy, a wild animal or the other side's building), or -1. */
   const camRef = useRef({ x: 0, y: 0 });
+  /** A tap or drag on the little map: look there. Says whether it was on it. */
+  const lookAt = (clientX: number, clientY: number): boolean => {
+    const b = battle.current;
+    const el = canvas.current;
+    const mm = miniRef.current;
+    if (!b || !el || !mm) return false;
+    const r = el.getBoundingClientRect();
+    const scale = Math.min(r.width / el.width, r.height / el.height);
+    const px = (clientX - r.left - (r.width - el.width * scale) / 2) / scale;
+    const py = (clientY - r.top - (r.height - el.height * scale) / 2) / scale;
+    if (px < mm.x - 2 || py < mm.y - 2 || px > mm.x + mm.w + 2 || py > mm.y + mm.h + 2) return false;
+    const me = heroOf(b, net.current ? userId : "me");
+    lookRef.current = { x: Math.max(0, Math.min(b.w, (px - mm.x) / mm.scale)), y: Math.max(0, Math.min(b.h, (py - mm.y) / mm.scale)), fromX: me?.x ?? 0, fromY: me?.y ?? 0, dead: me?.dead ?? false };
+    return true;
+  };
+  const lookDrag = useRef(false);
   const targetAt = (clientX: number, clientY: number): number => {
     const b = battle.current;
     const el = canvas.current;
@@ -985,8 +1070,10 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
               <div className="space-y-2">
                 <div className="label">Heroes a side</div>
                 <Counter label={`${SIDE_EMOJI[SUN]} ${SIDE_NAME[SUN]}`} value={solo.sun} min={1} max={SIDE_MAX} onChange={(sun) => setSolo((s) => ({ ...s, sun }))} />
+                <SidePicks team={SUN} count={solo.sun - (solo.team === SUN ? 1 : 0)} picks={solo.sunPicks} onChange={(sunPicks) => setSolo((s) => ({ ...s, sunPicks }))} />
                 <Counter label={`${SIDE_EMOJI[MOON]} ${SIDE_NAME[MOON]}`} value={solo.moon} min={1} max={SIDE_MAX} onChange={(moon) => setSolo((s) => ({ ...s, moon }))} />
-                <p className="text-[14px] text-ink-faint">The computer plays everyone else ({solo.sun + solo.moon - 1} more heroes, about two sheep to every three hunters). With fewer heroes on your side, your score counts for more.</p>
+                <SidePicks team={MOON} count={solo.moon - (solo.team === MOON ? 1 : 0)} picks={solo.moonPicks} onChange={(moonPicks) => setSolo((s) => ({ ...s, moonPicks }))} />
+                <p className="text-[14px] text-ink-faint">The computer plays everyone else ({solo.sun + solo.moon - 1} more heroes): pick what each is, or leave it 🎲 to the computer (about two sheep to every three hunters). With fewer heroes on your side, your score counts for more.</p>
               </div>
               <LengthPick value={solo.minutes} onChange={(minutes) => setSolo((s) => ({ ...s, minutes }))} />
               <Button variant="join" onClick={() => begin(soloOptions(solo, myName))}>
@@ -1320,6 +1407,16 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
         )}
         <span className="ml-auto hidden text-ink-faint sm:inline">Next wave {hud.nextWave}s</span>
       </div>
+      {hud.shopping && (
+        <div className="shrink-0 border-2 border-black bg-[#ffd23f] px-2 py-0.5 text-center text-[15px]" style={{ color: "#1a1206" }}>
+          🛒 Shopping time: the first waves set out in {hud.nextWave}s. Buy now (B) at your fountain.
+        </div>
+      )}
+      {hud.cooped && (
+        <div className="shrink-0 border-2 border-black bg-[#f0c0a0] px-2 py-0.5 text-center text-[14px]" style={{ color: "#1a1206" }} title={`After ${COOPED_AFTER} seconds in your own base, the fighters you knock out there earn you nothing`}>
+          🏠 Cooped up at home: fighters you knock out here earn you nothing. Go out and meet them!
+        </div>
+      )}
 
       {sheep && (
         <div className="flex shrink-0 gap-1 overflow-x-auto pb-1 sm:flex-wrap sm:pb-0" role="radiogroup" aria-label="What to build">
@@ -1396,8 +1493,23 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
             className={full ? "absolute inset-0 block h-full w-full touch-none object-contain" : "block w-full touch-none border-4 border-black bg-[#4f7a38]"}
             style={{ imageRendering: "pixelated" }}
             onPointerDown={(e) => {
+              // On the little map: look there (drag to look about); anywhere else: go for what's there.
+              if (lookAt(e.clientX, e.clientY)) {
+                lookDrag.current = true;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                return;
+              }
               const id = targetAt(e.clientX, e.clientY);
               if (id >= 0) press({ target: id });
+            }}
+            onPointerMove={(e) => {
+              if (lookDrag.current) lookAt(e.clientX, e.clientY);
+            }}
+            onPointerUp={() => {
+              lookDrag.current = false;
+            }}
+            onPointerCancel={() => {
+              lookDrag.current = false;
             }}
             aria-label={`${BATTLE_MAPS[hud.map].name}: your hero has the gold marker; the little map is in a corner`}
           />
@@ -1661,7 +1773,7 @@ function SkillTree({ hud, onLearn, onClose }: { hud: Hud; onLearn: (id: SkillId)
 /** Thousands as "12.3k". */
 const worthText = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 
-/** At the end: every hero, side by side: caught, fell, helped, creeps knocked out and net worth, with each side's totals. */
+/** At the end: every hero, side by side: caught, fell, helped, creeps knocked out, trophy value and net worth, with each side's totals. */
 function FinalSummary({ hud }: { hud: Hud }) {
   return (
     <div className="grid w-full max-w-[760px] gap-2 text-left text-[13px] sm:grid-cols-2">
@@ -1682,6 +1794,9 @@ function FinalSummary({ hud }: { hud: Hud }) {
                 <th className="px-1 font-normal" title="Creeps knocked out: fighters and wild animals">
                   🐾
                 </th>
+                <th className="px-1 text-right font-normal" title="Trophy value: trophies in hand, and what the items held cost in trophies">
+                  🏆
+                </th>
                 <th className="px-1 text-right font-normal" title="Net worth: gold, plus trophies and items at 10 gold a trophy, know-how, powerups and buildings standing">
                   💰
                 </th>
@@ -1698,6 +1813,7 @@ function FinalSummary({ hud }: { hud: Hud }) {
                     {h.kills}/{h.deaths}/{h.assists}
                   </td>
                   <td className="px-1 text-center">{h.creeps}</td>
+                  <td className="px-1 text-right">{worthText(h.trophyWorth)}</td>
                   <td className="px-1 text-right">{worthText(h.worth)}</td>
                 </tr>
               ))}
@@ -1707,6 +1823,7 @@ function FinalSummary({ hud }: { hud: Hud }) {
                   {sum((h) => h.kills)}/{sum((h) => h.deaths)}/{sum((h) => h.assists)}
                 </td>
                 <td className="px-1 text-center">{sum((h) => h.creeps)}</td>
+                <td className="px-1 text-right">{worthText(sum((h) => h.trophyWorth))}</td>
                 <td className="px-1 text-right">{worthText(sum((h) => h.worth))}</td>
               </tr>
             </tbody>
@@ -1748,8 +1865,8 @@ function ScoreBoard({ hud, onClose }: { hud: Hud; onClose?: () => void }) {
                     <span className="text-ink-dim">
                       {h.kills}/{h.deaths}/{h.assists}
                     </span>
-                    <span className="text-ink-faint" title="Creeps knocked out, and net worth">
-                      🐾{h.creeps} 💰{worthText(h.worth)}
+                    <span className="text-ink-faint" title="Creeps knocked out, trophy value and net worth">
+                      🐾{h.creeps} 🏆{worthText(h.trophyWorth)} 💰{worthText(h.worth)}
                     </span>
                     <span className="hidden truncate text-ink-faint sm:inline">
                       {ITEM_IDS.filter((it) => h.items[it])
@@ -1900,7 +2017,9 @@ function BattleLobby({ room, myId }: { room: ReturnType<typeof useGameRoom<Battl
           <div className="space-y-2">
             <div className="label">Heroes a side (the computer makes up the rest)</div>
             <Counter label={`${SIDE_EMOJI[SUN]} ${SIDE_NAME[SUN]}`} value={s.sun} min={Math.max(1, Math.min(SIDE_MAX, onSide(SUN)))} max={SIDE_MAX} onChange={(sun) => room.changeSetup({ sun })} />
+            <SidePicks team={SUN} count={Math.max(s.sun, onSide(SUN)) - Math.min(SIDE_MAX, onSide(SUN))} picks={cleanPicks(s.sunPicks)} onChange={(sunPicks) => room.changeSetup({ sunPicks })} />
             <Counter label={`${SIDE_EMOJI[MOON]} ${SIDE_NAME[MOON]}`} value={s.moon} min={Math.max(1, Math.min(SIDE_MAX, onSide(MOON)))} max={SIDE_MAX} onChange={(moon) => room.changeSetup({ moon })} />
+            <SidePicks team={MOON} count={Math.max(s.moon, onSide(MOON)) - Math.min(SIDE_MAX, onSide(MOON))} picks={cleanPicks(s.moonPicks)} onChange={(moonPicks) => room.changeSetup({ moonPicks })} />
           </div>
           <LengthPick value={s.minutes} onChange={(minutes) => room.changeSetup({ minutes })} />
           <p className="text-[14px] text-ink-faint">Your screen runs the game for everyone: keep it open while you play.</p>

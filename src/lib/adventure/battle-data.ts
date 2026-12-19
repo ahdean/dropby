@@ -25,7 +25,7 @@ export type HunterKind = Exclude<HeroKind, "sheep">;
 export const HUNTER_HEROES: HunterKind[] = ["wolf", "bear", "dragon"];
 export const isHunterKind = (k: string): k is HunterKind => k === "wolf" || k === "bear" || k === "dragon";
 /** The most heroes on a side. */
-export const SIDE_MAX = 5;
+export const SIDE_MAX = 7;
 
 export type MinionKind = "ram" | "slinger" | "bull" | "dog" | "llama" | "cub" | "crow" | "boar" | "bat" | "adder" | "knight" | "archer" | "golem";
 /** The wild animals in their camps, and the great beast that turns up now and then. */
@@ -156,7 +156,7 @@ export const UNITS: Record<UnitKind, UnitDef> = {
   croc: { name: "Old Snapper", emoji: "🐊", hp: 3800, dmg: 95, range: 0.5, cd: 1.5, step: 0.28, size: 2, bounty: 25, armor: 0.25, vsBuild: 1, shot: "bite", blurb: "A great beast of the wild: a crocodile with a terrible bite. 25 trophies for each hero near when it falls; back 2½ minutes later." },
   mammoth: { name: "Old Tusk", emoji: "🦣", hp: 9000, dmg: 90, range: 0.5, cd: 1.8, step: 0.3, size: 2, bounty: 60, armor: 0.25, vsBuild: 1, shot: "tusk", splash: 2, blurb: "A great woolly mammoth that wakes in the middle of the map now and then. Its stamps hit everything round it. Worth 60 trophies to each hero near when it falls (20 to the rest of the side), and gold." },
   knight: { name: "Knight", emoji: "🛡️", hp: 900, dmg: 40, range: 0.5, cd: 1.1, step: 0.3, size: 1, bounty: 5, armor: 0.3, vsBuild: 1.5, shot: "claw", blurb: "Recruited at a knights' keep you hold: armoured, and hard to stop." },
-  archer: { name: "Archer", emoji: "🏹", hp: 380, dmg: 34, range: 6, cd: 1.4, step: 0.26, size: 1, bounty: 4, armor: 0, vsBuild: 1, shot: "arrow", blurb: "Recruited at an archery range you hold: arrows six tiles off." },
+  archer: { name: "Archer", emoji: "🏹", hp: 330, dmg: 28, range: 6, cd: 1.4, step: 0.26, size: 1, bounty: 4, armor: 0, vsBuild: 1, shot: "arrow", blurb: "Recruited at an archery range you hold: arrows six tiles off." },
   decoy: { name: "Copy", emoji: "🐑", hp: 1, dmg: 0, range: 0, cd: 9, step: 0.15, size: 1, bounty: 0, armor: 0, vsBuild: 0, shot: "pebble", blurb: "A sheep's copy from a mirror flock: it runs off one way and is gone at a touch." },
   golem: { name: "Golem", emoji: "🗿", hp: 1800, dmg: 60, range: 0.5, cd: 1.8, step: 0.4, size: 1, bounty: 8, armor: 0.35, vsBuild: 4, shot: "rock", blurb: "Recruited at a forge you hold: slow stone giants, four times as hard on buildings." },
   ram: { name: "Ram", emoji: "🐏", hp: 300, dmg: 15, range: 0.5, cd: 1, step: 0.24, size: 1, bounty: 2, armor: 0, vsBuild: 1, shot: "horn", blurb: "Team Sun's fighters: they butt whatever's in front of them." },
@@ -667,13 +667,15 @@ export const FARM_ZONE_NAMES = ["home", "your side", "the middle", "their side",
 export const TIER = { outer: 0, mid: 1, inner: 2, pen: 3, base: 4, core: 5, castle: 6 } as const;
 export const STRUCT_STATS: Record<number, { hp: number; dmg: number; range: number; cd: number; size: number }> = {
   [TIER.outer]: { hp: 1300, dmg: 55, range: 6, cd: 1, size: 2 },
-  [TIER.mid]: { hp: 1800, dmg: 75, range: 6.5, cd: 1, size: 2 },
-  [TIER.inner]: { hp: 2400, dmg: 100, range: 7, cd: 1, size: 2 },
+  [TIER.mid]: { hp: 2000, dmg: 88, range: 6.5, cd: 1, size: 2 },
+  [TIER.inner]: { hp: 2900, dmg: 125, range: 7, cd: 1, size: 2 },
   [TIER.pen]: { hp: 2000, dmg: 0, range: 0, cd: 1, size: 3 },
-  [TIER.base]: { hp: 3200, dmg: 130, range: 7.5, cd: 1, size: 2 },
-  [TIER.core]: { hp: 6000, dmg: 120, range: 8, cd: 1.2, size: 4 },
+  [TIER.base]: { hp: 4000, dmg: 165, range: 7.5, cd: 1, size: 2 },
+  [TIER.core]: { hp: 7200, dmg: 160, range: 8, cd: 1.2, size: 4 },
   [TIER.castle]: { hp: 1600, dmg: 30, range: 6, cd: 1.2, size: 3 },
 };
+/** How many enemies a base's tower shoots at once: one at the outer towers, more the nearer the core (five from the core itself). */
+export const STRUCT_TARGETS: Record<number, number> = { [TIER.outer]: 1, [TIER.mid]: 2, [TIER.inner]: 3, [TIER.pen]: 0, [TIER.base]: 4, [TIER.core]: 5, [TIER.castle]: 1 };
 export const STRUCT_NAME: Record<Team, Record<StructKind, [string, string]>> = {
   0: { core: ["Sun Barn", "🏠"], pen: ["Sheep fold", "🐏"], tower: ["Watchtower", "🗼"] },
   1: { core: ["Moon Den", "💀"], pen: ["Burrow", "🕳️"], tower: ["Howling rock", "🗿"] },

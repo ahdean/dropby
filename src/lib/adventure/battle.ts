@@ -120,6 +120,7 @@ import {
   ROD,
   SHOT_KINDS,
   SIDE_MAX,
+  STRUCT_TARGETS,
   SIDE_NAME,
   SIDE_WIDE,
   SKILLS,
@@ -172,7 +173,8 @@ export * from "./battle-data";
 // --- Timing and money ----------------------------------------------------------------------------
 
 /** The first wave, then one every this many seconds. */
-export const WAVE_FIRST = 6;
+/** The first waves set out after this long: time to shop. */
+export const WAVE_FIRST = 20;
 export const WAVE_EVERY = 30;
 export const WAVE_GROWTH = 0.06;
 export const WAVE_MOST = 3.2;
@@ -309,6 +311,8 @@ export interface HeroState {
   shellUntil: number;
   shellMult: number;
   recallAt: number;
+  /** Since when it's been in its own base, without a break (-1: it isn't): cooped up there long enough, the other side's fighters it knocks out earn it nothing. */
+  homeSince: number;
   hitBy: Record<number, number>;
   aggroAt: number;
   force: number;
@@ -356,6 +360,8 @@ export interface BUnit {
   camp: number;
   /** A fighter's strength, times its kind's (waves grow; a fallen fold makes the other side's stronger). */
   power: number;
+  /** A fighter's way into the other side's base: 0 head on, down its lane; 1–4 round to a flank of the core (b.flanks). */
+  flank: number;
   home: number;
   dead: boolean;
   hero: HeroState | null;
@@ -502,6 +508,8 @@ export interface Battle {
   taps: Record<string, { dir: Dir; id: number; t: number }>;
   /** The fighters' ways down each lane: [team][lane], how far each tile is from the other side's core. */
   fields: Float64Array[][];
+  /** Each side's ways into the other's base round to the core's flanks (left and right, then further round), for fighters that don't come at it head on. */
+  flanks: Float64Array[][];
   grid: number[][];
   gridW: number;
   byId: Map<number, BUnit>;
@@ -1232,10 +1240,10 @@ function placeStructures(b: Battle) {
 }
 
 const NAMES: Record<HeroKind, string[]> = {
-  sheep: ["Clover", "Nutmeg", "Pebble", "Willow", "Barley", "Daisy", "Puffin", "Biscuit", "Maple", "Tansy"],
-  wolf: ["Ash", "Shadow", "Flint", "Howl", "Grey", "Storm"],
-  bear: ["Bruno", "Thistle", "Boulder", "Moss", "Ursa", "Bramble"],
-  dragon: ["Ember", "Cinder", "Scorch", "Blaze", "Pyra", "Smoke"],
+  sheep: ["Clover", "Nutmeg", "Pebble", "Willow", "Barley", "Daisy", "Puffin", "Biscuit", "Maple", "Tansy", "Fern", "Honey", "Juniper", "Pippin", "Sorrel", "Wren"],
+  wolf: ["Ash", "Shadow", "Flint", "Howl", "Grey", "Storm", "Fang", "Slate", "Frost", "Rook", "Dusk", "Vesper", "Hollow", "Rune"],
+  bear: ["Bruno", "Thistle", "Boulder", "Moss", "Ursa", "Bramble", "Timber", "Burdock", "Granite", "Hazel", "Oakley", "Bramwell", "Clay", "Pinecone"],
+  dragon: ["Ember", "Cinder", "Scorch", "Blaze", "Pyra", "Smoke", "Sear", "Flare", "Ignis", "Vulcan", "Kiln", "Soot", "Pyrrhus", "Tinder"],
 };
 
 /** Which main lane the nth hero of a side plays in: the middle first, then the sides. */
@@ -1288,6 +1296,7 @@ function blankHero(lane: number): HeroState {
     soarUntil: 0,
     phoenixAt: 0,
     recallAt: 0,
+    homeSince: -1,
     hitBy: {},
     aggroAt: -9,
     force: -1,
@@ -1353,6 +1362,7 @@ export function createBattle(opts: BattleOptions, random: () => number): Battle 
     boss: { spot: null, nextAt: Infinity },
     taps: {},
     fields: [[], []],
+    flanks: [[], []],
     grid: [],
     gridW: Math.ceil(w / CELL),
     byId: new Map(),
@@ -1392,6 +1402,7 @@ export function createBattle(opts: BattleOptions, random: () => number): Battle 
   });
   placeCamps(b, random);
   refreshFields(b);
+  say(b, `🛒 ${WAVE_FIRST} seconds to shop before the first waves set out.`, "info");
   if (b.boss.spot) b.boss.nextAt = BOSS_FIRST + Math.floor(random() * 120);
   return b;
 }
@@ -1645,6 +1656,7 @@ function castleLife(b: Battle) {
       u.maxHp = u.hp = Math.round(UNITS[def.recruit].hp * grow);
       u.dmg = UNITS[def.recruit].dmg * grow;
       u.power = Math.round(grow * 100) / 100;
+      u.flank = (n + 1) % 5;
     }
   }
 }
@@ -1682,6 +1694,7 @@ function makeUnit(b: Battle, kind: UnitKind, team: Side, x: number, y: number, l
     camp: -1,
     home: -1,
     power: 1,
+    flank: 0,
     dead: false,
     hero: null,
   };
@@ -1808,7 +1821,70 @@ function refreshFields(b: Battle) {
       }
       return out;
     });
+    b.flanks[team] = flankFields(b, team, core);
   }
+}
+
+/** How far round from straight on (toward the middle of the map) each flank comes at the other side's core: either side, then further round toward the back. */
+export const FLANK_ANGLES = [80, -80, 125, -125];
+
+/**
+ * A side's ways in to the flanks of the other side's core: the goal is the
+ * ground right beside the core on that flank (not too near the fountain
+ * behind it, which would burn them), and any way there costs much the same,
+ * so fighters coming in down a lane walk round the core to come at it from
+ * the side or the back.
+ */
+function flankFields(b: Battle, team: Team, core: BBuilding): Float64Array[] {
+  const foe = (1 - team) as Team;
+  const cx = core.x + core.size / 2;
+  const cy = core.y + core.size / 2;
+  const front = Math.atan2(b.h / 2 - cy, b.w / 2 - cx);
+  const fountain = b.fountains[foe];
+  const burns = (x: number, y: number) => Math.hypot(x + 0.5 - fountain.x, y + 0.5 - fountain.y) <= FOUNTAIN_R + 1.5;
+  return FLANK_ANGLES.map((deg) => {
+    const want = front + (deg * Math.PI) / 180;
+    const out = new Float64Array(b.w * b.h).fill(Infinity);
+    const heap = new Heap();
+    // The goal: the ring of ground round the core, on this flank.
+    const ring: number[] = [];
+    for (let y = core.y - 2; y <= core.y + core.size + 1; y++)
+      for (let x = core.x - 2; x <= core.x + core.size + 1; x++) {
+        if (!inside(b, x, y) || b.land[idx(b, x, y)] || burns(x, y)) continue;
+        if (x >= core.x && y >= core.y && x < core.x + core.size && y < core.y + core.size) continue;
+        const a = Math.atan2(y + 0.5 - cy, x + 0.5 - cx);
+        if (Math.abs(Math.atan2(Math.sin(a - want), Math.cos(a - want))) <= (40 * Math.PI) / 180) ring.push(idx(b, x, y));
+      }
+    for (const k of ring) {
+      out[k] = 0;
+      heap.push(k, 0);
+    }
+    while (heap.size) {
+      const [k, d] = heap.pop();
+      if (d > out[k]) continue;
+      const x = k % b.w;
+      const y = (k - x) / b.w;
+      for (const [dx, dy] of DIR8) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (!inside(b, nx, ny)) continue;
+        const n = idx(b, nx, ny);
+        if (b.land[n] || burns(nx, ny)) continue;
+        if (dx && dy && (b.land[idx(b, x + dx, y)] || b.land[idx(b, x, y + dy)])) continue;
+        if (!climbOk(b, k, n)) continue;
+        const id = b.bAt[n];
+        if (id >= 0 && !b.buildings.get(id)!.dead) continue;
+        let c = b.laneOf[n] === -2 ? 1 : b.laneOf[n] >= 0 ? 2 : 5;
+        if (b.ground[n] === GROUND.slow) c *= 1.6;
+        const nd = d + c * (dx && dy ? 1.41 : 1);
+        if (nd < out[n]) {
+          out[n] = nd;
+          heap.push(n, nd);
+        }
+      }
+    }
+    return out;
+  });
 }
 
 /** What it costs a unit to stand with its corner here (Infinity: it can't), for a unit of this size, side and flight. */
@@ -2208,6 +2284,10 @@ function giveXp(b: Battle, u: BUnit & { hero: HeroState }, xp: number) {
   }
 }
 
+/** A hero is cooped up once it's stayed in its own base this long without a break: the other side's fighters it knocks out there earn it nothing. */
+export const COOPED_AFTER = 30;
+export const coopedUp = (b: Pick<Battle, "t">, u: BUnit) => !!u.hero && u.hero.homeSince >= 0 && b.t - u.hero.homeSince >= COOPED_AFTER;
+
 function pay(h: HeroState, gold: number, trophies = 0) {
   h.gold += gold;
   h.trophies += trophies;
@@ -2359,8 +2439,10 @@ function fall(b: Battle, target: BUnit | BBuilding, from: BUnit | BBuilding | nu
       const near = heroesNear(b, foe, at, SHARE_R);
       const each = (1 + 0.5 * (near.length - 1)) / Math.max(1, near.length);
       for (const hu of near) {
-        reward(b, hu, at, bounty * each);
         hu.hero.minions++;
+        // Cooped up in its own base: nothing for it (go out and meet them).
+        if (coopedUp(b, hu)) continue;
+        reward(b, hu, at, bounty * each);
         giveXp(b, hu, (bounty * 12 * each) / waveSize(b));
       }
       b.byId.delete(target.id);
@@ -3827,7 +3909,10 @@ function fighterStep(b: Battle, u: BUnit, random: () => number) {
       return;
     }
   }
-  const field = b.fields[u.team][u.lane];
+  // Into the other side's base, most fighters go round to a flank of the core rather than straight at it.
+  const foeCore = b.cores[1 - u.team];
+  const flanking = u.flank > 0 && Math.hypot(u.x + u.size / 2 - foeCore.x, u.y + u.size / 2 - foeCore.y) <= BASE_R + 10;
+  const field = (flanking ? b.flanks[u.team]?.[u.flank - 1] : null) ?? b.fields[u.team][u.lane];
   if (!field) return;
   const here = field[idx(b, u.x, u.y)];
   let best: { dx: number; dy: number; v: number; wall: BBuilding | null } | null = null;
@@ -3903,6 +3988,19 @@ function buildingStrikes(b: Battle) {
       }
       shot(b, s.team === SUN ? "pebble" : "bolt", s.team, centre(s), centre(target));
       hurt(b, target, st.dmg, s);
+      // The nearer the core, the more it shoots at once: the next nearest enemies in reach, heroes first.
+      const more = (STRUCT_TARGETS[s.tier] ?? 1) - 1;
+      if (more > 0) {
+        const first = target;
+        const others = enemiesAround(b, s.team, centre(s), st.range)
+          .filter((o) => o !== first && o.team !== NEUTRAL && !o.dead)
+          .sort((p, q) => (isUnit(q) && q.hero ? 1 : 0) - (isUnit(p) && p.hero ? 1 : 0) || gapOf(s, p) - gapOf(s, q))
+          .slice(0, more);
+        for (const o of others) {
+          shot(b, s.team === SUN ? "pebble" : "bolt", s.team, centre(s), centre(o));
+          hurt(b, o, st.dmg, s);
+        }
+      }
       s.nextAttack = b.t + st.cd;
       s.struckAt = b.t;
       continue;
@@ -3970,6 +4068,8 @@ function sendWave(b: Battle) {
       u.dmg = UNITS[k].dmg * grow * mega;
       u.power = Math.round(mega * 100) / 100;
       u.ready = b.t + n * 0.15;
+      // Four in five go round to a flank of the core once they reach the base; one in five comes at it head on.
+      u.flank = (n + b.wave) % 5;
     });
   };
   // Every fifth wave is a great one: twice the size, siege beasts, and squads down every side trail.
@@ -4219,6 +4319,11 @@ function tick(b: Battle, dt: number, inputs: Record<string, BattleInput>, random
       u.movedAt = b.t;
       shot(b, "heal", u.team, centre(u), centre(u), 1);
     }
+    // In its own base (outside its fountain's shop, where it buys and heals): how long without a break.
+    const home = b.cores[tm(u)];
+    const inBase = !u.dead && Math.hypot(u.x + u.size / 2 - home.x, u.y + u.size / 2 - home.y) <= BASE_R;
+    if (!inBase) h.homeSince = -1;
+    else if (h.homeSince < 0) h.homeSince = b.t;
     if (!u.dead && b.drops.size)
       for (let yy = u.y; yy < u.y + u.size; yy++)
         for (let xx = u.x; xx < u.x + u.size; xx++) {
@@ -5416,6 +5521,15 @@ export function netWorth(b: Battle, u: BUnit): number {
   return Math.round(n);
 }
 
+/** What a hero has in trophies: trophies in hand, and what the items it holds cost in trophies. */
+export function trophyWorth(u: BUnit): number {
+  const h = u.hero;
+  if (!h) return 0;
+  let n = h.trophies;
+  for (const id of ITEM_IDS) for (let i = 0; i < (h.items[id] ?? 0); i++) n += ITEMS[id].costs[i] ?? 0;
+  return Math.round(n);
+}
+
 export function heroOf(b: Battle, pilot = "me"): (BUnit & { hero: HeroState }) | null {
   return (b.units.find((u) => isHero(u) && u.hero.pilot === pilot) as (BUnit & { hero: HeroState }) | undefined) ?? null;
 }
@@ -5472,7 +5586,7 @@ const KINDS: UnitKind[] = ["sheep", "wolf", "bear", "dragon", "ram", "slinger", 
 const sideIn = (n: number): Side => (n === 1 ? MOON : n === 2 ? NEUTRAL : SUN);
 const BKINDS: BuildingKind[] = ["core", "pen", "tower", ...BUILD_IDS, "keep", "range", "forge", "shrine"];
 const r2 = (n: number) => Math.round(n * 100) / 100;
-const HERO_NUMBERS = ["gold", "trophies", "earned", "xp", "level", "points", "kills", "deaths", "assists", "minions", "structures", "farmsBroken", "respawnAt", "recallAt", "soarUntil", "maulUntil", "dodgeUntil", "moveReady", "built", "force", "forceUntil", "phoenixAt", "vanishUntil", "shellUntil"] as const;
+const HERO_NUMBERS = ["gold", "trophies", "earned", "xp", "level", "points", "kills", "deaths", "assists", "minions", "structures", "farmsBroken", "respawnAt", "recallAt", "soarUntil", "maulUntil", "dodgeUntil", "moveReady", "built", "force", "forceUntil", "phoenixAt", "vanishUntil", "shellUntil", "homeSince"] as const;
 const HERO_JSON = ["items", "tech", "pouch", "skills", "slots", "ready", "speed", "haste", "power", "guard", "itemReady"] as const;
 
 export function snapshotOf(b: Battle, withBuildings: boolean, since: number): BattleSnapshot {
@@ -5503,7 +5617,7 @@ export function snapshotOf(b: Battle, withBuildings: boolean, since: number): Ba
 
 function makeBlank(kind: UnitKind): BUnit {
   const d = UNITS[kind];
-  return { id: 0, kind, team: 0, size: d.size, x: 0, y: 0, px: 0, py: 0, movedAt: 0, ready: 0, fx: 0, fy: 1, hp: d.hp, maxHp: d.hp, dmg: d.dmg, nextAttack: 0, struckAt: -9, hurtAt: -9, target: -1, retargetAt: 0, lane: 0, stunUntil: 0, slowUntil: 0, buffUntil: 0, buffMul: 1, owner: -1, expires: 0, camp: -1, home: -1, power: 1, dead: false, hero: null };
+  return { id: 0, kind, team: 0, size: d.size, x: 0, y: 0, px: 0, py: 0, movedAt: 0, ready: 0, fx: 0, fy: 1, hp: d.hp, maxHp: d.hp, dmg: d.dmg, nextAttack: 0, struckAt: -9, hurtAt: -9, target: -1, retargetAt: 0, lane: 0, stunUntil: 0, slowUntil: 0, buffUntil: 0, buffMul: 1, owner: -1, expires: 0, camp: -1, home: -1, power: 1, flank: 0, dead: false, hero: null };
 }
 
 /** On a guest's screen: bring the game up to the host's snapshot (the rules aren't run there). */

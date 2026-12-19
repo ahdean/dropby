@@ -7,6 +7,18 @@ import { HOME_KIND_NAME, homesOnLot, monthText, type SfHome } from "@/lib/advent
 import { LOT_KIND_NAME, buildingsNear, lotById, ringArea } from "./city/data";
 import type { Action, AdventureState } from "@/lib/adventure/state";
 
+/** The San Francisco Chronicle's map of who owns every property in California (from county records, via Regrid): linked, not copied, as its terms forbid copying it. */
+export const OWNER_MAP = "https://www.sfchronicle.com/projects/2026/ca-property-map/";
+
+/** A link to look the owner up there (type the address into its search). */
+function OwnerLink({ address }: { address: string }) {
+  return (
+    <a href={OWNER_MAP} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted" title={address ? `Search for ${address} on the Chronicle's map` : undefined}>
+      Who owns it? ↗
+    </a>
+  );
+}
+
 /** Plain words for a zoning code's start (the Planning Code's districts). */
 function zoningWords(code: string): string {
   const z = code.toUpperCase();
@@ -71,13 +83,22 @@ export function CityHomes({ lot: lotId, state, busy, onAct }: { lot?: string; st
       {row("Lot size", `${Math.round(area).toLocaleString()} m² (${Math.round(area * 10.764).toLocaleString()} sq ft)`)}
       {row("Zoning", lot.zoning ? `${lot.zoning}${z ? ` (${z})` : ""}` : null)}
       {row("Used for", LOT_KIND_NAME[lot.kind])}
+      {/* (With homes, the owner line is with the home's record above.) */}
+      {!lot.homes && (
+        <div className="flex justify-between gap-3">
+          <span className="text-ink-faint">Owner</span>
+          <span className="text-right text-ink">
+            <OwnerLink address={lot.address} />
+          </span>
+        </div>
+      )}
       {tallest ? row("Building", `${Math.round(tallest.h)} m tall (about ${tallest.storeys} ${tallest.storeys === 1 ? "storey" : "storeys"}), ${Math.round(footprint).toLocaleString()} m² of ground`) : row("Building", "None: open ground")}
     </div>
   );
   const source = (
     <p className="text-[12px] text-ink-faint">
       From the public record: the lot from San Francisco&apos;s parcel map, the building from its footprints (its height measured from the air), and the homes from the Assessor-Recorder&apos;s 2025 roll, matched to
-      the lot by parcel number (DataSF). The roll leaves out owners&apos; names. The estimate is the home&apos;s floor area times what homes like it nearby sold for a square foot since 2023 (or its price, if it sold
+      the lot by parcel number (DataSF). The roll leaves out owners&apos; names: &ldquo;Who owns it?&rdquo; opens the San Francisco Chronicle&apos;s property map, where you can search the address. The estimate is the home&apos;s floor area times what homes like it nearby sold for a square foot since 2023 (or its price, if it sold
       since 2024).
     </p>
   );
@@ -122,7 +143,10 @@ export function CityHomes({ lot: lotId, state, busy, onAct }: { lot?: string; st
         </select>
       )}
       <div className="grid gap-x-6 text-[15px] sm:grid-cols-2">
-        {row("Owner", owned ? "You two (the village)" : "Not on the public record")}
+        <div className="flex justify-between gap-3">
+          <span className="text-ink-faint">Owner</span>
+          <span className="text-right text-ink">{owned ? "You two (the village)" : <OwnerLink address={home.address} />}</span>
+        </div>
         {row("Built", home.built || null)}
         {row("Floor area", home.sqft ? `${home.sqft.toLocaleString()} sq ft` : null)}
         {row("Bedrooms · bathrooms", home.beds || home.baths ? `${home.beds} · ${home.baths}` : null)}

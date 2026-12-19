@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BASE_R,
+  SIDE_MAX,
   BATTLE_MAPS,
   BATTLE_MAP_IDS,
   BOSS_FIRST,
@@ -681,18 +682,19 @@ describe("Flock & Fangs: Battle", () => {
     expect([...guest.drops]).toEqual([...host.drops]);
   }, 30000);
 
-  it("plans an online game: everyone plays the side and hero they picked, five a side at most, the computer the rest", () => {
+  it("plans an online game: everyone plays the side and hero they picked, seven a side at most, the computer the rest", () => {
+    expect(SIDE_MAX).toBe(7);
     const people = [
       { id: "a", name: "Ann", role: { kind: "sheep" as HeroKind, team: MOON as Team } },
       { id: "b", name: "Bo", role: { kind: "wolf" as HeroKind, team: SUN as Team } },
-      ...Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, name: `S${i}`, role: { kind: "bear" as HeroKind, team: SUN as Team } })),
+      ...Array.from({ length: 8 }, (_, i) => ({ id: `s${i}`, name: `S${i}`, role: { kind: "bear" as HeroKind, team: SUN as Team } })),
     ];
     const g = planBattle(people, { map: "rift", sun: 3, moon: 2, minutes: 15 }, 7, 1);
     const sun = g.options.heroes.filter((h) => h.team === SUN);
     const moon = g.options.heroes.filter((h) => h.team === MOON);
-    expect(sun).toHaveLength(5);
+    expect(sun).toHaveLength(7);
     expect(sun.every((h) => h.pilot)).toBe(true);
-    // The sixth and seventh to pick Sun play for Moon.
+    // The eighth and ninth to pick Sun play for Moon.
     expect(moon.filter((h) => h.pilot)).toHaveLength(3);
     expect(battleSideIn(g, "a")).toBe(MOON);
     expect(battleSideIn(g, "b")).toBe(SUN);
@@ -1597,6 +1599,8 @@ describe("Flock & Fangs: Battle", () => {
     const sheep = heroOf(b)!;
     const wolf = heroOf(b, "w")!;
     alone(b, sheep, wolf);
+    // (The bases' towers kept quiet: the defences are what's being tried.)
+    for (const s of b.buildings.values()) s.nextAttack = Infinity;
     const quiet = { me: noInput(), w: noInput() };
     const at = openPatch(b, 16, 5);
     place(b, sheep, at.x + 6, at.y + 2);
