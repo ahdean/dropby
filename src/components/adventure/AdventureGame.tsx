@@ -27,6 +27,7 @@ import { partnerOf, stateOf, useAdventureActions, useAdventureLog, type Adventur
 import { useMe, useProfiles } from "@/lib/data/profiles";
 import { useSession } from "@/lib/data/session";
 import { timeAgo } from "@/lib/time";
+import { dollars } from "@/lib/adventure/money";
 
 type Tab = "story" | "arena" | "training" | "village" | "heroes";
 
@@ -168,7 +169,7 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
           ) : (
             <div className="text-[16px] text-ink-faint">Waiting for {partnerName} to choose a hero</div>
           )}
-          <div className="text-ink-dim">🪙 {state.coins} coins</div>
+          <div className="text-ink-dim">💵 {dollars(state.coins)}</div>
         </div>
         {/* a private chat with your adventure friend, a tap away */}
         <PartnerChat partnerId={partnerId} name={partnerName} />

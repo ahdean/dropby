@@ -143,6 +143,7 @@ export function VillageMap({
   selected,
   onSelect,
   focus = null,
+  pins = [],
 }: {
   cells: MapCell[];
   /** The land open now (the rows and columns it spans, inclusive). */
@@ -151,6 +152,8 @@ export function VillageMap({
   onSelect: (tile: MapTile | null) => void;
   /** A colour group to pick out (the rest are dimmed). */
   focus?: string | null;
+  /** Points of the city to mark with a gold house (homes the two of them own). */
+  pins?: { x: number; y: number }[];
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -165,6 +168,10 @@ export function VillageMap({
 
   const spots = useMemo(() => cells.map((c): Spot => ({ ...c, key: `${artKey(c.art)}|${c.dark ?? 0}` })), [cells]);
   const spotsRef = useRef(spots);
+  const pinsRef = useRef(pins);
+  useEffect(() => {
+    pinsRef.current = pins;
+  }, [pins]);
   useEffect(() => {
     spotsRef.current = spots;
   }, [spots]);
@@ -512,6 +519,26 @@ export function VillageMap({
       ctx.fillText(text, x, y);
       ctx.globalAlpha = 1;
     }
+    // Homes they own: a gold house over each.
+    for (const p of pinsRef.current) {
+      const [px, py] = project(p.x, p.y, groundZ(p.x, p.y));
+      const [x, y] = toCanvas(px, py);
+      if (x < -20 || y < -20 || x > ctx.canvas.width + 20 || y > ctx.canvas.height + 20) continue;
+      ctx.fillStyle = "#ffd23f";
+      ctx.strokeStyle = "#000";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x, y - 16);
+      ctx.lineTo(x + 7, y - 9);
+      ctx.lineTo(x + 5, y - 9);
+      ctx.lineTo(x + 5, y - 2);
+      ctx.lineTo(x - 5, y - 2);
+      ctx.lineTo(x - 5, y - 9);
+      ctx.lineTo(x - 7, y - 9);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
     let mark: [number, number] | null = null;
     if (sel) {
       const [ox, oy] = origin(sel.r, sel.c);
@@ -549,7 +576,7 @@ export function VillageMap({
       if (drawRef.current()) raf.current = requestAnimationFrame(tick);
     };
     if (!raf.current) raf.current = requestAnimationFrame(tick);
-  }, [cam, size, pieces, vkey, selected, hover, focus]);
+  }, [cam, size, pieces, vkey, selected, hover, focus, pins]);
   useEffect(
     () => () => {
       cancelAnimationFrame(raf.current);

@@ -110,7 +110,7 @@ export function Training({
   const kinds = [...new Set(SHOWN.map((g) => g.kind))];
   return (
     <div className="space-y-3">
-      <p className="text-ink-dim">Play on your own to train your hero. Each game trains two attributes, and earns XP, coins and resources for the village (your partner gets a share of the XP).</p>
+      <p className="text-ink-dim">Play on your own to train your hero. Each game trains two attributes, and earns XP, money and resources for the village (your partner gets a share of the XP).</p>
       {kinds.map((kind) => (
         <section key={kind} aria-label={kind}>
           <div className="label">{kind}</div>

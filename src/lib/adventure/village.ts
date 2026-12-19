@@ -17,6 +17,7 @@
  * Adding a field kind: add it to FIELDS.
  */
 import { PLOTS, building, resourceBoost, scaledCost, type BuildingId, type Cost, type Resource } from "./town";
+import { dollars } from "./money";
 import { MAX_STYLES, cleanStyle, homesComfort, houseFromRooms, improvements, normalizeLot, type CustomStyle, type Lot } from "./home";
 
 export const RESOURCES: { id: Resource; name: string; emoji: string }[] = [
@@ -299,7 +300,7 @@ export function shortfall(cost: Cost, village: Village, coins: number): string |
     const have = Math.floor(village.resources[r.id]);
     if (have < need) missing.push(`${need - have} ${r.name.toLowerCase()}`);
   }
-  if ((cost.coins ?? 0) > coins) missing.push(`${(cost.coins ?? 0) - coins} coins`);
+  if ((cost.coins ?? 0) > coins) missing.push(dollars((cost.coins ?? 0) - coins));
   return missing.length ? missing.join(", ") : null;
 }
 
@@ -317,10 +318,10 @@ export function refund(cost: Cost, village: Village, coins: number): { village: 
   return { village: { ...village, resources }, coins: coins + (cost.coins ?? 0) };
 }
 
-/** A cost in words: "🪵 30 · 🧶 10 · 🪙 20". */
+/** A cost in words: "🪵 30 · 🧶 10 · 💵 $200k". */
 export function describeCost(cost: Cost): string {
   const parts = RESOURCES.filter((r) => cost[r.id]).map((r) => `${r.emoji} ${cost[r.id]}`);
-  if (cost.coins) parts.push(`🪙 ${cost.coins}`);
+  if (cost.coins) parts.push(`💵 ${dollars(cost.coins)}`);
   return parts.join(" · ") || "free";
 }
 

@@ -10,6 +10,8 @@ import { VILLAGE, describe, heightAt } from "@/lib/adventure/sf";
 import { TilePicture, VillageMap, type MapCell, type MapTile } from "./VillageMap";
 import { Button } from "@/components/ui/Button";
 import type { Action, AdventureState } from "@/lib/adventure/state";
+import { dollars } from "@/lib/adventure/money";
+import { CityHomes, OwnedHomes } from "./CityHomes";
 import { BUILDINGS, building, maxCount, scaledCost, type BuildingId, type Cost } from "@/lib/adventure/town";
 import {
   FIELDS,
@@ -201,7 +203,7 @@ export function Village({ state, me, onAct, busy }: { state: AdventureState; me:
         </span>
       </div>
 
-      <VillageMap cells={map.cells} open={map.open} selected={selected} onSelect={setSelected} focus={focus} />
+      <VillageMap cells={map.cells} open={map.open} selected={selected} onSelect={setSelected} focus={focus} pins={state.homes} />
       <MapKey cells={map.cells} focus={focus} onFocus={setFocus} />
 
       {selected ? (
@@ -213,11 +215,12 @@ export function Village({ state, me, onAct, busy }: { state: AdventureState; me:
       )}
 
       <Growing state={state} busy={busy} onAct={onAct} />
+      <OwnedHomes state={state} busy={busy} onAct={onAct} />
 
       <p className="text-[16px] text-ink-dim">
         🏠 Comfort {homes}
-        {homes >= 10 ? ` · +${Math.round((homeBoost(v, state.town) - 1) * 100)}% XP from comfy homes` : " · furnish houses (and give them what a home needs) for more XP"} · the storehouse keeps {cap} of each · 🪙 coins
-        come from the arena, training and the story
+        {homes >= 10 ? ` · +${Math.round((homeBoost(v, state.town) - 1) * 100)}% XP from comfy homes` : " · furnish houses (and give them what a home needs) for more XP"} · the storehouse keeps {cap} of each · 💵 money
+        comes from the arena, training and the story
       </p>
     </div>
   );
@@ -235,7 +238,7 @@ function ResourceBar({ village, coins, cap, per }: { village: VillageState; coin
           </span>
         );
       })}
-      <span className="text-ink">🪙 {coins}</span>
+      <span className="text-ink" title="The village's money">💵 {dollars(coins)}</span>
     </div>
   );
 }
@@ -284,10 +287,11 @@ function TileSheet({
             {here.blurb}
             <div className="text-[14px] text-ink-faint">
               {up > 0 ? `${up} m above the sea · ` : ""}
-              {away < 1000 ? `${Math.round(away / 10) * 10} m` : `${(away / 1000).toFixed(1)} km`} from the village · a piece of San Francisco: it isn&apos;t the village&apos;s to build on.
+              {away < 1000 ? `${Math.round(away / 10) * 10} m` : `${(away / 1000).toFixed(1)} km`} from the village · a piece of San Francisco: it isn&apos;t the village&apos;s to build on, but its homes are for sale.
             </div>
           </div>
         </div>
+        <CityHomes key={`${tile.x},${tile.y}`} x={tile.x} y={tile.y} state={state} busy={busy} onAct={onAct} />
       </div>
     );
   }

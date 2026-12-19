@@ -806,7 +806,7 @@ describe("playing: the rules for every move", () => {
     expect(s.players[A].attributes.honesty).toBe(6); // 5 + 1 (built by the partner)
     expect(() => play(s, A, { type: "build", building: "shrine", plot: 4 })).toThrow(/already has/);
     expect(() => play(s, A, { type: "build", building: "well", plot: 3 })).toThrow(/isn't free/);
-    expect(() => play(s, A, { type: "build", building: "market", plot: 4 })).toThrow(/Not enough for a Market .*short of 10 coins/);
+    expect(() => play(s, A, { type: "build", building: "market", plot: 4 })).toThrow(/Not enough for a Market .*short of \$100k/);
   });
 
   it("makes and raises fields, harvests, builds with resources and coins, and raises the storehouse", () => {

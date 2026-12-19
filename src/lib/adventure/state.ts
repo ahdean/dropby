@@ -20,6 +20,7 @@ import { FLOCK_LEVELS, levelName as flockLevelName } from "./flock";
 import { NBACK_MAX, NBACK_MIN, NBACK_PASS, NBACK_START } from "./minigames";
 import { DECKS, MASTERY, ROUND, deck as wisdomDeck, isDeckId, roundScore, whyLocked, type Deck, type DeckBests, type DeckId } from "./wisdom";
 import { game as trainingGame, gameResources, isGameId, type GameId } from "./games";
+import { dollarText, dollars, unitsFor } from "./money";
 import { PLOTS, RENAMED_BUILDINGS, building, coinBoost, isBuildingId, maxCount, scaledCost, trainingBoost, xpBoost, type BuildingId, type Cost, type Resource } from "./town";
 import {
   FIELDS,
@@ -146,11 +147,26 @@ export interface AdventureState {
   story: StoryState;
   /** The village: what stands on each plot. */
   town: (BuildingId | null)[];
-  /** The village's coins, shared by both players. */
+  /** The village's money, shared by both players (in units of DOLLARS_PER_COIN: shown in dollars). */
   coins: number;
   /** The fields around the village, its wood, stone and grain, and the insides of its houses. */
   village: Village;
+  /** Real San Francisco homes the two of them have bought (sf-homes.ts). */
+  homes: OwnedHome[];
 }
+
+/** A San Francisco home bought: its parcel, address, where it is on the map, the price paid, who bought it and when. */
+export interface OwnedHome {
+  parcel: string;
+  address: string;
+  x: number;
+  y: number;
+  price: number;
+  by: string;
+  at: number;
+}
+/** The most homes a pair can own. */
+export const MAX_HOMES = 50;
 
 export type Action =
   | { type: "choose-hero"; hero: HeroId }
@@ -182,6 +198,9 @@ export type Action =
   | { type: "upgrade"; building: BuildingId }
   /** Grow the village: more land, with new plots and fields, and new buildings to build. */
   | { type: "expand" }
+  /** Buy a San Francisco home at its estimated price (dollars), or sell one back for what was paid. */
+  | { type: "buy-home"; parcel: string; address: string; x: number; y: number; price: number }
+  | { type: "sell-home"; parcel: string }
   /**
    * On one level of the lot of the building on `plot`: lay floor on tiles
    * (`style`: the two-character floor), take floor away, build or repaint
@@ -286,6 +305,7 @@ export function initialState(playerIds: [string, string]): AdventureState {
     // Enough for a first building.
     coins: 25,
     village: newVillage(),
+    homes: [],
   };
 }
 
@@ -342,7 +362,22 @@ export function normalizeState(raw: unknown, playerIds: [string, string]): Adven
     town,
     coins: typeof s.coins === "number" && Number.isFinite(s.coins) ? Math.max(0, Math.floor(s.coins)) : base.coins,
     village: normalizeVillage(s.village, town),
+    homes: normalizeHomes(s.homes),
   };
+}
+
+function normalizeHomes(raw: unknown): OwnedHome[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: OwnedHome[] = [];
+  for (const h of raw as Partial<OwnedHome>[]) {
+    if (!h || typeof h.parcel !== "string" || seen.has(h.parcel) || typeof h.address !== "string") continue;
+    const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+    seen.add(h.parcel);
+    out.push({ parcel: h.parcel, address: h.address.slice(0, 120), x: num(h.x), y: num(h.y), price: Math.max(0, Math.round(num(h.price))), by: typeof h.by === "string" ? h.by : "", at: num(h.at) });
+    if (out.length >= MAX_HOMES) break;
+  }
+  return out;
 }
 
 const name = (id: HeroId | null) => hero(id)?.name ?? "hero";
@@ -705,6 +740,28 @@ export function applyAction(
       buy(s, scaledCost(b.cost, level + 1), `${b.name} level ${level + 1}`);
       s.village.levels = { ...s.village.levels, [b.id]: level + 1 };
       return { state: s, summary: `{me} raised the ${b.name} to level ${level + 1}.` };
+    }
+
+    case "buy-home": {
+      const price = Math.round(Number(action.price));
+      if (typeof action.parcel !== "string" || !/^[0-9A-Z]{4,14}$/.test(action.parcel)) throw new RuleError("No such home.");
+      if (typeof action.address !== "string" || !action.address.trim() || action.address.length > 120) throw new RuleError("No such home.");
+      if (!Number.isFinite(price) || price < 10_000 || price > 2_000_000_000) throw new RuleError("That price doesn't look right.");
+      if (s.homes.some((h) => h.parcel === action.parcel)) throw new RuleError("You own it already.");
+      if (s.homes.length >= MAX_HOMES) throw new RuleError(`${MAX_HOMES} homes is plenty: sell one first.`);
+      const units = unitsFor(price);
+      if (s.coins < units) throw new RuleError(`${action.address} costs ${dollarText(price)}: you have ${dollars(s.coins)}.`);
+      s.coins -= units;
+      s.homes = [...s.homes, { parcel: action.parcel, address: action.address.trim(), x: Number(action.x) || 0, y: Number(action.y) || 0, price, by: me, at: now }];
+      return { state: s, summary: `{me} bought ${action.address.trim()}, San Francisco, for ${dollarText(price)}.` };
+    }
+
+    case "sell-home": {
+      const home = s.homes.find((h) => h.parcel === action.parcel);
+      if (!home) throw new RuleError("You don't own that home.");
+      s.coins += unitsFor(home.price);
+      s.homes = s.homes.filter((h) => h !== home);
+      return { state: s, summary: `{me} sold ${home.address} for ${dollarText(home.price)}.` };
     }
 
     case "expand": {
