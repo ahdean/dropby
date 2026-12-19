@@ -24,8 +24,11 @@ describe("San Francisco homes", () => {
   });
 
   it("has every home on the public record in tiles: an address, its numbers and a price", () => {
-    const index = JSON.parse(readFileSync(`${dir}/index.json`, "utf8")) as { neighbourhoods: string[]; tiles: string[]; count: number; roll: number };
+    const index = JSON.parse(readFileSync(`${dir}/index.json`, "utf8")) as { neighbourhoods: string[]; tiles: string[]; count: number; roll: number; zillowMonth: string; landYear: number };
     expect(index.roll).toBe(2025);
+    expect(index.zillowMonth).toMatch(/^20\d\d-\d\d$/);
+    expect(index.zillowMonth >= "2025-01").toBe(true);
+    expect(index.landYear).toBeGreaterThanOrEqual(2022);
     expect(index.count).toBeGreaterThan(180_000);
     expect(readdirSync(dir).filter((f) => f !== "index.json")).toHaveLength(index.tiles.length);
     const rows = JSON.parse(readFileSync(`${dir}/${index.tiles[Math.floor(index.tiles.length / 2)]}.json`, "utf8"));
@@ -39,11 +42,38 @@ describe("San Francisco homes", () => {
       expect(h.neighbourhood).not.toBe("");
       // Each on its lot of the parcel map (a block and lot number).
       expect(h.lot).toMatch(/^\d{4}[A-Z]?\d{3}[A-Z]?$/);
+      // Its ZIP code, a second price from Zillow's index (only if it sold since 2000, when the index starts), and the land under it.
+      expect(h.zip).toMatch(/^941\d\d$/);
+      if (h.zillow) expect(h.lastSale >= "2000-01").toBe(true);
+      expect(h.land).toBeGreaterThanOrEqual(0);
+      expect(h.land).toBeLessThanOrEqual(h.estimate);
       // Owners' names aren't on the public roll, and aren't here.
       expect(Object.keys(h)).not.toContain("owner");
     }
     expect(monthText("2019-03")).toBe("March 2019");
     expect(sameSpot([homeOf(rows[0], index.neighbourhoods)])).toHaveLength(1);
+  });
+
+  it("prices a home three ways: the estimate, Zillow's index, and the land under it", () => {
+    const index = JSON.parse(readFileSync(`${dir}/index.json`, "utf8")) as { neighbourhoods: string[]; tiles: string[] };
+    const all = index.tiles.flatMap((t) => (JSON.parse(readFileSync(`${dir}/${t}.json`, "utf8")) as Parameters<typeof homeOf>[0][]).map((r) => homeOf(r, index.neighbourhoods)));
+    const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+    // Zillow's index lands near the estimate, home for home (sold since 2000).
+    const withIndex = all.filter((h) => h.zillow);
+    expect(withIndex.length).toBeGreaterThan(90_000);
+    expect(median(withIndex.map((h) => h.zillow / h.estimate))).toBeGreaterThan(0.85);
+    expect(median(withIndex.map((h) => h.zillow / h.estimate))).toBeLessThan(1.2);
+    // A house's land is most of its price in San Francisco (FHFA: about 70%); a condo's share of its building's lot is less.
+    const share = (kind: string) => median(all.filter((h) => h.kind === kind && h.land).map((h) => h.land / h.estimate));
+    expect(share("house")).toBeGreaterThan(0.6);
+    expect(share("house")).toBeLessThan(0.8);
+    expect(share("condo")).toBeLessThan(share("house"));
+    // 652 Guerrero St (flats, 1923): all three.
+    const g = all.find((h) => h.address === "652 Guerrero St")!;
+    expect(g.zip).toBe("94110");
+    expect(g.zillow).toBeGreaterThan(1_000_000);
+    expect(g.land / g.estimate).toBeGreaterThan(0.5);
+    expect(g.land / g.estimate).toBeLessThan(0.8);
   });
 
   it("buys a home for its price in dollars from the village's money, and sells it back", () => {

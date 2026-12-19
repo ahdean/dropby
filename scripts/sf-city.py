@@ -12,6 +12,12 @@ Where it comes from:
   - homes: the Assessor-Recorder's 2025 secured roll (DataSF wv5m-vpq2),
     joined to their lots by parcel number (condos through their lot's map
     number); no owners' names, as the roll has none;
+  - ZIP codes: the city's address list (Enterprise Addressing System,
+    DataSF ramy-di5m), by parcel;
+  - a second price: Zillow's Home Value Index by ZIP code (Zillow Research,
+    free with credit to Zillow), carrying each home's last price forward;
+  - the land's share of a home's value: FHFA's land price data (Davis,
+    Larson, Oliner and Shui, FHFA Working Paper 19-01, public domain);
   - street trees: the Street Tree List (DataSF tkzw-k3nq);
   - the shore: San Francisco's county outline (DataSF wamw-vt4s), trimmed
     to the water's edge by the elevation;
@@ -29,7 +35,7 @@ What it writes (into <public>):
 
   python3 scripts/sf-city.py <cache dir for downloads> public
 """
-import collections, gzip, json, math, os, re, statistics, struct, sys, time, urllib.parse, urllib.request
+import collections, csv, gzip, json, math, os, re, statistics, struct, sys, time, urllib.parse, urllib.request
 import numpy as np
 from PIL import Image, ImageDraw
 
@@ -94,6 +100,11 @@ ROLL = soda(
     "closed_roll_year='2025' AND use_definition in ('Single Family Residential','Multi-Family Residential')",
     "roll",
 )
+EAS = soda("ramy-di5m", "parcel_number,zip_code", "parcel_number IS NOT NULL AND zip_code IS NOT NULL", "eas")
+ZHVI_SERIES = {"all": "sfrcondo", "house": "sfr", "condo": "condo"}
+for k, s in ZHVI_SERIES.items():
+    fetch(f"https://files.zillowstatic.com/research/public_csvs/zhvi/Zip_zhvi_uc_{s}_tier_0.33_0.67_sm_sa_month.csv", f"{CACHE}/zhvi_{k}.csv")
+fetch("https://fhfa.gov/document/land-prices_2024_20_june.xlsx", f"{CACHE}/fhfa_land.xlsx")
 fetch("https://data.sf.gov/resource/wamw-vt4s.json?county=San%20Francisco", f"{CACHE}/county.json")
 COUNTY = json.load(open(f"{CACHE}/county.json"))[0]["the_geom"]["coordinates"]
 OSM_QUERIES = [
@@ -637,6 +648,14 @@ med = {k: statistics.median(v) for k, v in groups.items() if len(v) >= 8}
 medk = {k: statistics.median(v) for k, v in bykind.items()}
 
 
+ROLL_YEAR = 2025
+
+
+def rounded(e):
+    step = 5000 if e >= 1_000_000 else 1000
+    return int(-(-e // step) * step)
+
+
 def estimate(r):
     if r["sale"] >= "2024-01" and r["av"] > 0:
         return r["av"]
@@ -644,16 +663,154 @@ def estimate(r):
     if r["sq"] >= 200:
         e = r["sq"] * m
     else:
-        yrs = max(0, 2025 - int(r["sale"][:4])) if r["sale"] else 30
+        yrs = max(0, ROLL_YEAR - int(r["sale"][:4])) if r["sale"] else 30
         e = r["av"] * min(8, 1.04**yrs)
-    e = max(e, r["av"])
-    step = 5000 if e >= 1_000_000 else 1000
-    return int(-(-e // step) * step)
+    return rounded(max(e, r["av"]))
 
 
 for r in homes:
     r["e"] = estimate(r)
 homes_on = collections.Counter(r["lot"] for r in homes)
+
+# --- A second price, and the land under each home -------------------------------------------------------
+
+# Each home's ZIP code: the most common one among its parcel's addresses (else its lot's, else its neighbourhood's).
+by_parcel = collections.defaultdict(collections.Counter)
+for r in EAS:
+    z = (r.get("zip_code") or "")[:5]
+    if z.isdigit():
+        by_parcel[r["parcel_number"]][z] += 1
+by_lot = collections.defaultdict(collections.Counter)
+for p, c in by_parcel.items():
+    by_lot[p if p in lots else sub.get(p, "")].update(c)
+by_nb = collections.defaultdict(collections.Counter)
+for r in homes:
+    c = by_parcel.get(r["p"]) or by_lot.get(r["lot"])
+    r["z"] = c.most_common(1)[0][0] if c else ""
+    if r["z"]:
+        by_nb[r["n"]][r["z"]] += 1
+for r in homes:
+    if not r["z"] and by_nb.get(r["n"]):
+        r["z"] = by_nb[r["n"]].most_common(1)[0][0]
+
+
+def zhvi(path):
+    """Zillow's home value index for San Francisco's ZIP codes, by month: {zip: {"YYYY-MM": dollars}}."""
+    out = {}
+    with open(path, newline="", encoding="utf-8") as f:
+        rows = csv.reader(f)
+        head = next(rows)
+        col = {h: i for i, h in enumerate(head)}
+        months = [(i, h[:7]) for i, h in enumerate(head) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", h)]
+        for v in rows:
+            if v[col["State"]] == "CA" and v[col["CountyName"]] == "San Francisco County":
+                out[v[col["RegionName"]].zfill(5)] = {m: float(v[i]) for i, m in months if v[i]}
+    return out
+
+
+ZHVI = {k: zhvi(f"{CACHE}/zhvi_{k}.csv") for k in ZHVI_SERIES}
+ZHVI_MONTH = max(m for s in ZHVI["all"].values() for m in s)
+ZHVI_KIND = {"h": "house", "c": "condo", "f": "all", "a": "all"}
+
+
+def zillow(r):
+    """Its last price carried forward by Zillow's home value index for its ZIP code and kind (0: sold before 2000, when the index starts, or no index for its ZIP)."""
+    s = ZHVI[ZHVI_KIND[r["k"]]].get(r["z"]) or ZHVI["all"].get(r["z"])
+    then = s.get(r["sale"]) if s and r["sale"] else None
+    if not then or r["av"] <= 0:
+        return 0
+    # What it sold for: the roll's value less Proposition 13's yearly rise since (2%, the cap, which it nearly always is).
+    paid = r["av"] / 1.02 ** max(0, ROLL_YEAR - int(r["sale"][:4]))
+    return rounded(paid * s[max(s)] / then)
+
+
+def fhfa_shares(path):
+    """FHFA's land share of a single-family home's value (its latest year): by ZIP code in San Francisco, and for the whole city."""
+    import openpyxl
+
+    wb = openpyxl.load_workbook(path, read_only=True)
+    latest = {}
+    for v in wb["Panel ZIP Codes"].iter_rows(min_row=3, values_only=True):
+        if isinstance(v[0], int) and 94100 <= v[0] <= 94199 and v[4] is not None and v[1] >= latest.get(v[0], (0, 0))[0]:
+            latest[v[0]] = (v[1], v[4])
+    city = max((v[3], v[6]) for v in wb["Panel Counties"].iter_rows(min_row=3, values_only=True) if v[2] == 6075 and v[6] is not None)
+    # How land's worth grows with the lot's size (land value ~ size^this), from FHFA's fit for the county.
+    grow = next(v[3] for v in wb["Standardization Parameters"].iter_rows(min_row=3, values_only=True) if v[2] == 6075)
+    return {f"{z:05d}": s for z, (_, s) in latest.items()}, city[1], city[0], grow
+
+
+LAND_ZIP, LAND_SF, LAND_YEAR, LAND_GROW = fhfa_shares(f"{CACHE}/fhfa_land.xlsx")
+# The cost approach ("abstraction"): the land is what's left of the price once the building is paid for, new less its wear.
+COST = {"h": 440, "f": 440, "c": 510, "a": 510}  # building it new, dollars a square foot: the middles of RLB's San Francisco ranges (2024), houses $330-550, apartments $400-625
+WEAR = 0.023  # a year (Harding, Rosenthal and Sirmans 2007, the rate FHFA uses)
+WORN = 40  # years of wear at most: the city's old buildings are kept up (an appraiser's "effective age")
+
+
+def land_share(r):
+    """The land's share of its price: FHFA's for its ZIP code (from new homes' appraisals), less where the building itself is worth more than that leaves."""
+    top = LAND_ZIP.get(r["z"], LAND_SF)
+    if r["sq"] < 200 or r["e"] <= 0:
+        return top
+    age = min(WORN, max(0, ROLL_YEAR - r["yr"])) if r["yr"] else WORN
+    building = r["sq"] * COST[r["k"]] * (1 - WEAR) ** age
+    return min(top, max(0.15, 1 - building / r["e"]))
+
+
+for r in homes:
+    r["zw"] = zillow(r)
+on_lot = collections.defaultdict(list)
+for r in homes:
+    on_lot[r["lot"]].append(r)
+# Houses and flats: their own land. Its price a square metre of lot is what the land round about is worth.
+CELL = 250
+per_m2 = collections.defaultdict(list)
+for lid, rs in on_lot.items():
+    if all(r["k"] in ("h", "f") for r in rs):
+        for r in rs:
+            r["land"] = rounded(r["e"] * land_share(r))
+        L = lots[lid]
+        if L["area"] >= 40:
+            per_m2[(int(L["c"][0] // CELL), int(L["c"][1] // CELL))].append(sum(r["land"] for r in rs) / L["area"])
+SF_M2 = statistics.median(v for vs in per_m2.values() for v in vs)
+
+
+def land_m2(x, y):
+    """What a square metre of land is worth here: the middle of the nearest houses' (within 2 km)."""
+    i, j = int(x // CELL), int(y // CELL)
+    got = []
+    for ring in range(9):
+        got += [v for di in range(-ring, ring + 1) for dj in range(-ring, ring + 1) if max(abs(di), abs(dj)) == ring for v in per_m2.get((i + di, j + dj), ())]
+        if len(got) >= 5:
+            return statistics.median(got)
+    return SF_M2
+
+
+BIG = 1000  # m²: past this a lot's land is worth less a square metre, as FHFA's fit has it (LAND_GROW)
+
+
+def lot_land(L):
+    a = L["area"]
+    m2 = land_m2(*L["c"])
+    return rounded(m2 * a if a <= BIG else m2 * BIG * (a / BIG) ** LAND_GROW)
+
+
+# Every other private lot (condos, apartments, shops, workshops, empty): its area at the land price round about; a condo or flat in a building has its share, by price.
+for L in lots.values():
+    rs = on_lot.get(L["id"], [])
+    if rs and all("land" in r for r in rs):
+        L["land"] = sum(r["land"] for r in rs)
+    elif L["kind"] in ("r", "c", "i"):
+        L["land"] = lot_land(L)
+        total = sum(r["e"] for r in rs)
+        for r in rs:
+            r["land"] = rounded(min(r["e"] * land_share(r), L["land"] * r["e"] / total)) if total else 0
+        if rs:
+            L["land"] = sum(r["land"] for r in rs)
+    else:
+        L["land"] = 0
+        for r in rs:
+            r["land"] = rounded(r["e"] * land_share(r))
+print("zips", sum(1 for r in homes if r["z"]), "of", len(homes), "zillow prices", sum(1 for r in homes if r["zw"]), "index to", ZHVI_MONTH, "land share city", LAND_SF, LAND_YEAR, "grows ^", round(LAND_GROW, 3), "land m2 median", round(SF_M2), flush=True)
 
 # --- Writing it out -------------------------------------------------------------------------------------
 
@@ -671,7 +828,7 @@ for L in sorted(lots.values(), key=lambda L: L["id"]):
     if not parts:
         continue
     lot_ref[L["id"]] = ((tx, ty), len(t["lots"]))
-    t["lots"].append([L["id"], L["kind"], L["zoning"], L["addr"], homes_on.get(L["id"], 0), parts])
+    t["lots"].append([L["id"], L["kind"], L["zoning"], L["addr"], homes_on.get(L["id"], 0), parts, L.get("land", 0)])
 for b in sorted(bldgs, key=lambda b: (b["c"][0] + b["c"][1])):
     ref = lot_ref.get(b["lot"])
     key = ref[0] if ref else (int(b["c"][0] // TILE), int(b["c"][1] // TILE))
@@ -729,11 +886,15 @@ nbi = {n: i for i, n in enumerate(NB)}
 htiles = collections.defaultdict(list)
 for r in homes:
     key = lot_ref[r["lot"]][0] if r["lot"] in lot_ref else (int(r["x"] // TILE), int(r["y"] // TILE))
-    htiles[key].append([r["p"], round(r["x"]), round(r["y"]), r["a"], r["k"], r["yr"], r["sq"], r["bd"], r["ba"] if r["ba"] % 1 else int(r["ba"]), r["u"], r["st"], r["sale"], r["av"], r["e"], nbi[r["n"]], r["lot"]])
+    htiles[key].append([r["p"], round(r["x"]), round(r["y"]), r["a"], r["k"], r["yr"], r["sq"], r["bd"], r["ba"] if r["ba"] % 1 else int(r["ba"]), r["u"], r["st"], r["sale"], r["av"], r["e"], nbi[r["n"]], r["lot"], r["z"], r["zw"], r["land"]])
 for (tx, ty), lst in htiles.items():
     lst.sort(key=lambda v: (v[15], v[3]))
     json.dump(lst, open(f"{hout}/{tx}_{ty}.json", "w"), separators=(",", ":"))
-json.dump({"neighbourhoods": NB, "tile": TILE, "tiles": sorted(f"{tx}_{ty}" for tx, ty in htiles), "roll": 2025, "count": len(homes)}, open(f"{hout}/index.json", "w"), separators=(",", ":"))
+json.dump(
+    {"neighbourhoods": NB, "tile": TILE, "tiles": sorted(f"{tx}_{ty}" for tx, ty in htiles), "roll": ROLL_YEAR, "count": len(homes), "zillowMonth": ZHVI_MONTH, "landYear": LAND_YEAR},
+    open(f"{hout}/index.json", "w"),
+    separators=(",", ":"),
+)
 
 
 def size(d):

@@ -101,6 +101,9 @@ describe("the city's lots, buildings and trees", () => {
     // Its homes are in the homes square of the same name, by its lot.
     const homes = (JSON.parse(readFileSync(`public/sf-homes/${lot.tile}.json`, "utf8")) as unknown[][]).filter((r) => r[15] === "3587009");
     expect(homes.some((r) => String(r[3]).includes("Guerrero St"))).toBe(true);
+    // Its land's worth: the land under its homes, together.
+    expect(lot.land).toBe(homes.reduce((n, r) => n + Number(r[18]), 0));
+    expect(lot.land).toBeGreaterThan(500_000);
     // Every building's outline goes the same way round (so the renderer knows which walls face us).
     for (const b of t.buildings) expect(ringArea(b.pts)).toBeGreaterThan(0);
   });

@@ -166,6 +166,8 @@ export interface CityLot {
   address: string;
   /** How many homes the Assessor's roll has on it. */
   homes: number;
+  /** What its land is worth, dollars (0: public land, a park, or no estimate). */
+  land: number;
   /** Its outline (one or more parts), as x, y pairs in metres. */
   parts: Float64Array[];
   x0: number;
@@ -224,9 +226,9 @@ export interface CityTile {
   trees: Tree[];
 }
 
-/** The tile file's rows: lots [id, kind, zoning, address, homes, parts], buildings [lot index, height dm, highest dm, ring], trees [x dm, y dm, size, kind]; rings in decimetres, the first point from the square's corner and each after from the last. */
+/** The tile file's rows: lots [id, kind, zoning, address, homes, parts, land dollars], buildings [lot index, height dm, highest dm, ring], trees [x dm, y dm, size, kind]; rings in decimetres, the first point from the square's corner and each after from the last. */
 export interface TileJson {
-  lots: [string, LotKind, string, string, number, number[][]][];
+  lots: [string, LotKind, string, string, number, number[][], number?][];
   bldgs: [number, number, number, number[]][];
   trees: [number, number, number, number][];
 }
@@ -356,12 +358,12 @@ export function parseTile(j: TileJson, tx: number, ty: number): CityTile {
   const ox = tx * DATA_TILE;
   const oy = ty * DATA_TILE;
   const key = `${tx}_${ty}`;
-  const lots: CityLot[] = j.lots.map(([id, kind, zoning, address, homes, codes]) => {
+  const lots: CityLot[] = j.lots.map(([id, kind, zoning, address, homes, codes, land]) => {
     const parts = codes.map((c) => ring(c, ox, oy));
     const b = parts.map(bounds).reduce((a, c) => ({ x0: Math.min(a.x0, c.x0), y0: Math.min(a.y0, c.y0), x1: Math.max(a.x1, c.x1), y1: Math.max(a.y1, c.y1) }));
     const biggest = parts.reduce((a, p) => (Math.abs(ringArea(p)) > Math.abs(ringArea(a)) ? p : a));
     const [cx, cy] = ringCentre(biggest);
-    return { id, kind, zoning, address, homes, parts, ...b, cx, cy, tile: key, hidden: inHole(cx, cy) || overVillage(b) };
+    return { id, kind, zoning, address, homes, land: land ?? 0, parts, ...b, cx, cy, tile: key, hidden: inHole(cx, cy) || overVillage(b) };
   });
   const buildings: CityBuilding[] = j.bldgs.map(([li, h, hmax, code], k) => {
     const pts = ring(code, ox, oy);

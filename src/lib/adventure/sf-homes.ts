@@ -3,7 +3,11 @@
  * apartment building on the San Francisco Assessor-Recorder's 2025 secured
  * roll (DataSF), with its address, year built, floor area, rooms, last sale,
  * assessed value and an estimated price, each joined to the lot it's on
- * (by parcel number: a condo through its building's lot). They're in 500 m
+ * (by parcel number: a condo through its building's lot). Each also has a
+ * second price from Zillow's Home Value Index for its ZIP code (its last
+ * price carried forward), and the value of the land under it (FHFA's land
+ * share for its ZIP, less where the building is worth more; a condo's share
+ * of its lot's land). They're in 500 m
  * tiles under /sf-homes/ (made by scripts/sf-city.py), the same squares as
  * the lots (city/data.ts), fetched a tile at a time when someone taps the
  * city. The roll carries no owners' names, so neither does this.
@@ -35,6 +39,12 @@ export interface SfHome {
   neighbourhood: string;
   /** The lot it's on (its block and lot number on the parcel map). */
   lot: string;
+  /** Its ZIP code ("" if unknown). */
+  zip: string;
+  /** Its last price carried forward by Zillow's Home Value Index for its ZIP code and kind, dollars (0: last sold before 2000, when the index starts). */
+  zillow: number;
+  /** What the land under it is worth, dollars (a condo or flat: its share of the lot's). */
+  land: number;
 }
 
 export const HOME_KIND_NAME: Record<HomeKind, string> = { house: "House", condo: "Condo", flats: "Flats", apartments: "Apartment building" };
@@ -43,15 +53,15 @@ const KIND_CODE: Record<string, HomeKind> = { h: "house", c: "condo", f: "flats"
 /** The record's tile size (metres). */
 const TILE = 500;
 
-type Row = [string, number, number, string, string, number, number, number, number, number, number, string, number, number, number, string];
+type Row = [string, number, number, string, string, number, number, number, number, number, number, string, number, number, number, string, string?, number?, number?];
 
-let indexPromise: Promise<{ neighbourhoods: string[]; tiles: Set<string> } | null> | null = null;
+let indexPromise: Promise<{ neighbourhoods: string[]; tiles: Set<string>; zillowMonth: string } | null> | null = null;
 const tiles = new Map<string, Promise<SfHome[]>>();
 
 function loadIndex() {
   indexPromise ??= fetch("/sf-homes/index.json")
     .then((r) => (r.ok ? r.json() : null))
-    .then((j: { neighbourhoods: string[]; tiles: string[] } | null) => (j ? { neighbourhoods: j.neighbourhoods, tiles: new Set(j.tiles) } : null))
+    .then((j: { neighbourhoods: string[]; tiles: string[]; zillowMonth?: string } | null) => (j ? { neighbourhoods: j.neighbourhoods, tiles: new Set(j.tiles), zillowMonth: j.zillowMonth ?? "" } : null))
     .catch(() => null);
   return indexPromise;
 }
@@ -74,8 +84,33 @@ async function loadTile(key: string): Promise<SfHome[]> {
 }
 
 export function homeOf(v: Row, neighbourhoods: string[]): SfHome {
-  const [parcel, x, y, address, kind, built, sqft, beds, baths, units, stories, lastSale, assessed, estimate, n, lot] = v;
-  return { parcel, x, y, address, kind: KIND_CODE[kind] ?? "house", built, sqft, beds, baths, units, stories, lastSale, assessed, estimate, neighbourhood: neighbourhoods[n] ?? "", lot: lot ?? "" };
+  const [parcel, x, y, address, kind, built, sqft, beds, baths, units, stories, lastSale, assessed, estimate, n, lot, zip, zillow, land] = v;
+  return {
+    parcel,
+    x,
+    y,
+    address,
+    kind: KIND_CODE[kind] ?? "house",
+    built,
+    sqft,
+    beds,
+    baths,
+    units,
+    stories,
+    lastSale,
+    assessed,
+    estimate,
+    neighbourhood: neighbourhoods[n] ?? "",
+    lot: lot ?? "",
+    zip: zip ?? "",
+    zillow: zillow ?? 0,
+    land: land ?? 0,
+  };
+}
+
+/** The month Zillow's index runs to ("YYYY-MM"; "" until the index has loaded). */
+export async function zillowMonth(): Promise<string> {
+  return (await loadIndex())?.zillowMonth ?? "";
 }
 
 /** The homes on a lot (its block and lot number), from the tile its lot is in ("tx_ty"), in address order. */

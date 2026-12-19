@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { dollarText, dollars, unitsFor } from "@/lib/adventure/money";
-import { HOME_KIND_NAME, homesOnLot, monthText, type SfHome } from "@/lib/adventure/sf-homes";
+import { HOME_KIND_NAME, homesOnLot, monthText, zillowMonth, type SfHome } from "@/lib/adventure/sf-homes";
 import { LOT_KIND_NAME, buildingsNear, lotById, ringArea } from "./city/data";
 import type { Action, AdventureState } from "@/lib/adventure/state";
 
@@ -18,6 +18,9 @@ function OwnerLink({ address }: { address: string }) {
     </a>
   );
 }
+
+/** Zillow Research's data page (its index is free to use with credit to Zillow). */
+const ZILLOW_DATA = "https://www.zillow.com/research/data/";
 
 /** Plain words for a zoning code's start (the Planning Code's districts). */
 function zoningWords(code: string): string {
@@ -51,6 +54,16 @@ export function CityHomes({ lot: lotId, state, busy, onAct }: { lot?: string; st
   const [homes, setHomes] = useState<SfHome[] | null>(null);
   const [pick, setPick] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [indexMonth, setIndexMonth] = useState("");
+  useEffect(() => {
+    let live = true;
+    void zillowMonth().then((m) => {
+      if (live) setIndexMonth(m);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
   // (A new lot is a new component: the page keys it by the lot.)
   useEffect(() => {
     if (!lot || !lot.homes) return;
@@ -83,6 +96,7 @@ export function CityHomes({ lot: lotId, state, busy, onAct }: { lot?: string; st
       {row("Lot size", `${Math.round(area).toLocaleString()} m² (${Math.round(area * 10.764).toLocaleString()} sq ft)`)}
       {row("Zoning", lot.zoning ? `${lot.zoning}${z ? ` (${z})` : ""}` : null)}
       {row("Used for", LOT_KIND_NAME[lot.kind])}
+      {row(lot.homes ? "Land value, whole lot (est.)" : "Land value (est.)", lot.land ? dollarText(lot.land) : null)}
       {/* (With homes, the owner line is with the home's record above.) */}
       {!lot.homes && (
         <div className="flex justify-between gap-3">
@@ -96,11 +110,22 @@ export function CityHomes({ lot: lotId, state, busy, onAct }: { lot?: string; st
     </div>
   );
   const source = (
-    <p className="text-[12px] text-ink-faint">
-      From the public record: the lot from San Francisco&apos;s parcel map, the building from its footprints (its height measured from the air), and the homes from the Assessor-Recorder&apos;s 2025 roll, matched to
-      the lot by parcel number (DataSF). The roll leaves out owners&apos; names: &ldquo;Who owns it?&rdquo; opens the San Francisco Chronicle&apos;s property map, where you can search the address. The estimate is the home&apos;s floor area times what homes like it nearby sold for a square foot since 2023 (or its price, if it sold
-      since 2024).
-    </p>
+    <div className="space-y-1 text-[12px] text-ink-faint">
+      <p>
+        From the public record: the lot from San Francisco&apos;s parcel map, the building from its footprints (its height measured from the air), and the homes from the Assessor-Recorder&apos;s 2025 roll, matched to
+        the lot by parcel number (DataSF). The roll leaves out owners&apos; names: &ldquo;Who owns it?&rdquo; opens the San Francisco Chronicle&apos;s property map, where you can search the address.
+      </p>
+      <p>
+        <b>Estimated price</b>: the home&apos;s floor area times what homes like it nearby sold for a square foot since 2023 (or its price, if it sold since 2024). <b>Zillow index price</b>: what it last sold for (its
+        assessed value less California&apos;s 2% a year since), times how much the{" "}
+        <a href={ZILLOW_DATA} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">
+          Zillow Home Value Index
+        </a>{" "}
+        for its ZIP code has grown since{indexMonth ? ` (to ${monthText(indexMonth)})` : ""}; data from Zillow Research, for homes sold since 2000. <b>Land value</b>: the price less what the building would cost to
+        build new, less its wear (the cost approach), at most the land&apos;s share of a home&apos;s value in its ZIP code from FHFA&apos;s land price data; condos and flats in a building get their share of the lot&apos;s
+        land, priced from the houses round about.
+      </p>
+    </div>
   );
   if (!lot.homes)
     return (
@@ -154,6 +179,8 @@ export function CityHomes({ lot: lotId, state, busy, onAct }: { lot?: string; st
         {row("Last sold", home.lastSale ? monthText(home.lastSale) : "Not since the records began")}
         {row("Assessed (2025)", dollarText(home.assessed))}
         {row("Estimated price", dollarText(home.estimate))}
+        {row(`Zillow index price${home.zip ? ` (${home.zip})` : ""}`, home.zillow ? dollarText(home.zillow) : home.lastSale && home.lastSale < "2000-01" ? "Sold before 2000: no index then" : null)}
+        {row(homes.length > 1 ? "Land value, its share (est.)" : "Land value (est.)", home.land ? `${dollarText(home.land)} (${Math.round((100 * home.land) / home.estimate)}% of the price)` : null)}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {owned ? (
