@@ -28,7 +28,14 @@ import { MORE as P19 } from "./p19";
 import { MORE as P20 } from "./p20";
 import { MORE as P21 } from "./p21";
 import { MORE as P22 } from "./p22";
+import { MORE as P23 } from "./p23";
+import { MORE as P24 } from "./p24";
+import { MORE as P25 } from "./p25";
+import { MORE as P26 } from "./p26";
+import { MORE as P27 } from "./p27";
+import { MORE as P28 } from "./p28";
+import { MORE as P29 } from "./p29";
 
 export const CARD_MORE: Record<string, string> = {
-  ...P01, ...P02, ...P03, ...P04, ...P05, ...P06, ...P07, ...P08, ...P09, ...P10, ...P11, ...P12, ...P13, ...P14, ...P15, ...P16, ...P17, ...P18, ...P19, ...P20, ...P21, ...P22,
+  ...P01, ...P02, ...P03, ...P04, ...P05, ...P06, ...P07, ...P08, ...P09, ...P10, ...P11, ...P12, ...P13, ...P14, ...P15, ...P16, ...P17, ...P18, ...P19, ...P20, ...P21, ...P22, ...P23, ...P24, ...P25, ...P26, ...P27, ...P28, ...P29,
 };

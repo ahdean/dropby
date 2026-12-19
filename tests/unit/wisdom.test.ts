@@ -9,6 +9,7 @@ import { applyAction, initialState } from "@/lib/adventure/state";
 import { DECKS, MASTERY, ROUND, TOPICS, choices, dealRound, deck, discovered, mastered, nextDeck, readMore, roundScore, topic, topicOf, topicTree, whyLocked, type DeckBests } from "@/lib/adventure/wisdom";
 import { COURSES, coursesFor } from "@/lib/adventure/wisdom-courses";
 import { CARD_PICS, PIC_IDS } from "@/lib/adventure/wisdom-pics";
+import { CARD_MORE } from "@/lib/adventure/wisdom-more";
 import { CARD_WHY } from "@/lib/adventure/wisdom-why";
 
 const A = "player-a";
@@ -92,6 +93,22 @@ describe("the decks", () => {
     expect(readMore(deck("ml").cards[3])).toBe("https://en.wikipedia.org/wiki/Overfitting");
     expect(readMore(deck("stats").cards[0])).toBe("https://en.wikipedia.org/w/index.php?search=Median");
     expect(readMore(deck("maths").cards[0])).toContain("search=7%20%C3%97%208%20%3D");
+  });
+
+  it("has a fuller note on every card that adds to the answer rather than repeating it", () => {
+    const all = DECKS.flatMap((d) => d.cards);
+    const ids = new Set(all.map((c) => c.id));
+    for (const id of Object.keys(CARD_MORE)) expect(ids.has(id), id).toBe(true);
+    for (const c of all) {
+      const more = c.more ?? CARD_MORE[c.id];
+      expect(more, c.id).toBeTruthy();
+      expect(more.length, c.id).toBeGreaterThan(60);
+      expect(more.trim(), c.id).not.toBe(c.why?.trim());
+      expect(more.trim(), c.id).not.toBe(c.answer.trim());
+    }
+    // One note per card: none written twice, none shadowed by a card's own.
+    expect(new Set(Object.values(CARD_MORE)).size).toBe(Object.keys(CARD_MORE).length);
+    for (const c of all) if (c.more) expect(CARD_MORE[c.id], c.id).toBeUndefined();
   });
 
   it("points every deck past General Knowledge to free courses that suit its level", () => {
