@@ -1,20 +1,42 @@
 /**
- * Drawing San Francisco (lib/adventure/sf.ts, gen.ts) at an angle, as the
+ * Drawing San Francisco (lib/adventure/sf.ts, data.ts) at an angle, as the
  * lots are drawn: x to the lower right, y to the lower left, heights up.
  * The map is drawn in square tiles, a level of tiles for each zoom (each
  * level twice as detailed as the one below), and kept (VillageMap.tsx).
  *
  * In a tile, everything is drawn back to front in bands across the map:
- * each band's ground first (lit by its slope, so hills stand out), then
- * whatever stands in it (a block of houses, a park's trees, a landmark, a
- * piece of a bridge, a lot of the village). So hills hide what's behind
- * them, and houses stand on the slopes. The further out, the less detail:
- * houses with windows and pitched roofs close up, plain boxes further off,
- * whole blocks as one box further still, and from far away just the colour
- * of the ground.
+ * each band's ground first (lit by its slope, so hills stand out), then the
+ * lots lying on it, then whatever stands in it (a building, a tree, a
+ * landmark, a piece of a bridge, a lot of the village). So hills hide what's
+ * behind them, and houses stand on the slopes. A lot is cut into strips, a
+ * strip to a band, so it always lies under the buildings in front of it.
+ *
+ * The further out, the less detail: close up, every real lot and building
+ * (from the city's parcel map and footprints, at their measured heights),
+ * with windows and outlines nearest; in the middle distance, how built-up
+ * each 20 m square is, as blocks of its buildings' average height; and from
+ * far off, the colour of the ground from above, roofs, gardens and streets
+ * mixed.
  */
-import { BLOCK_X, BLOCK_Y, HILL_SCALE, LANDMARKS, MAP_H, MAP_W, STREET, Z_PER_M, at, coverAt, districtAt, groundZ, type Cover } from "@/lib/adventure/sf";
-import { BLOCKS_X, BLOCKS_Y, FAR_COLOR, VILLAGE_HOLE, blockAt, type Block, type Building, type Tree } from "./gen";
+import { HILL_SCALE, LANDMARKS, MAP_H, MAP_W, Z_PER_M, at, coverAt, districtAt, groundZ, realGround, type Cover, type Style } from "@/lib/adventure/sf";
+import {
+  COVER_COLOR,
+  DATA_TILE,
+  LOT_COLOR,
+  ROOFS_FROM_AFAR,
+  STREET_COLOR,
+  VILLAGE_HOLE,
+  builtAt,
+  cityTilesIn,
+  colourFromAbove,
+  groundSettled,
+  inRing,
+  natureTrees,
+  type CityBuilding,
+  type CityLot,
+  type CityTile,
+  type Tree,
+} from "./data";
 
 type C = CanvasRenderingContext2D;
 
@@ -62,19 +84,19 @@ export function lit(hex: string, k: number): string {
   return `rgb(${f(r)},${f(g)},${f(b)})`;
 }
 
-const GROUND: Record<Cover, string> = {
-  water: WATER,
-  city: "#9b9893",
-  park: "#7cb158",
-  forest: "#4f8a3c",
-  grass: "#a9b062",
-  golf: "#86c063",
-  beach: "#e6d7a4",
-  dunes: "#ddcb92",
-  village: "#7fb35a",
+const GROUND: Record<Cover, string> = { ...COVER_COLOR, village: "#7fb35a" };
+
+/** Each kind of neighbourhood's walls, mixed (for the blocks of the middle distance). */
+const WALLS_FROM_AFAR: Record<Style, string> = {
+  stucco: "#ebe0c8",
+  victorian: "#d6bfb2",
+  mansion: "#ddd2c0",
+  midrise: "#b88f7a",
+  chinatown: "#d29f78",
+  towers: "#c9c4b8",
+  industrial: "#8e8a84",
+  modern: "#b9c4cc",
 };
-/** Far off, a neighbourhood is the colour of its roofs, walls and gardens, and its streets. */
-const farColor = (x: number, y: number) => FAR_COLOR[districtAt(x, y).style];
 
 /**
  * How a slope is lit: 1 on the flat. The light comes from the west (the
@@ -183,10 +205,9 @@ function seg(c: C, x0: number, y0: number, z0: number, x1: number, y1: number, z
 // --- What a tile has in it ------------------------------------------------------------------------------
 
 /**
- * How much to draw, nearer and nearer: the ground's colours (0); the street
- * grid, its blocks flat (1); each block as one box (2); each row of houses
- * as one, the gardens between and the parks' trees (3); each building (4);
- * windows, pitched roofs, outlines and tree trunks (5).
+ * How much to draw, nearer and nearer: the ground's colour from above (0–2);
+ * blocks of each 20 m square's buildings and the parks' trees (3); every
+ * real lot, building and tree (4); windows, outlines and tree trunks (5).
  */
 export type Detail = 0 | 1 | 2 | 3 | 4 | 5;
 export function detailFor(level: number): Detail {
@@ -204,6 +225,14 @@ interface Pen {
 interface Thing {
   front: number;
   draw: (p: Pen) => void;
+}
+
+/** A strip of a lot lying on the ground: its corners (x, y, z) and which of its edges are the lot's own (not where it was cut). */
+interface Flat {
+  pts: number[];
+  edges: boolean[];
+  seams: boolean[];
+  color: string;
 }
 
 /** Something of the caller's (a lot of the village) to draw in its turn, with its extent on screen (zoom 1). */
@@ -253,33 +282,75 @@ function drawTree(p: Pen, t: Tree) {
   }
 }
 
-function drawBuilding(p: Pen, b: Building) {
-  const { c, detail } = p;
-  const { x0, y0, x1, y1, z0, z1 } = b;
-  if (b.kind === "gable" && detail >= 5) {
-    // Walls, then a pitched roof with its ridge front to back and its gable facing the street.
-    const ridge = z1 + (x1 - x0) * 0.45 * Z_PER_M;
-    const xm = (x0 + x1) / 2;
-    poly(c, [sx(x0, y1), sy(x0, y1, z0), sx(x1, y1), sy(x1, y1, z0), sx(x1, y1), sy(x1, y1, z1), sx(xm, y1), sy(xm, y1, ridge), sx(x0, y1), sy(x0, y1, z1)], lit(b.wall, 1));
-    poly(c, [sx(x1, y0), sy(x1, y0, z0), sx(x1, y1), sy(x1, y1, z0), sx(x1, y1), sy(x1, y1, z1), sx(x1, y0), sy(x1, y0, z1)], lit(b.wall, 0.8));
-    poly(c, [sx(x0, y0), sy(x0, y0, z1), sx(xm, y0), sy(xm, y0, ridge), sx(xm, y1), sy(xm, y1, ridge), sx(x0, y1), sy(x0, y1, z1)], lit(b.roof, 1.12));
-    poly(c, [sx(xm, y0), sy(xm, y0, ridge), sx(x1, y0), sy(x1, y0, z1), sx(x1, y1), sy(x1, y1, z1), sx(xm, y1), sy(xm, y1, ridge)], lit(b.roof, 0.85));
-  } else box(c, x0, y0, x1, y1, z0, z1, b.wall, b.kind === "glass" ? lit(b.roof, 1.12) : b.roof, detail >= 5 ? 1.2 : 0);
-  if (detail < 5 || b.kind === "warehouse") return;
-  // Windows: rows of them on the two faces we see, a row a storey (one path for them all).
-  const storeys = Math.max(1, Math.min(b.storeys, 60));
-  const h = (z1 - z0) / (storeys + 0.3);
+/**
+ * A slice of a real building (between x + y = lo and hi: see drawTile): its
+ * outline raised to its measured height. The walls we can see (those facing
+ * the lower left or lower right), back ones first, each lit by which way it
+ * faces, then the roof; close up, windows (a row a storey) and an outline.
+ * Cut into slices a band wide, buildings big and small stand in the right
+ * order however their outlines interlock.
+ */
+function drawBuilding(p: Pen, b: CityBuilding, xs: number[], ys: number[], own: boolean[], seam: boolean[], cut: boolean[]) {
+  const { c, detail, s } = p;
+  const n = xs.length;
+  const { z0, z1 } = b;
+  const walls: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    // The outward side of an edge from (x0, y0) to (x1, y1) is (dy, −dx): we see it if it faces +x + y (and it's the building's own wall, not where it was sliced).
+    if (own[i] && ys[j] - ys[i] - (xs[j] - xs[i]) > 1e-6) walls.push(i);
+  }
+  walls.sort((a, q) => xs[a] + ys[a] + xs[(a + 1) % n] + ys[(a + 1) % n] - (xs[q] + ys[q] + xs[(q + 1) % n] + ys[(q + 1) % n]));
+  for (const i of walls) {
+    const j = (i + 1) % n;
+    const dx = xs[j] - xs[i];
+    const dy = ys[j] - ys[i];
+    // Facing +y (lower left): full light; facing +x (lower right): shade.
+    const k = 0.8 + 0.2 * (-dx / (Math.abs(dy) + Math.abs(dx) || 1));
+    poly(c, [sx(xs[i], ys[i]), sy(xs[i], ys[i], z0), sx(xs[j], ys[j]), sy(xs[j], ys[j], z0), sx(xs[j], ys[j]), sy(xs[j], ys[j], z1), sx(xs[i], ys[i]), sy(xs[i], ys[i], z1)], lit(b.wall, k));
+  }
+  const roof: number[] = [];
+  for (let i = 0; i < n; i++) roof.push(sx(xs[i], ys[i]), sy(xs[i], ys[i], z1));
+  const top = b.kind === "glass" ? lit(b.roof, 1.12) : b.roof;
+  poly(c, roof, top);
+  seams(c, roof, seam, top, s);
+  if (detail < 5) return;
+  c.strokeStyle = "rgba(30,24,20,0.38)";
+  c.lineWidth = Math.max(0.8, 0.9 / s);
   c.beginPath();
-  const face = (ax: number, ay: number, bx: number, by: number) => {
+  for (const i of walls) {
+    const j = (i + 1) % n;
+    c.moveTo(sx(xs[i], ys[i]), sy(xs[i], ys[i], z1));
+    c.lineTo(sx(xs[j], ys[j]), sy(xs[j], ys[j], z1));
+    // The building's corners, not where it was sliced.
+    if (!cut[j]) {
+      c.moveTo(sx(xs[j], ys[j]), sy(xs[j], ys[j], z1));
+      c.lineTo(sx(xs[j], ys[j]), sy(xs[j], ys[j], z0));
+    }
+  }
+  c.stroke();
+  if (b.kind === "warehouse") return;
+  // Windows: rows of them on the walls we see, a row a storey (one path for them all).
+  const storeys = Math.max(1, Math.min(b.storeys, 80));
+  const h = (z1 - z0) / (storeys + 0.3);
+  const gap = b.kind === "glass" ? 2.4 : 3;
+  c.beginPath();
+  for (const i of walls) {
+    const j = (i + 1) % n;
+    const ax = xs[i];
+    const ay = ys[i];
+    const bx = xs[j];
+    const by = ys[j];
     const len = Math.hypot(bx - ax, by - ay);
-    const n = Math.max(1, Math.floor(len / (b.kind === "glass" ? 2.4 : 3)));
-    for (let s = 0; s < storeys; s++) {
-      const za = z1 - (s + 1) * h + h * 0.3;
+    if (len < gap * 0.8) continue;
+    const w = Math.max(1, Math.round(len / gap));
+    for (let st = 0; st < storeys; st++) {
+      const za = z1 - (st + 1) * h + h * 0.3;
       const zb = za + h * 0.45;
       if (za < z0 + 4) continue;
-      for (let k = 0; k < n; k++) {
-        const t0 = (k + 0.25) / n;
-        const t1 = (k + 0.75) / n;
+      for (let k = 0; k < w; k++) {
+        const t0 = (k + 0.25) / w;
+        const t1 = (k + 0.75) / w;
         const p0x = ax + (bx - ax) * t0;
         const p0y = ay + (by - ay) * t0;
         const p1x = ax + (bx - ax) * t1;
@@ -291,56 +362,159 @@ function drawBuilding(p: Pen, b: Building) {
         c.closePath();
       }
     }
-  };
-  face(x0, y1, x1, y1);
-  face(x1, y1, x1, y0);
+  }
   c.fillStyle = b.kind === "glass" ? "rgba(225,238,248,0.5)" : "rgba(40,50,70,0.5)";
   c.fill();
 }
 
-/** A patch of ground lit by its slope. */
-function litPatch(c: C, x0: number, y0: number, x1: number, y1: number, color: string) {
-  const z = [groundZ(x0, y0), groundZ(x1, y0), groundZ(x1, y1), groundZ(x0, y1)];
-  const k = 1 / Z_PER_M;
-  const dzx = ((z[1] - z[0] + z[2] - z[3]) / 2 / (x1 - x0)) * k;
-  const dzy = ((z[3] - z[0] + z[2] - z[1]) / 2 / (y1 - y0)) * k;
-  patch(c, x0, y0, x1, y1, z, lit(color, slopeLight(dzx, dzy)));
+/** A building cut into slices a band wide, each into `put(band, front, draw)`. */
+function buildingSlices(b: CityBuilding, T: number, put: (band: number, front: number, draw: (p: Pen) => void) => void) {
+  let lo = Infinity;
+  for (let i = 0; i < b.pts.length; i += 2) lo = Math.min(lo, b.pts[i] + b.pts[i + 1]);
+  for (let k = Math.floor(lo / T); k * T < b.front; k++) {
+    const strip = cutStrip(b.pts, k * T, (k + 1) * T);
+    if (!strip) continue;
+    let front = -Infinity;
+    for (let i = 0; i < strip.xs.length; i++) front = Math.max(front, strip.xs[i] + strip.ys[i]);
+    put(k + 2, front, (p) => drawBuilding(p, b, strip.xs, strip.ys, strip.own, strip.seam, strip.cut));
+  }
 }
 
-function blockThing(b: Block): Thing {
+/**
+ * A lot's outline cut into strips across the map (between x + y = lo and
+ * hi), each strip a flat on the ground: its corners (with the ground's
+ * height at each), and for each edge whether it's the lot's own.
+ */
+export function cutStrip(pts: Float64Array, lo: number, hi: number): { xs: number[]; ys: number[]; own: boolean[]; seam: boolean[]; cut: boolean[] } | null {
+  // Sutherland–Hodgman against x + y ≥ lo, then x + y ≤ hi; each point remembers which cut line it's on (0: none).
+  let xs: number[] = [];
+  let ys: number[] = [];
+  let on: number[] = [];
+  for (let i = 0; i < pts.length; i += 2) {
+    xs.push(pts[i]);
+    ys.push(pts[i + 1]);
+    on.push(0);
+  }
+  const clip = (keep: (v: number) => boolean, line: number, at: number) => {
+    const nx: number[] = [];
+    const ny: number[] = [];
+    const no: number[] = [];
+    const m = xs.length;
+    for (let i = 0; i < m; i++) {
+      const j = (i + 1) % m;
+      const a = xs[i] + ys[i];
+      const b = xs[j] + ys[j];
+      const ka = keep(a);
+      const kb = keep(b);
+      if (ka) {
+        nx.push(xs[i]);
+        ny.push(ys[i]);
+        no.push(on[i]);
+      }
+      if (ka !== kb) {
+        const t = (at - a) / (b - a);
+        nx.push(xs[i] + (xs[j] - xs[i]) * t);
+        ny.push(ys[i] + (ys[j] - ys[i]) * t);
+        no.push(line);
+      }
+    }
+    xs = nx;
+    ys = ny;
+    on = no;
+  };
+  clip((v) => v >= lo, 1, lo);
+  if (xs.length < 3) return null;
+  clip((v) => v <= hi, 2, hi);
+  if (xs.length < 3) return null;
+  const own = xs.map((_, i) => !(on[i] && on[i] === on[(i + 1) % xs.length]));
+  // A cut through a shape that bends round (a courtyard, an L) leaves edges along the cut joining its pieces across the gap: those are no seam.
+  const seam = own.map((o, i) => {
+    if (o) return false;
+    const j = (i + 1) % xs.length;
+    return inRing(pts, (xs[i] + xs[j]) / 2, (ys[i] + ys[j]) / 2);
+  });
+  return { xs, ys, own, seam, cut: on.map((v) => v !== 0) };
+}
+
+/** Strips of a lot for each band of `T` metres it crosses, into `put(band, flat)`. */
+function lotFlats(lot: CityLot, T: number, put: (band: number, f: Flat) => void) {
+  const color = LOT_COLOR[lot.kind];
+  for (const part of lot.parts) {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = 0; i < part.length; i += 2) {
+      lo = Math.min(lo, part[i] + part[i + 1]);
+      hi = Math.max(hi, part[i] + part[i + 1]);
+    }
+    for (let k = Math.floor(lo / T); k * T < hi; k++) {
+      const strip = cutStrip(part, k * T, (k + 1) * T);
+      if (!strip) continue;
+      const pts: number[] = [];
+      for (let i = 0; i < strip.xs.length; i++) pts.push(strip.xs[i], strip.ys[i], groundZ(strip.xs[i], strip.ys[i]) + 1);
+      put(k + 2, { pts, edges: strip.own, seams: strip.seam, color });
+    }
+  }
+}
+
+/** Where a lot or a building was cut into strips, a line of its own colour over the cut, so the strips meet without a seam. */
+function seams(c: C, scr: number[], seam: boolean[], color: string, s: number) {
+  const m = scr.length / 2;
+  let any = false;
+  c.beginPath();
+  for (let i = 0; i < m; i++) {
+    if (!seam[i]) continue;
+    const j = (i + 1) % m;
+    c.moveTo(scr[i * 2], scr[i * 2 + 1]);
+    c.lineTo(scr[j * 2], scr[j * 2 + 1]);
+    any = true;
+  }
+  if (!any) return;
+  c.strokeStyle = color;
+  c.lineWidth = 1.2 / s;
+  c.stroke();
+}
+
+function drawFlat(p: Pen, f: Flat) {
+  const { c, detail, s } = p;
+  const scr: number[] = [];
+  for (let i = 0; i < f.pts.length; i += 3) scr.push(sx(f.pts[i], f.pts[i + 1]), sy(f.pts[i], f.pts[i + 1], f.pts[i + 2]));
+  poly(c, scr, f.color);
+  seams(c, scr, f.seams, f.color, s);
+  if (detail < 5) return;
+  // The lot's own edges, a thin line (not where it was cut into strips).
+  c.strokeStyle = "rgba(60,55,45,0.35)";
+  c.lineWidth = Math.max(0.6, 0.7 / s);
+  c.beginPath();
+  const m = scr.length / 2;
+  for (let i = 0; i < m; i++) {
+    if (!f.edges[i]) continue;
+    const j = (i + 1) % m;
+    c.moveTo(scr[i * 2], scr[i * 2 + 1]);
+    c.lineTo(scr[j * 2], scr[j * 2 + 1]);
+  }
+  c.stroke();
+}
+
+/** A 20 m square's buildings as one block, its share of the square and their average height (the middle distance). */
+function densityThing(i: number, j: number, share: number, height: number): Thing {
+  const step = 20;
+  const side = Math.max(7, step * Math.sqrt(share));
+  const cx = (i + 0.5) * step;
+  const cy = (j + 0.5) * step;
+  const x0 = cx - side / 2;
+  const y0 = cy - side / 2;
+  const x1 = cx + side / 2;
+  const y1 = cy + side / 2;
+  const style = districtAt(cx, cy).style;
+  const tall = height >= 40;
+  const wall = tall ? (style === "towers" || style === "modern" ? "#aab8c4" : "#c8c0b0") : WALLS_FROM_AFAR[style];
+  const roof = tall ? lit(wall, 1.1) : ROOFS_FROM_AFAR[style];
   return {
-    front: b.x1 + b.y1,
-    draw: (p) => {
-      const { c, detail } = p;
-      if (detail <= 1) return;
-      if (b.cover !== "city") {
-        if (detail >= 3) for (const t of b.trees) drawTree(p, t);
-        return;
-      }
-      if (detail === 2) {
-        // Far off: the block as one box, as high as its buildings on average (or its runs of buildings, where it's cut short).
-        if (!b.buildings.length) return;
-        const whole = b.pave.length === 1 && b.masses.length <= 4 ? b.pave[0] : null;
-        if (whole) {
-          const zb = Math.min(...b.corners);
-          box(c, whole[0] + 2, whole[1] + 2, whole[2] - 2, whole[3] - 2, zb, Math.max(...b.corners) + Zm(b.look.height), b.look.wall, b.look.roof);
-        } else for (const m of b.masses) box(c, m.x0, m.y0, m.x1, m.y1, m.z0, m.z1, m.wall, m.roof);
-        return;
-      }
-      if (detail === 3) {
-        // Further off: each row of houses as one mass, the back gardens between.
-        for (const r of b.gardens) litPatch(c, r[0], r[1], r[2], r[3], "#8ab868");
-        for (const m of b.masses) box(c, m.x0, m.y0, m.x1, m.y1, m.z0, m.z1, m.wall, m.roof);
-        for (const t of b.trees) drawTree(p, t);
-        return;
-      }
-      for (const r of b.pave) litPatch(c, r[0], r[1], r[2], r[3], b.paving ?? "#c9c3b6");
-      for (const r of b.gardens) litPatch(c, r[0], r[1], r[2], r[3], "#8ab868");
-      // The north row (further back) first, then the trees between the rows, then the south row.
-      const mid = (b.y0 + b.y1) / 2;
-      for (const bd of b.buildings) if (bd.y1 <= mid + 0.5) drawBuilding(p, bd);
-      for (const t of b.trees) drawTree(p, t);
-      for (const bd of b.buildings) if (bd.y1 > mid + 0.5) drawBuilding(p, bd);
+    front: x1 + y1,
+    draw: ({ c }) => {
+      const z = Math.min(groundZ(x0, y0), groundZ(x1, y0), groundZ(x0, y1), groundZ(x1, y1));
+      const zt = Math.max(groundZ(x0, y0), groundZ(x1, y0), groundZ(x0, y1), groundZ(x1, y1)) + Math.max(3, height) * Z_PER_M;
+      box(c, x0, y0, x1, y1, z - 2, zt, wall, roof);
     },
   };
 }
@@ -556,35 +730,6 @@ function landmarkThings(): Thing[] {
         break;
     }
   }
-  // The piers along the Embarcadero, out into the Bay: decks on piles, sheds on top.
-  const PIERS: [number, number, "n" | "e"][] = [
-    [-122.4182, 37.8098, "n"],
-    [-122.4143, 37.8098, "n"],
-    [-122.4098, 37.8092, "n"],
-    [-122.4055, 37.8082, "n"],
-    [-122.4012, 37.8065, "n"],
-    [-122.3978, 37.804, "e"],
-    [-122.3955, 37.8012, "e"],
-    [-122.3925, 37.7985, "e"],
-    [-122.3895, 37.7895, "e"],
-    [-122.388, 37.785, "e"],
-    [-122.3872, 37.776, "e"],
-    [-122.386, 37.77, "e"],
-    [-122.385, 37.764, "e"],
-  ];
-  for (const [lon, lat, dir] of PIERS) {
-    const [px, py] = at(lon, lat);
-    const [x0, y0, x1, y1] = dir === "n" ? [px - 22, py - 230, px + 22, py] : [px, py - 25, px + 230, py + 25];
-    out.push({
-      front: x1 + y1,
-      draw: ({ c, detail }) => {
-        box(c, x0, y0, x1, y1, 0, Zm(3), "#6a5a4a", "#a89a88");
-        if (detail <= 1) return;
-        const [s0, s1, s2, s3] = dir === "n" ? [x0 + 4, y0 + 15, x1 - 4, y1 - 20] : [x0 + 20, y0 + 4, x1 - 15, y1 - 4];
-        box(c, s0, s1, s2, s3, Zm(3), Zm(13), "#d8cfbc", "#8a8a90", 1.5);
-      },
-    });
-  }
   return out;
 }
 
@@ -599,17 +744,85 @@ export function tileBounds(level: number, tx: number, ty: number) {
   return { x0: tx * span, y0: ty * span, x1: (tx + 1) * span, y1: (ty + 1) * span };
 }
 
-/** The district's building heights (metres), at most: for skipping blocks too low to reach into a tile. */
-const STYLE_TOP: Record<string, number> = { towers: 340, modern: 70, midrise: 40, chinatown: 30 };
+/** The map a tile can show: u = x − y across the screen and v = x + y down it (metres); a hill or a tower further forward reaches up into it. */
+function reach(level: number, tx: number, ty: number) {
+  const b = tileBounds(level, tx, ty);
+  return { b, u0: b.x0 / 16, u1: b.x1 / 16, v0: b.y0 / 8, vGround: (b.y1 + GROUND_TOP * 2) / 8, vThings: (b.y1 + THINGS_TOP * 2) / 8 };
+}
+
+/** How high anything in a data square reaches (height units): its highest ground plus its tallest buildings, from the ground's 20 m squares. */
+const squareTops = new Map<string, number>();
+function squareTop(dx: number, dy: number): number {
+  const key = `${dx}_${dy}`;
+  let top = squareTops.get(key);
+  if (top !== undefined) return top;
+  const g = realGround();
+  if (!g) return THINGS_TOP;
+  top = 0;
+  const per = DATA_TILE / g.bstep;
+  for (let j = dy * per; j < (dy + 1) * per; j += 1)
+    for (let i = dx * per; i < (dx + 1) * per; i += 1) {
+      const { height } = builtAt(i, j);
+      const x = (i + 0.5) * g.bstep;
+      const y = (j + 0.5) * g.bstep;
+      // (A tall building's highest point can be well above its average: half again, to be safe.)
+      top = Math.max(top, groundZ(x, y) + height * 1.6 * Z_PER_M);
+    }
+  squareTops.set(key, top);
+  return top;
+}
+
+/** The data squares whose lots, buildings or trees could show in a tile. */
+function squaresFor(level: number, tx: number, ty: number): [number, number][] {
+  const { b, u0, u1, v0, vThings } = reach(level, tx, ty);
+  // A lot or building can reach this far out of its square (it's in the square its middle is in).
+  const M = 160;
+  const out: [number, number][] = [];
+  const x0 = Math.max(0, Math.floor(((u0 + v0) / 2 - M) / DATA_TILE));
+  const x1 = Math.min(MAP_W / DATA_TILE - 1, Math.floor(((u1 + vThings) / 2 + M) / DATA_TILE));
+  const y0 = Math.max(0, Math.floor(((v0 - u1) / 2 - M) / DATA_TILE));
+  const y1 = Math.min(MAP_H / DATA_TILE - 1, Math.floor(((vThings - u0) / 2 + M) / DATA_TILE));
+  for (let dy = y0; dy <= y1; dy++)
+    for (let dx = x0; dx <= x1; dx++) {
+      const X0 = dx * DATA_TILE - M;
+      const Y0 = dy * DATA_TILE - M;
+      const X1 = (dx + 1) * DATA_TILE + M;
+      const Y1 = (dy + 1) * DATA_TILE + M;
+      if (X1 - Y0 < u0 || X0 - Y1 > u1 || X1 + Y1 < v0) continue;
+      // Further forward: only if something there is tall enough to reach up into the tile.
+      if ((X0 + Y0) * 8 - 2 * squareTop(dx, dy) > b.y1) continue;
+      out.push([dx, dy]);
+    }
+  return out;
+}
+
+/** The data squares a tile needs, if they're all loaded (they all start loading), or null. */
+function squaresLoaded(level: number, tx: number, ty: number): CityTile[] | null {
+  const out: CityTile[] = [];
+  let ready = true;
+  for (const [dx, dy] of squaresFor(level, tx, ty)) {
+    const t = cityTilesIn(dx * DATA_TILE + 1, dy * DATA_TILE + 1, dx * DATA_TILE + 2, dy * DATA_TILE + 2);
+    if (!t) ready = false;
+    else out.push(...t);
+  }
+  return ready ? out : null;
+}
+
+/** Whether a tile can be drawn now: the ground has loaded, and (close up) the lots and buildings it shows. */
+export function tileReady(level: number, tx: number, ty: number): boolean {
+  if (!groundSettled()) return false;
+  return detailFor(level) < 4 || squaresLoaded(level, tx, ty) !== null;
+}
 
 /**
  * Draw one tile of the map (TILE × TILE canvas pixels) at a level, a little
  * at a time: each step returns, and the caller carries on when it has time
- * (the tile isn't shown until it's done).
+ * (the tile isn't shown until it's done). The caller waits for tileReady
+ * first; anything not loaded yet is left out.
  */
 export function* drawTile(c: C, level: number, tx: number, ty: number, pieces: readonly Piece[]): Generator<void, void, void> {
   const s = 2 ** level;
-  const b = tileBounds(level, tx, ty);
+  const { b, u0, u1, v0, vGround, vThings } = reach(level, tx, ty);
   const detail = detailFor(level);
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.fillStyle = WATER;
@@ -621,19 +834,13 @@ export function* drawTile(c: C, level: number, tx: number, ty: number, pieces: r
   // Each step stops after a few milliseconds' work.
   let t0 = performance.now();
   const tired = () => performance.now() - t0 > 3;
-  // The map that can show in the tile: u = x − y across the screen, v = x + y down it (a hill or a tower further back reaches up into it).
-  const u0 = b.x0 / 16;
-  const u1 = b.x1 / 16;
-  const v0 = b.y0 / 8;
-  const vGround = (b.y1 + GROUND_TOP * 2) / 8;
-  const vThings = (b.y1 + THINGS_TOP * 2) / 8;
-  // Ground cells about eight pixels across.
-  const T = Math.max(16, Math.min(512, 2 ** Math.round(Math.log2(0.25 / s))));
-  const bands = new Map<number, { cells: number[]; things: Thing[] }>();
+  // Ground cells about eight pixels across (smaller close up, where the lots' strips are as wide).
+  const T = Math.max(detail >= 5 ? 8 : 16, Math.min(512, 2 ** Math.round(Math.log2((detail <= 2 ? 0.12 : 0.25) / s))));
+  const bands = new Map<number, { cells: number[]; flats: Flat[]; things: Thing[] }>();
   const band = (k: number) => {
     let e = bands.get(k);
     if (!e) {
-      e = { cells: [], things: [] };
+      e = { cells: [], flats: [], things: [] };
       bands.set(k, e);
     }
     return e;
@@ -674,51 +881,69 @@ export function* drawTile(c: C, level: number, tx: number, ty: number, pieces: r
     }
   }
   const place = (t: Thing) => band(Math.ceil(t.front / T) + 1).things.push(t);
-  // The city's blocks, the parks' trees: each in the band just past its front corner.
-  if (detail === 1) {
-    // The street grid: each city block a flat patch, the colour of its neighbourhood (no need to make its buildings).
-    const imin = Math.max(0, Math.floor((u0 + v0) / 2 / BLOCK_X) - 1);
-    const imax = Math.min(BLOCKS_X - 1, Math.ceil((u1 + vGround) / 2 / BLOCK_X) + 1);
-    const h = STREET / 2;
-    for (let i = imin; i <= imax; i++) {
-      const jmin = Math.max(0, Math.floor((i * BLOCK_X - u1) / BLOCK_Y) - 1, Math.floor((v0 - (i + 1) * BLOCK_X) / BLOCK_Y) - 1);
-      const jmax = Math.min(BLOCKS_Y - 1, Math.ceil(((i + 1) * BLOCK_X - u0) / BLOCK_Y) + 1, Math.ceil((vGround - i * BLOCK_X) / BLOCK_Y) + 1);
-      for (let j = jmin; j <= jmax; j++) {
-        const x0 = i * BLOCK_X + h;
-        const y0 = j * BLOCK_Y + h;
-        const x1 = (i + 1) * BLOCK_X - h;
-        const y1 = (j + 1) * BLOCK_Y - h;
-        if (sx(x1, y0) < b.x0 || sx(x0, y1) > b.x1 || coverAt((x0 + x1) / 2, (y0 + y1) / 2) !== "city") continue;
-        if (x1 > hx0 && x0 < hx1 && y1 > hy0 && y0 < hy1) continue;
-        const color = farColor((x0 + x1) / 2, (y0 + y1) / 2);
-        place({ front: x1 + y1, draw: ({ c: cc }) => litPatch(cc, x0, y0, x1, y1, color) });
-      }
-    }
-  }
-  if (detail >= 2) {
-    const imin = Math.max(0, Math.floor((u0 + v0) / 2 / BLOCK_X) - 1);
-    const imax = Math.min(BLOCKS_X - 1, Math.ceil((u1 + vThings) / 2 / BLOCK_X) + 1);
-    for (let i = imin; i <= imax; i++) {
-      const jmin = Math.max(0, Math.floor((i * BLOCK_X - u1) / BLOCK_Y) - 1, Math.floor((v0 - (i + 1) * BLOCK_X) / BLOCK_Y) - 1);
-      const jmax = Math.min(BLOCKS_Y - 1, Math.ceil(((i + 1) * BLOCK_X - u0) / BLOCK_Y) + 1, Math.ceil((vThings - i * BLOCK_X) / BLOCK_Y) + 1);
-      for (let j = jmin; j <= jmax; j++) {
-        const x0 = i * BLOCK_X;
-        const y0 = j * BLOCK_Y;
-        const x1 = x0 + BLOCK_X;
-        const y1 = y0 + BLOCK_Y;
-        if (sx(x1, y0) < b.x0 || sx(x0, y1) > b.x1) continue;
-        // A quick look before making it: could anything on it reach into the tile?
-        const ground = Math.max(groundZ(x0, y0), groundZ(x1, y0), groundZ(x0, y1), groundZ(x1, y1));
-        const tall = STYLE_TOP[districtAt((x0 + x1) / 2, (y0 + y1) / 2).style] ?? 25;
-        if (sy(x0, y0, ground + Zm(tall)) > b.y1 || sy(x1, y1, 0) < b.y0) continue;
-        const blk = blockAt(i, j);
-        if (!blk || (blk.cover !== "city" && detail < 3)) continue;
-        if (sy(blk.x0, blk.y0, blk.top) > b.y1 || sy(blk.x1, blk.y1, Math.min(...blk.corners)) < b.y0) continue;
-        place(blockThing(blk));
+  const inView = (x0: number, y0: number, x1: number, y1: number, top: number) => !(sx(x1, y0) < b.x0 || sx(x0, y1) > b.x1 || sy(x0, y0, top) > b.y1 || sy(x1, y1, -50) < b.y0);
+  if (detail === 3) {
+    // The middle distance: each 20 m square's buildings as a block.
+    const g = realGround();
+    if (g) {
+      const step = g.bstep;
+      const i0 = Math.max(0, Math.floor((u0 + v0) / 2 / step) - 1);
+      const i1 = Math.min(g.bn - 1, Math.ceil((u1 + vThings) / 2 / step) + 1);
+      for (let i = i0; i <= i1; i++) {
+        const j0 = Math.max(0, Math.floor((i * step - u1) / step) - 1, Math.floor((v0 - (i + 1) * step) / step) - 1);
+        const j1 = Math.min(g.bn - 1, Math.ceil(((i + 1) * step - u0) / step) + 1, Math.ceil((vThings - i * step) / step) + 1);
+        for (let j = j0; j <= j1; j++) {
+          const { share, height } = builtAt(i, j);
+          if (share < 0.12) continue;
+          const x0 = i * step;
+          const y0 = j * step;
+          if (x0 + step > hx0 && x0 < hx1 && y0 + step > hy0 && y0 < hy1) continue;
+          if (!inView(x0, y0, x0 + step, y0 + step, groundZ(x0, y0) + Math.max(3, height) * Z_PER_M)) continue;
+          place(densityThing(i, j, share, height));
+        }
         if (tired()) {
           yield;
           t0 = performance.now();
         }
+      }
+    }
+  }
+  if (detail >= 3) {
+    // The parks' and woods' trees, by 100 m squares.
+    const i0 = Math.max(0, Math.floor((u0 + v0) / 2 / 100) - 1);
+    const i1 = Math.min(MAP_W / 100 - 1, Math.ceil((u1 + vGround) / 2 / 100) + 1);
+    for (let i = i0; i <= i1; i++) {
+      const j0 = Math.max(0, Math.floor((i * 100 - u1) / 100) - 1, Math.floor((v0 - (i + 1) * 100) / 100) - 1);
+      const j1 = Math.min(MAP_H / 100 - 1, Math.ceil(((i + 1) * 100 - u0) / 100) + 1, Math.ceil((vGround - i * 100) / 100) + 1);
+      for (let j = j0; j <= j1; j++) {
+        const list = natureTrees(i, j);
+        if (!list.length || !inView(i * 100, j * 100, (i + 1) * 100, (j + 1) * 100, groundZ(i * 100, j * 100) + 300)) continue;
+        for (const t of list) place({ front: t.x + t.y, draw: (p) => drawTree(p, t) });
+      }
+      if (tired()) {
+        yield;
+        t0 = performance.now();
+      }
+    }
+  }
+  if (detail >= 4) {
+    // Close up: every real lot, building and street tree.
+    for (const sq of squaresLoaded(level, tx, ty) ?? []) {
+      for (const lot of sq.lots) {
+        if (lot.hidden || lot.kind === "o" || !inView(lot.x0, lot.y0, lot.x1, lot.y1, groundZ(lot.x0, lot.y0) + 50)) continue;
+        lotFlats(lot, T, (k, f) => band(k).flats.push(f));
+      }
+      for (const bd of sq.buildings) {
+        if (bd.hidden || !inView(bd.x0, bd.y0, bd.x1, bd.y1, bd.z1)) continue;
+        buildingSlices(bd, T, (k, front, draw) => band(k).things.push({ front, draw }));
+      }
+      for (const t of sq.trees) {
+        if (!inView(t.x - t.r, t.y - t.r, t.x + t.r, t.y + t.r, t.z + (t.h + t.r) * Z_PER_M)) continue;
+        place({ front: t.x + t.y, draw: (p) => drawTree(p, t) });
+      }
+      if (tired()) {
+        yield;
+        t0 = performance.now();
       }
     }
   }
@@ -731,6 +956,7 @@ export function* drawTile(c: C, level: number, tx: number, ty: number, pieces: r
   for (const k of keys) {
     const e = bands.get(k)!;
     for (let n = 0; n < e.cells.length; n += 2) drawCell(pen, e.cells[n], e.cells[n + 1], T, zc);
+    for (const f of e.flats) drawFlat(pen, f);
     e.things.sort((p, q) => p.front - q.front);
     for (const t of e.things) {
       t.draw(pen);
@@ -746,7 +972,7 @@ export function* drawTile(c: C, level: number, tx: number, ty: number, pieces: r
   }
 }
 
-/** One cell of ground: coloured by what covers it, lit by its slope. */
+/** One cell of ground: coloured by what covers it (from afar, by how it looks from above), lit by its slope. */
 function drawCell(p: Pen, a: number, bb: number, T: number, zc: (a: number, b: number) => number) {
   const { c, detail, s } = p;
   const x0 = a * T;
@@ -759,8 +985,9 @@ function drawCell(p: Pen, a: number, bb: number, T: number, zc: (a: number, b: n
   const z01 = zc(a, bb + 1);
   const k = 1 / Z_PER_M / T;
   const shade = slopeLight(((z10 - z00 + z11 - z01) / 2) * k, ((z01 - z00 + z11 - z10) / 2) * k);
-  // From far off, a neighbourhood is the colour of its roofs, walls and gardens.
-  const color = cover === "city" && detail === 0 ? farColor(x0 + T / 2, y0 + T / 2) : GROUND[cover];
+  // From afar, the ground as it looks from above (roofs, gardens and streets mixed); in the middle distance the same under the blocks; close up, the streets between the lots.
+  const color =
+    cover === "village" ? GROUND.village : detail <= 2 ? (colourFromAbove(x0 + T / 2, y0 + T / 2, T, true) ?? GROUND[cover]) : cover === "city" ? (detail === 3 ? (colourFromAbove(x0 + T / 2, y0 + T / 2, T, false) ?? STREET_COLOR) : STREET_COLOR) : GROUND[cover];
   const n = ((a * 92821) ^ (bb * 68917)) & 7;
   // A little over each edge (half a pixel), so the cells meet without seams.
   const e = 0.5 / s;
@@ -793,3 +1020,30 @@ export function groundUnder(screenX: number, screenY: number): { x: number; y: n
   const p = point(screenY / 8);
   return { x: p.x, y: p.y };
 }
+
+/** Whether a point on screen (zoom 1) is on a building's walls or roof as drawn. */
+export function onBuilding(b: CityBuilding, screenX: number, screenY: number): boolean {
+  const pts = b.pts;
+  const n = pts.length;
+  const roof: number[] = [];
+  for (let i = 0; i < n; i += 2) roof.push(sx(pts[i], pts[i + 1]), sy(pts[i], pts[i + 1], b.z1));
+  const inPoly = (q: number[]) => {
+    let hit = false;
+    for (let i = 0, j = q.length - 2; i < q.length; j = i, i += 2) {
+      const xi = q[i];
+      const yi = q[i + 1];
+      const xj = q[j];
+      const yj = q[j + 1];
+      if (yi > screenY !== yj > screenY && screenX < ((xj - xi) * (screenY - yi)) / (yj - yi) + xi) hit = !hit;
+    }
+    return hit;
+  };
+  if (inPoly(roof)) return true;
+  for (let i = 0; i < n; i += 2) {
+    const j = (i + 2) % n;
+    if (!(pts[j + 1] - pts[i + 1] - (pts[j] - pts[i]) > 1e-6)) continue;
+    if (inPoly([sx(pts[i], pts[i + 1]), sy(pts[i], pts[i + 1], b.z0), sx(pts[j], pts[j + 1]), sy(pts[j], pts[j + 1], b.z0), sx(pts[j], pts[j + 1]), sy(pts[j], pts[j + 1], b.z1), sx(pts[i], pts[i + 1]), sy(pts[i], pts[i + 1], b.z1)])) return true;
+  }
+  return false;
+}
+

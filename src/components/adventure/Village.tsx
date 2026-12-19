@@ -291,7 +291,7 @@ function TileSheet({
             </div>
           </div>
         </div>
-        <CityHomes key={`${tile.x},${tile.y}`} x={tile.x} y={tile.y} state={state} busy={busy} onAct={onAct} />
+        <CityHomes key={tile.lot ?? `${tile.x},${tile.y}`} lot={tile.lot} state={state} busy={busy} onAct={onAct} />
       </div>
     );
   }

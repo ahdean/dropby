@@ -6,10 +6,11 @@ import { MAP_H, MAP_W, VILLAGE, groundZ } from "@/lib/adventure/sf";
 import { project, unproject } from "./lot/iso";
 import { drawModel, modelTop as modelTopOf, ownStylesKey, shade } from "./lot/render";
 import { CELL_TOP, GAP, PITCH_X, PITCH_Y, built, cellPicture, type CellArt, type CellPicture } from "./village-scene";
-import { LAND_BOX, MAP_BOX, MAX_LEVEL, MIN_LEVEL, TILE, WATER, drawTile, groundUnder, tileBounds, type Piece } from "./city/render";
+import { buildingsNear, groundSettled, loadGround, lotAt, lotById, onCityData } from "./city/data";
+import { LAND_BOX, MAP_BOX, MAX_LEVEL, MIN_LEVEL, TILE, WATER, drawTile, groundUnder, onBuilding, tileBounds, tileReady, type Piece } from "./city/render";
 
-/** What can be tapped: a plot or a field of the village, land it hasn't grown into yet, or a point of the city round it (metres). */
-export type MapTile = { kind: "field"; index: number } | { kind: "plot"; index: number } | { kind: "wild"; row: number; col: number } | { kind: "city"; x: number; y: number };
+/** What can be tapped: a plot or a field of the village, land it hasn't grown into yet, or a point of the city round it (metres), with the real lot there (its block and lot number), if any. */
+export type MapTile = { kind: "field"; index: number } | { kind: "plot"; index: number } | { kind: "wild"; row: number; col: number } | { kind: "city"; x: number; y: number; lot?: string };
 
 export interface MapCell {
   r: number;
@@ -165,6 +166,12 @@ export function VillageMap({
   useEffect(() => {
     camRef.current = cam;
   }, [cam]);
+  // The real city loads in pieces: the ground first, then each square of lots and buildings as the map needs it; draw again as each arrives.
+  const [dataTick, setDataTick] = useState(0);
+  useEffect(() => {
+    void loadGround();
+    return onCityData(() => setDataTick((n) => n + 1));
+  }, []);
 
   const spots = useMemo(() => cells.map((c): Spot => ({ ...c, key: `${artKey(c.art)}|${c.dark ?? 0}` })), [cells]);
   const spotsRef = useRef(spots);
@@ -403,7 +410,7 @@ export function VillageMap({
     for (const [p, lv, tx, ty] of over.values()) put(p, lv, tx, ty);
     for (const [p, tx, ty] of exact) put(p, level, tx, ty);
 
-    drawOverlays(ctx, cm, dpr);
+    drawOverlays(ctx, cm, dpr, !groundSettled() || want.some((w) => !tiles.current.has(tileKey(w.level, w.tx, w.ty)) && !tileReady(w.level, w.tx, w.ty)));
 
     // The coarsest tiles first (they stand in for everything else), then the rest from the middle out.
     const rootSpan = TILE / 2 ** MIN_LEVEL;
@@ -417,7 +424,8 @@ export function VillageMap({
     let finished = false;
     while (clock() - start < BUDGET) {
       if (!job.current) {
-        const next = queue.find((w) => !tiles.current.has(tileKey(w.level, w.tx, w.ty)) || tiles.current.get(tileKey(w.level, w.tx, w.ty))!.vkey !== (touchesVillage(w.level, w.tx, w.ty) ? vkey : null));
+        // The next tile to draw whose city has loaded (the rest wait for theirs: a redraw comes when it arrives).
+        const next = queue.find((w) => (!tiles.current.has(tileKey(w.level, w.tx, w.ty)) || tiles.current.get(tileKey(w.level, w.tx, w.ty))!.vkey !== (touchesVillage(w.level, w.tx, w.ty) ? vkey : null)) && tileReady(w.level, w.tx, w.ty));
         if (!next) break;
         queue.splice(queue.indexOf(next), 1);
         const tc = document.createElement("canvas");
@@ -447,11 +455,11 @@ export function VillageMap({
         }
       }
     }
-    return finished || job.current !== null || queue.length > 0;
+    return finished || job.current !== null || queue.some((w) => tileReady(w.level, w.tx, w.ty));
   };
 
   // Outlines, labels and the marker, over the tiles (drawn every frame, so they stay sharp).
-  function drawOverlays(ctx: CanvasRenderingContext2D, cm: Camera, dpr: number) {
+  function drawOverlays(ctx: CanvasRenderingContext2D, cm: Camera, dpr: number, loading: boolean) {
     const list = spotsRef.current;
     ctx.setTransform(dpr * cm.zoom, 0, 0, dpr * cm.zoom, dpr * (size.w / 2 - cm.cx * cm.zoom), dpr * (size.h / 2 - cm.cy * cm.zoom));
     ctx.translate(VO[0], VO[1]);
@@ -519,6 +527,44 @@ export function VillageMap({
       ctx.fillText(text, x, y);
       ctx.globalAlpha = 1;
     }
+    // The real lot picked: its outline, white on dark.
+    const lot = selected?.kind === "city" && selected.lot ? lotById(selected.lot) : null;
+    if (lot) {
+      ctx.save();
+      ctx.beginPath();
+      for (const part of lot.parts) {
+        for (let i = 0; i < part.length; i += 2) {
+          const [px, py] = project(part[i], part[i + 1], groundZ(part[i], part[i + 1]));
+          const [x, y] = toCanvas(px, py);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+      }
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = "rgba(0,0,0,0.65)";
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,0.18)";
+      ctx.fill("evenodd");
+      ctx.restore();
+    }
+    if (loading) {
+      ctx.font = "12px sans-serif";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "bottom";
+      const text = "Loading San Francisco…";
+      const w = ctx.measureText(text).width + 8;
+      ctx.fillStyle = "rgba(255,255,255,0.85)";
+      ctx.fillRect(size.w - w - 4, size.h - 22, w, 18);
+      ctx.fillStyle = "#000";
+      ctx.fillText(text, size.w - 8, size.h - 8);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+    }
     // Homes they own: a gold house over each.
     for (const p of pinsRef.current) {
       const [px, py] = project(p.x, p.y, groundZ(p.x, p.y));
@@ -576,7 +622,7 @@ export function VillageMap({
       if (drawRef.current()) raf.current = requestAnimationFrame(tick);
     };
     if (!raf.current) raf.current = requestAnimationFrame(tick);
-  }, [cam, size, pieces, vkey, selected, hover, focus, pins]);
+  }, [cam, size, pieces, vkey, selected, hover, focus, pins, dataTick]);
   useEffect(
     () => () => {
       cancelAnimationFrame(raf.current);
@@ -613,7 +659,13 @@ export function VillageMap({
     if (vx >= 0 && vy >= 0 && vx <= VILLAGE.w && vy <= VILLAGE.h) return null;
     const g = groundUnder(wx, wy);
     if (g.x < 0 || g.y < 0 || g.x > MAP_W || g.y > MAP_H) return null;
-    return { kind: "city", x: Math.round(g.x), y: Math.round(g.y) };
+    // A building's walls or roof (the frontmost one there: a tall one's roof stands over ground well behind it), else the lot on the ground.
+    const hit = buildingsNear(g.x + 130, g.y + 130, 220)
+      .filter((b) => onBuilding(b, wx, wy))
+      .sort((a, b) => b.front - a.front)[0];
+    const lot = hit?.lot ?? lotAt(g.x, g.y)?.lot ?? null;
+    const at = hit ? { x: (hit.x0 + hit.x1) / 2, y: (hit.y0 + hit.y1) / 2 } : g;
+    return { kind: "city", x: Math.round(at.x), y: Math.round(at.y), ...(lot ? { lot: lot.id } : {}) };
   };
 
   const pointers = useRef(new Map<number, { x: number; y: number }>());

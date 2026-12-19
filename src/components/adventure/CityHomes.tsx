@@ -3,38 +3,61 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { dollarText, dollars, unitsFor } from "@/lib/adventure/money";
-import { HOME_KIND_NAME, homesNear, monthText, sameSpot, type SfHome } from "@/lib/adventure/sf-homes";
+import { HOME_KIND_NAME, homesOnLot, monthText, type SfHome } from "@/lib/adventure/sf-homes";
+import { LOT_KIND_NAME, buildingsNear, lotById, ringArea } from "./city/data";
 import type { Action, AdventureState } from "@/lib/adventure/state";
 
-/** The public record of the home nearest a point of the city, and buying (or selling) it. */
-export function CityHomes({ x, y, state, busy, onAct }: { x: number; y: number; state: AdventureState; busy: boolean; onAct: (action: Action) => Promise<string | null> }) {
+/** Plain words for a zoning code's start (the Planning Code's districts). */
+function zoningWords(code: string): string {
+  const z = code.toUpperCase();
+  const table: [RegExp, string][] = [
+    [/^RH-1/, "houses, one home each"],
+    [/^RH-2/, "houses, up to two homes"],
+    [/^RH-3/, "houses, up to three homes"],
+    [/^RM/, "apartments"],
+    [/^RTO/, "homes near transit"],
+    [/^RC/, "homes over shops"],
+    [/^(NC|NCT|NCD|[A-Z]+ NCD|[A-Z]+ NCT)/, "shops with homes over them"],
+    [/^C-3/, "downtown"],
+    [/^C-2/, "shops and offices"],
+    [/^(PDR|M-)/, "workshops and industry"],
+    [/^P\b|^P$/, "public use"],
+    [/MUR|MUG|MUO|UMU|WMUG|WMUO|SALI|SLI|RED|RSD|RCD/, "mixed: homes, workshops and offices"],
+    [/DTR|TB|SB-DTR/, "downtown homes"],
+  ];
+  return table.find(([re]) => re.test(z))?.[1] ?? "";
+}
+
+/**
+ * What's on a lot of the city that's been tapped: the lot itself (its
+ * number, address, size and zoning, from the city's parcel map), the
+ * building on it (its height as measured from the air), and the homes on it
+ * from the Assessor's roll, joined by parcel number: to buy, or sell.
+ */
+export function CityHomes({ lot: lotId, state, busy, onAct }: { lot?: string; state: AdventureState; busy: boolean; onAct: (action: Action) => Promise<string | null> }) {
+  const lot = lotId ? lotById(lotId) : null;
   const [homes, setHomes] = useState<SfHome[] | null>(null);
   const [pick, setPick] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  // (A new spot is a new component: the page keys it by the point.)
+  // (A new lot is a new component: the page keys it by the lot.)
   useEffect(() => {
+    if (!lot || !lot.homes) return;
     let live = true;
-    homesNear(x, y, 40).then((h) => {
+    homesOnLot(lot.id, lot.tile).then((h) => {
       if (live) setHomes(h);
     });
     return () => {
       live = false;
     };
-  }, [x, y]);
+  }, [lot]);
 
-  if (homes === null) return <p className="text-[15px] text-ink-faint">Looking up the public records…</p>;
-  if (!homes.length) return <p className="text-[15px] text-ink-faint">No homes on the public record right here: tap a street of houses.</p>;
-  const spot = sameSpot(homes);
-  const home = spot.find((h) => h.parcel === pick) ?? spot[0];
-  // A few other addresses close by, one a spot.
-  const others: SfHome[] = [];
-  for (const h of homes) if (!spot.includes(h) && !others.some((o) => Math.hypot(o.x - h.x, o.y - h.y) < 3) && others.length < 4) others.push(h);
-  const owned = state.homes.find((h) => h.parcel === home.parcel);
-  const units = unitsFor(home.estimate);
-  const act = async (action: Action) => {
-    const why = await onAct(action);
-    setNote(why);
-  };
+  if (!lot) return <p className="border-t-2 border-black/20 pt-2 text-[15px] text-ink-faint">No lot here: this is a street, a beach or open ground. Tap a building or a lot to see its public record.</p>;
+  const area = lot.parts.reduce((n, p) => n + Math.abs(ringArea(p)), 0);
+  const buildings = buildingsNear(lot.cx, lot.cy, 400).filter((b) => b.lot === lot);
+  const tallest = buildings.reduce<(typeof buildings)[number] | null>((a, b) => (!a || b.h > a.h ? b : a), null);
+  const footprint = buildings.reduce((n, b) => n + Math.abs(ringArea(b.pts)), 0);
+  const [block, number] = [lot.id.slice(0, lot.id.length - 3), lot.id.slice(-3)];
+  const z = zoningWords(lot.zoning);
   const row = (label: string, value: string | number | null | undefined) =>
     value ? (
       <div className="flex justify-between gap-3">
@@ -42,21 +65,55 @@ export function CityHomes({ x, y, state, busy, onAct }: { x: number; y: number; 
         <span className="text-right text-ink">{value}</span>
       </div>
     ) : null;
+  const lotFacts = (
+    <div className="grid gap-x-6 text-[15px] sm:grid-cols-2">
+      {row("Lot", `Block ${block}, lot ${number}`)}
+      {row("Lot size", `${Math.round(area).toLocaleString()} m² (${Math.round(area * 10.764).toLocaleString()} sq ft)`)}
+      {row("Zoning", lot.zoning ? `${lot.zoning}${z ? ` (${z})` : ""}` : null)}
+      {row("Used for", LOT_KIND_NAME[lot.kind])}
+      {tallest ? row("Building", `${Math.round(tallest.h)} m tall (about ${tallest.storeys} ${tallest.storeys === 1 ? "storey" : "storeys"}), ${Math.round(footprint).toLocaleString()} m² of ground`) : row("Building", "None: open ground")}
+    </div>
+  );
+  const source = (
+    <p className="text-[12px] text-ink-faint">
+      From the public record: the lot from San Francisco&apos;s parcel map, the building from its footprints (its height measured from the air), and the homes from the Assessor-Recorder&apos;s 2025 roll, matched to
+      the lot by parcel number (DataSF). The roll leaves out owners&apos; names. The estimate is the home&apos;s floor area times what homes like it nearby sold for a square foot since 2023 (or its price, if it sold
+      since 2024).
+    </p>
+  );
+  if (!lot.homes)
+    return (
+      <div className="space-y-2 border-t-2 border-black/20 pt-2">
+        <div className="text-[17px] text-ink">📍 {lot.address || "No street address on the parcel map"}</div>
+        {lotFacts}
+        <p className="text-[15px] text-ink-dim">No homes on the Assessor&apos;s roll here, so nothing to buy.</p>
+        {source}
+      </div>
+    );
+  if (homes === null) return <p className="border-t-2 border-black/20 pt-2 text-[15px] text-ink-faint">Looking up the public records…</p>;
+  const home = homes.find((h) => h.parcel === pick) ?? homes[0];
+  if (!home) return <p className="border-t-2 border-black/20 pt-2 text-[15px] text-ink-faint">Couldn&apos;t load this lot&apos;s homes just now: tap it again.</p>;
+  const owned = state.homes.find((h) => h.parcel === home.parcel);
+  const units = unitsFor(home.estimate);
+  const act = async (action: Action) => {
+    const why = await onAct(action);
+    setNote(why);
+  };
 
   return (
     <div className="space-y-2 border-t-2 border-black/20 pt-2">
       <div>
         <div className="text-[17px] text-ink">
           🏠 {home.address}
-          {spot.length > 1 ? <span className="text-[14px] text-ink-faint"> · one of {spot.length} homes here</span> : null}
+          {homes.length > 1 ? <span className="text-[14px] text-ink-faint"> · one of {homes.length} homes on this lot</span> : null}
         </div>
         <div className="text-[14px] text-ink-dim">
           {HOME_KIND_NAME[home.kind]} · {home.neighbourhood}
         </div>
       </div>
-      {spot.length > 1 && (
-        <select className="w-full border-2 border-black bg-panel px-1 py-1 text-[15px]" value={home.parcel} onChange={(e) => setPick(e.target.value)} aria-label="Which home here">
-          {spot.map((h) => (
+      {homes.length > 1 && (
+        <select className="w-full border-2 border-black bg-panel px-1 py-1 text-[15px]" value={home.parcel} onChange={(e) => setPick(e.target.value)} aria-label="Which home on this lot">
+          {homes.map((h) => (
             <option key={h.parcel} value={h.parcel}>
               {h.address} · {dollarText(h.estimate)}
               {state.homes.some((o) => o.parcel === h.parcel) ? " · yours" : ""}
@@ -92,20 +149,8 @@ export function CityHomes({ x, y, state, busy, onAct }: { x: number; y: number; 
         {!owned && state.coins < units && <span className="text-[14px] text-ink-faint">You have {dollars(state.coins)}.</span>}
         {note && <span className="text-[14px] text-[#d6453a]">{note}</span>}
       </div>
-      {others.length > 0 && (
-        <div className="flex flex-wrap gap-1 text-[14px]">
-          <span className="text-ink-faint">Next door:</span>
-          {others.map((h) => (
-            <button key={h.parcel} type="button" className="underline decoration-dotted" onClick={() => setHomes([h, ...homes.filter((o) => o !== h)])}>
-              {h.address}
-            </button>
-          ))}
-        </div>
-      )}
-      <p className="text-[12px] text-ink-faint">
-        From the public record: the San Francisco Assessor-Recorder&apos;s 2025 roll (DataSF), which leaves out owners&apos; names. The estimate is the home&apos;s floor area times what homes like it nearby
-        sold for a square foot since 2023 (or its price, if it sold since 2024). The address shown is the one on record nearest where you tapped.
-      </p>
+      {lotFacts}
+      {source}
     </div>
   );
 }

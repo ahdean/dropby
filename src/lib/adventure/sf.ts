@@ -2,22 +2,23 @@
  * San Francisco, the city round the village, at true scale: a tile of the
  * village is a metre, so the city is about eleven kilometres across, with
  * the Pacific to the west and the Bay to the north and east. This file is
- * its geography, worked out from real latitudes and longitudes:
+ * its geography:
  *
- *  - the coastline, the islands (Alcatraz, Treasure Island, Yerba Buena
- *    Island) and the lakes;
- *  - the ground's height, from the city's hills at their real heights
- *    (Twin Peaks, Mount Davidson and Mount Sutro all about 280 m) with the
- *    slopes between, falling to the shore (heightAt; drawn a little
- *    steeper than life, so the hills show at the map's angle);
- *  - the parks, forests, beaches and dunes;
- *  - the neighbourhoods, each with its own kind of building (the Sunset's
- *    stucco, the Mission's Victorians, downtown's towers…);
- *  - the landmarks, and the streets.
+ *  - the ground as measured (Ground: the shore, the lakes, the height of
+ *    every 20 m from the air, and what covers it), loaded from the public
+ *    record by components/adventure/city/data.ts; until then (and in tests
+ *    that don't load it), a rough model of the coastline and the hills at
+ *    their real heights;
+ *  - heights drawn a little steeper than life (HILL_SCALE), so the hills
+ *    show at the map's angle;
+ *  - the parks' and the neighbourhoods' names, and each neighbourhood's
+ *    kind of building (the Sunset's stucco, the Mission's Victorians…), for
+ *    colouring the real buildings;
+ *  - the landmarks, each on its real building.
  *
- * The city's buildings are made from this (components/adventure/city).
- * The village stands in the Mission, by Dolores Park (VILLAGE), on ground
- * kept flat for it.
+ * The city's lots and buildings are the real ones, from the city's parcel
+ * map and building footprints (city/data.ts). The village stands in the
+ * Mission, on ground kept flat for it (VILLAGE).
  *
  * Coordinates: metres east (x) and south (y) of a corner in the Pacific
  * north-west of Lands End (37.835° N, 122.520° W).
@@ -165,6 +166,7 @@ const lakeAt = (x: number, y: number) =>
 
 /** Is there land here (not the ocean, the Bay or a lake)? */
 export function isLand(x: number, y: number): boolean {
+  if (REAL) return coverCode(REAL, x, y) !== 0;
   if (inside(SHORE, x, y)) return !lakeAt(x, y);
   return ISLANDS.some((p) => inside(p, x, y));
 }
@@ -256,8 +258,72 @@ function rawHeight(x: number, y: number): number {
   return Math.max(2, baseHeight(x) + bumps(x, y));
 }
 
-/** The village's ground: kept flat, in the Mission by Dolores Park (VILLAGE). */
-const VILLAGE_FLAT = 24;
+/** The village's ground: kept flat, at the height the Mission has there (VILLAGE). */
+const VILLAGE_FLAT = 14;
+
+/** How the village's flat ground meets the city's: the same within its patch, blended back to the real ground over 160 m. */
+function flattened(x: number, y: number, h: number): number {
+  const v = VILLAGE;
+  const dx = Math.max(v.x - x, 0, x - (v.x + v.w));
+  const dy = Math.max(v.y - y, 0, y - (v.y + v.h));
+  const out = Math.hypot(dx, dy);
+  if (out >= 160) return h;
+  const k = out / 160;
+  return VILLAGE_FLAT * (1 - k * k) + h * k * k;
+}
+
+// --- The ground as measured -----------------------------------------------------------------------
+
+/**
+ * The real ground, from the public record (scripts/sf-city.py; loaded by
+ * components/adventure/city/data.ts): the height measured from the air
+ * (USGS), the shore, and what covers it (parks, woods, beaches, lakes), with
+ * how built-up each 20 m square is, for the map from afar. Until it's
+ * loaded (and in tests that don't load it), the ground is the rough model
+ * below, worked out from the hills' real heights.
+ */
+export interface Ground {
+  /** Heights (metres) at points `hstep` metres apart, `hn` × `hn` from the map's corner. */
+  heights: Float32Array;
+  hn: number;
+  hstep: number;
+  /** What covers each `cstep`-metre square (an index into COVER_CODES), `cn` × `cn`. */
+  cover: Uint8Array;
+  cn: number;
+  cstep: number;
+  /** Each `bstep`-metre square, `bn` × `bn`: how much is under buildings (0–255), their average height (2 m units), and how much is garden lots and lots of any kind (0–255). */
+  built: Uint8Array;
+  tall: Uint8Array;
+  yard: Uint8Array;
+  lots: Uint8Array;
+  bn: number;
+  bstep: number;
+}
+
+export const COVER_CODES = ["water", "city", "park", "forest", "grass", "golf", "beach", "dunes"] as const;
+
+let REAL: Ground | null = null;
+
+/** Put the measured ground in place of the model (the village's patch flattened into it). */
+export function installGround(g: Ground) {
+  for (let j = 0; j < g.hn; j++)
+    for (let i = 0; i < g.hn; i++) {
+      const k = j * g.hn + i;
+      g.heights[k] = flattened(i * g.hstep, j * g.hstep, g.heights[k]);
+    }
+  REAL = g;
+}
+
+/** The measured ground, once it's loaded. */
+export const realGround = (): Ground | null => REAL;
+
+/** The cover code of the 10 m square at a point (measured ground only). */
+function coverCode(g: Ground, x: number, y: number): number {
+  const i = Math.floor(x / g.cstep);
+  const j = Math.floor(y / g.cstep);
+  if (i < 0 || j < 0 || i >= g.cn || j >= g.cn) return 0;
+  return g.cover[j * g.cn + i];
+}
 
 /** The grid the heights are kept on (metres a cell). */
 const GRID = 30;
@@ -294,7 +360,6 @@ function grids() {
     }
   }
   const heights = new Float32Array(GW * GH);
-  const v = VILLAGE;
   for (let j = 0; j < GH; j++)
     for (let i = 0; i < GW; i++) {
       const x = i * GRID;
@@ -302,16 +367,8 @@ function grids() {
       const k = j * GW + i;
       if (!land[k]) continue;
       const shore = Math.min(1, sums[k] * 1.6);
-      let h = rawHeight(x, y) * shore * shore;
       // The village's ground, and a little round it, is flat.
-      const dx = Math.max(v.x - x, 0, x - (v.x + v.w));
-      const dy = Math.max(v.y - y, 0, y - (v.y + v.h));
-      const out = Math.hypot(dx, dy);
-      if (out < 160) {
-        const k2 = out / 160;
-        h = VILLAGE_FLAT * (1 - k2 * k2) + h * k2 * k2;
-      }
-      heights[k] = h;
+      heights[k] = flattened(x, y, rawHeight(x, y) * shore * shore);
     }
   HEIGHTS = heights;
   LAND = land;
@@ -320,6 +377,18 @@ function grids() {
 
 /** The ground's height in metres (0 on the water). */
 export function heightAt(x: number, y: number): number {
+  if (REAL) {
+    const g = REAL;
+    const gx = Math.max(0, Math.min(g.hn - 1.001, x / g.hstep));
+    const gy = Math.max(0, Math.min(g.hn - 1.001, y / g.hstep));
+    const i = Math.floor(gx);
+    const j = Math.floor(gy);
+    const fx = gx - i;
+    const fy = gy - j;
+    const n = g.hn;
+    const h = g.heights;
+    return h[j * n + i] * (1 - fx) * (1 - fy) + h[j * n + i + 1] * fx * (1 - fy) + h[(j + 1) * n + i] * (1 - fx) * fy + h[(j + 1) * n + i + 1] * fx * fy;
+  }
   const { heights } = grids();
   const gx = Math.max(0, Math.min(GW - 1.001, x / GRID));
   const gy = Math.max(0, Math.min(GH - 1.001, y / GRID));
@@ -339,6 +408,7 @@ export const groundZ = (x: number, y: number) => heightAt(x, y) * Z_PER_M * HILL
 
 /** Land on the height grid (quicker than isLand, for drawing). */
 export function landAt(x: number, y: number): boolean {
+  if (REAL) return coverCode(REAL, x, y) !== 0;
   const { land } = grids();
   const i = Math.round(Math.max(0, Math.min(GW - 1, x / GRID)));
   const j = Math.round(Math.max(0, Math.min(GH - 1, y / GRID)));
@@ -348,14 +418,13 @@ export function landAt(x: number, y: number): boolean {
 // --- The village -------------------------------------------------------------------------------
 
 /**
- * Where the village stands: in the Mission, a block east of Dolores Park and
- * Mission Dolores (where the city began in 1776). Its 10 × 10 lots, with the
- * roads between them, fill a patch 340 × 280 m.
+ * Where the village stands: in the Mission, two blocks east of Dolores Park
+ * and Mission Dolores (where the city began in 1776), its corner at Valencia
+ * and 18th. Its 10 × 10 lots, with the roads between them, fill a patch
+ * 340 × 280 m, placed so its edges run down the middle of real streets: it
+ * takes the place of whole blocks, and no real building is cut in two.
  */
-export const VILLAGE = (() => {
-  const [x, y] = at(-122.4235, 37.7625);
-  return { x: Math.round(x), y: Math.round(y), w: 340, h: 280, z: VILLAGE_FLAT * Z_PER_M * HILL_SCALE };
-})();
+export const VILLAGE = { x: 8605, y: 8152, w: 340, h: 280, z: VILLAGE_FLAT * Z_PER_M * HILL_SCALE };
 
 // --- What covers the ground ------------------------------------------------------------------
 
@@ -418,6 +487,7 @@ const [OCEAN_BEACH_X] = at(-122.5052, 37.75);
 export function coverAt(x: number, y: number): Cover {
   const v = VILLAGE;
   if (x >= v.x && x <= v.x + v.w && y >= v.y && y <= v.y + v.h) return "village";
+  if (REAL) return COVER_CODES[coverCode(REAL, x, y)] ?? "water";
   if (!landAt(x, y)) return "water";
   const a = areaAt(x, y);
   if (a) return a.kind;
@@ -541,22 +611,22 @@ export const LANDMARKS: Landmark[] = [
   L("goldenGate", "The Golden Gate Bridge", -122.4783, 37.8199, "Opened in 1937, painted International Orange: 2.7 km long, with towers 227 m high."),
   L("bayBridge", "The Bay Bridge", -122.3760, 37.7985, "Two bridges in one, joined by a tunnel through Yerba Buena Island, carrying traffic to Oakland since 1936."),
   L("alcatraz", "Alcatraz", -122.4229, 37.8268, "A rocky island with the West Coast's first lighthouse (1854) and a famous old prison, closed in 1963."),
-  L("transamerica", "The Transamerica Pyramid", -122.4028, 37.7952, "A pyramid 260 m tall, finished in 1972, the city's tallest building for 46 years."),
-  L("salesforce", "Salesforce Tower", -122.397, 37.7897, "The city's tallest building, 326 m, with a park on the roof of the transit centre beside it."),
-  L("coit", "Coit Tower", -122.4058, 37.8024, "A white fluted column on Telegraph Hill (1933), its walls inside painted with murals."),
-  L("sutroTower", "Sutro Tower", -122.4528, 37.7552, "A red and white tower 298 m tall on a hill, sending out TV and radio since 1973."),
-  L("ferryBuilding", "The Ferry Building", -122.3934, 37.7955, "The ferry terminal of 1898 with its clock tower, now a food market."),
-  L("cityHall", "City Hall", -122.4193, 37.7793, "A palace of 1915 with a golden dome taller than the U.S. Capitol's."),
+  L("transamerica", "The Transamerica Pyramid", -122.40277, 37.79518, "A pyramid 260 m tall, finished in 1972, the city's tallest building for 46 years."),
+  L("salesforce", "Salesforce Tower", -122.39691, 37.78979, "The city's tallest building, 326 m, with a park on the roof of the transit centre beside it."),
+  L("coit", "Coit Tower", -122.40585, 37.80243, "A white fluted column on Telegraph Hill (1933), its walls inside painted with murals."),
+  L("sutroTower", "Sutro Tower", -122.45285, 37.75524, "A red and white tower 298 m tall on a hill, sending out TV and radio since 1973."),
+  L("ferryBuilding", "The Ferry Building", -122.39343, 37.79555, "The ferry terminal of 1898 with its clock tower, now a food market."),
+  L("cityHall", "City Hall", -122.41923, 37.77928, "A palace of 1915 with a golden dome taller than the U.S. Capitol's."),
   L("paintedLadies", "The Painted Ladies", -122.4331, 37.7762, "A row of Victorian houses in bright colours, facing Alamo Square."),
   L("lombard", "Lombard Street", -122.4187, 37.8021, "The crooked block: eight hairpin bends down Russian Hill, between flower beds."),
-  L("windmill", "The Dutch Windmill", -122.5094, 37.7704, "Built in 1903 to pump water for Golden Gate Park, which was planted on sand dunes; tulips bloom round it."),
+  L("windmill", "The Dutch Windmill", -122.50942, 37.77045, "Built in 1903 to pump water for Golden Gate Park, which was planted on sand dunes; tulips bloom round it."),
   L("conservatory", "The Conservatory of Flowers", -122.4602, 37.7718, "A white glasshouse of 1879, full of tropical plants."),
-  L("palaceFineArts", "The Palace of Fine Arts", -122.4484, 37.8029, "A rotunda and colonnades by a lagoon, built for the 1915 World's Fair."),
-  L("missionDolores", "Mission Dolores", -122.427, 37.7644, "The city's oldest building, an adobe church finished in 1791."),
-  L("oraclePark", "Oracle Park", -122.3893, 37.7786, "The Giants' ballpark on the Bay: home runs can land in the water."),
+  L("palaceFineArts", "The Palace of Fine Arts", -122.44841, 37.80292, "A rotunda and colonnades by a lagoon, built for the 1915 World's Fair."),
+  L("missionDolores", "Mission Dolores", -122.42693, 37.76437, "The city's oldest building, an adobe church finished in 1791."),
+  L("oraclePark", "Oracle Park", -122.38947, 37.77846, "The Giants' ballpark on the Bay: home runs can land in the water."),
   L("cliffHouse", "The Cliff House and Sutro Baths", -122.5138, 37.7784, "A restaurant on the cliffs above the ocean, beside the ruins of a giant swimming baths."),
-  L("fortPoint", "Fort Point", -122.4771, 37.8106, "A brick fort of 1861 under the south end of the Golden Gate Bridge."),
-  L("graceCathedral", "Grace Cathedral", -122.4133, 37.7919, "A Gothic cathedral on top of Nob Hill."),
+  L("fortPoint", "Fort Point", -122.47711, 37.81056, "A brick fort of 1861 under the south end of the Golden Gate Bridge."),
+  L("graceCathedral", "Grace Cathedral", -122.41357, 37.79185, "A Gothic cathedral on top of Nob Hill."),
   L("pier39", "Pier 39", -122.4098, 37.8087, "Shops on a pier by Fisherman's Wharf, and the sea lions that lie about on its floating docks."),
 ];
 
@@ -597,7 +667,7 @@ export function describe(x: number, y: number): { name: string; blurb: string; e
     return x < ggx + 800 && y < 3500 ? { name: "The Golden Gate", blurb: "The strait between the ocean and the Bay; the fog pours through it on summer afternoons.", emoji: "🌊" } : x < 3000 ? { name: "The Pacific Ocean", blurb: "Cold all year, with big waves breaking on Ocean Beach.", emoji: "🌊" } : { name: "San Francisco Bay", blurb: "Ferries, sailboats, sea lions and container ships.", emoji: "⛵" };
   }
   const hill = HILLS_AT.filter((h) => h.name).map((h) => ({ h, d: Math.hypot(h.xy[0] - x, h.xy[1] - y) })).sort((a, b) => a.d - b.d)[0];
-  const area = areaAt(x, y);
+  const area = coverAt(x, y) === "city" ? null : areaAt(x, y);
   if (area) return { name: area.name, blurb: area.blurb, emoji: area.kind === "forest" ? "🌲" : area.kind === "dunes" || area.kind === "beach" ? "🏖️" : "🌳" };
   if (hill && hill.d < hill.h.r * 0.45) return { name: hill.h.name!, blurb: `A hill ${Math.round(heightAt(hill.h.xy[0], hill.h.xy[1]))} m high, covered in houses and steep streets.`, emoji: "⛰️" };
   if (coverAt(x, y) === "beach") return { name: "Ocean Beach", blurb: "Four miles of sand down the city's west side, with cold water and big waves.", emoji: "🏖️" };

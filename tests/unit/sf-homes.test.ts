@@ -37,6 +37,8 @@ describe("San Francisco homes", () => {
       expect(h.estimate).toBeGreaterThan(0);
       expect(["house", "condo", "flats", "apartments"]).toContain(h.kind);
       expect(h.neighbourhood).not.toBe("");
+      // Each on its lot of the parcel map (a block and lot number).
+      expect(h.lot).toMatch(/^\d{4}[A-Z]?\d{3}[A-Z]?$/);
       // Owners' names aren't on the public roll, and aren't here.
       expect(Object.keys(h)).not.toContain("owner");
     }
