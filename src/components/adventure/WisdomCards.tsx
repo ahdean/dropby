@@ -41,6 +41,26 @@ interface Round {
  * each over to learn the answer. Eight right masters a deck and opens the
  * ones that grow from it.
  */
+/** Every card's fuller explanation (wisdom-more/), fetched once, when first needed. */
+let moreCache: Record<string, string> | null = null;
+function useMoreText(): Record<string, string> | null {
+  const [more, setMore] = useState(moreCache);
+  useEffect(() => {
+    if (moreCache) return;
+    let live = true;
+    import("@/lib/adventure/wisdom-more")
+      .then((m) => {
+        moreCache = m.CARD_MORE;
+        if (live) setMore(m.CARD_MORE);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  return more;
+}
+
 export function WisdomCards({
   bests,
   onDone,
@@ -340,6 +360,8 @@ function Play({
 }) {
   const d = deckOf(round.deck);
   const top = useRef<HTMLDivElement>(null);
+  // The fuller explanation of each card (loaded only when a round is played).
+  const extra = useMoreText();
   // A new round (or the end of one) starts at the top of the screen.
   const finishedNow = round.at >= round.cards.length;
   useEffect(() => {
@@ -409,7 +431,7 @@ function Play({
                 <div className="text-ink">{c.question}</div>
                 <div className="text-join-lo">→ {c.answer}</div>
                 {c.why && <div className="text-[14px] text-ink-dim">{c.why}</div>}
-                {c.more && <div className="text-[14px] text-ink-dim">{c.more}</div>}
+                {(c.more ?? extra?.[c.id]) && <div className="text-[14px] text-ink-dim">{c.more ?? extra?.[c.id]}</div>}
                 <a href={readMore(c)} target="_blank" rel="noopener noreferrer" className="text-[14px] text-join-lo underline">
                   Read more ↗
                 </a>
@@ -501,10 +523,10 @@ function Play({
       </div>
       {/* More about it, for anyone who wants it: a longer explanation and somewhere to read further. */}
       {picked !== null && (
-        <details key={`more-${card.id}`} className="slot mx-auto w-full max-w-[560px] px-3 py-2">
+        <details key={`more-${card.id}`} open className="slot mx-auto w-full max-w-[560px] px-3 py-2">
           <summary className="cursor-pointer text-ink">📖 More about this</summary>
           <div className="mt-2 space-y-2 text-[16px] leading-snug text-ink-dim">
-            {card.more ? <p>{card.more}</p> : card.why ? <p>{card.why}</p> : null}
+            {(card.more ?? extra?.[card.id]) ? <p>{card.more ?? extra?.[card.id]}</p> : card.why ? <p>{card.why}</p> : null}
             <StudyLink deck={d} />
             <a href={readMore(card)} target="_blank" rel="noopener noreferrer" className="block text-join-lo underline">
               Read more on Wikipedia ↗
