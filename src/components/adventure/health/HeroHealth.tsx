@@ -1,0 +1,410 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { BodyFigure, riskColour } from "./BodyFigure";
+import { Button } from "@/components/ui/Button";
+import { AVERAGE_HERO, bmiOf, cleanHero, lifeExpectancy, loadBaseline, randomHero, risks, type Baseline, type HeroHealth as Hero, type Organ, type Risk } from "@/lib/health/risk";
+
+const CM_PER_IN = 2.54;
+const KG_PER_LB = 0.45359237;
+
+/** A chance as a percentage, to a sensible number of figures ("0.045%", "1.2%", "34%"). */
+export function pctText(p: number): string {
+  const x = 100 * p;
+  // (None on the record means fewer than 10 deaths in the whole country that year: suppressed.)
+  if (x < 0.01) return "<0.01%";
+  if (x < 1) return `${x.toPrecision(2)}%`;
+  if (x < 10) return `${x.toFixed(1)}%`;
+  return `${Math.round(x)}%`;
+}
+const timesText = (rr: number) => `×${rr >= 10 ? rr.toFixed(0) : rr.toFixed(rr >= 1 ? 1 : 2)}`;
+
+function load(key: string): Hero {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? cleanHero(JSON.parse(raw)) : AVERAGE_HERO;
+  } catch {
+    return AVERAGE_HERO;
+  }
+}
+
+/** A relative risk's bar: a log scale from ¼ to ×8, with 1 (the average person) in the middle. */
+function RiskBar({ rr }: { rr: number }) {
+  const x = (v: number) => Math.min(100, Math.max(0, 50 + (50 * Math.log(v)) / Math.log(8)));
+  const a = x(Math.min(rr, 1));
+  const b = x(Math.max(rr, 1));
+  return (
+    <span className="relative block h-3 w-full" aria-hidden="true">
+      <span className="absolute inset-y-0 left-1/2 w-px bg-ink-faint" />
+      <span className="absolute inset-y-0.5" style={{ left: `${a}%`, width: `${Math.max(1, b - a)}%`, background: riskColour(rr) }} />
+    </span>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="flex min-w-0 flex-col gap-0.5 text-[13px] text-ink-faint">
+      {label}
+      {children}
+    </label>
+  );
+}
+
+const input = "w-full min-w-0 border-2 border-black bg-panel px-1 py-0.5 text-[15px] text-ink";
+
+/**
+ * The hero's health (🔭 observational): a made-up profile, kept on this device only, and what it means for their risks —
+ * a body coloured by risk, each leading cause of death and common cancer this year, over ten years and over a lifetime
+ * against the average person of the same age and sex, and, for any of them, what makes up the difference and where the
+ * numbers come from.
+ */
+export function HeroHealth({ storageKey }: { storageKey: string }) {
+  const key = `wheet:hero-health:${storageKey}`;
+  const [hero, setHero] = useState<Hero>(() => (typeof window === "undefined" ? AVERAGE_HERO : load(key)));
+  const [baseline, setBaseline] = useState<Baseline | null>(null);
+  const [picked, setPicked] = useState<string>("ihd");
+  const [organ, setOrgan] = useState<Organ | null>(null);
+  useEffect(() => {
+    let live = true;
+    void loadBaseline().then((b) => {
+      if (live) setBaseline(b);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const set = (next: Hero) => {
+    const h = cleanHero(next);
+    setHero(h);
+    try {
+      window.localStorage.setItem(key, JSON.stringify(h));
+    } catch {
+      // Storage may be off: the profile just won't be kept.
+    }
+  };
+
+  const all = useMemo(() => (baseline ? risks(baseline, hero) : []), [baseline, hero]);
+  const life = useMemo(() => (baseline ? lifeExpectancy(baseline, hero) : null), [baseline, hero]);
+  const organs = useMemo(() => {
+    const out: Partial<Record<Organ, number>> = {};
+    for (const r of all) out[r.outcome.organ] = Math.max(out[r.outcome.organ] ?? 0, r.rr);
+    return out;
+  }, [all]);
+  const shown = useMemo(() => {
+    const list = organ ? all.filter((r) => r.outcome.organ === organ) : all;
+    return [...list].sort((a, b) => (a.outcome.id === "all" ? -1 : b.outcome.id === "all" ? 1 : b.lifetime - a.lifetime));
+  }, [all, organ]);
+  const chosen = all.find((r) => r.outcome.id === picked) ?? shown[0];
+
+  const bmi = bmiOf(hero);
+  const feet = Math.floor(hero.heightCm / CM_PER_IN / 12);
+  const inches = Math.round(hero.heightCm / CM_PER_IN - feet * 12);
+  const pounds = Math.round(hero.weightKg / KG_PER_LB);
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <h3 className="text-[17px] text-ink">🔭 Your hero&apos;s health and risks</h3>
+        <p className="text-[14px] text-ink-dim">
+          Make your hero up: their age, body, habits, family and genes. This is your hero&apos;s health, not yours; it stays on this device and isn&apos;t sent anywhere. The risks are from observational studies (no one can be assigned an age, a
+          gene or a smoking habit), set against what happens to people in the United States.
+        </p>
+      </div>
+
+      <details open className="border-2 border-black bg-panel p-2">
+        <summary className="cursor-pointer text-[15px] text-ink">✏️ Your hero</summary>
+        <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <Field label="Age">
+            <input type="number" className={input} min={18} max={99} value={hero.age} onChange={(e) => set({ ...hero, age: Number(e.target.value) })} />
+          </Field>
+          <Field label="Sex">
+            <select className={input} value={hero.sex} onChange={(e) => set({ ...hero, sex: e.target.value === "M" ? "M" : "F" })}>
+              <option value="F">Female</option>
+              <option value="M">Male</option>
+            </select>
+          </Field>
+          <Field label="Height (ft, in)">
+            <span className="flex min-w-0 gap-1">
+              <input type="number" className={input} min={4} max={7} value={feet} onChange={(e) => set({ ...hero, heightCm: (Number(e.target.value) * 12 + inches) * CM_PER_IN })} aria-label="Feet" />
+              <input type="number" className={input} min={0} max={11} value={inches} onChange={(e) => set({ ...hero, heightCm: (feet * 12 + Number(e.target.value)) * CM_PER_IN })} aria-label="Inches" />
+            </span>
+          </Field>
+          <Field label={`Weight (lb) · BMI ${bmi.toFixed(1)}`}>
+            <input type="number" className={input} min={70} max={550} value={pounds} onChange={(e) => set({ ...hero, weightKg: Number(e.target.value) * KG_PER_LB })} />
+          </Field>
+          <Field label="Smoking">
+            <select className={input} value={hero.smoking} onChange={(e) => set({ ...hero, smoking: e.target.value as Hero["smoking"] })}>
+              <option value="never">Never smoked</option>
+              <option value="former">Used to smoke</option>
+              <option value="current">Smokes</option>
+            </select>
+          </Field>
+          <Field label="Drinks a week">
+            <input type="number" className={input} min={0} max={100} value={hero.drinks} onChange={(e) => set({ ...hero, drinks: Number(e.target.value) })} />
+          </Field>
+          <Field label="Exercise (min a week)">
+            <input type="number" className={input} min={0} max={2000} step={10} value={hero.exercise} onChange={(e) => set({ ...hero, exercise: Number(e.target.value) })} />
+          </Field>
+          <Field label="Blood pressure (top number)">
+            <input type="number" className={input} min={80} max={220} value={hero.systolic} onChange={(e) => set({ ...hero, systolic: Number(e.target.value) })} />
+          </Field>
+          <Field label="Cholesterol (total, mg/dL)">
+            <input type="number" className={input} min={100} max={400} value={hero.cholesterol} onChange={(e) => set({ ...hero, cholesterol: Number(e.target.value) })} />
+          </Field>
+          <Field label="Where they live">
+            <input type="text" className={input} maxLength={60} value={hero.place} placeholder="Not in the risks yet" onChange={(e) => set({ ...hero, place: e.target.value })} />
+          </Field>
+          <Field label="What they do">
+            <input type="text" className={input} maxLength={60} value={hero.job} placeholder="Not in the risks yet" onChange={(e) => set({ ...hero, job: e.target.value })} />
+          </Field>
+        </div>
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[14px] text-ink-dim">
+          <label className="flex items-center gap-1">
+            <input type="checkbox" checked={hero.diabetes} onChange={(e) => set({ ...hero, diabetes: e.target.checked })} /> Has diabetes
+          </label>
+          <label className="flex items-center gap-1">
+            <input type="checkbox" checked={hero.family.heart} onChange={(e) => set({ ...hero, family: { ...hero.family, heart: e.target.checked } })} /> A parent had early heart disease
+          </label>
+          <label className="flex items-center gap-1">
+            <input type="checkbox" checked={hero.family.colorectal} onChange={(e) => set({ ...hero, family: { ...hero.family, colorectal: e.target.checked } })} /> A parent or sibling had bowel cancer
+          </label>
+          {hero.sex === "F" ? (
+            <>
+              <label className="flex items-center gap-1">
+                Relatives with breast cancer
+                <select className="border-2 border-black bg-panel px-1 text-ink" value={hero.family.breast} onChange={(e) => set({ ...hero, family: { ...hero.family, breast: Number(e.target.value) } })}>
+                  {[0, 1, 2, 3].map((n) => (
+                    <option key={n} value={n}>
+                      {n === 3 ? "3+" : n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-1">
+                <input type="checkbox" checked={hero.genes.brca1} onChange={(e) => set({ ...hero, genes: { brca1: e.target.checked, brca2: false } })} /> Carries a BRCA1 mutation
+              </label>
+              <label className="flex items-center gap-1">
+                <input type="checkbox" checked={hero.genes.brca2} onChange={(e) => set({ ...hero, genes: { brca1: false, brca2: e.target.checked } })} /> Carries a BRCA2 mutation
+              </label>
+            </>
+          ) : (
+            <label className="flex items-center gap-1">
+              Father or brothers with prostate cancer
+              <select className="border-2 border-black bg-panel px-1 text-ink" value={hero.family.prostate} onChange={(e) => set({ ...hero, family: { ...hero.family, prostate: Number(e.target.value) } })}>
+                {[0, 1, 2].map((n) => (
+                  <option key={n} value={n}>
+                    {n === 2 ? "2+" : n}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Button size="sm" variant="dark" onClick={() => set(randomHero())}>
+            🎲 A random hero
+          </Button>
+          <Button size="sm" variant="dark" onClick={() => set({ ...AVERAGE_HERO, age: hero.age, sex: hero.sex, heightCm: hero.sex === "M" ? 176 : 163, weightKg: hero.sex === "M" ? 90 : 77 })}>
+            ↺ Typical values
+          </Button>
+        </div>
+      </details>
+
+      {!baseline || !life ? (
+        <p className="text-[15px] text-ink-faint">Working out the risks…</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,200px)_1fr]">
+            <div className="flex flex-col items-center gap-2">
+              <BodyFigure
+                sex={hero.sex}
+                organs={organs}
+                picked={organ}
+                onPick={(o) => {
+                  setOrgan(organ === o ? null : o);
+                  const first = all.find((r) => r.outcome.organ === o);
+                  if (first) setPicked(first.outcome.id);
+                }}
+              />
+              <div className="flex flex-wrap justify-center gap-x-2 text-[11px] text-ink-faint">
+                {(
+                  [
+                    [0.5, "lower"],
+                    [1, "about average"],
+                    [1.5, "higher"],
+                    [3, "much higher"],
+                    [5, "far higher"],
+                  ] as const
+                ).map(([rr, label]) => (
+                  <span key={label} className="flex items-center gap-1">
+                    <span className="inline-block h-2.5 w-2.5" style={{ background: riskColour(rr) }} />
+                    {label}
+                  </span>
+                ))}
+              </div>
+              <div className="w-full border-2 border-black bg-panel p-2 text-center text-[14px]">
+                <div className="text-ink">
+                  ⏳ {life.hero.toFixed(1)} more years (to {Math.round(hero.age + life.hero)})
+                </div>
+                <div className="text-ink-faint">
+                  An average {hero.sex === "F" ? "woman" : "man"} of {hero.age}: {life.average.toFixed(1)} ({life.hero >= life.average ? "+" : ""}
+                  {(life.hero - life.average).toFixed(1)})
+                </div>
+              </div>
+            </div>
+
+            <div className="min-w-0 space-y-1">
+              <div className="flex items-baseline justify-between gap-2 text-[12px] text-ink-faint">
+                <span>{organ ? `${organ[0].toUpperCase()}${organ.slice(1)}: ` : ""}chance this year · over their life (an average person&apos;s)</span>
+                {organ && (
+                  <button type="button" className="underline decoration-dotted" onClick={() => setOrgan(null)}>
+                    Show all
+                  </button>
+                )}
+              </div>
+              {shown.map((r) => (
+                <button
+                  key={r.outcome.id}
+                  type="button"
+                  onClick={() => setPicked(r.outcome.id)}
+                  className={`grid w-full grid-cols-[minmax(0,1fr)_5rem_3.5rem] items-center gap-x-2 px-1 py-0.5 text-left text-[13px] ${chosen?.outcome.id === r.outcome.id ? "bg-panel-3" : "hover:bg-panel-2"}`}
+                  aria-pressed={chosen?.outcome.id === r.outcome.id}
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-ink">
+                      {r.outcome.kind === "cancer" ? "🎗️ " : "🕯️ "}
+                      {r.outcome.name}
+                    </span>
+                    <span className="block truncate text-[12px] text-ink-faint">
+                      {pctText(r.year)} this year · {r.outcome.id === "all" ? `${pctText(r.tenYears)} in 10 years (${pctText(r.avgTenYears)})` : `${pctText(r.lifetime)} lifetime (${pctText(r.avgLifetime)})`}
+                    </span>
+                  </span>
+                  <RiskBar rr={r.rr} />
+                  <span className="text-right tabular-nums" style={{ color: riskColour(r.rr) }}>
+                    {timesText(r.rr)}
+                  </span>
+                </button>
+              ))}
+              <div className="grid grid-cols-[minmax(0,1fr)_5rem_3.5rem] gap-x-2 px-1 text-[10px] text-ink-faint">
+                <span>🕯️ dying of it · 🎗️ getting it</span>
+                <span className="flex justify-between">
+                  <span>¼</span>
+                  <span>×1</span>
+                  <span>×8</span>
+                </span>
+                <span className="text-right">vs average</span>
+              </div>
+            </div>
+          </div>
+
+          {chosen && <RiskDetail risk={chosen} hero={hero} baseline={baseline} />}
+
+          <details className="text-[14px] text-ink-dim">
+            <summary className="cursor-pointer text-ink">What these numbers mean</summary>
+            <ul className="mt-1 list-disc space-y-1 pl-5">
+              <li>
+                <b>Absolute risk</b>: the chance something happens to your hero over a stretch of time: this year, the next ten years, or the rest of their life (to 100). The yearly chance is also called the <b>incidence rate</b>{" "}
+                (for getting a disease) or the <b>hazard</b>; the chance over a stretch is the <b>cumulative incidence</b>.
+              </li>
+              <li>
+                <b>Relative risk</b> (×): how many times an average person&apos;s yearly chance theirs is. ×2 is double; ×0.5 is half. Over time it&apos;s often a <b>hazard ratio</b>.
+              </li>
+              <li>
+                <b>Odds ratio</b>: the odds (chance it happens ÷ chance it doesn&apos;t) against an average person&apos;s odds. For rare things it&apos;s almost the same as the relative risk; for common ones it&apos;s bigger.
+              </li>
+              <li>
+                <b>Penetrance</b>: for a gene, the chance a carrier gets the disease by a given age (BRCA1: about 72% for breast cancer by 80).
+              </li>
+              <li>
+                <b>Competing risks</b>: lifetime chances allow for dying of something else first. A healthier hero lives longer, so their lifetime chance of diseases of old age (like Alzheimer&apos;s) can go up.
+              </li>
+            </ul>
+          </details>
+        </>
+      )}
+    </div>
+  );
+}
+
+function RiskDetail({ risk: r, hero, baseline }: { risk: Risk; hero: Hero; baseline: Baseline }) {
+  const carrier = hero.sex === "F" && (hero.genes.brca1 || hero.genes.brca2) && (r.outcome.id === "breast" || r.outcome.id === "ovary");
+  return (
+    <div className="space-y-2 border-2 border-black bg-panel-2 p-3 text-[14px]">
+      <div>
+        <div className="text-[16px] text-ink">
+          {r.outcome.kind === "cancer" ? "🎗️" : "🕯️"} {r.outcome.name} <span className="text-[12px] text-ink-faint">· 🔭 observational</span>
+        </div>
+        <p className="text-ink-dim">{r.outcome.about}</p>
+      </div>
+      <div className="grid grid-cols-3 gap-2 text-center">
+        {(
+          [
+            ["This year", r.year, r.avgYear],
+            ["Next 10 years", r.tenYears, r.avgTenYears],
+            ["Lifetime", r.lifetime, r.avgLifetime],
+          ] as const
+        ).map(([label, mine, avg]) =>
+          r.outcome.id === "all" && label === "Lifetime" ? (
+            <div key={label} className="border-2 border-black bg-panel p-1">
+              <div className="text-[12px] text-ink-faint">Lifetime</div>
+              <div className="text-ink">Certain</div>
+              <div className="text-[12px] text-ink-faint">for everyone</div>
+            </div>
+          ) : (
+            <div key={label} className="border-2 border-black bg-panel p-1">
+              <div className="text-[12px] text-ink-faint">{label}</div>
+              <div className="text-[17px] text-ink">{pctText(mine)}</div>
+              <div className="text-[12px] text-ink-faint">average {pctText(avg)}</div>
+            </div>
+          ),
+        )}
+      </div>
+      <p className="text-ink-dim">
+        Relative risk <b style={{ color: riskColour(r.rr) }}>{timesText(r.rr)}</b> an average {hero.sex === "F" ? "woman" : "man"} of {hero.age}&apos;s this year; odds ratio {r.oddsRatio.toFixed(2)}.
+        {carrier ? " For a BRCA carrier the yearly chance is the carriers' own (from 9,856 carriers followed over time), not the average person's raised." : ""}
+      </p>
+      {r.effects.length > 0 && (
+        <div>
+          <div className="text-ink">What makes up {timesText(r.rr)}</div>
+          <ul className="mt-1 space-y-1">
+            {r.effects.map((e) => (
+              <li key={e.factor} className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-x-2">
+                <span className="tabular-nums" style={{ color: riskColour(e.rr) }}>
+                  {timesText(e.rr)}
+                </span>
+                <span className="min-w-0">
+                  <span className="text-ink">{e.factor}</span>: {e.value}.{" "}
+                  <a href={e.source.url} target="_blank" rel="noopener noreferrer" className="text-[12px] text-ink-faint underline decoration-dotted">
+                    {e.source.label} ↗
+                  </a>
+                </span>
+              </li>
+            ))}
+            {carrier && (
+              <li className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-x-2">
+                <span className="tabular-nums" style={{ color: riskColour(5) }}>
+                  gene
+                </span>
+                <span>
+                  <span className="text-ink">{hero.genes.brca1 ? "BRCA1" : "BRCA2"}</span>: the carriers&apos; own yearly rates.{" "}
+                  <a href="https://pubmed.ncbi.nlm.nih.gov/28632866/" target="_blank" rel="noopener noreferrer" className="text-[12px] text-ink-faint underline decoration-dotted">
+                    Kuchenbaecker et al., JAMA 2017 ↗
+                  </a>
+                </span>
+              </li>
+            )}
+          </ul>
+          <p className="mt-1 text-[12px] text-ink-faint">
+            Each factor is set against the average person of the same age and sex (so a habit most people share counts for little), and they&apos;re multiplied together as if each acted on its own. In real people they overlap
+            (smokers drink more, heavier people exercise less), so the total can overstate it.
+          </p>
+        </div>
+      )}
+      <p className="text-[12px] text-ink-faint">
+        The average person&apos;s chances: {r.outcome.kind === "death" ? baseline.deaths.source : baseline.cancers.source}. Risks over time assume your hero&apos;s habits stay as they are and that the death rates of 2019 hold,
+        allowing for dying of something else first. Relative risks from observational studies can be biased: people who differ in one habit differ in others too (confounding), and habits are mostly self-reported.
+      </p>
+    </div>
+  );
+}

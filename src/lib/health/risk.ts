@@ -1,0 +1,535 @@
+/**
+ * The hero's risks: a made-up health profile (age, sex, weight, smoking, drink, exercise, blood pressure, cholesterol,
+ * diabetes, family history, genes) turned into the chance of each leading cause of death and each common cancer, this
+ * year, over ten years and over a lifetime, and how many times an average person's of the same age and sex that is.
+ *
+ * All of it is observational evidence (🔭): nobody can be randomly assigned a gene, an age or a smoking habit. The method
+ * is the usual one for risk prediction:
+ *   - the average person's yearly rate, by age and sex, from United States records (public/health/baseline.json, made by
+ *     scripts/health-baselines.py: deaths by cause from CDC WONDER, 2019; new cancers from U.S. Cancer Statistics);
+ *   - each risk factor's relative risk, from the largest pooled studies (cited by each factor below);
+ *   - each relative risk divided by its average across people of that age and sex (so an average person comes out at
+ *     exactly ×1), and the factors multiplied together (assuming each acts on its own, as the risk models do);
+ *   - risks over time from the yearly rates year by year, allowing for the chance of dying of something else first.
+ * For BRCA1 and BRCA2 carriers the breast and ovarian cancer rates are the carriers' own (a penetrance curve).
+ */
+
+export type Sex = "F" | "M";
+export type Smoking = "never" | "former" | "current";
+
+/** The hero's health: made up by the player (it isn't anyone's real health, and isn't sent anywhere). */
+export interface HeroHealth {
+  age: number;
+  sex: Sex;
+  heightCm: number;
+  weightKg: number;
+  smoking: Smoking;
+  /** Standard drinks a week (14 g of alcohol each). */
+  drinks: number;
+  /** Minutes of moderate exercise a week (brisk walking; a minute of vigorous exercise counts double). */
+  exercise: number;
+  /** Systolic blood pressure, mmHg. */
+  systolic: number;
+  /** Total cholesterol, mg/dL. */
+  cholesterol: number;
+  diabetes: boolean;
+  family: {
+    /** A parent with heart disease or a stroke young (a father before 55, a mother before 65). */
+    heart: boolean;
+    /** Mother, sisters or daughters with breast cancer (0 to 3). */
+    breast: number;
+    /** A parent, brother or sister with bowel cancer. */
+    colorectal: boolean;
+    /** Father or brothers with prostate cancer (0 to 2). */
+    prostate: number;
+  };
+  genes: { brca1: boolean; brca2: boolean };
+  /** Where they live and what they do (kept for what's coming: not in the risks yet). */
+  place: string;
+  job: string;
+}
+
+export const AVERAGE_HERO: HeroHealth = {
+  age: 40,
+  sex: "F",
+  heightCm: 163,
+  weightKg: 77,
+  smoking: "never",
+  drinks: 3,
+  exercise: 150,
+  systolic: 121,
+  cholesterol: 195,
+  diabetes: false,
+  family: { heart: false, breast: 0, colorectal: false, prostate: 0 },
+  genes: { brca1: false, brca2: false },
+  place: "",
+  job: "",
+};
+
+export const bmiOf = (h: Pick<HeroHealth, "heightCm" | "weightKg">) => h.weightKg / (h.heightCm / 100) ** 2;
+
+// --- The average person's rates ------------------------------------------------------------------------------
+
+export interface Baseline {
+  deaths: { source: string; ages: [number, number][]; rates: Record<string, Partial<Record<Sex, number[]>>> };
+  cancers: { source: string; ages: [number, number][]; rates: Record<string, Partial<Record<Sex, number[]>>> };
+  per: number;
+}
+
+let baselinePromise: Promise<Baseline | null> | null = null;
+export function loadBaseline(): Promise<Baseline | null> {
+  baselinePromise ??= fetch("/health/baseline.json")
+    .then((r) => (r.ok ? (r.json() as Promise<Baseline>) : null))
+    .catch(() => {
+      baselinePromise = null;
+      return null;
+    });
+  return baselinePromise;
+}
+
+/** A yearly rate (per person) at an exact age: log-linear between the age groups' middles; past the last group's middle
+ * rising 8.5% a year (deaths in old age roughly double every eight years). */
+export function rateAt(ages: readonly [number, number][], rates: readonly number[], per: number, age: number, growOld = true): number {
+  const mids = ages.map(([lo, hi]) => (lo + hi) / 2);
+  const last = mids.length - 1;
+  const r = (i: number) => Math.max(rates[i], 1e-4) / per;
+  if (age <= mids[0]) return rates[0] / per;
+  if (age >= mids[last]) return r(last) * (growOld ? Math.exp(0.085 * (age - mids[last])) : 1);
+  let i = 0;
+  while (mids[i + 1] < age) i++;
+  const t = (age - mids[i]) / (mids[i + 1] - mids[i]);
+  if (rates[i] <= 0 && rates[i + 1] <= 0) return 0;
+  return Math.exp(Math.log(r(i)) * (1 - t) + Math.log(r(i + 1)) * t);
+}
+
+// --- The outcomes ----------------------------------------------------------------------------------------------
+
+export type Organ = "body" | "brain" | "lungs" | "heart" | "breast" | "liver" | "pancreas" | "kidneys" | "bowel" | "prostate" | "ovaries" | "skin";
+
+export interface Outcome {
+  id: string;
+  name: string;
+  /** Dying of it, or getting it (a cancer found). */
+  kind: "death" | "cancer";
+  organ: Organ;
+  sex?: Sex;
+  /** Its key in the baseline (a cause of death, or a cancer site). */
+  base: string;
+  about: string;
+}
+
+export const OUTCOMES: Outcome[] = [
+  { id: "all", name: "Dying of any cause", kind: "death", organ: "body", base: "all", about: "Every cause of death together: the risk a life insurer would want." },
+  { id: "ihd", name: "Heart disease", kind: "death", organ: "heart", base: "ihd", about: "Dying of coronary heart disease: heart attacks and the narrowed arteries behind them. The leading cause of death in the United States." },
+  { id: "stroke", name: "Stroke", kind: "death", organ: "brain", base: "stroke", about: "Dying of a stroke: a blocked or burst blood vessel in the brain." },
+  { id: "lung", name: "Lung cancer", kind: "cancer", organ: "lungs", base: "lung", about: "Being found to have lung cancer. Most lung cancers are caused by smoking." },
+  { id: "copd", name: "COPD", kind: "death", organ: "lungs", base: "copd", about: "Dying of chronic obstructive lung disease (emphysema and chronic bronchitis), mostly caused by smoking." },
+  { id: "breast", name: "Breast cancer", kind: "cancer", organ: "breast", sex: "F", base: "breast", about: "Being found to have breast cancer: about one woman in eight in the United States is in her lifetime." },
+  { id: "colorectal", name: "Bowel cancer", kind: "cancer", organ: "bowel", base: "colorectal", about: "Being found to have colorectal (bowel) cancer." },
+  { id: "prostate", name: "Prostate cancer", kind: "cancer", organ: "prostate", sex: "M", base: "prostate", about: "Being found to have prostate cancer: common, and often slow-growing." },
+  { id: "pancreas", name: "Pancreatic cancer", kind: "cancer", organ: "pancreas", base: "pancreas", about: "Being found to have cancer of the pancreas: uncommon, but one of the deadliest." },
+  { id: "ovary", name: "Ovarian cancer", kind: "cancer", organ: "ovaries", sex: "F", base: "ovary", about: "Being found to have ovarian cancer." },
+  { id: "melanoma", name: "Melanoma", kind: "cancer", organ: "skin", base: "melanoma", about: "Being found to have melanoma, the most serious skin cancer (sunburn and fair skin raise it; not modelled yet)." },
+  { id: "diabetes", name: "Diabetes", kind: "death", organ: "pancreas", base: "diabetes", about: "Dying of diabetes and its complications." },
+  { id: "alzheimer", name: "Alzheimer's", kind: "death", organ: "brain", base: "alzheimer", about: "Dying of Alzheimer's disease (age is by far its biggest risk factor)." },
+  { id: "kidney", name: "Kidney disease", kind: "death", organ: "kidneys", base: "kidney", about: "Dying of kidney failure and other kidney disease." },
+  { id: "liver", name: "Liver disease", kind: "death", organ: "liver", base: "liver", about: "Dying of chronic liver disease and cirrhosis: alcohol and fatty liver are its main causes." },
+  { id: "accidents", name: "Accidents", kind: "death", organ: "body", base: "accidents", about: "Dying in an accident: falls, road crashes, poisonings (including drug overdoses), drowning and the rest." },
+  { id: "suicide", name: "Suicide", kind: "death", organ: "brain", base: "suicide", about: "Dying by suicide. If this is on your mind, the 988 Suicide and Crisis Lifeline is there (call or text 988 in the US)." },
+];
+
+// --- The risk factors ---------------------------------------------------------------------------------------------
+
+export interface Source {
+  label: string;
+  url: string;
+}
+
+/** A risk factor's effect on one outcome for this hero: the relative risk against someone without it (or at the reference
+ * level), and against the average person of the same age and sex. */
+export interface Effect {
+  factor: string;
+  /** What the hero has ("Current smoker", "BMI 31"). */
+  value: string;
+  /** Against the average person of the same age and sex. */
+  rr: number;
+  source: Source;
+}
+
+const S = {
+  thun: { label: "Thun et al., N Engl J Med 2013 (US cohorts 2000–2010)", url: "https://pubmed.ncbi.nlm.nih.gov/23343064/" },
+  gbmc: { label: "Global BMI Mortality Collaboration, Lancet 2016 (239 studies)", url: "https://pubmed.ncbi.nlm.nih.gov/27423262/" },
+  psc09: { label: "Prospective Studies Collaboration, Lancet 2009 (BMI and cause of death, 900,000 adults)", url: "https://pubmed.ncbi.nlm.nih.gov/19299006/" },
+  lewington: { label: "Lewington et al., Lancet 2002 (blood pressure, one million adults)", url: "https://pubmed.ncbi.nlm.nih.gov/12493255/" },
+  psc07: { label: "Prospective Studies Collaboration, Lancet 2007 (cholesterol, 900,000 adults)", url: "https://pubmed.ncbi.nlm.nih.gov/18061058/" },
+  erfc10: { label: "Emerging Risk Factors Collaboration, Lancet 2010 (diabetes, 102 studies)", url: "https://pubmed.ncbi.nlm.nih.gov/20609967/" },
+  erfc11: { label: "Emerging Risk Factors Collaboration, N Engl J Med 2011 (diabetes and cause of death)", url: "https://pubmed.ncbi.nlm.nih.gov/21366474/" },
+  ndsr: { label: "CDC National Diabetes Statistics Report (how many have diabetes, by age)", url: "https://www.cdc.gov/diabetes/php/data-research/index.html" },
+  arem: { label: "Arem et al., JAMA Intern Med 2015 (exercise, 661,000 adults)", url: "https://pubmed.ncbi.nlm.nih.gov/25844730/" },
+  wood: { label: "Wood et al., Lancet 2018 (alcohol, 599,912 drinkers)", url: "https://pubmed.ncbi.nlm.nih.gov/29676281/" },
+  hamajima: { label: "Hamajima et al., Br J Cancer 2002 (alcohol and breast cancer, 53 studies)", url: "https://pubmed.ncbi.nlm.nih.gov/12439712/" },
+  llamosas: { label: "Llamosas-Falcón et al., Hepatol Int 2023 (alcohol and cirrhosis deaths)", url: "https://link.springer.com/article/10.1007/s12072-023-10584-z" },
+  lloydjones: { label: "Lloyd-Jones et al., JAMA 2004 (parents' early heart disease, Framingham)", url: "https://pubmed.ncbi.nlm.nih.gov/15138242/" },
+  cghfbc: { label: "Collaborative Group on Hormonal Factors in Breast Cancer, Lancet 2001 (family history, 52 studies)", url: "https://pubmed.ncbi.nlm.nih.gov/11705483/" },
+  butterworth: { label: "Butterworth et al., Eur J Cancer 2006 (family history and bowel cancer)", url: "https://pubmed.ncbi.nlm.nih.gov/16338133/" },
+  kicinski: { label: "Kiciński et al., PLoS One 2011 (family history and prostate cancer)", url: "https://pubmed.ncbi.nlm.nih.gov/22073129/" },
+  kuchenbaecker: { label: "Kuchenbaecker et al., JAMA 2017 (BRCA1 and BRCA2 carriers, 9,856 women)", url: "https://pubmed.ncbi.nlm.nih.gov/28632866/" },
+  nhis: { label: "CDC National Health Interview Survey 2019 (how many smoke, by age)", url: "https://www.cdc.gov/mmwr/volumes/69/wr/mm6946a4.htm" },
+  nhanes: { label: "CDC NHANES 2017–2020 (weight, blood pressure and cholesterol across US adults)", url: "https://www.cdc.gov/nchs/nhanes/" },
+} satisfies Record<string, Source>;
+export const SOURCES = S;
+
+/** The share of US adults of an age who smoke now, and who used to (NHIS 2019; men a little more, women a little less). */
+function smokers(age: number, sex: Sex): { current: number; former: number } {
+  const current = age < 25 ? 0.08 : age < 45 ? 0.167 : age < 65 ? 0.17 : 0.082;
+  const former = age < 25 ? 0.03 : age < 45 ? 0.12 : age < 65 ? 0.24 : 0.38;
+  const k = sex === "M" ? 1.1 : 0.9;
+  return { current: current * k, former: former * k };
+}
+
+/** Thun 2013: current and former smokers against never smokers (multivariable-adjusted, 2000–2010 cohorts). */
+const SMOKING: Record<string, Record<Sex, [number, number]>> = {
+  all: { F: [2.76, 1.45], M: [2.8, 1.47] },
+  ihd: { F: [2.86, 1.44], M: [2.5, 1.43] },
+  stroke: { F: [2.1, 1.15], M: [1.92, 1.16] },
+  copd: { F: [22.35, 8.09], M: [25.61, 7.05] },
+  lung: { F: [25.66, 6.7], M: [24.97, 6.75] },
+};
+
+/** GBMC 2016, all-cause deaths by BMI band (never smokers without chronic disease, first five years left out). */
+const BMI_BANDS: [number, number][] = [
+  [18.5, 1.51],
+  [20, 1.13],
+  [22.5, 1.0],
+  [25, 1.0],
+  [27.5, 1.07],
+  [30, 1.2],
+  [35, 1.45],
+  [40, 1.94],
+  [Infinity, 2.76],
+];
+/** The spread of US adults across those bands (NHANES 2017–2020, approximately), and a typical BMI in each. */
+const BMI_SPREAD: [number, number][] = [
+  [17.5, 0.016],
+  [19.2, 0.03],
+  [21.2, 0.09],
+  [23.8, 0.12],
+  [26.2, 0.17],
+  [28.7, 0.15],
+  [32.3, 0.22],
+  [37.3, 0.11],
+  [43, 0.094],
+];
+/** PSC 2009: each 5 kg/m² higher BMI, above 25 and below it. */
+const BMI_PER5: Record<string, [number, number]> = {
+  ihd: [1.39, 1.22],
+  stroke: [1.39, 0.92],
+  diabetes: [2.16, 0.96],
+  kidney: [1.59, 1.14],
+  liver: [1.82, 0.69],
+  copd: [1.2, 0.31],
+  accidents: [1.19, 0.82],
+  colorectal: [1.12, 0.94],
+  pancreas: [1.12, 0.94],
+  ovary: [1.12, 0.94],
+  breast: [1.12, 0.94],
+};
+
+/** Lewington 2002: the hazard ratio for 20 mmHg lower systolic pressure, by age (40s, 50s, 60s, 70s, 80s). */
+const BP_HR20: Record<string, number[]> = { ihd: [0.49, 0.5, 0.54, 0.6, 0.67], stroke: [0.36, 0.38, 0.43, 0.5, 0.67] };
+/** US adults' average systolic pressure by age decade (20s … 80s), and its spread. */
+const BP_MEAN = [115, 117, 121, 127, 131, 135, 137];
+const BP_SD = 16;
+
+/** PSC 2007: the hazard ratio for 1 mmol/L lower total cholesterol, for heart disease deaths, at 40–49, 50–69 and 70–89. */
+const CHOL_HR = (age: number) => (age < 50 ? 0.44 : age < 70 ? 0.66 : 0.83);
+const CHOL_MEAN = [175, 190, 200, 205, 200, 190, 185];
+const CHOL_SD = 38;
+const MG_PER_MMOL = 38.67;
+
+/** Share with diabetes (diagnosed or not; CDC NDSR): 18–44, 45–64, 65 and over. */
+const diabetesShare = (age: number) => (age < 45 ? 0.048 : age < 65 ? 0.189 : 0.292);
+
+/** Arem 2015: hazard ratios by MET-hours a week (0, under 7.5, 7.5–15, 15–22.5, 22.5–40, 40–75, 75+): all causes, and cardiovascular. */
+const MET_EDGES = [0, 0.1, 7.5, 15, 22.5, 40, 75];
+const MET_ALL = [1, 0.8, 0.69, 0.63, 0.61, 0.61, 0.69];
+const MET_CVD = [1, 0.8, 0.67, 0.59, 0.58, 0.61, 0.71];
+const MET_SPREAD = [0.25, 0.25, 0.2, 0.12, 0.12, 0.05, 0.01];
+
+/** Alcohol: grams a week from drinks (14 g each); all-cause from Wood 2018's years of life lost (>100, >200, >350 g a week:
+ * ½, 1½ and 4½ years at 40), turned into the death-rate ratios that lose those years on 2019 US death rates. */
+const ALCOHOL_ALL = (g: number) => (g > 350 ? 1.5 : g > 200 ? 1.15 : g > 100 ? 1.05 : 1);
+/** US adults by drinks a week (approximately): up to 7, 7–14, 14–25, over 25; and a typical amount in each. */
+const DRINK_SPREAD: [number, number][] = [
+  [2, 0.85],
+  [10, 0.08],
+  [19, 0.05],
+  [35, 0.02],
+];
+/** Llamosas-Falcón 2023: cirrhosis deaths at 25, 50 and 100 g a day. */
+function cirrhosis(gPerDay: number): number {
+  const pts: [number, number][] = [
+    [0, 1],
+    [25, 2.65],
+    [50, 6.83],
+    [100, 16.38],
+  ];
+  const g = Math.min(gPerDay, 150);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [a, ra] = pts[i];
+    const [b, rb] = pts[i + 1];
+    if (g <= b || i === pts.length - 2) return Math.exp(Math.log(ra) + ((Math.log(rb) - Math.log(ra)) * (g - a)) / (b - a));
+  }
+  return 1;
+}
+
+const decade = (age: number) => Math.min(6, Math.max(0, Math.floor((age - 20) / 10)));
+const ageBand5 = (age: number) => Math.min(4, Math.max(0, Math.floor((age - 40) / 10)));
+const fmt = (x: number) => (x >= 10 ? x.toFixed(0) : x.toFixed(1));
+
+/** The expected value of exp(b·X) for X normal(μ, σ): to average a log-linear relative risk over people. */
+const logNormalMean = (b: number, mu: number, sd: number) => Math.exp(b * mu + (b * b * sd * sd) / 2);
+
+/** Each factor's effect on an outcome for this hero, against the average person of the same age and sex. */
+export function effects(o: Outcome, h: HeroHealth, age = h.age): Effect[] {
+  const out: Effect[] = [];
+  const add = (factor: string, value: string, rr: number, source: Source) => {
+    if (Number.isFinite(rr) && Math.abs(Math.log(rr)) > 0.005) out.push({ factor, value, rr, source });
+  };
+  const sex = h.sex;
+  // Smoking.
+  const sm = SMOKING[o.id];
+  if (sm) {
+    const [cur, form] = sm[sex];
+    const share = smokers(age, sex);
+    const avg = 1 + share.current * (cur - 1) + share.former * (form - 1);
+    const mine = h.smoking === "current" ? cur : h.smoking === "former" ? form : 1;
+    add("Smoking", h.smoking === "current" ? "Smokes" : h.smoking === "former" ? "Used to smoke" : "Never smoked", mine / avg, S.thun);
+  }
+  // Weight.
+  const bmi = bmiOf(h);
+  if (o.id === "all") {
+    const band = (b: number) => BMI_BANDS.find(([top]) => b < top)![1];
+    const avg = BMI_SPREAD.reduce((s, [b, p]) => s + p * band(b), 0);
+    add("Weight", `BMI ${fmt(bmi)}`, band(bmi) / avg, S.gbmc);
+  } else if (BMI_PER5[o.id] && !(o.id === "breast" && age < 50)) {
+    const [up, down] = BMI_PER5[o.id];
+    const rr = (b: number) => (b >= 25 ? up ** ((Math.min(b, 50) - 25) / 5) : down ** ((Math.max(b, 15) - 25) / 5));
+    const avg = BMI_SPREAD.reduce((s, [b, p]) => s + p * rr(b), 0);
+    add("Weight", `BMI ${fmt(bmi)}`, rr(bmi) / avg, S.psc09);
+  }
+  // Blood pressure and cholesterol (heart disease and stroke; their effect is strongest in middle age).
+  if (BP_HR20[o.id]) {
+    const beta = -Math.log(BP_HR20[o.id][ageBand5(age)]) / 20;
+    const mine = Math.exp(beta * h.systolic);
+    add("Blood pressure", `${Math.round(h.systolic)} mmHg`, mine / logNormalMean(beta, BP_MEAN[decade(age)], BP_SD), S.lewington);
+  }
+  if (o.id === "ihd") {
+    const beta = -Math.log(CHOL_HR(age)) / MG_PER_MMOL;
+    add("Cholesterol", `${Math.round(h.cholesterol)} mg/dL`, Math.exp(beta * h.cholesterol) / logNormalMean(beta, CHOL_MEAN[decade(age)], CHOL_SD), S.psc07);
+  }
+  // Diabetes.
+  const p = diabetesShare(age);
+  const dm = (rr: number, source: Source) => add("Diabetes", h.diabetes ? "Has diabetes" : "No diabetes", (h.diabetes ? rr : 1) / (1 + p * (rr - 1)), source);
+  if (o.id === "ihd") dm(2.0, S.erfc10);
+  if (o.id === "stroke") dm(2.0, S.erfc10);
+  if (o.id === "all") dm(1.8, S.erfc11);
+  // Deaths from diabetes are nearly all in people who have it (here: 95%).
+  if (o.id === "diabetes") add("Diabetes", h.diabetes ? "Has diabetes" : "No diabetes", h.diabetes ? 0.95 / p : 0.05 / (1 - p), S.ndsr);
+  // Exercise.
+  const met = (h.exercise / 60) * 3;
+  const metBand = (m: number) => MET_EDGES.reduce((k, edge, i) => (m >= edge ? i : k), 0);
+  const metRR = o.id === "all" ? MET_ALL : o.id === "ihd" || o.id === "stroke" ? MET_CVD : null;
+  if (metRR) {
+    const avg = MET_SPREAD.reduce((s, share, i) => s + share * metRR[i], 0);
+    add("Exercise", `${Math.round(h.exercise)} min a week`, metRR[metBand(met)] / avg, S.arem);
+  }
+  // Alcohol.
+  const g = h.drinks * 14;
+  if (o.id === "all") add("Alcohol", `${h.drinks} drinks a week`, ALCOHOL_ALL(g) / DRINK_SPREAD.reduce((s, [d, p2]) => s + p2 * ALCOHOL_ALL(d * 14), 0), S.wood);
+  if (o.id === "stroke") add("Alcohol", `${h.drinks} drinks a week`, 1.14 ** (g / 100) / DRINK_SPREAD.reduce((s, [d, p2]) => s + p2 * 1.14 ** ((d * 14) / 100), 0), S.wood);
+  if (o.id === "breast") add("Alcohol", `${h.drinks} drinks a week`, 1.071 ** (g / 7 / 10) / DRINK_SPREAD.reduce((s, [d, p2]) => s + p2 * 1.071 ** ((d * 14) / 7 / 10), 0), S.hamajima);
+  if (o.id === "liver") add("Alcohol", `${h.drinks} drinks a week`, cirrhosis(g / 7) / DRINK_SPREAD.reduce((s, [d, p2]) => s + p2 * cirrhosis((d * 14) / 7), 0), S.llamosas);
+  // Family history.
+  if (o.id === "ihd") {
+    const rr = sex === "M" ? 2.0 : 1.7;
+    add("Family", h.family.heart ? "A parent with early heart disease" : "No early heart disease in parents", (h.family.heart ? rr : 1) / (1 + 0.15 * (rr - 1)), S.lloydjones);
+  }
+  if (o.id === "breast" && !h.genes.brca1 && !h.genes.brca2) {
+    const rr = [1, 1.8, 2.93, 3.9][Math.min(3, h.family.breast)];
+    add("Family", h.family.breast ? `${h.family.breast} close ${h.family.breast === 1 ? "relative" : "relatives"} with breast cancer` : "No close relatives with breast cancer", rr / (1 + 0.08 * 0.8 + 0.01 * 1.93 + 0.001 * 2.9), S.cghfbc);
+  }
+  if (o.id === "colorectal") add("Family", h.family.colorectal ? "A parent or sibling with bowel cancer" : "No close relatives with bowel cancer", (h.family.colorectal ? 2.24 : 1) / (1 + 0.08 * 1.24), S.butterworth);
+  if (o.id === "prostate") {
+    const rr = [1, 2.48, 4.39][Math.min(2, h.family.prostate)];
+    add("Family", h.family.prostate ? `${h.family.prostate === 1 ? "Father or brother" : "Two or more close relatives"} with prostate cancer` : "No close relatives with prostate cancer", rr / (1 + 0.08 * 1.48 + 0.01 * 3.39), S.kicinski);
+  }
+  return out;
+}
+
+/** BRCA1 and BRCA2 carriers' own yearly rates of breast and ovarian cancer, per 1,000 women, by age decade (20s … 70s):
+ * fitted to Kuchenbaecker 2017 (breast cancer by 80: 72% and 69%; ovarian 44% and 17%; breast cancer peaking at 28 per
+ * 1,000 a year in BRCA1 carriers' 40s and 31 in BRCA2 carriers' 50s). */
+const CARRIER: Record<"brca1" | "brca2", Record<"breast" | "ovary", number[]>> = {
+  brca1: { breast: [4, 24, 28, 27, 23, 21], ovary: [0, 2, 12, 16, 15, 13] },
+  brca2: { breast: [1, 10, 24, 31, 26, 25], ovary: [0, 0, 2, 5, 6, 5.6] },
+};
+
+function carrierRate(h: HeroHealth, o: Outcome, age: number): number | null {
+  if (h.sex !== "F" || (o.id !== "breast" && o.id !== "ovary")) return null;
+  const gene = h.genes.brca1 ? "brca1" : h.genes.brca2 ? "brca2" : null;
+  if (!gene) return null;
+  if (age < 20) return 0;
+  return CARRIER[gene][o.id as "breast" | "ovary"][Math.min(5, Math.floor((age - 20) / 10))] / 1000;
+}
+
+// --- Putting it together ---------------------------------------------------------------------------------------------
+
+/** The average person's yearly rate (per person) of an outcome at an age. */
+export function baseRate(b: Baseline, o: Outcome, sex: Sex, age: number): number {
+  const table = o.kind === "death" ? b.deaths : b.cancers;
+  const rates = table.rates[o.base]?.[sex];
+  if (!rates) return 0;
+  return rateAt(table.ages, rates, b.per, age, o.kind === "death");
+}
+
+/** The hero's yearly rate of an outcome at an age (their factors held as they are now), and the relative risk against the average. */
+export function heroRate(b: Baseline, o: Outcome, h: HeroHealth, age: number): { rate: number; rr: number } {
+  const base = baseRate(b, o, h.sex, age);
+  const rr = effects(o, h, age).reduce((x, e) => x * e.rr, 1);
+  const carrier = carrierRate(h, o, age);
+  if (carrier !== null) return { rate: carrier * rr, rr: base > 0 ? (carrier * rr) / base : 1 };
+  return { rate: base * rr, rr };
+}
+
+export interface Risk {
+  outcome: Outcome;
+  /** The chance this year, the next ten years, and over the rest of their life (to 100), for the hero and for the average person of the same age and sex. */
+  year: number;
+  tenYears: number;
+  lifetime: number;
+  avgYear: number;
+  avgTenYears: number;
+  avgLifetime: number;
+  /** How many times the average person's yearly rate (the relative risk), and the odds ratio this year. */
+  rr: number;
+  oddsRatio: number;
+  effects: Effect[];
+}
+
+const prob = (rate: number) => 1 - Math.exp(-rate);
+const END = 100;
+
+/** The chance of an outcome over the next `years` years, allowing for dying of something else first: each year, the
+ * chance of being alive (and, for a cancer, not yet having had it) times that year's chance of it. */
+function cumulative(rateOf: (age: number) => number, deathOf: (age: number) => number, from: number, years: number, once: boolean): number {
+  let alive = 1;
+  let free = 1;
+  let had = 0;
+  for (let a = from; a < Math.min(END, from + years); a++) {
+    const p = prob(rateOf(a + 0.5));
+    had += alive * free * p;
+    if (once) free *= 1 - p;
+    alive *= 1 - prob(deathOf(a + 0.5));
+  }
+  return Math.min(1, had);
+}
+
+/** The hero's risks for every outcome that applies to them. */
+export function risks(b: Baseline, h: HeroHealth): Risk[] {
+  const all = OUTCOMES.find((o) => o.id === "all")!;
+  const myDeath = (age: number) => heroRate(b, all, h, age).rate;
+  const avgDeath = (age: number) => baseRate(b, all, h.sex, age);
+  return OUTCOMES.filter((o) => !o.sex || o.sex === h.sex).map((o) => {
+    const mine = (age: number) => heroRate(b, o, h, age).rate;
+    const avg = (age: number) => baseRate(b, o, h.sex, age);
+    const now = heroRate(b, o, h, h.age + 0.5);
+    const year = prob(now.rate);
+    const avgYear = prob(avg(h.age + 0.5));
+    const odds = (p: number) => p / (1 - p);
+    const cancer = o.kind === "cancer";
+    return {
+      outcome: o,
+      year,
+      tenYears: o.id === "all" ? 1 - survival(myDeath, h.age, 10) : cumulative(mine, myDeath, h.age, 10, cancer),
+      lifetime: o.id === "all" ? 1 : cumulative(mine, myDeath, h.age, END, cancer),
+      avgYear,
+      avgTenYears: o.id === "all" ? 1 - survival(avgDeath, h.age, 10) : cumulative(avg, avgDeath, h.age, 10, cancer),
+      avgLifetime: o.id === "all" ? 1 : cumulative(avg, avgDeath, h.age, END, cancer),
+      rr: now.rr,
+      oddsRatio: avgYear > 0 && year < 1 ? odds(year) / odds(avgYear) : now.rr,
+      effects: effects(o, h, h.age + 0.5),
+    };
+  });
+}
+
+function survival(death: (age: number) => number, from: number, years: number): number {
+  let alive = 1;
+  for (let a = from; a < Math.min(END + 10, from + years); a++) alive *= 1 - prob(death(a + 0.5));
+  return alive;
+}
+
+/** Years of life left on average (to 110), for the hero and for the average person of the same age and sex. */
+export function lifeExpectancy(b: Baseline, h: HeroHealth): { hero: number; average: number } {
+  const all = OUTCOMES.find((o) => o.id === "all")!;
+  const left = (death: (age: number) => number) => {
+    let alive = 1;
+    let years = 0;
+    for (let a = h.age; a < 110; a++) {
+      const q = prob(death(a + 0.5));
+      years += alive * (1 - q / 2);
+      alive *= 1 - q;
+    }
+    return years;
+  };
+  return { hero: left((a) => heroRate(b, all, h, a).rate), average: left((a) => baseRate(b, all, h.sex, a)) };
+}
+
+/** A made-up hero at random (within realistic ranges), for trying things out. */
+export function randomHero(rand: () => number = Math.random): HeroHealth {
+  const pick = <T,>(xs: readonly T[]) => xs[Math.floor(rand() * xs.length)];
+  const sex: Sex = rand() < 0.5 ? "F" : "M";
+  const heightCm = Math.round((sex === "F" ? 162 : 176) + (rand() - 0.5) * 20);
+  const bmi = 19 + rand() * 18;
+  return {
+    age: Math.round(20 + rand() * 60),
+    sex,
+    heightCm,
+    weightKg: Math.round(bmi * (heightCm / 100) ** 2),
+    smoking: pick(["never", "never", "never", "former", "current"] as const),
+    drinks: pick([0, 0, 2, 4, 7, 10, 14, 21, 30]),
+    exercise: pick([0, 30, 60, 150, 150, 300, 450]),
+    systolic: Math.round(105 + rand() * 50),
+    cholesterol: Math.round(150 + rand() * 110),
+    diabetes: rand() < 0.12,
+    family: { heart: rand() < 0.15, breast: rand() < 0.1 ? 1 : 0, colorectal: rand() < 0.08, prostate: rand() < 0.08 ? 1 : 0 },
+    genes: { brca1: rand() < 0.03, brca2: false },
+    place: "",
+    job: "",
+  };
+}
+
+/** A saved profile, checked (anything missing or out of range set to the average's). */
+export function cleanHero(x: unknown): HeroHealth {
+  const a = AVERAGE_HERO;
+  const o = (x && typeof x === "object" ? x : {}) as Partial<HeroHealth>;
+  const n = (v: unknown, lo: number, hi: number, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+  const f = (o.family ?? {}) as Partial<HeroHealth["family"]>;
+  const g = (o.genes ?? {}) as Partial<HeroHealth["genes"]>;
+  return {
+    age: Math.round(n(o.age, 18, 99, a.age)),
+    sex: o.sex === "M" ? "M" : "F",
+    heightCm: n(o.heightCm, 120, 220, a.heightCm),
+    weightKg: n(o.weightKg, 30, 250, a.weightKg),
+    smoking: o.smoking === "current" || o.smoking === "former" ? o.smoking : "never",
+    drinks: n(o.drinks, 0, 100, a.drinks),
+    exercise: n(o.exercise, 0, 2000, a.exercise),
+    systolic: n(o.systolic, 80, 220, a.systolic),
+    cholesterol: n(o.cholesterol, 100, 400, a.cholesterol),
+    diabetes: o.diabetes === true,
+    family: { heart: f.heart === true, breast: Math.round(n(f.breast, 0, 3, 0)), colorectal: f.colorectal === true, prostate: Math.round(n(f.prostate, 0, 2, 0)) },
+    genes: { brca1: g.brca1 === true, brca2: g.brca2 === true && g.brca1 !== true },
+    place: typeof o.place === "string" ? o.place.slice(0, 60) : "",
+    job: typeof o.job === "string" ? o.job.slice(0, 60) : "",
+  };
+}

@@ -211,7 +211,7 @@ export function TrialsExplorer() {
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <select
-          className="min-w-0 flex-1 border-2 border-black bg-panel px-1 py-1 text-[15px]"
+          className="w-full min-w-0 max-w-full border-2 border-black bg-panel px-1 py-1 text-[15px]"
           value={area}
           onChange={(e) => {
             setArea(e.target.value);
@@ -288,7 +288,7 @@ export function TrialsExplorer() {
           )}
           {view === "treatment" && (
             <select
-              className="w-full border-2 border-black bg-panel px-1 py-1 text-[15px]"
+              className="w-full min-w-0 max-w-full border-2 border-black bg-panel px-1 py-1 text-[15px]"
               value={theDrug ?? ""}
               onChange={(e) => {
                 setDrug(e.target.value);

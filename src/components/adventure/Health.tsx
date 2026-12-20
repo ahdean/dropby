@@ -1,20 +1,22 @@
 "use client";
 
+import { HeroHealth } from "./health/HeroHealth";
 import { TrialsExplorer } from "./health/TrialsExplorer";
 
 /**
  * Health: the hero's body, the risks that come with who they are and what
  * they do, and the evidence behind every number. Being built: so far it
  * says how the evidence is labelled, so the two kinds (randomised trials and
- * observational studies) are never mixed up, and shows the clinical trials'
- * results (TrialsExplorer); the hero's own risks come next.
+ * observational studies) are never mixed up, then the hero's made-up health
+ * and their risks (HeroHealth, observational) and the clinical trials'
+ * results (TrialsExplorer, randomised).
  */
-export function Health() {
+export function Health({ storageKey = "solo" }: { storageKey?: string }) {
   return (
     <div className="space-y-4">
       <div>
         <h2 className="text-[20px] text-ink">🩺 Health</h2>
-        <p className="text-[16px] text-ink-dim">Your hero&apos;s body, the risks that come with who they are and what they do, and the evidence behind each number. It&apos;s being built: the clinical trials are here first.</p>
+        <p className="text-[16px] text-ink-dim">Your hero&apos;s body, the risks that come with who they are and what they do, and the evidence behind each number. It&apos;s being built: your hero&apos;s risks and the clinical trials are here so far.</p>
       </div>
 
       <div className="space-y-2">
@@ -37,12 +39,14 @@ export function Health() {
         </div>
       </div>
 
+      <HeroHealth storageKey={storageKey} />
+
       <TrialsExplorer />
 
       <div className="space-y-1">
         <h3 className="text-[17px] text-ink">Coming</h3>
         <ul className="list-disc space-y-1 pl-5 text-[15px] text-ink-dim">
-          <li>Your hero&apos;s body, and their risks by age, sex, weight, family history, genes, where they live and what they do: the chance of each illness per year and over a lifetime, and how much higher or lower than an average person&apos;s.</li>
+          <li>Where your hero lives and what they do, in their risks (air, work hazards, access to care), and more genes and conditions (Lynch syndrome, BRCA in men, past heart attacks).</li>
           <li>Burden of disease: the healthy years each illness and each habit takes away (DALYs), with the epidemiology explained a tap away.</li>
         </ul>
       </div>
