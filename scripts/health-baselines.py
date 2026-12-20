@@ -7,10 +7,15 @@ Where it comes from:
     before COVID-19 changed them), by ten-year age group and sex, all causes and the leading causes on the ICD-10
     "113 selected causes" list. WONDER's data use terms: statistical reporting and analysis only, no attempt to identify
     anyone; small counts are suppressed (fewer than 10 deaths), and taken here as none.
-  - cancers: U.S. Cancer Statistics (CDC and the National Cancer Institute), new cancers in 2018-2022, by five-year age
+  - cancers: U.S. Cancer Statistics (CDC and the National Cancer Institute), new cancers in 2017-2021, by five-year age
     group and sex, all races (the public ASCII files).
+  - burden of disease: WHO Global Health Estimates 2023 (summary tables, September 2026), the United States in 2019:
+    disability-adjusted life years (DALYs) and years lived with disability (YLDs) by cause, age group and sex, for every
+    cause on WHO's list (built mostly from the Global Burden of Disease study). WHO's estimates are for non-commercial use,
+    with credit to WHO.
 
-What it writes: <public>/health/baseline.json (rates per 100,000 people a year, by age group and sex).
+What it writes: <public>/health/baseline.json (rates per 100,000 people a year, by age group and sex) and
+<public>/health/burden.json (thousands of DALYs and YLDs a year, and thousands of people, by cause, age group and sex).
 
   python3 scripts/health-baselines.py <cache dir> public
 """
@@ -146,6 +151,72 @@ def cancer_rates():
     return out, span
 
 
+# --- Burden of disease (WHO Global Health Estimates) ----------------------------------------------------------------
+GHE = "https://cdn.who.int/media/docs/default-source/gho-documents/global-health-estimates"
+GHE_FILES = {"daly": "daly_bycountry_age_sex_2019_2026-10-01.xlsx", "yld": "yld_bycountry_age_sex_2019_2026-10-01.xlsx"}
+GHE_AGES = ["0-4", "5-14", "15-29", "30-49", "50-59", "60-69", "70+"]
+GHE_AGE_SPANS = [[0, 5], [5, 15], [15, 30], [30, 50], [50, 60], [60, 70], [70, 100]]
+
+
+def ghe(kind):
+    """{(sex, code): [the United States' value in each age group]} ('000), the causes' names and levels, and the population ('000)."""
+    import openpyxl
+
+    path = f"{CACHE}/{GHE_FILES[kind]}"
+    if not os.path.exists(path):
+        req = urllib.request.Request(f"{GHE}/{GHE_FILES[kind]}", headers={"User-Agent": "Mozilla/5.0 (health-tab-build)"})
+        open(path, "wb").write(urllib.request.urlopen(req, timeout=900).read())
+    wb = openpyxl.load_workbook(path, read_only=False)
+    values, names, pop = {}, {}, {}
+    for a, sheet in enumerate(GHE_AGES):
+        rows = list(wb[sheet].iter_rows(values_only=True))
+        head = next(r for r in rows if r and "USA" in r)
+        us = head.index("USA")
+        for r in rows:
+            sex = {"Males": "M", "Females": "F"}.get(r[0])
+            if not sex:
+                continue
+            v = r[us] if isinstance(r[us], (int, float)) else 0.0
+            if r[1] is None and isinstance(r[3], str) and r[3].startswith("Population"):
+                pop.setdefault(sex, [0.0] * len(GHE_AGES))[a] = v
+                continue
+            if not isinstance(r[1], int):
+                continue
+            labels = [c for c in r[2:7] if c is not None]
+            level = next(i for i, c in enumerate(r[2:7]) if c is not None)
+            names[r[1]] = (str(labels[-1]).strip(), level)
+            values.setdefault((sex, r[1]), [0.0] * len(GHE_AGES))[a] = v
+    return values, names, pop
+
+
+def burden():
+    daly, names, pop = ghe("daly")
+    yld, _, _ = ghe("yld")
+    codes = sorted(names)
+    causes = []
+    for i, c in enumerate(codes):
+        name, level = names[c]
+        # A cause with no causes under it (the next on the list isn't deeper).
+        leaf = i + 1 == len(codes) or names[codes[i + 1]][1] <= level
+        causes.append(
+            {
+                "code": c,
+                "name": name,
+                "level": level,
+                "leaf": leaf,
+                "daly": {sex: [round(x, 4) for x in daly.get((sex, c), [0] * 7)] for sex in ("F", "M")},
+                "yld": {sex: [round(x, 4) for x in yld.get((sex, c), [0] * 7)] for sex in ("F", "M")},
+            }
+        )
+    return {
+        "source": "WHO Global Health Estimates 2023 (Geneva: World Health Organization, 2026), United States, 2019",
+        "year": 2019,
+        "ages": GHE_AGE_SPANS,
+        "population": {sex: [round(x, 3) for x in v] for sex, v in pop.items()},
+        "causes": causes,
+    }
+
+
 if __name__ == "__main__":
     deaths = death_rates()
     cancers, span = cancer_rates()
@@ -160,3 +231,7 @@ if __name__ == "__main__":
         separators=(",", ":"),
     )
     print("causes", list(deaths), "cancers", list(cancers), span, flush=True)
+    b = burden()
+    json.dump(b, open(f"{PUBLIC}/health/burden.json", "w"), separators=(",", ":"))
+    total = sum(sum(c["daly"]["F"]) + sum(c["daly"]["M"]) for c in b["causes"] if c["code"] == 0)
+    print("burden causes", len(b["causes"]), "leaves", sum(c["leaf"] for c in b["causes"]), "US DALYs (000)", round(total), "population (000)", round(sum(b["population"]["F"]) + sum(b["population"]["M"])), flush=True)

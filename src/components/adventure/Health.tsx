@@ -1,5 +1,6 @@
 "use client";
 
+import { BurdenChart } from "./health/BurdenChart";
 import { HeroHealth } from "./health/HeroHealth";
 import { TrialsExplorer } from "./health/TrialsExplorer";
 
@@ -16,7 +17,7 @@ export function Health({ storageKey = "solo" }: { storageKey?: string }) {
     <div className="space-y-4">
       <div>
         <h2 className="text-[20px] text-ink">🩺 Health</h2>
-        <p className="text-[16px] text-ink-dim">Your hero&apos;s body, the risks that come with who they are and what they do, and the evidence behind each number. It&apos;s being built: your hero&apos;s risks and the clinical trials are here so far.</p>
+        <p className="text-[16px] text-ink-dim">Your hero&apos;s body, the risks that come with who they are and what they do, and the evidence behind each number. It&apos;s being built: your hero&apos;s risks and healthy years, the burden of disease and the clinical trials are here so far.</p>
       </div>
 
       <div className="space-y-2">
@@ -41,13 +42,15 @@ export function Health({ storageKey = "solo" }: { storageKey?: string }) {
 
       <HeroHealth storageKey={storageKey} />
 
+      <BurdenChart />
+
       <TrialsExplorer />
 
       <div className="space-y-1">
         <h3 className="text-[17px] text-ink">Coming</h3>
         <ul className="list-disc space-y-1 pl-5 text-[15px] text-ink-dim">
           <li>Where your hero lives and what they do, in their risks (air, work hazards, access to care), and more genes and conditions (Lynch syndrome, BRCA in men, past heart attacks).</li>
-          <li>Burden of disease: the healthy years each illness and each habit takes away (DALYs), with the epidemiology explained a tap away.</li>
+          <li>Burden of disease by risk factor for the whole country (how many healthy years smoking, weight or blood pressure take from the United States), and the trials&apos; conditions linked to it.</li>
         </ul>
       </div>
 

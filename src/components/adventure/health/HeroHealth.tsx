@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { BodyFigure, riskColour } from "./BodyFigure";
 import { Button } from "@/components/ui/Button";
+import { habitCosts, healthyLife, healthyTwin, heroBurden, loadBurden, type Burden } from "@/lib/health/burden";
 import { AVERAGE_HERO, bmiOf, cleanHero, lifeExpectancy, loadBaseline, randomHero, risks, type Baseline, type HeroHealth as Hero, type Organ, type Risk } from "@/lib/health/risk";
 
 const CM_PER_IN = 2.54;
@@ -62,12 +63,16 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
   const key = `wheet:hero-health:${storageKey}`;
   const [hero, setHero] = useState<Hero>(() => (typeof window === "undefined" ? AVERAGE_HERO : load(key)));
   const [baseline, setBaseline] = useState<Baseline | null>(null);
+  const [burden, setBurden] = useState<Burden | null>(null);
   const [picked, setPicked] = useState<string>("ihd");
   const [organ, setOrgan] = useState<Organ | null>(null);
   useEffect(() => {
     let live = true;
     void loadBaseline().then((b) => {
       if (live) setBaseline(b);
+    });
+    void loadBurden().then((b) => {
+      if (live) setBurden(b);
     });
     return () => {
       live = false;
@@ -300,6 +305,8 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
 
           {chosen && <RiskDetail risk={chosen} hero={hero} baseline={baseline} />}
 
+          {burden && <HealthyYears hero={hero} baseline={baseline} burden={burden} />}
+
           <details className="text-[14px] text-ink-dim">
             <summary className="cursor-pointer text-ink">What these numbers mean</summary>
             <ul className="mt-1 list-disc space-y-1 pl-5">
@@ -404,6 +411,111 @@ function RiskDetail({ risk: r, hero, baseline }: { risk: Risk; hero: Hero; basel
       <p className="text-[12px] text-ink-faint">
         The average person&apos;s chances: {r.outcome.kind === "death" ? baseline.deaths.source : baseline.cancers.source}. Risks over time assume your hero&apos;s habits stay as they are and that the death rates of 2019 hold,
         allowing for dying of something else first. Relative risks from observational studies can be biased: people who differ in one habit differ in others too (confounding), and habits are mostly self-reported.
+      </p>
+    </div>
+  );
+}
+
+/**
+ * The hero's healthy years: how many of the years they can expect are healthy ones (healthy life expectancy), against the
+ * average person of their age and sex and a healthy twin; what each habit costs them in healthy years; and this year's
+ * healthy years lost (DALYs) by cause.
+ */
+function HealthyYears({ hero, baseline, burden }: { hero: Hero; baseline: Baseline; burden: Burden }) {
+  const mine = useMemo(() => healthyLife(baseline, burden, hero), [baseline, burden, hero]);
+  const avg = useMemo(() => healthyLife(baseline, burden, hero, true), [baseline, burden, hero]);
+  const twin = useMemo(() => healthyLife(baseline, burden, healthyTwin(hero)), [baseline, burden, hero]);
+  const costs = useMemo(() => habitCosts(baseline, burden, hero), [baseline, burden, hero]);
+  const year = useMemo(() => heroBurden(baseline, burden, hero), [baseline, burden, hero]);
+  const one = (x: number) => x.toFixed(1);
+  const widest = Math.max(twin.life, mine.life, avg.life, 1);
+  const bar = (label: string, l: { life: number; healthy: number }, strong = false) => (
+    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)_5.5rem] items-center gap-x-2 text-[13px]">
+      <span className={strong ? "text-ink" : "text-ink-faint"}>{label}</span>
+      <span className="flex h-3" aria-hidden="true">
+        <span style={{ width: `${(100 * l.healthy) / widest}%`, background: "#40e081" }} />
+        <span style={{ width: `${(100 * (l.life - l.healthy)) / widest}%`, background: "#ffc93a" }} />
+      </span>
+      <span className="text-right tabular-nums text-ink-dim">
+        {one(l.healthy)} <span className="text-ink-faint">of {one(l.life)}</span>
+      </span>
+    </div>
+  );
+  const topYear = Math.max(...year.byCause.map((r) => Math.max(r.hero, r.average)), 1e-9);
+  return (
+    <div className="space-y-3 border-2 border-black bg-panel p-3 text-[14px]">
+      <div>
+        <div className="text-[16px] text-ink">🕰️ Healthy years</div>
+        <p className="text-ink-dim">
+          Of the {one(mine.life)} years your hero can expect, about {one(mine.healthy)} in good health (healthy life expectancy): the rest lived with illness or disability, weighted by how much each takes.
+        </p>
+      </div>
+      <div className="space-y-1">
+        {bar("Your hero", mine, true)}
+        {bar(`Average ${hero.sex === "F" ? "woman" : "man"}`, avg)}
+        {bar("Healthy twin", twin)}
+        <div className="flex flex-wrap gap-x-3 text-[11px] text-ink-faint">
+          <span className="flex items-center gap-1">
+            <span className="inline-block h-2.5 w-2.5" style={{ background: "#40e081" }} /> healthy years
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="inline-block h-2.5 w-2.5" style={{ background: "#ffc93a" }} /> years with illness
+          </span>
+          <span>Healthy twin: same age, sex and height; never smoked, BMI 22.5, 115 mmHg, 170 mg/dL, 300 minutes&apos; exercise a week, no alcohol or diabetes.</span>
+        </div>
+      </div>
+
+      <div>
+        <div className="text-ink">What their habits cost</div>
+        {costs.length ? (
+          <ul className="mt-1 space-y-1">
+            {costs.map((c) => (
+              <li key={c.factor} className="grid grid-cols-[minmax(0,1fr)_7rem] items-center gap-x-2 text-[13px]">
+                <span className="min-w-0">
+                  <span className="text-ink">{c.factor}</span> <span className="text-ink-faint">(with {c.instead})</span>
+                </span>
+                <span className="text-right tabular-nums" style={{ color: riskColour(c.healthy > 3 ? 5 : c.healthy > 1 ? 3 : 1.5) }}>
+                  +{one(c.healthy)} healthy yrs
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-ink-dim">Nothing to gain: your hero&apos;s habits are already healthy ones.</p>
+        )}
+        <p className="mt-1 text-[12px] text-ink-faint">
+          The healthy years your hero would gain with each changed and everything else the same: their share of the burden of disease, the &ldquo;potential&rdquo; burden a habit adds. Changing several adds up to less than the sum,
+          since each removes some of the same risk.
+        </p>
+      </div>
+
+      <div>
+        <div className="text-ink">Healthy years lost this year (DALYs)</div>
+        <p className="text-[12px] text-ink-faint">
+          {year.total.toFixed(3)} for your hero against {year.average.toFixed(3)} for an average {hero.sex === "F" ? "woman" : "man"} of {hero.age}: each cause&apos;s DALYs a year per person at that age, times your hero&apos;s relative
+          risk for it.
+        </p>
+        <div className="mt-1 space-y-0.5">
+          {year.byCause
+            .filter((r) => r.hero > 0.0005 || r.average > 0.0005)
+            .slice(0, 10)
+            .map((r) => (
+              <div key={r.id} className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)_3.5rem] items-center gap-x-2 text-[13px]">
+                <span className="truncate text-ink">{r.name}</span>
+                <span className="relative block h-3" aria-hidden="true">
+                  <span className="absolute inset-y-0 left-0" style={{ width: `${(100 * r.hero) / topYear}%`, background: riskColour(r.average > 0 ? r.hero / r.average : 1) }} />
+                  <span className="absolute inset-y-0 w-0.5 bg-ink" style={{ left: `${(100 * r.average) / topYear}%` }} title="An average person's" />
+                </span>
+                <span className="text-right tabular-nums text-ink-dim">{r.hero.toFixed(3)}</span>
+              </div>
+            ))}
+          <div className="text-[11px] text-ink-faint">The bar is your hero&apos;s; the line, an average person&apos;s. &ldquo;Everything else&rdquo; is every other cause on WHO&apos;s list, at the average.</div>
+        </div>
+      </div>
+
+      <p className="text-[12px] text-ink-faint">
+        From {burden.source}, with your hero&apos;s relative risks (above) applied to the causes they cover, and assumed to raise years lived with illness as much as deaths. DALYs measure a year&apos;s burden; over a lifetime,
+        healthy years are the fairer measure (adding one person&apos;s DALYs over a whole life misleads, since a longer life gathers more years of illness).
       </p>
     </div>
   );

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ForestPlot, type ForestRow, type ForestSummary } from "./ForestPlot";
+import { conditionBurden, loadBurden, type Burden } from "@/lib/health/burden";
 import { countedRows, pool, ratioText, reportedRows, riskRatio, treatments, trialsFor, trialsIndex, type Against, type PlotRow, type Trial, type TrialsIndex } from "@/lib/health/trials";
 
 type View = "treatment" | "sae" | "death";
@@ -99,6 +100,7 @@ function TrialDetail({ row }: { row: PlotRow }) {
  */
 export function TrialsExplorer() {
   const [index, setIndex] = useState<TrialsIndex | null>(null);
+  const [burden, setBurden] = useState<Burden | null>(null);
   const [area, setArea] = useState("heart");
   const [loaded, setLoaded] = useState<{ area: string; trials: Trial[] } | null>(null);
   const [view, setView] = useState<View>("treatment");
@@ -111,6 +113,9 @@ export function TrialsExplorer() {
     let live = true;
     void trialsIndex().then((i) => {
       if (live) setIndex(i);
+    });
+    void loadBurden().then((b) => {
+      if (live) setBurden(b);
     });
     return () => {
       live = false;
@@ -129,11 +134,13 @@ export function TrialsExplorer() {
   const trials = loaded?.area === area ? loaded.trials : null;
   const drugs = useMemo(() => (trials ? treatments(trials, view === "treatment" ? against : "inactive") : []), [trials, view, against]);
   const theDrug = drug && drugs.some(([d]) => d === drug) ? drug : (drugs[0]?.[0] ?? null);
+  // Each condition's US burden (DALYs a year per 100,000), where WHO has a cause for it: the biggest first in each group.
+  const dalys = useMemo(() => new Map((index?.areas ?? []).map((a) => [a.id, burden ? conditionBurden(burden, a.id) : null])), [index, burden]);
   const groups = useMemo(() => {
     const out = new Map<string, TrialsIndex["areas"]>();
     for (const a of index?.areas ?? []) out.set(a.group, [...(out.get(a.group) ?? []), a]);
-    return [...out];
-  }, [index]);
+    return [...out].map(([g, areas]): [string, TrialsIndex["areas"]] => [g, [...areas].sort((x, y) => (dalys.get(y.id) ?? -1) - (dalys.get(x.id) ?? -1) || y.trials - x.trials)]);
+  }, [index, dalys]);
 
   const plots = useMemo(() => {
     if (!trials) return [];
@@ -225,7 +232,7 @@ export function TrialsExplorer() {
             <optgroup key={g} label={g}>
               {areas.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.name} ({a.trials.toLocaleString()} trials)
+                  {a.name} ({a.trials.toLocaleString()} trials{dalys.get(a.id) ? ` · ${Math.round(dalys.get(a.id)!).toLocaleString()} DALYs/100k` : ""})
                 </option>
               ))}
             </optgroup>
@@ -257,7 +264,9 @@ export function TrialsExplorer() {
         <>
           {info && (
             <p className="text-[14px] text-ink-dim">
-              {info.name}: {info.trials.toLocaleString()} trials with results, {info.randomised.toLocaleString()} of them randomised. Only randomised trials (not crossovers) go on these plots.
+              {info.name}: {info.trials.toLocaleString()} trials with results, {info.randomised.toLocaleString()} of them randomised.
+              {dalys.get(info.id) ? ` In the United States it takes ${Math.round(dalys.get(info.id)!).toLocaleString()} healthy years a year per 100,000 people (DALYs, WHO 2019).` : ""} Only randomised trials (not crossovers) go on
+              these plots.
             </p>
           )}
           {view === "treatment" && (

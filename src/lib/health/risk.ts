@@ -395,11 +395,41 @@ export function baseRate(b: Baseline, o: Outcome, sex: Sex, age: number): number
 
 /** The hero's yearly rate of an outcome at an age (their factors held as they are now), and the relative risk against the average. */
 export function heroRate(b: Baseline, o: Outcome, h: HeroHealth, age: number): { rate: number; rr: number } {
+  if (o.id === "all") return allCause(b, h, age);
   const base = baseRate(b, o, h.sex, age);
   const rr = effects(o, h, age).reduce((x, e) => x * e.rr, 1);
   const carrier = carrierRate(h, o, age);
   if (carrier !== null) return { rate: carrier * rr, rr: base > 0 ? (carrier * rr) / base : 1 };
   return { rate: base * rr, rr };
+}
+
+/** Factors whose studies measured heart disease and stroke, not deaths from every cause: their effect on dying of any cause is
+ * the heart disease and stroke deaths they add (or take away). */
+const THROUGH_HEART = new Set(["Blood pressure", "Cholesterol", "Family"]);
+
+/** The hero's yearly death rate from any cause: the all-cause relative risks (smoking, weight, diabetes, exercise, alcohol),
+ * plus the heart disease and stroke deaths their blood pressure, cholesterol and family history add; and those three as effects. */
+export function allCause(b: Baseline, h: HeroHealth, age: number): { rate: number; rr: number; through: Effect[] } {
+  const all = OUTCOMES.find((o) => o.id === "all")!;
+  const base = baseRate(b, all, h.sex, age);
+  const rate = base * effects(all, h, age).reduce((x, e) => x * e.rr, 1);
+  const extra = new Map<string, { add: number; value: string; source: Source }>();
+  for (const id of ["ihd", "stroke"]) {
+    const o = OUTCOMES.find((x) => x.id === id)!;
+    const own = baseRate(b, o, h.sex, age);
+    const fx = effects(o, h, age);
+    const total = fx.reduce((x, e) => x * e.rr, 1);
+    for (const e of fx) {
+      if (!THROUGH_HEART.has(e.factor)) continue;
+      const had = extra.get(e.factor);
+      const add = own * total * (1 - 1 / e.rr);
+      extra.set(e.factor, { add: (had?.add ?? 0) + add, value: e.value, source: e.source });
+    }
+  }
+  const added = [...extra.values()].reduce((x, v) => x + v.add, 0);
+  const final = Math.max(0.3 * rate, rate + added);
+  const through = [...extra].map(([factor, v]) => ({ factor, value: `${v.value} (through heart disease and stroke)`, rr: final / Math.max(1e-12, final - v.add), source: v.source }));
+  return { rate: final, rr: base > 0 ? final / base : 1, through: through.filter((e) => Math.abs(Math.log(e.rr)) > 0.005) };
 }
 
 export interface Risk {
@@ -458,7 +488,7 @@ export function risks(b: Baseline, h: HeroHealth): Risk[] {
       avgLifetime: o.id === "all" ? 1 : cumulative(avg, avgDeath, h.age, END, cancer),
       rr: now.rr,
       oddsRatio: avgYear > 0 && year < 1 ? odds(year) / odds(avgYear) : now.rr,
-      effects: effects(o, h, h.age + 0.5),
+      effects: o.id === "all" ? [...effects(o, h, h.age + 0.5), ...allCause(b, h, h.age + 0.5).through] : effects(o, h, h.age + 0.5),
     };
   });
 }
