@@ -12,6 +12,7 @@ import { armed } from "@/lib/adventure/skills";
 import { StoryPanel } from "./StoryPanel";
 import { Training } from "./Training";
 import { Village } from "./Village";
+import { Health } from "./Health";
 import { NatureCard } from "./nature/NatureCard";
 import { Inbox } from "@/components/messages/MessagesScreen";
 import { useMessaging } from "@/components/messages/Messaging";
@@ -29,17 +30,18 @@ import { useSession } from "@/lib/data/session";
 import { timeAgo } from "@/lib/time";
 import { dollars } from "@/lib/adventure/money";
 
-type Tab = "story" | "arena" | "training" | "village" | "heroes";
+type Tab = "story" | "arena" | "training" | "village" | "health" | "heroes";
 
 const TABS: { id: Tab; label: string; emoji: string }[] = [
   { id: "story", label: "Story", emoji: "📜" },
   { id: "arena", label: "Arena", emoji: "🏟️" },
   { id: "training", label: "Training", emoji: "🎯" },
   { id: "village", label: "Village", emoji: "🏡" },
+  { id: "health", label: "Health", emoji: "🩺" },
   { id: "heroes", label: "Heroes", emoji: "⭐" },
 ];
 
-/** One adventure: the two heroes at the top, then the story, arena, training, village and heroes. */
+/** One adventure: the two heroes at the top, then the story, arena, training, village, health and heroes. */
 export function AdventureGame({ row }: { row: AdventureRow }) {
   const { userId } = useSession();
   const { me } = useMe();
@@ -233,6 +235,7 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
         )}
         {tab === "training" && <Training player={mine} busy={busy} onResult={(game, score, extra) => act({ type: "training", game, score, ...extra })} />}
         {tab === "village" && <Village state={state} me={userId} busy={busy} onAct={act} />}
+        {tab === "health" && <Health />}
         {tab === "heroes" && (
           <div className="space-y-6">
             <HeroSheet
