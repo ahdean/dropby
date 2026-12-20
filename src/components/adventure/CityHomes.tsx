@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { dollarText, dollars, unitsFor } from "@/lib/adventure/money";
-import { HOME_KIND_NAME, homesOnLot, monthText, zillowMonth, type SfHome } from "@/lib/adventure/sf-homes";
+import { HOME_KIND_NAME, homesOnLot, monthText, priceMonths, type SfHome } from "@/lib/adventure/sf-homes";
 import { LOT_KIND_NAME, buildingsNear, lotById, ringArea } from "./city/data";
 import type { Action, AdventureState } from "@/lib/adventure/state";
 
@@ -21,6 +21,8 @@ function OwnerLink({ address }: { address: string }) {
 
 /** Zillow Research's data page (its index is free to use with credit to Zillow). */
 const ZILLOW_DATA = "https://www.zillow.com/research/data/";
+/** Redfin's Data Center (its data is for non-commercial use, with credit to Redfin). */
+const REDFIN_DATA = "https://www.redfin.com/news/data-center/";
 
 /** Plain words for a zoning code's start (the Planning Code's districts). */
 function zoningWords(code: string): string {
@@ -54,11 +56,11 @@ export function CityHomes({ lot: lotId, state, busy, onAct }: { lot?: string; st
   const [homes, setHomes] = useState<SfHome[] | null>(null);
   const [pick, setPick] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const [indexMonth, setIndexMonth] = useState("");
+  const [months, setMonths] = useState({ zillow: "", redfin: "" });
   useEffect(() => {
     let live = true;
-    void zillowMonth().then((m) => {
-      if (live) setIndexMonth(m);
+    void priceMonths().then((m) => {
+      if (live) setMonths(m);
     });
     return () => {
       live = false;
@@ -121,7 +123,12 @@ export function CityHomes({ lot: lotId, state, busy, onAct }: { lot?: string; st
         <a href={ZILLOW_DATA} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">
           Zillow Home Value Index
         </a>{" "}
-        for its ZIP code has grown since{indexMonth ? ` (to ${monthText(indexMonth)})` : ""}; data from Zillow Research, for homes sold since 2000. <b>Land value</b>: the price less what the building would cost to
+        for its ZIP code has grown since{months.zillow ? ` (to ${monthText(months.zillow)})` : ""}; data from Zillow Research, for homes sold since 2000. <b>Redfin price</b>: its floor area times the median
+        price a square foot that homes of its kind in its ZIP code sold for in the three months{months.redfin ? ` to ${monthText(months.redfin)}` : ""} (or the last year, if few sold), from the{" "}
+        <a href={REDFIN_DATA} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">
+          Redfin Data Center
+        </a>{" "}
+        (source: Redfin, used non-commercially); none for buildings of five homes or more. <b>Land value</b>: the price less what the building would cost to
         build new, less its wear (the cost approach), at most the land&apos;s share of a home&apos;s value in its ZIP code from FHFA&apos;s land price data; condos and flats in a building get their share of the lot&apos;s
         land, priced from the houses round about.
       </p>
@@ -180,6 +187,7 @@ export function CityHomes({ lot: lotId, state, busy, onAct }: { lot?: string; st
         {row("Assessed (2025)", dollarText(home.assessed))}
         {row("Estimated price", dollarText(home.estimate))}
         {row(`Zillow index price${home.zip ? ` (${home.zip})` : ""}`, home.zillow ? dollarText(home.zillow) : home.lastSale && home.lastSale < "2000-01" ? "Sold before 2000: no index then" : null)}
+        {row(`Redfin price${home.zip ? ` (${home.zip})` : ""}`, home.redfin ? dollarText(home.redfin) : null)}
         {row(homes.length > 1 ? "Land value, its share (est.)" : "Land value (est.)", home.land ? `${dollarText(home.land)} (${Math.round((100 * home.land) / home.estimate)}% of the price)` : null)}
       </div>
       <div className="flex flex-wrap items-center gap-2">

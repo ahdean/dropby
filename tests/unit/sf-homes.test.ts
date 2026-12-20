@@ -24,10 +24,12 @@ describe("San Francisco homes", () => {
   });
 
   it("has every home on the public record in tiles: an address, its numbers and a price", () => {
-    const index = JSON.parse(readFileSync(`${dir}/index.json`, "utf8")) as { neighbourhoods: string[]; tiles: string[]; count: number; roll: number; zillowMonth: string; landYear: number };
+    const index = JSON.parse(readFileSync(`${dir}/index.json`, "utf8")) as { neighbourhoods: string[]; tiles: string[]; count: number; roll: number; zillowMonth: string; redfinMonth: string; landYear: number };
     expect(index.roll).toBe(2025);
     expect(index.zillowMonth).toMatch(/^20\d\d-\d\d$/);
     expect(index.zillowMonth >= "2025-01").toBe(true);
+    expect(index.redfinMonth).toMatch(/^20\d\d-\d\d$/);
+    expect(index.redfinMonth >= "2025-01").toBe(true);
     expect(index.landYear).toBeGreaterThanOrEqual(2022);
     expect(index.count).toBeGreaterThan(180_000);
     expect(readdirSync(dir).filter((f) => f !== "index.json")).toHaveLength(index.tiles.length);
@@ -54,7 +56,7 @@ describe("San Francisco homes", () => {
     expect(sameSpot([homeOf(rows[0], index.neighbourhoods)])).toHaveLength(1);
   });
 
-  it("prices a home three ways: the estimate, Zillow's index, and the land under it", () => {
+  it("prices a home four ways: the estimate, Zillow's index, Redfin's prices, and the land under it", () => {
     const index = JSON.parse(readFileSync(`${dir}/index.json`, "utf8")) as { neighbourhoods: string[]; tiles: string[] };
     const all = index.tiles.flatMap((t) => (JSON.parse(readFileSync(`${dir}/${t}.json`, "utf8")) as Parameters<typeof homeOf>[0][]).map((r) => homeOf(r, index.neighbourhoods)));
     const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
@@ -63,6 +65,12 @@ describe("San Francisco homes", () => {
     expect(withIndex.length).toBeGreaterThan(90_000);
     expect(median(withIndex.map((h) => h.zillow / h.estimate))).toBeGreaterThan(0.85);
     expect(median(withIndex.map((h) => h.zillow / h.estimate))).toBeLessThan(1.2);
+    // Redfin's price a square foot by ZIP code lands near the estimate too (none for buildings of five homes or more).
+    const withRedfin = all.filter((h) => h.redfin);
+    expect(withRedfin.length).toBeGreaterThan(120_000);
+    expect(withRedfin.every((h) => h.sqft >= 200 && !(h.kind === "apartments" && h.units > 4))).toBe(true);
+    expect(median(withRedfin.map((h) => h.redfin / h.estimate))).toBeGreaterThan(0.8);
+    expect(median(withRedfin.map((h) => h.redfin / h.estimate))).toBeLessThan(1.25);
     // A house's land is most of its price in San Francisco (FHFA: about 70%); a condo's share of its building's lot is less.
     const share = (kind: string) => median(all.filter((h) => h.kind === kind && h.land).map((h) => h.land / h.estimate));
     expect(share("house")).toBeGreaterThan(0.6);
@@ -72,6 +80,7 @@ describe("San Francisco homes", () => {
     const g = all.find((h) => h.address === "652 Guerrero St")!;
     expect(g.zip).toBe("94110");
     expect(g.zillow).toBeGreaterThan(1_000_000);
+    expect(g.redfin).toBeGreaterThan(1_000_000);
     expect(g.land / g.estimate).toBeGreaterThan(0.5);
     expect(g.land / g.estimate).toBeLessThan(0.8);
   });

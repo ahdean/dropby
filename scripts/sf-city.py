@@ -16,6 +16,9 @@ Where it comes from:
     DataSF ramy-di5m), by parcel;
   - a second price: Zillow's Home Value Index by ZIP code (Zillow Research,
     free with credit to Zillow), carrying each home's last price forward;
+  - a third price: Redfin's median sale price a square foot by ZIP code and
+    kind of home (Redfin Data Center: non-commercial use only, with credit
+    to Redfin; take it out if wheet ever earns money);
   - the land's share of a home's value: FHFA's land price data (Davis,
     Larson, Oliner and Shui, FHFA Working Paper 19-01, public domain);
   - street trees: the Street Tree List (DataSF tkzw-k3nq);
@@ -76,6 +79,26 @@ def fetch(url, path, data=None):
     raise SystemExit(f"couldn't download {url}")
 
 
+def fetch_lines(url, path, keep):
+    """Only the lines of a big text file worth keeping (and its header), streamed: Redfin's ZIP code file is 1.5 GB."""
+    if os.path.exists(path):
+        return
+    for attempt in range(4):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "city-map-build/1.0"})
+            out = []
+            with urllib.request.urlopen(req, timeout=900) as f:
+                for i, line in enumerate(f):
+                    if i == 0 or keep(line):
+                        out.append(line)
+            open(path, "wb").write(b"".join(out))
+            return
+        except Exception as e:
+            print("retrying", url[:80], e, flush=True)
+            time.sleep(10 * (attempt + 1))
+    raise SystemExit(f"couldn't download {url}")
+
+
 def soda(ds, select, where, name, page=50000):
     rows, off = [], 0
     while True:
@@ -105,6 +128,11 @@ ZHVI_SERIES = {"all": "sfrcondo", "house": "sfr", "condo": "condo"}
 for k, s in ZHVI_SERIES.items():
     fetch(f"https://files.zillowstatic.com/research/public_csvs/zhvi/Zip_zhvi_uc_{s}_tier_0.33_0.67_sm_sa_month.csv", f"{CACHE}/zhvi_{k}.csv")
 fetch("https://fhfa.gov/document/land-prices_2024_20_june.xlsx", f"{CACHE}/fhfa_land.xlsx")
+fetch_lines(
+    "https://redfin-public-data.s3.us-west-2.amazonaws.com/redfin_data_center/property_types/monthly/zips_in_top_50_metros.csv",
+    f"{CACHE}/redfin_sf.csv",
+    lambda line: b',"Zip","941' in line,
+)
 fetch("https://data.sf.gov/resource/wamw-vt4s.json?county=San%20Francisco", f"{CACHE}/county.json")
 COUNTY = json.load(open(f"{CACHE}/county.json"))[0]["the_geom"]["coordinates"]
 OSM_QUERIES = [
@@ -756,8 +784,44 @@ def land_share(r):
     return min(top, max(0.15, 1 - building / r["e"]))
 
 
+def redfin_prices(path):
+    """Redfin's median sale price a square foot, {(zip, kind): dollars}, from its latest three months, or the last year's if those were few sales; and the month it runs to."""
+    rows = collections.defaultdict(list)
+    with open(path, newline="", encoding="utf-8") as f:
+        for v in csv.DictReader(f):
+            ppsf, sold = v["MEDIAN SALE PRICE PER SQ.FT. ($)"], v["HOMES SOLD"]
+            if v["FREQUENCY"] == "Rolling 3 Months" and ppsf not in ("", "NA") and sold not in ("", "NA"):
+                rows[(v["REGION NAME"].zfill(5), v["PROPERTY TYPE"])].append((v["PERIOD END"], float(ppsf), float(sold)))
+    last = max(e for rs in rows.values() for e, _, _ in rs)
+    out = {}
+    for key, rs in rows.items():
+        rs.sort()
+        if rs[-1][0] != last:
+            continue
+        if rs[-1][2] >= 10:
+            out[key] = rs[-1][1]
+        else:
+            year = [r for r in rs if r[0] > f"{int(last[:4]) - 1}{last[4:]}"]
+            if sum(r[2] for r in year) >= 10:
+                out[key] = sum(r[1] * r[2] for r in year) / sum(r[2] for r in year)
+    return out, last[:7]
+
+
+REDFIN, REDFIN_MONTH = redfin_prices(f"{CACHE}/redfin_sf.csv")
+REDFIN_KIND = {"h": "Single Family Residential", "c": "Condo/Co-op", "f": "Multi-Family (2-4 Units)", "a": "Multi-Family (2-4 Units)"}
+
+
+def redfin(r):
+    """Its floor area times Redfin's median sale price a square foot for homes of its kind in its ZIP code lately (0: no floor area, a building of 5 homes or more, or too few sales)."""
+    if r["sq"] < 200 or (r["k"] == "a" and r["u"] > 4):
+        return 0
+    m = REDFIN.get((r["z"], REDFIN_KIND[r["k"]]))
+    return rounded(r["sq"] * m) if m else 0
+
+
 for r in homes:
     r["zw"] = zillow(r)
+    r["rf"] = redfin(r)
 on_lot = collections.defaultdict(list)
 for r in homes:
     on_lot[r["lot"]].append(r)
@@ -810,7 +874,7 @@ for L in lots.values():
         L["land"] = 0
         for r in rs:
             r["land"] = rounded(r["e"] * land_share(r))
-print("zips", sum(1 for r in homes if r["z"]), "of", len(homes), "zillow prices", sum(1 for r in homes if r["zw"]), "index to", ZHVI_MONTH, "land share city", LAND_SF, LAND_YEAR, "grows ^", round(LAND_GROW, 3), "land m2 median", round(SF_M2), flush=True)
+print("zips", sum(1 for r in homes if r["z"]), "of", len(homes), "zillow prices", sum(1 for r in homes if r["zw"]), "index to", ZHVI_MONTH, "redfin prices", sum(1 for r in homes if r["rf"]), "to", REDFIN_MONTH, "land share city", LAND_SF, LAND_YEAR, "grows ^", round(LAND_GROW, 3), "land m2 median", round(SF_M2), flush=True)
 
 # --- Writing it out -------------------------------------------------------------------------------------
 
@@ -886,12 +950,12 @@ nbi = {n: i for i, n in enumerate(NB)}
 htiles = collections.defaultdict(list)
 for r in homes:
     key = lot_ref[r["lot"]][0] if r["lot"] in lot_ref else (int(r["x"] // TILE), int(r["y"] // TILE))
-    htiles[key].append([r["p"], round(r["x"]), round(r["y"]), r["a"], r["k"], r["yr"], r["sq"], r["bd"], r["ba"] if r["ba"] % 1 else int(r["ba"]), r["u"], r["st"], r["sale"], r["av"], r["e"], nbi[r["n"]], r["lot"], r["z"], r["zw"], r["land"]])
+    htiles[key].append([r["p"], round(r["x"]), round(r["y"]), r["a"], r["k"], r["yr"], r["sq"], r["bd"], r["ba"] if r["ba"] % 1 else int(r["ba"]), r["u"], r["st"], r["sale"], r["av"], r["e"], nbi[r["n"]], r["lot"], r["z"], r["zw"], r["land"], r["rf"]])
 for (tx, ty), lst in htiles.items():
     lst.sort(key=lambda v: (v[15], v[3]))
     json.dump(lst, open(f"{hout}/{tx}_{ty}.json", "w"), separators=(",", ":"))
 json.dump(
-    {"neighbourhoods": NB, "tile": TILE, "tiles": sorted(f"{tx}_{ty}" for tx, ty in htiles), "roll": ROLL_YEAR, "count": len(homes), "zillowMonth": ZHVI_MONTH, "landYear": LAND_YEAR},
+    {"neighbourhoods": NB, "tile": TILE, "tiles": sorted(f"{tx}_{ty}" for tx, ty in htiles), "roll": ROLL_YEAR, "count": len(homes), "zillowMonth": ZHVI_MONTH, "redfinMonth": REDFIN_MONTH, "landYear": LAND_YEAR},
     open(f"{hout}/index.json", "w"),
     separators=(",", ":"),
 )
