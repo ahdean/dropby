@@ -9,6 +9,9 @@ Where it comes from:
     anyone; small counts are suppressed (fewer than 10 deaths), and taken here as none.
   - cancers: U.S. Cancer Statistics (CDC and the National Cancer Institute), new cancers in 2017-2021, by five-year age
     group and sex, all races (the public ASCII files).
+  - places: each state's age-adjusted death rates by cause (NCHS "Leading Causes of Death: United States", DataCDC
+    bi63-dtpu, 2015-2017, the latest it has) and new-cancer rates by site and sex (U.S. Cancer Statistics, 2017-2021), as
+    ratios to the whole country's;
   - burden of disease: WHO Global Health Estimates 2023 (summary tables, September 2026), the United States in 2019:
     disability-adjusted life years (DALYs) and years lived with disability (YLDs) by cause, age group and sex, for every
     cause on WHO's list (built mostly from the Global Burden of Disease study). WHO's estimates are for non-commercial use,
@@ -151,6 +154,61 @@ def cancer_rates():
     return out, span
 
 
+# --- Places: each state against the whole country ------------------------------------------------------------------
+STATE_CAUSES = {"All causes": "all", "Heart disease": "ihd", "Stroke": "stroke", "CLRD": "copd", "Diabetes": "diabetes", "Alzheimer's disease": "alzheimer", "Kidney disease": "kidney", "Unintentional injuries": "accidents", "Suicide": "suicide"}
+
+
+def state_deaths():
+    """{state: {cause: its age-adjusted death rate over the country's}}, 2015-2017 (deaths-weighted average of the years' rates)."""
+    path = f"{CACHE}/lcod.json"
+    if not os.path.exists(path):
+        q = urllib.parse.urlencode({"$where": "year >= 2015", "$limit": 50000})
+        req = urllib.request.Request(f"https://data.cdc.gov/resource/bi63-dtpu.json?{q}", headers={"User-Agent": "health-tab-build/1.0"})
+        open(path, "wb").write(urllib.request.urlopen(req, timeout=300).read())
+    rates = {}
+    for r in json.load(open(path)):
+        cause = STATE_CAUSES.get(r["cause_name"])
+        if cause and r.get("aadr"):
+            rates.setdefault((r["state"], cause), []).append(float(r["aadr"]))
+    out = {}
+    for (state, cause), xs in rates.items():
+        if state == "United States":
+            continue
+        us = rates[("United States", cause)]
+        out.setdefault(state, {})[cause] = round((sum(xs) / len(xs)) / (sum(us) / len(us)), 3)
+    return out
+
+
+STATE_SITES = {v: k for k, v in SITES.items() if k != "all-cancer"}
+
+
+def uscs_rates(name, keep):
+    """Age-adjusted new-cancer rates from one of U.S. Cancer Statistics' files: {(years, area, site, sex): rate}."""
+    out = {}
+    with zipfile.ZipFile(f"{CACHE}/uscs.zip") as z, z.open(name) as f:
+        for r in csv.DictReader((line.decode("latin-1") for line in f), delimiter="|"):
+            site = STATE_SITES.get(r["SITE"])
+            if site and r["RACE"] == "All Races" and r["EVENT_TYPE"] == "Incidence" and re.fullmatch(r"\d{4}-\d{4}", r["YEAR"]) and r["SEX"] in ("Female", "Male"):
+                rate = num(r["AGE_ADJUSTED_RATE"])
+                if rate:
+                    out[(r["YEAR"], r.get("AREA", "United States"), site, r["SEX"][0])] = rate
+    return out
+
+
+def state_cancers():
+    """{state: {site: {sex: its age-adjusted new-cancer rate over the country's}}}: the state file against the national one
+    (a state missing from the latest years, as Indiana is, is left out: its hero gets the country's rates)."""
+    states = uscs_rates("BYAREA.TXT", True)
+    us = uscs_rates("BYSITE.TXT", False)
+    span = max(y for y, _, _, _ in states)
+    out = {}
+    for (y, area, site, sex), rate in states.items():
+        base = us.get((span, "United States", site, sex))
+        if y == span and base:
+            out.setdefault(area, {}).setdefault(site, {})[sex] = round(rate / base, 3)
+    return out, span
+
+
 # --- Burden of disease (WHO Global Health Estimates) ----------------------------------------------------------------
 GHE = "https://cdn.who.int/media/docs/default-source/gho-documents/global-health-estimates"
 GHE_FILES = {"daly": "daly_bycountry_age_sex_2019_2026-10-01.xlsx", "yld": "yld_bycountry_age_sex_2019_2026-10-01.xlsx"}
@@ -220,12 +278,20 @@ def burden():
 if __name__ == "__main__":
     deaths = death_rates()
     cancers, span = cancer_rates()
+    state_d = state_deaths()
+    state_c, cancer_span = state_cancers()
+    print("states", len(state_d), len(state_c), cancer_span, flush=True)
     os.makedirs(f"{PUBLIC}/health", exist_ok=True)
     json.dump(
         {
             "deaths": {"source": "CDC WONDER, Underlying Cause of Death (NCHS), United States, 2019", "ages": DEATH_AGES, "rates": deaths},
             "cancers": {"source": f"U.S. Cancer Statistics (CDC and NCI), new cancers, United States, {span}", "ages": CANCER_AGES, "rates": cancers},
             "per": 100000,
+            "places": {
+                "source": f"Deaths: NCHS Leading Causes of Death, age-adjusted, 2015-2017; cancers: U.S. Cancer Statistics, age-adjusted, {cancer_span}",
+                "deaths": state_d,
+                "cancers": state_c,
+            },
         },
         open(f"{PUBLIC}/health/baseline.json", "w"),
         separators=(",", ":"),

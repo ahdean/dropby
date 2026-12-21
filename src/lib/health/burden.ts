@@ -12,7 +12,7 @@
  * person's DALYs over a lifetime misleads (a longer life gathers more years of illness and still ends in years lost). What
  * a habit costs is the healthy years they'd gain with it changed to a healthy one and everything else the same.
  */
-import { OUTCOMES, baseRate, heroRate, type Baseline, type HeroHealth, type Sex } from "./risk";
+import { AVERAGE_WORKER, JOBS, OUTCOMES, baseRate, heroRate, type Baseline, type HeroHealth, type Sex } from "./risk";
 
 export interface BurdenCause {
   /** WHO's cause code (0: all causes). */
@@ -217,6 +217,7 @@ export function habitCosts(base: Baseline, b: Burden, h: HeroHealth): HabitCost[
     ["Exercise", "300 minutes a week", h.exercise < 300 ? { ...h, exercise: 300 } : null],
     ["Alcohol", "not drinking", h.drinks > 0 ? { ...h, drinks: 0 } : null],
     ["Diabetes", "no diabetes", h.diabetes ? { ...h, diabetes: false } : null],
+    ["Job", "an average-risk job", (JOBS.find((j) => j.id === h.job)?.rate ?? AVERAGE_WORKER) > AVERAGE_WORKER && h.age < 70 ? { ...h, job: "most" } : null],
   ];
   const now = healthyLife(base, b, h);
   return changes

@@ -44,7 +44,7 @@ export interface HeroHealth {
     prostate: number;
   };
   genes: { brca1: boolean; brca2: boolean };
-  /** Where they live and what they do (kept for what's coming: not in the risks yet). */
+  /** The US state they live in ("" for the country as a whole), and what they do (an id from JOBS). */
   place: string;
   job: string;
 }
@@ -63,7 +63,7 @@ export const AVERAGE_HERO: HeroHealth = {
   family: { heart: false, breast: 0, colorectal: false, prostate: 0 },
   genes: { brca1: false, brca2: false },
   place: "",
-  job: "",
+  job: "most",
 };
 
 export const bmiOf = (h: Pick<HeroHealth, "heightCm" | "weightKg">) => h.weightKg / (h.heightCm / 100) ** 2;
@@ -74,6 +74,8 @@ export interface Baseline {
   deaths: { source: string; ages: [number, number][]; rates: Record<string, Partial<Record<Sex, number[]>>> };
   cancers: { source: string; ages: [number, number][]; rates: Record<string, Partial<Record<Sex, number[]>>> };
   per: number;
+  /** Each state's rates against the whole country's: deaths by cause (age-adjusted), and new cancers by site and sex. */
+  places?: { source: string; deaths: Record<string, Record<string, number>>; cancers: Record<string, Record<string, Partial<Record<Sex, number>>>> };
 }
 
 let baselinePromise: Promise<Baseline | null> | null = null;
@@ -397,10 +399,74 @@ export function baseRate(b: Baseline, o: Outcome, sex: Sex, age: number): number
 export function heroRate(b: Baseline, o: Outcome, h: HeroHealth, age: number): { rate: number; rr: number } {
   if (o.id === "all") return allCause(b, h, age);
   const base = baseRate(b, o, h.sex, age);
-  const rr = effects(o, h, age).reduce((x, e) => x * e.rr, 1);
+  const rr = effects(o, h, age).reduce((x, e) => x * e.rr, 1) * placeRatio(b, o, h);
   const carrier = carrierRate(h, o, age);
   if (carrier !== null) return { rate: carrier * rr, rr: base > 0 ? (carrier * rr) / base : 1 };
-  return { rate: base * rr, rr };
+  const rate = base * rr + (o.id === "accidents" ? jobExtra(h, age) : 0);
+  return { rate, rr: base > 0 ? rate / base : rr };
+}
+
+// --- Where they live and what they do ------------------------------------------------------------------------------
+
+/** What a job adds to the yearly chance of dying in an accident: its fatal work injury rate (per 100,000 full-time workers,
+ * US Bureau of Labor Statistics, Census of Fatal Occupational Injuries) over the average worker's 3.5. Most jobs are taken as
+ * the average worker's: the BLS publishes rates for the riskiest. Not working is taken the same way (its absence of work
+ * injuries is small next to everything else). */
+export interface Job {
+  id: string;
+  name: string;
+  /** Fatal work injuries a year per 100,000 full-time workers. */
+  rate: number;
+  year: number;
+  source: Source;
+}
+
+const BLS_2023 = { label: "US Bureau of Labor Statistics, Census of Fatal Occupational Injuries 2023", url: "https://www.bls.gov/opub/ted/2025/fatal-work-injuries-fell-in-2023.htm" };
+const BLS_HIGH = { label: "US Bureau of Labor Statistics, occupations with high fatal work injury rates, 2023", url: "https://www.bls.gov/charts/census-of-fatal-occupational-injuries/civilian-occupations-with-high-fatal-work-injury-rates.htm" };
+export const AVERAGE_WORKER = 3.5;
+export const JOBS: Job[] = [
+  { id: "most", name: "Most jobs (offices, shops, schools, health care…)", rate: AVERAGE_WORKER, year: 2023, source: BLS_2023 },
+  { id: "none", name: "Not working, retired or studying", rate: AVERAGE_WORKER, year: 2023, source: BLS_2023 },
+  { id: "protective", name: "Police, firefighting or security", rate: 10.2, year: 2022, source: { label: "US Bureau of Labor Statistics, Census of Fatal Occupational Injuries 2022 (protective service)", url: "https://www.bls.gov/news.release/archives/cfoi_12192023.htm" } },
+  { id: "construction", name: "Construction, mining or drilling", rate: 12.9, year: 2023, source: { label: "US Bureau of Labor Statistics, 2023 (construction and extraction), as reported by Construction Dive", url: "https://www.constructiondive.com/news/construction-deaths-2024-safety-bls/736002/" } },
+  { id: "transport", name: "Driving, delivery or warehouse work", rate: 13.6, year: 2023, source: BLS_2023 },
+  { id: "farmer", name: "Running a farm or ranch", rate: 19.0, year: 2023, source: BLS_HIGH },
+  { id: "farming", name: "Farm work, fishing or forestry", rate: 24.4, year: 2023, source: BLS_2023 },
+  { id: "refuse", name: "Collecting refuse or recycling", rate: 41.4, year: 2023, source: BLS_HIGH },
+];
+const jobOf = (h: HeroHealth) => JOBS.find((j) => j.id === h.job) ?? JOBS[0];
+
+/** A job's extra accidental deaths a year per person (working ages, 18 to 70). */
+export function jobExtra(h: HeroHealth, age: number): number {
+  if (age < 18 || age >= 70 || h.job === "none") return 0;
+  return Math.max(0, jobOf(h).rate - AVERAGE_WORKER) / 1e5;
+}
+
+/** The hero's state's rate of an outcome against the whole country's (1 for the country as a whole, a cause or cancer the
+ * state data don't cover, or a state missing from them). */
+export function placeRatio(b: Baseline, o: Outcome, h: HeroHealth): number {
+  if (!h.place || !b.places) return 1;
+  if (o.kind === "death") return b.places.deaths[h.place]?.[o.base] ?? 1;
+  return b.places.cancers[h.place]?.[o.base]?.[h.sex] ?? 1;
+}
+
+/** Where they live and what they do, as effects on an outcome (for showing what makes up its relative risk). */
+export function contextEffects(b: Baseline, o: Outcome, h: HeroHealth, age: number, rate: number): Effect[] {
+  const out: Effect[] = [];
+  const place = placeRatio(b, o, h);
+  if (h.place && Math.abs(Math.log(place)) > 0.005)
+    out.push({
+      factor: "Where they live",
+      value: `${h.place}, against the whole country (partly from how people there live, so it overlaps their own habits)`,
+      rr: place,
+      source: { label: b.places?.source ?? "NCHS and U.S. Cancer Statistics", url: o.kind === "death" ? "https://data.cdc.gov/d/bi63-dtpu" : "https://www.cdc.gov/united-states-cancer-statistics/" },
+    });
+  const extra = o.id === "accidents" || o.id === "all" ? jobExtra(h, age) : 0;
+  if (extra > 0 && rate > extra) {
+    const job = jobOf(h);
+    out.push({ factor: "Job", value: `${job.name}: ${job.rate} work deaths a year per 100,000 workers (${job.year}), against ${AVERAGE_WORKER} for all workers`, rr: rate / (rate - extra), source: job.source });
+  }
+  return out;
 }
 
 /** Factors whose studies measured heart disease and stroke, not deaths from every cause: their effect on dying of any cause is
@@ -412,7 +478,7 @@ const THROUGH_HEART = new Set(["Blood pressure", "Cholesterol", "Family"]);
 export function allCause(b: Baseline, h: HeroHealth, age: number): { rate: number; rr: number; through: Effect[] } {
   const all = OUTCOMES.find((o) => o.id === "all")!;
   const base = baseRate(b, all, h.sex, age);
-  const rate = base * effects(all, h, age).reduce((x, e) => x * e.rr, 1);
+  const rate = base * effects(all, h, age).reduce((x, e) => x * e.rr, 1) * placeRatio(b, all, h);
   const extra = new Map<string, { add: number; value: string; source: Source }>();
   for (const id of ["ihd", "stroke"]) {
     const o = OUTCOMES.find((x) => x.id === id)!;
@@ -427,7 +493,7 @@ export function allCause(b: Baseline, h: HeroHealth, age: number): { rate: numbe
     }
   }
   const added = [...extra.values()].reduce((x, v) => x + v.add, 0);
-  const final = Math.max(0.3 * rate, rate + added);
+  const final = Math.max(0.3 * rate, rate + added) + jobExtra(h, age);
   const through = [...extra].map(([factor, v]) => ({ factor, value: `${v.value} (through heart disease and stroke)`, rr: final / Math.max(1e-12, final - v.add), source: v.source }));
   return { rate: final, rr: base > 0 ? final / base : 1, through: through.filter((e) => Math.abs(Math.log(e.rr)) > 0.005) };
 }
@@ -488,7 +554,7 @@ export function risks(b: Baseline, h: HeroHealth): Risk[] {
       avgLifetime: o.id === "all" ? 1 : cumulative(avg, avgDeath, h.age, END, cancer),
       rr: now.rr,
       oddsRatio: avgYear > 0 && year < 1 ? odds(year) / odds(avgYear) : now.rr,
-      effects: o.id === "all" ? [...effects(o, h, h.age + 0.5), ...allCause(b, h, h.age + 0.5).through] : effects(o, h, h.age + 0.5),
+      effects: [...effects(o, h, h.age + 0.5), ...(o.id === "all" ? allCause(b, h, h.age + 0.5).through : []), ...contextEffects(b, o, h, h.age + 0.5, now.rate)],
     };
   });
 }
@@ -535,7 +601,7 @@ export function randomHero(rand: () => number = Math.random): HeroHealth {
     family: { heart: rand() < 0.15, breast: rand() < 0.1 ? 1 : 0, colorectal: rand() < 0.08, prostate: rand() < 0.08 ? 1 : 0 },
     genes: { brca1: rand() < 0.03, brca2: false },
     place: "",
-    job: "",
+    job: pick(["most", "most", "most", "none", "construction", "transport", "farming", "protective"]),
   };
 }
 
@@ -560,6 +626,6 @@ export function cleanHero(x: unknown): HeroHealth {
     family: { heart: f.heart === true, breast: Math.round(n(f.breast, 0, 3, 0)), colorectal: f.colorectal === true, prostate: Math.round(n(f.prostate, 0, 2, 0)) },
     genes: { brca1: g.brca1 === true, brca2: g.brca2 === true && g.brca1 !== true },
     place: typeof o.place === "string" ? o.place.slice(0, 60) : "",
-    job: typeof o.job === "string" ? o.job.slice(0, 60) : "",
+    job: JOBS.some((j) => j.id === o.job) ? (o.job as string) : "most",
   };
 }

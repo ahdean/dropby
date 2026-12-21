@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BodyFigure, riskColour } from "./BodyFigure";
 import { Button } from "@/components/ui/Button";
 import { habitCosts, healthyLife, healthyTwin, heroBurden, loadBurden, type Burden } from "@/lib/health/burden";
-import { AVERAGE_HERO, bmiOf, cleanHero, lifeExpectancy, loadBaseline, randomHero, risks, type Baseline, type HeroHealth as Hero, type Organ, type Risk } from "@/lib/health/risk";
+import { AVERAGE_HERO, JOBS, bmiOf, cleanHero, lifeExpectancy, loadBaseline, randomHero, risks, type Baseline, type HeroHealth as Hero, type Organ, type Risk } from "@/lib/health/risk";
 
 const CM_PER_IN = 2.54;
 const KG_PER_LB = 0.45359237;
@@ -90,6 +90,7 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
   };
 
   const all = useMemo(() => (baseline ? risks(baseline, hero) : []), [baseline, hero]);
+  const states = useMemo(() => Object.keys(baseline?.places?.deaths ?? {}).sort(), [baseline]);
   const life = useMemo(() => (baseline ? lifeExpectancy(baseline, hero) : null), [baseline, hero]);
   const organs = useMemo(() => {
     const out: Partial<Record<Organ, number>> = {};
@@ -158,10 +159,23 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
             <input type="number" className={input} min={100} max={400} value={hero.cholesterol} onChange={(e) => set({ ...hero, cholesterol: Number(e.target.value) })} />
           </Field>
           <Field label="Where they live">
-            <input type="text" className={input} maxLength={60} value={hero.place} placeholder="Not in the risks yet" onChange={(e) => set({ ...hero, place: e.target.value })} />
+            <select className={input} value={hero.place} onChange={(e) => set({ ...hero, place: e.target.value })}>
+              <option value="">The United States as a whole</option>
+              {states.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
           </Field>
           <Field label="What they do">
-            <input type="text" className={input} maxLength={60} value={hero.job} placeholder="Not in the risks yet" onChange={(e) => set({ ...hero, job: e.target.value })} />
+            <select className={input} value={hero.job} onChange={(e) => set({ ...hero, job: e.target.value })}>
+              {JOBS.map((j) => (
+                <option key={j.id} value={j.id}>
+                  {j.name}
+                </option>
+              ))}
+            </select>
           </Field>
         </div>
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[14px] text-ink-dim">
