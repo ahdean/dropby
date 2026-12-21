@@ -4,7 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CONDITION_CAUSES, OUTCOME_CAUSE, causeName, conditionBurden, habitCosts, healthyLife, healthyTwin, heroBurden, usBurden, type Burden } from "@/lib/health/burden";
+import { CONDITION_CAUSES, OUTCOME_CAUSE, burdenByFactor, causeName, conditionBurden, habitCosts, healthyLife, healthyTwin, heroBurden, usBurden, type Burden } from "@/lib/health/burden";
 import { AVERAGE_HERO, type Baseline, type HeroHealth } from "@/lib/health/risk";
 import type { TrialsIndex } from "@/lib/health/trials";
 
@@ -90,5 +90,30 @@ describe("the hero's healthy years", () => {
     const other = y.byCause.find((r) => r.id === "other")!;
     expect(other.hero).toBe(other.average);
     expect(y.total).toBeCloseTo(sum(y.byCause.map((r) => r.hero)), 9);
+  });
+});
+
+describe("the burden of each risk factor", () => {
+  it("works out each factor's share of the United States' DALYs, disease by disease", () => {
+    const all = burdenByFactor(b);
+    const by = (f: string) => all.find((x) => x.factor === f)!;
+    // Weight, smoking and blood pressure take the most here (GBD 2021 also puts them, with blood sugar, at the top).
+    expect(all.slice(0, 3).map((f) => f.factor).sort()).toEqual(["Blood pressure", "Smoking", "Weight"]);
+    for (const f of all) {
+      expect(f.share).toBeGreaterThan(0);
+      expect(f.share).toBeLessThan(0.15);
+      expect(f.daly).toBeCloseTo(sum(f.byCause.map((c) => c.daly)), 6);
+    }
+    // Most lung cancer and COPD is from smoking (CDC: 80–90% of lung cancer deaths).
+    const lungAll = usBurden(b).find((c) => c.cause.code === 680)!.daly;
+    const lungSmoking = by("Smoking").byCause.find((c) => c.id === "lung")!.daly;
+    expect(lungSmoking / lungAll).toBeGreaterThan(0.7);
+    expect(lungSmoking / lungAll).toBeLessThan(0.95);
+    // Cholesterol only through heart disease; diabetes not counted as causing itself; weight not blamed for accidents.
+    expect(by("Cholesterol").byCause.map((c) => c.id)).toEqual(["ihd"]);
+    expect(by("Diabetes").byCause.some((c) => c.id === "diabetes")).toBe(false);
+    expect(by("Weight").byCause.some((c) => c.id === "accidents")).toBe(false);
+    // Men carry more of it than women, a year per 100,000.
+    expect(burdenByFactor(b, "M").find((x) => x.factor === "Smoking")!.daly).toBeGreaterThan(burdenByFactor(b, "F").find((x) => x.factor === "Smoking")!.daly);
   });
 });

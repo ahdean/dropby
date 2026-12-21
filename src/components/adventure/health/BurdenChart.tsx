@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { causeName, loadBurden, usBurden, type Burden, type Who } from "@/lib/health/burden";
+import { GBD_US_2021, burdenByFactor, causeName, loadBurden, usBurden, type Burden, type Who } from "@/lib/health/burden";
 
 const SHOWN = 15;
 const YLL = "#ff7272";
@@ -20,6 +20,7 @@ export function BurdenChart() {
   const [who, setWho] = useState<Who>("all");
   const [age, setAge] = useState<number | "all">("all");
   const [all, setAll] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     void loadBurden().then((b) => {
@@ -30,6 +31,8 @@ export function BurdenChart() {
     };
   }, []);
   const rows = useMemo(() => (burden ? usBurden(burden, who, age) : []), [burden, who, age]);
+  const factors = useMemo(() => (burden ? burdenByFactor(burden, who) : []), [burden, who]);
+  const topFactor = factors[0]?.daly ?? 1;
   const total = rows.reduce((s, r) => s + r.daly, 0);
   const yllShare = total ? rows.reduce((s, r) => s + r.yll, 0) / total : 0;
   const shown = all ? rows : rows.slice(0, SHOWN);
@@ -107,6 +110,52 @@ export function BurdenChart() {
                 {all ? `Show the top ${SHOWN}` : `Show all ${rows.length} causes`}
               </button>
             )}
+          </div>
+          <div className="space-y-1 border-t-2 border-black pt-2">
+            <div className="text-[15px] text-ink">What causes the burden: risk factors</div>
+            <p className="text-[13px] text-ink-dim">
+              The healthy years each risk factor takes from {who === "F" ? "women" : who === "M" ? "men" : "people"} in the United States, a year per 100,000 (all ages): the share of each disease&apos;s DALYs that would go if
+              everyone were at the healthiest level. Tap one for the diseases it causes.
+            </p>
+            {factors.map((f) => (
+              <div key={f.factor}>
+                <button
+                  type="button"
+                  onClick={() => setOpen(open === f.factor ? null : f.factor)}
+                  className={`grid w-full grid-cols-[minmax(0,10rem)_minmax(0,1fr)_5.5rem] items-center gap-x-2 px-1 py-0.5 text-left text-[13px] sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)_6rem] ${open === f.factor ? "bg-panel-3" : "hover:bg-panel-2"}`}
+                  aria-expanded={open === f.factor}
+                >
+                  <span className="truncate text-ink">{f.label}</span>
+                  <span className="flex h-3" aria-hidden="true">
+                    <span style={{ width: `${(100 * f.daly) / topFactor}%`, background: YLL }} />
+                  </span>
+                  <span className="text-right tabular-nums text-ink-dim">
+                    {num(f.daly)} <span className="text-ink-faint">({(100 * f.share).toFixed(1)}%)</span>
+                  </span>
+                </button>
+                {open === f.factor && (
+                  <div className="ml-4 space-y-0.5 border-l-2 border-black pl-2 text-[13px] text-ink-dim">
+                    <div className="text-ink-faint">Against {f.healthiest}:</div>
+                    {f.byCause.map((c) => (
+                      <div key={c.id} className="flex justify-between gap-2">
+                        <span>{c.name}</span>
+                        <span className="tabular-nums">{num(c.daly)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+            <p className="text-[12px] text-ink-faint">
+              Worked out here the way the Global Burden of Disease study does it (comparative risk assessment): for each disease, age group and sex, the population attributable fraction is 1 minus the relative risk, against the
+              average person, of someone at the healthiest level, from the same relative risks and US spreads of each factor as your hero&apos;s risks; times WHO&apos;s DALYs. It counts only the diseases the hero model has, so
+              it&apos;s a floor: GBD also counts smoking&apos;s tuberculosis and cataracts, weight&apos;s back pain and arthritis, alcohol&apos;s injuries and alcohol use disorder, and diabetes itself under high blood sugar. Its
+              2021 US study puts high blood pressure, high blood sugar and tobacco first for deaths, and drug use and alcohol first at 15–49:{" "}
+              <a href={GBD_US_2021.url} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">
+                {GBD_US_2021.label} ↗
+              </a>
+              .
+            </p>
           </div>
           <details className="text-[14px] text-ink-dim">
             <summary className="cursor-pointer text-ink">How DALYs are counted</summary>

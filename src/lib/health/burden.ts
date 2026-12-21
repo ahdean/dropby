@@ -12,7 +12,7 @@
  * person's DALYs over a lifetime misleads (a longer life gathers more years of illness and still ends in years lost). What
  * a habit costs is the healthy years they'd gain with it changed to a healthy one and everything else the same.
  */
-import { AVERAGE_WORKER, JOBS, OUTCOMES, baseRate, heroRate, type Baseline, type HeroHealth, type Sex } from "./risk";
+import { AVERAGE_HERO, AVERAGE_WORKER, JOBS, OUTCOMES, baseRate, effects, heroRate, type Baseline, type HeroHealth, type Sex } from "./risk";
 
 export interface BurdenCause {
   /** WHO's cause code (0: all causes). */
@@ -243,6 +243,83 @@ function isUnder(b: Burden, code: number, parent: number): boolean {
   for (let j = i + 1; j < b.causes.length && b.causes[j].level > level; j++) if (b.causes[j].code === code) return true;
   return false;
 }
+
+// --- The burden of each risk factor -----------------------------------------------------------------------------------
+
+/** The risk factors, each with its healthiest level (the "theoretical minimum risk exposure level") and a hero there. */
+export const FACTORS: { factor: string; label: string; healthiest: string; at: (h: HeroHealth) => HeroHealth; leaveOut?: string[] }[] = [
+  { factor: "Smoking", label: "🚬 Smoking", healthiest: "never having smoked", at: (h) => ({ ...h, smoking: "never" }) },
+  { factor: "Weight", label: "⚖️ High body weight", healthiest: "a BMI of 22.5", at: (h) => ({ ...h, weightKg: 22.5 * (h.heightCm / 100) ** 2 }), leaveOut: ["accidents"] },
+  { factor: "Blood pressure", label: "🩸 High blood pressure", healthiest: "115 mmHg", at: (h) => ({ ...h, systolic: 115 }) },
+  { factor: "Diabetes", label: "🍬 Diabetes", healthiest: "no diabetes", at: (h) => ({ ...h, diabetes: false }), leaveOut: ["diabetes"] },
+  { factor: "Cholesterol", label: "🧈 High cholesterol", healthiest: "170 mg/dL", at: (h) => ({ ...h, cholesterol: 170 }) },
+  { factor: "Exercise", label: "🛋️ Too little exercise", healthiest: "300 minutes a week", at: (h) => ({ ...h, exercise: 300 }) },
+  { factor: "Alcohol", label: "🍺 Alcohol", healthiest: "not drinking", at: (h) => ({ ...h, drinks: 0 }) },
+];
+
+/** Adults' age groups on WHO's list (its two children's groups have none of these exposures here) and an age in each. */
+const ADULT_AGES: [number, number][] = [
+  [2, 22],
+  [3, 40],
+  [4, 55],
+  [5, 65],
+  [6, 78],
+];
+
+export interface FactorBurden {
+  factor: string;
+  label: string;
+  healthiest: string;
+  /** DALYs a year per 100,000 people it causes, and their share of all DALYs. */
+  daly: number;
+  share: number;
+  /** By cause, biggest first. */
+  byCause: { id: string; name: string; daly: number }[];
+}
+
+/**
+ * Each risk factor's burden in the United States: for each cause and each adult age group and sex, the share of its DALYs
+ * that would go if everyone were at the factor's healthiest level (the population attributable fraction), times WHO's DALYs.
+ * The fraction is 1 − E[RR at the healthiest level] / E[RR across people] = 1 minus the relative risk, against the average
+ * person, of someone at the healthiest level: the hero model's own relative risks and spread of each factor across US adults
+ * (risk.ts). It covers only the causes the hero model has (GBD counts more: smoking's tuberculosis and cataracts, weight's
+ * osteoarthritis and back pain, alcohol's injuries), so it's a floor. Family history and genes, which no one can change, are left out.
+ */
+export function burdenByFactor(b: Burden, who: Who = "all"): FactorBurden[] {
+  const sexes: Sex[] = who === "all" ? ["F", "M"] : [who];
+  const byCode = new Map(b.causes.map((c) => [c.code, c]));
+  const allCauses = byCode.get(0)!;
+  const people = sexes.reduce((s, x) => s + b.population[x].reduce((t, v) => t + v, 0), 0);
+  const total = sexes.reduce((s, x) => s + allCauses.daly[x].reduce((t, v) => t + v, 0), 0);
+  return FACTORS.map((f) => {
+    const byCause = new Map<string, { id: string; name: string; daly: number }>();
+    for (const sex of sexes) {
+      for (const [band, age] of ADULT_AGES) {
+        const typical: HeroHealth = { ...AVERAGE_HERO, sex, age, heightCm: sex === "M" ? 176 : 163 };
+        const healthiest = f.at(typical);
+        for (const o of OUTCOMES) {
+          const code = OUTCOME_CAUSE[o.id];
+          if (!code || (o.sex && o.sex !== sex) || f.leaveOut?.includes(o.id)) continue;
+          const e = effects(o, healthiest, age + 0.5).find((x) => x.factor === f.factor);
+          if (!e || e.rr >= 1) continue;
+          const paf = 1 - e.rr;
+          const daly = paf * (byCode.get(code)?.daly[sex][band] ?? 0);
+          const row = byCause.get(o.id) ?? { id: o.id, name: o.name, daly: 0 };
+          row.daly += daly;
+          byCause.set(o.id, row);
+        }
+      }
+    }
+    const rows = [...byCause.values()].map((r) => ({ ...r, daly: (1e5 * r.daly) / people })).sort((x, y) => y.daly - x.daly);
+    const daly = rows.reduce((s, r) => s + r.daly, 0);
+    return { factor: f.factor, label: f.label, healthiest: f.healthiest, daly, share: (daly * people) / 1e5 / total, byCause: rows };
+  }).sort((x, y) => y.daly - x.daly);
+}
+
+export const GBD_US_2021 = {
+  label: "GBD 2021 US Burden of Disease Collaborators, Lancet 2024 (88 risk factors, 155 outcomes, by state)",
+  url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC11120204/",
+};
 
 // --- The trials' conditions, ranked by burden -------------------------------------------------------------------------
 
