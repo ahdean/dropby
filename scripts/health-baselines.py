@@ -12,6 +12,8 @@ Where it comes from:
   - places: each state's age-adjusted death rates by cause (NCHS "Leading Causes of Death: United States", DataCDC
     bi63-dtpu, 2015-2017, the latest it has) and new-cancer rates by site and sex (U.S. Cancer Statistics, 2017-2021), as
     ratios to the whole country's;
+  - air: each state's yearly average of fine particles (PM2.5) where its people live, 2019 (CDC's Environmental Public
+    Health Tracking Network, EPA's Downscaler model by county, weighted by county population from the Census Bureau);
   - burden of disease: WHO Global Health Estimates 2023 (summary tables, September 2026), the United States in 2019:
     disability-adjusted life years (DALYs) and years lived with disability (YLDs) by cause, age group and sex, for every
     cause on WHO's list (built mostly from the Global Burden of Disease study). WHO's estimates are for non-commercial use,
@@ -209,6 +211,46 @@ def state_cancers():
     return out, span
 
 
+# --- Air: fine particles (PM2.5) where people live ------------------------------------------------------------------
+# CDC's Environmental Public Health Tracking Network: EPA's Downscaler model of daily PM2.5 by county (public domain; for
+# statistical reporting and analysis only), averaged over 2019 by county, then over each state weighted by the counties'
+# 2019 populations (Census Bureau estimates). The model covers the lower 48 states and DC (not Alaska or Hawaii).
+PM_URL = "https://data.cdc.gov/resource/53mz-4zqd.json"
+CENSUS_COUNTIES = "https://www2.census.gov/programs-surveys/popest/datasets/2010-2019/counties/totals/co-est2019-alldata.csv"
+
+
+def air():
+    pm_path, pop_path = f"{CACHE}/pm25_county_2019.json", f"{CACHE}/co-est2019-alldata.csv"
+    if not os.path.exists(pm_path):
+        q = urllib.parse.urlencode({"$select": "statefips,countyfips,avg(pm25_pop_pred) as pm", "$where": "year='2019'", "$group": "statefips,countyfips", "$limit": 5000})
+        req = urllib.request.Request(f"{PM_URL}?{q}", headers={"User-Agent": "health-tab-build/1.0"})
+        open(pm_path, "wb").write(urllib.request.urlopen(req, timeout=300).read())
+    if not os.path.exists(pop_path):
+        req = urllib.request.Request(CENSUS_COUNTIES, headers={"User-Agent": "health-tab-build/1.0"})
+        open(pop_path, "wb").write(urllib.request.urlopen(req, timeout=300).read())
+    pm = {(int(r["statefips"]), int(r["countyfips"])): float(r["pm"]) for r in json.load(open(pm_path))}
+    names, sums, people = {}, {}, []
+    for r in csv.DictReader(open(pop_path, encoding="latin-1")):
+        s, c = int(r["STATE"]), int(r["COUNTY"])
+        if r["SUMLEV"] != "050":
+            names[s] = r["STNAME"]
+        elif (s, c) in pm:
+            n = int(r["POPESTIMATE2019"])
+            a = sums.setdefault(s, [0.0, 0])
+            a[0] += n * pm[(s, c)]
+            a[1] += n
+            people.append((pm[(s, c)], n))
+    total = sum(n for _, n in people)
+    mean = sum(x * n for x, n in people) / total
+    sd = (sum(n * (x - mean) ** 2 for x, n in people) / total) ** 0.5
+    return {
+        "source": "CDC Environmental Public Health Tracking Network (EPA Downscaler model), 2019, weighted by county population",
+        "us": round(mean, 2),
+        "sd": round(sd, 2),
+        "states": {names[s]: round(a[0] / a[1], 2) for s, a in sorted(sums.items())},
+    }
+
+
 # --- Burden of disease (WHO Global Health Estimates) ----------------------------------------------------------------
 GHE = "https://cdn.who.int/media/docs/default-source/gho-documents/global-health-estimates"
 GHE_FILES = {"daly": "daly_bycountry_age_sex_2019_2026-10-01.xlsx", "yld": "yld_bycountry_age_sex_2019_2026-10-01.xlsx"}
@@ -281,6 +323,8 @@ if __name__ == "__main__":
     state_d = state_deaths()
     state_c, cancer_span = state_cancers()
     print("states", len(state_d), len(state_c), cancer_span, flush=True)
+    pm25 = air()
+    print("air", pm25["us"], pm25["sd"], len(pm25["states"]), flush=True)
     os.makedirs(f"{PUBLIC}/health", exist_ok=True)
     json.dump(
         {
@@ -292,6 +336,7 @@ if __name__ == "__main__":
                 "deaths": state_d,
                 "cancers": state_c,
             },
+            "air": pm25,
         },
         open(f"{PUBLIC}/health/baseline.json", "w"),
         separators=(",", ":"),

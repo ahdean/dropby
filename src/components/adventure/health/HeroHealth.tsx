@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BodyFigure, riskColour } from "./BodyFigure";
 import { Button } from "@/components/ui/Button";
 import { habitCosts, healthyLife, healthyTwin, heroBurden, loadBurden, type Burden } from "@/lib/health/burden";
-import { AVERAGE_HERO, JOBS, bmiOf, cleanHero, lifeExpectancy, loadBaseline, randomHero, risks, type Baseline, type HeroHealth as Hero, type Organ, type Risk } from "@/lib/health/risk";
+import { AIR_US, AVERAGE_HERO, DRUGS, JOBS, bmiOf, cleanHero, lifeExpectancy, loadBaseline, randomHero, risks, type Baseline, type HeroHealth as Hero, type Organ, type Risk } from "@/lib/health/risk";
 
 const CM_PER_IN = 2.54;
 const KG_PER_LB = 0.45359237;
@@ -158,8 +158,27 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
           <Field label="Cholesterol (total, mg/dL)">
             <input type="number" className={input} min={100} max={400} value={hero.cholesterol} onChange={(e) => set({ ...hero, cholesterol: Number(e.target.value) })} />
           </Field>
+          <Field label="Fruit and veg (a day)">
+            <input type="number" className={input} min={0} max={30} value={hero.fruitVeg} onChange={(e) => set({ ...hero, fruitVeg: Number(e.target.value) })} />
+          </Field>
+          <Field label="Whole grains (a day)">
+            <input type="number" className={input} min={0} max={20} value={hero.wholeGrains} onChange={(e) => set({ ...hero, wholeGrains: Number(e.target.value) })} />
+          </Field>
+          <Field label="Processed meat (a week)">
+            <input type="number" className={input} min={0} max={50} value={hero.processedMeat} onChange={(e) => set({ ...hero, processedMeat: Number(e.target.value) })} />
+          </Field>
+          <Field label="Drugs (used regularly)">
+            <select className={input} value={hero.drugs} onChange={(e) => set({ ...hero, drugs: e.target.value })}>
+              <option value="none">None of these</option>
+              {DRUGS.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </Field>
           <Field label="Where they live">
-            <select className={input} value={hero.place} onChange={(e) => set({ ...hero, place: e.target.value })}>
+            <select className={input} value={hero.place} onChange={(e) => set({ ...hero, place: e.target.value, pm25: baseline?.air?.states[e.target.value] ?? baseline?.air?.us ?? AIR_US })}>
               <option value="">The United States as a whole</option>
               {states.map((st) => (
                 <option key={st} value={st}>
@@ -167,6 +186,9 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
                 </option>
               ))}
             </select>
+          </Field>
+          <Field label="Air: PM2.5 (µg/m³)">
+            <input type="number" className={input} min={0} max={60} step={0.1} value={hero.pm25} onChange={(e) => set({ ...hero, pm25: Number(e.target.value) })} />
           </Field>
           <Field label="What they do">
             <select className={input} value={hero.job} onChange={(e) => set({ ...hero, job: e.target.value })}>
@@ -178,6 +200,11 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
             </select>
           </Field>
         </div>
+        <p className="mt-1 text-[12px] text-ink-faint">
+          A serving of fruit or veg is a piece or half a cup (80 g); of whole grains, a slice of wholemeal bread or half a cup of oats or brown rice (30 g); of processed meat, two slices of ham, a hot dog or three rashers of bacon
+          (50 g). Drugs means regular or problem use, as in the studies (cannabis isn&apos;t in: large studies haven&apos;t clearly tied it to these causes of death). PM2.5 is the year&apos;s average of fine particles in the air
+          where they live: picking a state sets it to that state&apos;s for 2019 (the whole country&apos;s: {(baseline?.air?.us ?? AIR_US).toFixed(1)}; WHO&apos;s guideline: 5).
+        </p>
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[14px] text-ink-dim">
           <label className="flex items-center gap-1">
             <input type="checkbox" checked={hero.diabetes} onChange={(e) => set({ ...hero, diabetes: e.target.checked })} /> Has diabetes
@@ -224,7 +251,13 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
           <Button size="sm" variant="dark" onClick={() => set(randomHero())}>
             🎲 A random hero
           </Button>
-          <Button size="sm" variant="dark" onClick={() => set({ ...AVERAGE_HERO, age: hero.age, sex: hero.sex, heightCm: hero.sex === "M" ? 176 : 163, weightKg: hero.sex === "M" ? 90 : 77 })}>
+          <Button
+            size="sm"
+            variant="dark"
+            onClick={() =>
+              set({ ...AVERAGE_HERO, age: hero.age, sex: hero.sex, heightCm: hero.sex === "M" ? 176 : 163, weightKg: hero.sex === "M" ? 90 : 77, processedMeat: hero.sex === "M" ? 5 : 3, pm25: baseline?.air?.us ?? AIR_US })
+            }
+          >
             ↺ Typical values
           </Button>
         </div>
@@ -336,6 +369,10 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
               </li>
               <li>
                 <b>Penetrance</b>: for a gene, the chance a carrier gets the disease by a given age (BRCA1: about 72% for breast cancer by 80).
+              </li>
+              <li>
+                <b>Food and drugs</b>: the food studies compare people who eat more and less of something, who differ in other ways too, so they may overstate it. The drug studies compare regular or problem users with everyone of
+                the same age and sex; users smoke and drink more than most, so setting those too counts some of it twice, and most of the people studied were under 50.
               </li>
               <li>
                 <b>Competing risks</b>: lifetime chances allow for dying of something else first. A healthier hero lives longer, so their lifetime chance of diseases of old age (like Alzheimer&apos;s) can go up.
@@ -475,7 +512,10 @@ function HealthyYears({ hero, baseline, burden }: { hero: Hero; baseline: Baseli
           <span className="flex items-center gap-1">
             <span className="inline-block h-2.5 w-2.5" style={{ background: "#ffc93a" }} /> years with illness
           </span>
-          <span>Healthy twin: same age, sex and height; never smoked, BMI 22.5, 115 mmHg, 170 mg/dL, 300 minutes&apos; exercise a week, no alcohol or diabetes.</span>
+          <span>
+            Healthy twin: same age, sex, height and home; never smoked, BMI 22.5, 115 mmHg, 170 mg/dL, 300 minutes&apos; exercise a week, no alcohol, diabetes, processed meat or drugs, at least 10 servings of fruit and veg and 3 of
+            whole grains a day.
+          </span>
         </div>
       </div>
 

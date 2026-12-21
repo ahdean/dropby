@@ -148,8 +148,10 @@ export function BurdenChart() {
             ))}
             <p className="text-[12px] text-ink-faint">
               Worked out here the way the Global Burden of Disease study does it (comparative risk assessment): for each disease, age group and sex, the population attributable fraction is 1 minus the relative risk, against the
-              average person, of someone at the healthiest level, from the same relative risks and US spreads of each factor as your hero&apos;s risks; times WHO&apos;s DALYs. It counts only the diseases the hero model has, so
-              it&apos;s a floor: GBD also counts smoking&apos;s tuberculosis and cataracts, weight&apos;s back pain and arthritis, alcohol&apos;s injuries and alcohol use disorder, and diabetes itself under high blood sugar. Its
+              average person, of someone at the healthiest level, from the same relative risks and US spreads of each factor as your hero&apos;s risks; times WHO&apos;s DALYs. Alcohol and drug use disorders (drug overdoses among
+              them) count wholly to alcohol and drugs, as GBD counts them. Otherwise it counts only the diseases the hero model has, so it&apos;s a floor: GBD also counts smoking&apos;s tuberculosis and cataracts, weight&apos;s back
+              pain and arthritis, alcohol&apos;s injuries, air pollution&apos;s lung cancer, COPD and diabetes, diet&apos;s salt (through blood pressure) and sugary drinks, and diabetes itself under high blood sugar. The diet studies
+              are observational, and people who eat well tend to live well in other ways too, so they may overstate it. Its
               2021 US study puts high blood pressure, high blood sugar and tobacco first for deaths, and drug use and alcohol first at 15–49:{" "}
               <a href={GBD_US_2021.url} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">
                 {GBD_US_2021.label} ↗

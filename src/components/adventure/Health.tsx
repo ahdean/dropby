@@ -49,8 +49,8 @@ export function Health({ storageKey = "solo" }: { storageKey?: string }) {
       <div className="space-y-1">
         <h3 className="text-[17px] text-ink">Coming</h3>
         <ul className="list-disc space-y-1 pl-5 text-[15px] text-ink-dim">
-          <li>Finer places (county, air quality) and more of a job&apos;s hazards (dusts and chemicals that cause cancer, night shifts), and more genes and conditions (Lynch syndrome, BRCA in men, past heart attacks).</li>
-          <li>More risk factors in the burden and your hero&apos;s risks (diet, drug use, air pollution), and the burden state by state.</li>
+          <li>Finer places (county air and death rates) and more of a job&apos;s hazards (dusts and chemicals that cause cancer, night shifts), and more genes and conditions (Lynch syndrome, BRCA in men, past heart attacks).</li>
+          <li>More of diet (salt, nuts, sugary drinks), air pollution&apos;s effects on lung cancer and COPD, and the burden state by state.</li>
         </ul>
       </div>
 

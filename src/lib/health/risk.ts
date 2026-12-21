@@ -1,6 +1,6 @@
 /**
  * The hero's risks: a made-up health profile (age, sex, weight, smoking, drink, exercise, blood pressure, cholesterol,
- * diabetes, family history, genes) turned into the chance of each leading cause of death and each common cancer, this
+ * diabetes, family history, genes, food, drugs, the air where they live) turned into the chance of each leading cause of death and each common cancer, this
  * year, over ten years and over a lifetime, and how many times an average person's of the same age and sex that is.
  *
  * All of it is observational evidence (🔭): nobody can be randomly assigned a gene, an age or a smoking habit. The method
@@ -47,6 +47,16 @@ export interface HeroHealth {
   /** The US state they live in ("" for the country as a whole), and what they do (an id from JOBS). */
   place: string;
   job: string;
+  /** Fruit and vegetables: servings a day (a piece of fruit, or half a cup: about 80 g). */
+  fruitVeg: number;
+  /** Whole grains: servings a day (a slice of wholemeal bread, or half a cup of oats or brown rice: about 30 g). */
+  wholeGrains: number;
+  /** Processed meat: servings a week (bacon, ham, hot dogs, sausages, deli meat: about 50 g). */
+  processedMeat: number;
+  /** A drug they use regularly (an id from DRUGS), or "none". */
+  drugs: string;
+  /** Fine particles in the air where they live (PM2.5): the yearly average, µg/m³. */
+  pm25: number;
 }
 
 export const AVERAGE_HERO: HeroHealth = {
@@ -64,6 +74,11 @@ export const AVERAGE_HERO: HeroHealth = {
   genes: { brca1: false, brca2: false },
   place: "",
   job: "most",
+  fruitVeg: 5,
+  wholeGrains: 1,
+  processedMeat: 3,
+  drugs: "none",
+  pm25: 8.1,
 };
 
 export const bmiOf = (h: Pick<HeroHealth, "heightCm" | "weightKg">) => h.weightKg / (h.heightCm / 100) ** 2;
@@ -76,6 +91,8 @@ export interface Baseline {
   per: number;
   /** Each state's rates against the whole country's: deaths by cause (age-adjusted), and new cancers by site and sex. */
   places?: { source: string; deaths: Record<string, Record<string, number>>; cancers: Record<string, Record<string, Partial<Record<Sex, number>>>> };
+  /** Fine particles (PM2.5, µg/m³) where people live: the country's average and spread, and each state's. */
+  air?: { source: string; us: number; sd: number; states: Record<string, number> };
 }
 
 let baselinePromise: Promise<Baseline | null> | null = null;
@@ -178,6 +195,17 @@ const S = {
   kuchenbaecker: { label: "Kuchenbaecker et al., JAMA 2017 (BRCA1 and BRCA2 carriers, 9,856 women)", url: "https://pubmed.ncbi.nlm.nih.gov/28632866/" },
   nhis: { label: "CDC National Health Interview Survey 2019 (how many smoke, by age)", url: "https://www.cdc.gov/mmwr/volumes/69/wr/mm6946a4.htm" },
   nhanes: { label: "CDC NHANES 2017–2020 (weight, blood pressure and cholesterol across US adults)", url: "https://www.cdc.gov/nchs/nhanes/" },
+  aune17: { label: "Aune et al., Int J Epidemiol 2017 (fruit and vegetables, 95 studies)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC5837313/" },
+  aune16: { label: "Aune et al., BMJ 2016 (whole grains, 45 studies)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC4908315/" },
+  micha: { label: "Micha et al., Circulation 2010 (processed meat and heart disease, 20 studies)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC2885952/" },
+  chan: { label: "Chan et al., PLoS One 2011 (processed meat and bowel cancer, 21 studies)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC3108955/" },
+  nci: { label: "National Cancer Institute, usual dietary intakes of US adults (NHANES 2007–2010)", url: "https://epi.grants.cancer.gov/diet/usualintakes/national-data-usual-dietary-intakes-2007-to-2010.pdf" },
+  larney: { label: "Larney et al., JAMA Psychiatry 2020 (opioids, 124 studies)", url: "https://jamanetwork.com/journals/jamapsychiatry/fullarticle/2758109" },
+  peacock: { label: "Peacock et al., Addiction 2021 (cocaine, 21 cohorts)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC7914269/" },
+  stockings: { label: "Stockings et al., Addiction 2019 (amphetamines, 25 cohorts)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC6732053/" },
+  nsduh: { label: "SAMHSA National Survey on Drug Use and Health 2019 (how many have a drug use disorder)", url: "https://www.samhsa.gov/data/sites/default/files/reports/rpt29393/2019NSDUHFFRPDFWHTML/2019NSDUHFFR1PDFW090120.pdf" },
+  chenhoek: { label: "Chen and Hoek, Environ Int 2020 (fine particles and deaths, 107 studies, for WHO)", url: "https://pubmed.ncbi.nlm.nih.gov/32703584/" },
+  alexeeff: { label: "Alexeeff et al., J Am Heart Assoc 2021 (fine particles, heart disease and stroke, 42 studies)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC7955467/" },
 } satisfies Record<string, Source>;
 export const SOURCES = S;
 
@@ -285,6 +313,99 @@ function cirrhosis(gPerDay: number): number {
   return 1;
 }
 
+// --- Food ------------------------------------------------------------------------------------------------------------
+
+/** Aune 2017 (non-linear): fruit and vegetables at 500 and at 800 g a day against almost none (0–40 g); no further fall above 800. */
+const FRUIT_VEG: Record<string, [number, number]> = { all: [0.73, 0.69], ihd: [0.84, 0.76], stroke: [0.72, 0.67] };
+const SERVING_FV = 80;
+function fruitVegRR(id: string, servings: number): number {
+  const [r500, r800] = FRUIT_VEG[id];
+  const g = Math.min(Math.max(servings * SERVING_FV, 0), 800);
+  return g <= 500 ? Math.exp((Math.log(r500) * g) / 500) : Math.exp(Math.log(r500) + ((Math.log(r800) - Math.log(r500)) * (g - 500)) / 300);
+}
+/** Aune 2016: each 90 g a day of whole grains (three servings), up to the 210 g where the fall stopped (seven servings). */
+const WHOLE_GRAIN_90: Record<string, number> = { all: 0.83, ihd: 0.81 };
+/** Each 50 g a day of processed meat: heart disease (Micha 2010) and bowel cancer (Chan 2011); counted up to 100 g a day. */
+const MEAT_50: Record<string, [number, Source]> = { ihd: [1.42, S.micha], colorectal: [1.18, S.chan] };
+/** What US adults eat (NCI usual intakes, NHANES 2007–2010), by age (19–30, 31–50, 51–70, 71+): fruit and vegetables in
+ * cup-equivalents (about two servings each), whole grains in ounce-equivalents (about a serving each), cured (processed)
+ * meat in ounce-equivalents (28 g each); and the spread across people. */
+const US_FRUIT_VEG: Record<Sex, number[]> = { F: [2.2, 2.4, 2.9, 2.8], M: [2.4, 2.7, 3.0, 3.0] };
+const US_WHOLE_GRAIN: Record<Sex, number[]> = { F: [0.6, 0.8, 0.9, 0.9], M: [0.7, 0.9, 1.1, 1.1] };
+const US_CURED_MEAT: Record<Sex, number[]> = { F: [0.9, 0.8, 0.7, 0.7], M: [1.2, 1.4, 1.3, 1.1] };
+const nciBand = (age: number) => (age < 31 ? 0 : age < 51 ? 1 : age < 71 ? 2 : 3);
+/** The middles of nine equal slices of a normal distribution: to average a relative risk over people. */
+const Z9 = [-1.593, -0.967, -0.589, -0.282, 0, 0.282, 0.589, 0.967, 1.593];
+const averageOver = (mean: number, sd: number, f: (x: number) => number) => Z9.reduce((s, z) => s + f(Math.max(0, mean + sd * z)), 0) / Z9.length;
+
+// --- Drugs -------------------------------------------------------------------------------------------------------------
+
+/** Regular or problematic users of a drug against everyone of the same age and sex (standardised mortality ratios, pooled
+ * from cohort studies): all causes, overdoses, other accidents, suicide, heart disease and stroke, liver disease. */
+export interface Drug {
+  id: string;
+  name: string;
+  smr: { all: number; overdose?: number; injury: number; suicide: number; heart?: number; liver?: number };
+  /** The share of US adults with a use disorder for it (%), by age (15–29, 30–49, 50–59, 60–69, 70+): SAMHSA's totals for
+   * 2019 (opioids 1.6 million; methamphetamine about 1 million; cocaine 0.37% of adults, 2018–2019) spread over ages and
+   * sexes as WHO's years lived with each disorder are. */
+  share: Record<Sex, number[]>;
+  source: Source;
+}
+export const DRUGS: Drug[] = [
+  {
+    id: "opioids",
+    name: "Opioids (heroin, fentanyl, or painkillers not as prescribed)",
+    smr: { all: 10.03, overdose: 58.43, injury: 6.85, suicide: 7.93, heart: 4.45, liver: 8.6 },
+    share: { F: [0.816, 0.884, 0.507, 0.162, 0.041], M: [1.007, 0.873, 0.327, 0.097, 0.02] },
+    source: S.larney,
+  },
+  {
+    id: "cocaine",
+    name: "Cocaine or crack",
+    // No pooled figure for overdoses (too few studies): the accident figure stands for them, so likely too low.
+    smr: { all: 6.13, injury: 6.36, suicide: 6.26 },
+    share: { F: [0.448, 0.309, 0.139, 0.064, 0.032], M: [0.896, 0.604, 0.28, 0.126, 0.05] },
+    source: S.peacock,
+  },
+  {
+    id: "meth",
+    name: "Methamphetamine or other amphetamines",
+    smr: { all: 6.83, overdose: 24.7, injury: 5.12, suicide: 12.2, heart: 5.12 },
+    share: { F: [0.982, 0.327, 0.083, 0.039, 0.012], M: [1.097, 0.406, 0.092, 0.049, 0.018] },
+    source: S.stockings,
+  },
+];
+const drugOf = (h: HeroHealth) => DRUGS.find((d) => d.id === h.drugs) ?? null;
+const whoBand = (age: number) => (age < 30 ? 0 : age < 50 ? 1 : age < 60 ? 2 : age < 70 ? 3 : 4);
+/** The share of accidental deaths that are poisonings, nearly all drug overdoses (CDC WONDER 2019: X40–X49 of V01–X59),
+ * by age (15–24, 25–34 … 85+). */
+const POISONING_SHARE: Record<Sex, number[]> = { F: [0.38, 0.66, 0.7, 0.65, 0.51, 0.15, 0.03, 0.01], M: [0.37, 0.63, 0.66, 0.58, 0.46, 0.19, 0.03, 0.01] };
+/** A drug's mortality ratio for an outcome at an age (null: the studies didn't measure it). */
+function drugSMR(d: Drug, id: string, sex: Sex, age: number): number | null {
+  if (id === "all") return d.smr.all;
+  if (id === "suicide") return d.smr.suicide;
+  if (id === "ihd" || id === "stroke") return d.smr.heart ?? null;
+  if (id === "liver") return d.smr.liver ?? null;
+  if (id === "accidents") {
+    const share = POISONING_SHARE[sex][Math.min(7, Math.max(0, Math.floor((age - 15) / 10)))];
+    return share * (d.smr.overdose ?? d.smr.injury) + (1 - share) * d.smr.injury;
+  }
+  return null;
+}
+
+// --- Air ---------------------------------------------------------------------------------------------------------------
+
+/** Each 10 µg/m³ more fine particles (PM2.5) over years: deaths from natural causes (Chen and Hoek 2020, for WHO's 2021
+ * guidelines), heart disease and stroke deaths (Alexeeff 2021). */
+const PM_10: Record<string, [number, Source]> = { all: [1.08, S.chenhoek], ihd: [1.23, S.alexeeff], stroke: [1.24, S.alexeeff] };
+/** Where US people live, 2019 (CDC tracking network, EPA's model by county, weighted by population): the average and the
+ * spread between counties (public/health/baseline.json has each state's). */
+export const AIR_US = 8.14;
+const AIR_SD = 1.39;
+/** WHO's 2021 guideline for the yearly average. */
+export const AIR_GUIDELINE = 5;
+
 const decade = (age: number) => Math.min(6, Math.max(0, Math.floor((age - 20) / 10)));
 const ageBand5 = (age: number) => Math.min(4, Math.max(0, Math.floor((age - 40) / 10)));
 const fmt = (x: number) => (x >= 10 ? x.toFixed(0) : x.toFixed(1));
@@ -366,8 +487,41 @@ export function effects(o: Outcome, h: HeroHealth, age = h.age): Effect[] {
     const rr = [1, 2.48, 4.39][Math.min(2, h.family.prostate)];
     add("Family", h.family.prostate ? `${h.family.prostate === 1 ? "Father or brother" : "Two or more close relatives"} with prostate cancer` : "No close relatives with prostate cancer", rr / (1 + 0.08 * 1.48 + 0.01 * 3.39), S.kicinski);
   }
+  // Food.
+  const nb = nciBand(age);
+  if (FRUIT_VEG[o.id]) {
+    const avg = averageOver(2 * US_FRUIT_VEG[sex][nb], 2.1, (x) => fruitVegRR(o.id, x));
+    add("Fruit and vegetables", `${fmtServings(h.fruitVeg)} a day`, fruitVegRR(o.id, h.fruitVeg) / avg, S.aune17);
+  }
+  if (WHOLE_GRAIN_90[o.id]) {
+    const rr = (x: number) => WHOLE_GRAIN_90[o.id] ** (Math.min(x, 7) / 3);
+    add("Whole grains", `${fmtServings(h.wholeGrains)} a day`, rr(h.wholeGrains) / averageOver(US_WHOLE_GRAIN[sex][nb], 0.78, rr), S.aune16);
+  }
+  if (MEAT_50[o.id]) {
+    const [per50, source] = MEAT_50[o.id];
+    const rr = (gPerDay: number) => per50 ** (Math.min(gPerDay, 100) / 50);
+    add("Processed meat", `${fmtServings(h.processedMeat)} a week`, rr((h.processedMeat * 50) / 7) / averageOver(28.35 * US_CURED_MEAT[sex][nb], 22, rr), source);
+  }
+  // Drugs (regular or problematic use).
+  const smrs = DRUGS.map((d) => [d, drugSMR(d, o.id, sex, age)] as const).filter((x): x is readonly [Drug, number] => x[1] !== null);
+  if (smrs.length) {
+    const band = whoBand(age);
+    const avg = 1 + smrs.reduce((s, [d, smr]) => s + (d.share[sex][band] / 100) * (smr - 1), 0);
+    const mine = drugOf(h);
+    const smr = mine ? smrs.find(([d]) => d.id === mine.id)?.[1] : undefined;
+    const value = !mine ? "Doesn't use these drugs" : `Uses ${mine.name.toLowerCase()} regularly${smr === undefined ? " (its studies have no figure for this cause)" : ""}`;
+    add("Drugs", value, (smr ?? 1) / avg, smr !== undefined && mine ? mine.source : S.nsduh);
+  }
+  // Air.
+  if (PM_10[o.id]) {
+    const [per10, source] = PM_10[o.id];
+    const beta = Math.log(per10) / 10;
+    add("Air pollution", `${fmt(h.pm25)} µg/m³ of fine particles (PM2.5)`, Math.exp(beta * Math.min(h.pm25, 60)) / logNormalMean(beta, AIR_US, AIR_SD), source);
+  }
   return out;
 }
+
+const fmtServings = (x: number) => `${Number.isInteger(x) ? x : x.toFixed(1)} ${x === 1 ? "serving" : "servings"}`;
 
 /** BRCA1 and BRCA2 carriers' own yearly rates of breast and ovarian cancer, per 1,000 women, by age decade (20s … 70s):
  * fitted to Kuchenbaecker 2017 (breast cancer by 80: 72% and 69%; ovarian 44% and 17%; breast cancer peaking at 28 per
@@ -471,10 +625,11 @@ export function contextEffects(b: Baseline, o: Outcome, h: HeroHealth, age: numb
 
 /** Factors whose studies measured heart disease and stroke, not deaths from every cause: their effect on dying of any cause is
  * the heart disease and stroke deaths they add (or take away). */
-const THROUGH_HEART = new Set(["Blood pressure", "Cholesterol", "Family"]);
+const THROUGH_HEART = new Set(["Blood pressure", "Cholesterol", "Family", "Processed meat"]);
 
-/** The hero's yearly death rate from any cause: the all-cause relative risks (smoking, weight, diabetes, exercise, alcohol),
- * plus the heart disease and stroke deaths their blood pressure, cholesterol and family history add; and those three as effects. */
+/** The hero's yearly death rate from any cause: the all-cause relative risks (smoking, weight, diabetes, exercise, alcohol,
+ * fruit and vegetables, whole grains, drugs, air), plus the heart disease and stroke deaths their blood pressure,
+ * cholesterol, family history and processed meat add; and those as effects. */
 export function allCause(b: Baseline, h: HeroHealth, age: number): { rate: number; rr: number; through: Effect[] } {
   const all = OUTCOMES.find((o) => o.id === "all")!;
   const base = baseRate(b, all, h.sex, age);
@@ -602,6 +757,11 @@ export function randomHero(rand: () => number = Math.random): HeroHealth {
     genes: { brca1: rand() < 0.03, brca2: false },
     place: "",
     job: pick(["most", "most", "most", "none", "construction", "transport", "farming", "protective"]),
+    fruitVeg: pick([1, 2, 3, 4, 5, 5, 6, 8, 10]),
+    wholeGrains: pick([0, 0, 1, 1, 2, 3, 4]),
+    processedMeat: pick([0, 1, 2, 3, 5, 7, 10, 14]),
+    drugs: rand() < 0.06 ? pick(DRUGS).id : "none",
+    pm25: Math.round(40 + rand() * 80) / 10,
   };
 }
 
@@ -627,5 +787,10 @@ export function cleanHero(x: unknown): HeroHealth {
     genes: { brca1: g.brca1 === true, brca2: g.brca2 === true && g.brca1 !== true },
     place: typeof o.place === "string" ? o.place.slice(0, 60) : "",
     job: JOBS.some((j) => j.id === o.job) ? (o.job as string) : "most",
+    fruitVeg: n(o.fruitVeg, 0, 30, a.fruitVeg),
+    wholeGrains: n(o.wholeGrains, 0, 20, a.wholeGrains),
+    processedMeat: n(o.processedMeat, 0, 50, a.processedMeat),
+    drugs: DRUGS.some((d) => d.id === o.drugs) ? (o.drugs as string) : "none",
+    pm25: n(o.pm25, 0, 60, a.pm25),
   };
 }

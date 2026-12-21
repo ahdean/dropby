@@ -80,7 +80,9 @@ describe("the hero's healthy years", () => {
     expect(smoking.years).toBeGreaterThan(5);
     expect(costs.find((c) => c.factor === "Blood pressure")!.years).toBeGreaterThan(0.5);
     for (let i = 1; i < costs.length; i++) expect(costs[i - 1].healthy).toBeGreaterThanOrEqual(costs[i].healthy);
-    expect(habitCosts(base, b, healthyTwin(unhealthy))).toHaveLength(0);
+    // The twin lives where the hero does: only the air is left to gain.
+    expect(habitCosts(base, b, healthyTwin(unhealthy)).map((c) => c.factor)).toEqual(unhealthy.pm25 > 5 ? ["Air pollution"] : []);
+    expect(habitCosts(base, b, { ...healthyTwin(unhealthy), pm25: 5 })).toHaveLength(0);
   });
 
   it("counts this year's DALYs by cause, the hero's relative risks applied", () => {
@@ -97,8 +99,9 @@ describe("the burden of each risk factor", () => {
   it("works out each factor's share of the United States' DALYs, disease by disease", () => {
     const all = burdenByFactor(b);
     const by = (f: string) => all.find((x) => x.factor === f)!;
-    // Weight, smoking and blood pressure take the most here (GBD 2021 also puts them, with blood sugar, at the top).
-    expect(all.slice(0, 3).map((f) => f.factor).sort()).toEqual(["Blood pressure", "Smoking", "Weight"]);
+    // Weight, smoking, drugs and blood pressure take the most here (GBD 2021 puts blood pressure, blood sugar, tobacco and
+    // weight at the top for deaths, and drug use first at 15–49).
+    expect(all.slice(0, 4).map((f) => f.factor).sort()).toEqual(["Blood pressure", "Drugs", "Smoking", "Weight"]);
     for (const f of all) {
       expect(f.share).toBeGreaterThan(0);
       expect(f.share).toBeLessThan(0.15);

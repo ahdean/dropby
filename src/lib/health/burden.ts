@@ -12,7 +12,7 @@
  * person's DALYs over a lifetime misleads (a longer life gathers more years of illness and still ends in years lost). What
  * a habit costs is the healthy years they'd gain with it changed to a healthy one and everything else the same.
  */
-import { AVERAGE_HERO, AVERAGE_WORKER, JOBS, OUTCOMES, baseRate, effects, heroRate, type Baseline, type HeroHealth, type Sex } from "./risk";
+import { AIR_GUIDELINE, AVERAGE_HERO, AVERAGE_WORKER, JOBS, OUTCOMES, baseRate, effects, heroRate, type Baseline, type HeroHealth, type Sex } from "./risk";
 
 export interface BurdenCause {
   /** WHO's cause code (0: all causes). */
@@ -150,14 +150,23 @@ export function heroBurden(base: Baseline, b: Burden, h: HeroHealth, age = h.age
   const rows = modelled.map((o) => {
     const cause = byCode.get(OUTCOME_CAUSE[o.id])!;
     const avg = rateOf(b, cause, "daly", h.sex, age);
+    const yld = rateOf(b, cause, "yld", h.sex, age);
     const rr = heroRate(base, o, h, age).rr;
-    return { id: o.id, name: o.name, hero: avg * rr, average: avg, yld: rateOf(b, cause, "yld", h.sex, age) * rr };
+    const yldHero = yld * yldRR(base, o, h, age, rr);
+    return { id: o.id, name: o.name, hero: (avg - yld) * rr + yldHero, average: avg, yld: yldHero };
   });
   const others = otherCauses(b, new Set(modelled.map((o) => OUTCOME_CAUSE[o.id])));
   const other = others.reduce((s, c) => s + rateOf(b, c, "daly", h.sex, age), 0);
   const otherYld = others.reduce((s, c) => s + rateOf(b, c, "yld", h.sex, age), 0);
   const byCause = [...rows, { id: "other", name: "Everything else", hero: other, average: other, yld: otherYld }].sort((x, y) => y.hero - x.hero);
   return { total: byCause.reduce((t, r) => t + r.hero, 0), average: byCause.reduce((t, r) => t + r.average, 0), byCause };
+}
+
+/** The hero's relative risk for a cause's years lived with illness: their relative risk for dying of it (or getting it), less
+ * drugs', whose studies counted deaths (overdoses and their kin), not injuries or illness lived with. */
+function yldRR(base: Baseline, o: (typeof OUTCOMES)[number], h: HeroHealth, age: number, rr = heroRate(base, o, h, age).rr): number {
+  const drugs = effects(o, h, age).find((e) => e.factor === "Drugs")?.rr ?? 1;
+  return rr / drugs;
 }
 
 /** A cause's DALYs (or YLDs) a year per person at an age, for a sex. */
@@ -175,7 +184,8 @@ export interface HealthyLife {
 }
 
 /** The hero's healthy life expectancy: each year they're likely to be alive, less the years lived with disability per person
- * at that age (their relative risks applied to the causes they have one for). */
+ * at that age (their relative risks applied to the causes they have one for; drugs' only to dying, since their studies
+ * counted deaths, and living with a drug use disorder itself isn't counted, so a user's healthy years are overstated). */
 export function healthyLife(base: Baseline, b: Burden, h: HeroHealth, average = false): HealthyLife {
   const all = OUTCOMES.find((o) => o.id === "all")!;
   const byCode = new Map(b.causes.map((c) => [c.code, c]));
@@ -189,7 +199,7 @@ export function healthyLife(base: Baseline, b: Burden, h: HeroHealth, average = 
     const death = average ? baseRate(base, all, h.sex, age) : heroRate(base, all, h, age).rate;
     const lived = alive * (1 + Math.exp(-death)) / 2;
     let yld = others.reduce((s, c) => s + rateOf(b, c, "yld", h.sex, age), 0);
-    for (const o of modelled) yld += rateOf(b, byCode.get(OUTCOME_CAUSE[o.id])!, "yld", h.sex, age) * (average ? 1 : heroRate(base, o, h, age).rr);
+    for (const o of modelled) yld += rateOf(b, byCode.get(OUTCOME_CAUSE[o.id])!, "yld", h.sex, age) * (average ? 1 : yldRR(base, o, h, age));
     life += lived;
     healthy += lived * Math.max(0, 1 - yld);
     alive *= Math.exp(-death);
@@ -217,6 +227,11 @@ export function habitCosts(base: Baseline, b: Burden, h: HeroHealth): HabitCost[
     ["Exercise", "300 minutes a week", h.exercise < 300 ? { ...h, exercise: 300 } : null],
     ["Alcohol", "not drinking", h.drinks > 0 ? { ...h, drinks: 0 } : null],
     ["Diabetes", "no diabetes", h.diabetes ? { ...h, diabetes: false } : null],
+    ["Fruit and vegetables", "10 servings a day", h.fruitVeg < 10 ? { ...h, fruitVeg: 10 } : null],
+    ["Whole grains", "3 servings a day", h.wholeGrains < 3 ? { ...h, wholeGrains: 3 } : null],
+    ["Processed meat", "none", h.processedMeat > 0 ? { ...h, processedMeat: 0 } : null],
+    ["Drugs", "not using them", h.drugs !== "none" ? { ...h, drugs: "none" } : null],
+    ["Air pollution", `WHO's guideline, ${AIR_GUIDELINE} µg/m³`, h.pm25 > AIR_GUIDELINE ? { ...h, pm25: AIR_GUIDELINE } : null],
     ["Job", "an average-risk job", (JOBS.find((j) => j.id === h.job)?.rate ?? AVERAGE_WORKER) > AVERAGE_WORKER && h.age < 70 ? { ...h, job: "most" } : null],
   ];
   const now = healthyLife(base, b, h);
@@ -230,9 +245,23 @@ export function habitCosts(base: Baseline, b: Burden, h: HeroHealth): HabitCost[
     .sort((x, y) => y.healthy - x.healthy);
 }
 
-/** A healthy hero of the same age, sex and height (never smoked, BMI 22.5, 115 mmHg, 170 mg/dL, 300 minutes' exercise, no alcohol or diabetes), for comparison. */
+/** A healthy hero of the same age, sex, height and home (never smoked, BMI 22.5, 115 mmHg, 170 mg/dL, 300 minutes' exercise, no
+ * alcohol, diabetes, processed meat or drugs, at least 10 servings of fruit and vegetables and 3 of whole grains a day), for comparison. */
 export function healthyTwin(h: HeroHealth): HeroHealth {
-  return { ...h, smoking: "never", weightKg: 22.5 * (h.heightCm / 100) ** 2, systolic: 115, cholesterol: 170, exercise: 300, drinks: 0, diabetes: false };
+  return {
+    ...h,
+    smoking: "never",
+    weightKg: 22.5 * (h.heightCm / 100) ** 2,
+    systolic: 115,
+    cholesterol: 170,
+    exercise: 300,
+    drinks: 0,
+    diabetes: false,
+    fruitVeg: Math.max(h.fruitVeg, 10),
+    wholeGrains: Math.max(h.wholeGrains, 3),
+    processedMeat: 0,
+    drugs: "none",
+  };
 }
 
 /** Whether a cause sits under another on WHO's list (the codes run in order, a cause's parts following it at deeper levels). */
@@ -246,15 +275,23 @@ function isUnder(b: Burden, code: number, parent: number): boolean {
 
 // --- The burden of each risk factor -----------------------------------------------------------------------------------
 
-/** The risk factors, each with its healthiest level (the "theoretical minimum risk exposure level") and a hero there. */
-export const FACTORS: { factor: string; label: string; healthiest: string; at: (h: HeroHealth) => HeroHealth; leaveOut?: string[] }[] = [
+/** The risk factors, each with its healthiest level (the "theoretical minimum risk exposure level") and a hero there; the
+ * hero model's causes it leaves out, and WHO causes that are wholly its own (alcohol and drug use disorders, which on WHO's
+ * list include deaths from drug overdoses). */
+export const FACTORS: { factor: string; label: string; healthiest: string; at: (h: HeroHealth) => HeroHealth; leaveOut?: string[]; whole?: number[] }[] = [
   { factor: "Smoking", label: "🚬 Smoking", healthiest: "never having smoked", at: (h) => ({ ...h, smoking: "never" }) },
   { factor: "Weight", label: "⚖️ High body weight", healthiest: "a BMI of 22.5", at: (h) => ({ ...h, weightKg: 22.5 * (h.heightCm / 100) ** 2 }), leaveOut: ["accidents"] },
   { factor: "Blood pressure", label: "🩸 High blood pressure", healthiest: "115 mmHg", at: (h) => ({ ...h, systolic: 115 }) },
   { factor: "Diabetes", label: "🍬 Diabetes", healthiest: "no diabetes", at: (h) => ({ ...h, diabetes: false }), leaveOut: ["diabetes"] },
   { factor: "Cholesterol", label: "🧈 High cholesterol", healthiest: "170 mg/dL", at: (h) => ({ ...h, cholesterol: 170 }) },
   { factor: "Exercise", label: "🛋️ Too little exercise", healthiest: "300 minutes a week", at: (h) => ({ ...h, exercise: 300 }) },
-  { factor: "Alcohol", label: "🍺 Alcohol", healthiest: "not drinking", at: (h) => ({ ...h, drinks: 0 }) },
+  { factor: "Alcohol", label: "🍺 Alcohol", healthiest: "not drinking", at: (h) => ({ ...h, drinks: 0 }), whole: [860] },
+  { factor: "Fruit and vegetables", label: "🥦 Too few fruit and vegetables", healthiest: "10 servings a day (800 g)", at: (h) => ({ ...h, fruitVeg: Math.max(h.fruitVeg, 10) }) },
+  { factor: "Whole grains", label: "🌾 Too few whole grains", healthiest: "3 servings a day (90 g)", at: (h) => ({ ...h, wholeGrains: Math.max(h.wholeGrains, 3) }) },
+  { factor: "Processed meat", label: "🥓 Processed meat", healthiest: "none", at: (h) => ({ ...h, processedMeat: 0 }) },
+  // Overdoses are in WHO's drug use disorders (and in the hero model's accidents), so accidents are left out here.
+  { factor: "Drugs", label: "💊 Drug use", healthiest: "not using drugs", at: (h) => ({ ...h, drugs: "none" }), leaveOut: ["accidents"], whole: [870] },
+  { factor: "Air pollution", label: "🏭 Air pollution (PM2.5)", healthiest: `WHO's guideline, ${AIR_GUIDELINE} µg/m³`, at: (h) => ({ ...h, pm25: Math.min(h.pm25, AIR_GUIDELINE) }) },
 ];
 
 /** Adults' age groups on WHO's list (its two children's groups have none of these exposures here) and an age in each. */
@@ -282,8 +319,10 @@ export interface FactorBurden {
  * that would go if everyone were at the factor's healthiest level (the population attributable fraction), times WHO's DALYs.
  * The fraction is 1 − E[RR at the healthiest level] / E[RR across people] = 1 minus the relative risk, against the average
  * person, of someone at the healthiest level: the hero model's own relative risks and spread of each factor across US adults
- * (risk.ts). It covers only the causes the hero model has (GBD counts more: smoking's tuberculosis and cataracts, weight's
- * osteoarthritis and back pain, alcohol's injuries), so it's a floor. Family history and genes, which no one can change, are left out.
+ * (risk.ts). Alcohol and drug use disorders (WHO's causes, drug overdoses among them) count wholly to alcohol and drugs, as
+ * GBD counts them. Otherwise it covers only the causes the hero model has (GBD counts more: smoking's tuberculosis and
+ * cataracts, weight's osteoarthritis and back pain, alcohol's injuries, air pollution's lung cancer and COPD), so it's a
+ * floor. Family history and genes, which no one can change, are left out.
  */
 export function burdenByFactor(b: Burden, who: Who = "all"): FactorBurden[] {
   const sexes: Sex[] = who === "all" ? ["F", "M"] : [who];
@@ -297,6 +336,14 @@ export function burdenByFactor(b: Burden, who: Who = "all"): FactorBurden[] {
       for (const [band, age] of ADULT_AGES) {
         const typical: HeroHealth = { ...AVERAGE_HERO, sex, age, heightCm: sex === "M" ? 176 : 163 };
         const healthiest = f.at(typical);
+        for (const code of f.whole ?? []) {
+          const cause = byCode.get(code);
+          if (!cause) continue;
+          const id = `who-${code}`;
+          const row = byCause.get(id) ?? { id, name: causeName(cause), daly: 0 };
+          row.daly += cause.daly[sex][band];
+          byCause.set(id, row);
+        }
         for (const o of OUTCOMES) {
           const code = OUTCOME_CAUSE[o.id];
           if (!code || (o.sex && o.sex !== sex) || f.leaveOut?.includes(o.id)) continue;
