@@ -51,6 +51,13 @@ export interface TrialEffect {
   md?: [number, number, number];
   ni?: 1;
   f?: string;
+  /** Provenance: counts worked out here from a posted percentage or proportion (np); the factor a measured value was
+   * converted by into its family's unit (cv); the trial's difference turned round to treatment minus comparison (mdf); the
+   * level of its interval when not 95%, scaled to 95% here (md95). */
+  np?: 1;
+  cv?: number;
+  mdf?: 1;
+  md95?: number;
 }
 
 export interface Trial {
@@ -173,13 +180,16 @@ export function riskRatio([a, n1, c, n2]: readonly [number, number, number, numb
   return { rr: p2 > 0 ? p1 / p2 : Infinity, rd: 100 * (p1 - p2) };
 }
 
-/** A reported ratio as an estimate (its interval, if it had one, turned back into a log variance, assuming it was symmetric on the log scale). */
+/** A reported ratio as an estimate: a 95% interval as posted; another level's (90%, 99%) widened or narrowed to 95% around
+ * the estimate on the log scale; and the log variance from the interval's width (assuming it was symmetric on the log scale). */
 export function reported(v: number, ci?: readonly [number, number, number]): Estimate {
   const log = Math.log(v);
   if (!ci) return { est: v, lo: v, hi: v, log };
-  const z = ci[2] && ci[2] !== 95 ? normalQuantile(0.5 + ci[2] / 200) : Z95;
+  const at95 = !ci[2] || ci[2] === 95;
+  const z = at95 ? Z95 : normalQuantile(0.5 + ci[2] / 200);
   const se = (Math.log(ci[1]) - Math.log(ci[0])) / (2 * z);
-  return { est: v, lo: Math.exp(log - Z95 * se), hi: Math.exp(log + Z95 * se), log, variance: se > 0 ? se * se : undefined };
+  const variance = se > 0 ? se * se : undefined;
+  return at95 ? { est: v, lo: ci[0], hi: ci[1], log, variance } : { est: v, lo: Math.exp(log - Z95 * se), hi: Math.exp(log + Z95 * se), log, variance };
 }
 
 /** The standard normal's quantile (Acklam's approximation; good to 1e-9, plenty here). */
@@ -199,24 +209,199 @@ export function normalQuantile(p: number): number {
   return ((((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q) / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
 }
 
-/** DerSimonian–Laird random-effects pooling of values `ys` with variances `vs`: the pooled value, its standard error, τ²,
- * I² and each one's weight. */
-function dersimonianLaird(ys: readonly number[], vs: readonly number[]): { mu: number; se: number; tau2: number; i2: number; weights: number[] } {
-  const w = vs.map((v) => 1 / v);
+/** ln Γ(z) (Lanczos). */
+function lnGamma(z: number): number {
+  const g = [676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
+  if (z < 0.5) return Math.log(Math.PI / Math.sin(Math.PI * z)) - lnGamma(1 - z);
+  z -= 1;
+  let x = 0.99999999999980993;
+  for (let i = 0; i < 8; i++) x += g[i] / (z + i + 1);
+  const t = z + 7.5;
+  return 0.5 * Math.log(2 * Math.PI) + (z + 0.5) * Math.log(t) - t + Math.log(x);
+}
+
+/** The regularised incomplete beta function I_x(a, b) (continued fraction, as in Numerical Recipes). */
+function incompleteBeta(x: number, a: number, b: number): number {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const front = Math.exp(lnGamma(a + b) - lnGamma(a) - lnGamma(b) + a * Math.log(x) + b * Math.log(1 - x));
+  const cf = (x2: number, a2: number, b2: number) => {
+    const tiny = 1e-300;
+    let c = 1;
+    let d = 1 - ((a2 + b2) * x2) / (a2 + 1);
+    d = 1 / (Math.abs(d) < tiny ? tiny : d);
+    let h = d;
+    for (let m = 1; m <= 300; m++) {
+      const m2 = 2 * m;
+      let aa = (m * (b2 - m) * x2) / ((a2 + m2 - 1) * (a2 + m2));
+      d = 1 + aa * d;
+      d = 1 / (Math.abs(d) < tiny ? tiny : d);
+      c = 1 + aa / c;
+      c = Math.abs(c) < tiny ? tiny : c;
+      h *= d * c;
+      aa = (-(a2 + m) * (a2 + b2 + m) * x2) / ((a2 + m2) * (a2 + m2 + 1));
+      d = 1 + aa * d;
+      d = 1 / (Math.abs(d) < tiny ? tiny : d);
+      c = 1 + aa / c;
+      c = Math.abs(c) < tiny ? tiny : c;
+      const del = d * c;
+      h *= del;
+      if (Math.abs(del - 1) < 1e-14) break;
+    }
+    return h;
+  };
+  return x < (a + 1) / (a + b + 2) ? (front * cf(x, a, b)) / a : 1 - (front * cf(1 - x, b, a)) / b;
+}
+
+/** Student's t distribution: P(T ≤ t) with `df` degrees of freedom, and its quantile. */
+export function tCdf(t: number, df: number): number {
+  const p = 0.5 * incompleteBeta(df / (df + t * t), df / 2, 0.5);
+  return t >= 0 ? 1 - p : p;
+}
+export function tQuantile(p: number, df: number): number {
+  if (p === 0.5) return 0;
+  if (p < 0.5) return -tQuantile(1 - p, df);
+  let lo = 0;
+  let hi = 1;
+  while (tCdf(hi, df) < p && hi < 1e7) hi *= 2;
+  for (let i = 0; i < 200 && hi - lo > 1e-12 * hi; i++) {
+    const mid = (lo + hi) / 2;
+    if (tCdf(mid, df) < p) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+/** The between-trial variance τ² by restricted maximum likelihood (REML; Viechtbauer 2005's iteration, from the
+ * DerSimonian–Laird value). */
+export function remlTau2(ys: readonly number[], vs: readonly number[]): number {
+  const w0 = vs.map((v) => 1 / v);
+  const sw0 = w0.reduce((s, x) => s + x, 0);
+  const fixed = ys.reduce((s, y, i) => s + w0[i] * y, 0) / sw0;
+  const q = ys.reduce((s, y, i) => s + w0[i] * (y - fixed) ** 2, 0);
+  let tau2 = Math.max(0, (q - (ys.length - 1)) / (sw0 - w0.reduce((s, x) => s + x * x, 0) / sw0));
+  for (let it = 0; it < 500; it++) {
+    const w = vs.map((v) => 1 / (v + tau2));
+    const sw = w.reduce((s, x) => s + x, 0);
+    const mu = ys.reduce((s, y, i) => s + w[i] * y, 0) / sw;
+    const num = ys.reduce((s, y, i) => s + w[i] ** 2 * ((y - mu) ** 2 - vs[i]), 0);
+    const den = w.reduce((s, x) => s + x * x, 0);
+    const next = Math.max(0, num / den + 1 / sw);
+    if (Math.abs(next - tau2) <= 1e-10 * Math.max(1e-6, tau2)) return next;
+    tau2 = next;
+  }
+  return tau2;
+}
+
+export interface RandomEffects {
+  /** The pooled value (on the scale given: log ratios, or differences), its 95% interval, and how it was worked out. */
+  mu: number;
+  lo: number;
+  hi: number;
+  se: number;
+  tau2: number;
+  i2: number;
+  k: number;
+  /** Where a new trial's true effect would probably fall (95%), with three trials or more. */
+  pi?: [number, number];
+  /** "hksj": the Hartung–Knapp–Sidik–Jonkman interval (t with k − 1 degrees of freedom, never narrower than the standard
+   * one); "wald": the standard one (two trials, where HKSJ's 1 degree of freedom makes it uselessly wide). */
+  method: "hksj" | "wald";
+  weights: number[];
+}
+
+/**
+ * Random-effects pooling as Cochrane now recommends: τ² by REML, the interval by Hartung–Knapp–Sidik–Jonkman (with the
+ * ad hoc correction that keeps it from being narrower than the standard interval) when there are three trials or more,
+ * and a 95% prediction interval (Higgins 2009: t with k − 2 degrees of freedom). I² is from Cochran's Q.
+ */
+export function randomEffects(ys: readonly number[], vs: readonly number[]): RandomEffects | null {
+  const k = ys.length;
+  if (k < 2) return null;
+  const w0 = vs.map((v) => 1 / v);
+  const sw0 = w0.reduce((s, x) => s + x, 0);
+  const fixed = ys.reduce((s, y, i) => s + w0[i] * y, 0) / sw0;
+  const q = ys.reduce((s, y, i) => s + w0[i] * (y - fixed) ** 2, 0);
+  const tau2 = remlTau2(ys, vs);
+  const w = vs.map((v) => 1 / (v + tau2));
   const sw = w.reduce((s, x) => s + x, 0);
-  const fixed = ys.reduce((s, y, i) => s + w[i] * y, 0) / sw;
-  const q = ys.reduce((s, y, i) => s + w[i] * (y - fixed) ** 2, 0);
-  const df = ys.length - 1;
-  const c = sw - w.reduce((s, x) => s + x * x, 0) / sw;
-  const tau2 = Math.max(0, (q - df) / c);
-  const wr = vs.map((v) => 1 / (v + tau2));
-  const swr = wr.reduce((s, x) => s + x, 0);
-  return { mu: ys.reduce((s, y, i) => s + wr[i] * y, 0) / swr, se: Math.sqrt(1 / swr), tau2, i2: q > df ? (100 * (q - df)) / q : 0, weights: wr.map((x) => x / swr) };
+  const mu = ys.reduce((s, y, i) => s + w[i] * y, 0) / sw;
+  let se = Math.sqrt(1 / sw);
+  let crit = Z95;
+  let method: RandomEffects["method"] = "wald";
+  if (k >= 3) {
+    const qhk = ys.reduce((s, y, i) => s + w[i] * (y - mu) ** 2, 0) / (k - 1);
+    se = Math.sqrt(Math.max(1, qhk) / sw);
+    crit = tQuantile(0.975, k - 1);
+    method = "hksj";
+  }
+  const pi: [number, number] | undefined =
+    k >= 3
+      ? (() => {
+          const t = tQuantile(0.975, k - 2);
+          const sp = Math.sqrt(tau2 + se * se);
+          return [mu - t * sp, mu + t * sp];
+        })()
+      : undefined;
+  return { mu, lo: mu - crit * se, hi: mu + crit * se, se, tau2, i2: q > k - 1 ? (100 * (q - (k - 1))) / q : 0, k, pi, method, weights: w.map((x) => x / sw) };
+}
+
+/**
+ * The Mantel–Haenszel odds ratio of several trials' counts ([people with it, people] in the treatment then the comparison
+ * group), with no correction for zeros, and its 95% interval from the Robins–Breslow–Greenland variance: the method Cochrane
+ * prefers for sparse events (deaths, serious side effects) over adding ½ to empty cells, which pulls results towards 1. A
+ * trial where nobody (or everybody) had it in both groups adds nothing. It's a fixed-effect method: one common effect.
+ * I² is from Cochran's Q on each trial's odds ratio (½ added where a cell is 0, for that alone).
+ */
+export function mantelHaenszel(counts: readonly (readonly [number, number, number, number])[]): { est: number; lo: number; hi: number; k: number; none: number; i2: number } | null {
+  let R = 0;
+  let S = 0;
+  let pr = 0;
+  let mix = 0;
+  let qs = 0;
+  let k = 0;
+  let none = 0;
+  const logs: number[] = [];
+  const vars: number[] = [];
+  for (const [a, n1, c, n2] of counts) {
+    const b = n1 - a;
+    const d = n2 - c;
+    const n = n1 + n2;
+    if (n1 <= 0 || n2 <= 0 || a + c === 0 || b + d === 0) {
+      none += 1;
+      continue;
+    }
+    const r = (a * d) / n;
+    const sv = (b * c) / n;
+    const P = (a + d) / n;
+    const Q = (b + c) / n;
+    R += r;
+    S += sv;
+    pr += P * r;
+    mix += P * sv + Q * r;
+    qs += Q * sv;
+    k += 1;
+    const or = oddsRatio([a, n1, c, n2]);
+    if (or?.variance) {
+      logs.push(or.log);
+      vars.push(or.variance);
+    }
+  }
+  if (R <= 0 || S <= 0) return null;
+  const log = Math.log(R / S);
+  const se = Math.sqrt(pr / (2 * R * R) + mix / (2 * R * S) + qs / (2 * S * S));
+  const w = vars.map((v) => 1 / v);
+  const q = logs.reduce((s, y, i) => s + w[i] * (y - log) ** 2, 0);
+  const df = logs.length - 1;
+  return { est: Math.exp(log), lo: Math.exp(log - Z95 * se), hi: Math.exp(log + Z95 * se), k, none, i2: df > 0 && q > df ? (100 * (q - df)) / q : 0 };
 }
 
 export interface Pooled extends Estimate {
   /** How many estimates went in. */
   k: number;
+  /** The 95% prediction interval (ratios), with three or more; how the interval was worked out. */
+  pi?: [number, number];
+  method: "hksj" | "wald";
   /** The spread between trials beyond chance: τ² (on the log scale) and I² (the share of the variation that's real differences, 0–100). */
   tau2: number;
   i2: number;
@@ -225,21 +410,33 @@ export interface Pooled extends Estimate {
 }
 
 /**
- * Pooled: the DerSimonian–Laird random-effects estimate, which lets the true effect differ from trial to trial (the usual
- * choice when trials differ in people, doses and lengths), with its 95% interval and I². Estimates with no variance are left
- * out. Null with fewer than two.
+ * Pooled ratios by random effects (`randomEffects`, on the log scale: REML, Hartung–Knapp–Sidik–Jonkman, a prediction
+ * interval), which lets the true effect differ from trial to trial. Estimates with no variance are left out. Null with
+ * fewer than two.
  */
 export function pool(estimates: readonly Estimate[]): Pooled | null {
   const xs = estimates.map((e) => (e.variance && e.variance > 0 && Number.isFinite(e.log) ? e : null));
   const use = xs.filter((e): e is Estimate & { variance: number } => e !== null);
-  if (use.length < 2) return null;
-  const { mu: log, se, tau2, i2, weights: wu } = dersimonianLaird(
+  const re = randomEffects(
     use.map((e) => e.log),
     use.map((e) => e.variance),
   );
+  if (!re) return null;
   let j = 0;
-  const weights = xs.map((e) => (e ? wu[j++] : 0));
-  return { est: Math.exp(log), lo: Math.exp(log - Z95 * se), hi: Math.exp(log + Z95 * se), log, variance: se * se, k: use.length, tau2, i2, weights };
+  const weights = xs.map((e) => (e ? re.weights[j++] : 0));
+  return {
+    est: Math.exp(re.mu),
+    lo: Math.exp(re.lo),
+    hi: Math.exp(re.hi),
+    log: re.mu,
+    variance: re.se * re.se,
+    k: re.k,
+    tau2: re.tau2,
+    i2: re.i2,
+    weights,
+    pi: re.pi ? [Math.exp(re.pi[0]), Math.exp(re.pi[1])] : undefined,
+    method: re.method,
+  };
 }
 
 // --- Picking rows for a plot ---------------------------------------------------------------------------------
@@ -264,7 +461,14 @@ export interface PlotRow {
  * ratio), with any treatment groups sharing the same comparison group combined (so a placebo group isn't counted twice).
  * One row a trial (its first matching outcome: a trial lists its main outcome first), or with `each`, one an outcome.
  */
-export function countedRows(trials: readonly Trial[], match: (e: TrialEffect, t: Trial) => boolean, each = false, against: Against = "inactive"): PlotRow[] {
+export function countedRows(
+  trials: readonly Trial[],
+  match: (e: TrialEffect, t: Trial) => boolean,
+  each = false,
+  against: Against = "inactive",
+  /** Filled with the comparisons that can't give an odds ratio (nobody, or everybody, had it in both groups). */
+  dropped?: PlotRow[],
+): PlotRow[] {
   const rows: PlotRow[] = [];
   for (const t of trials) {
     if (t.r !== 1 || t.x) continue;
@@ -281,7 +485,9 @@ export function countedRows(trials: readonly Trial[], match: (e: TrialEffect, t:
     const found = [...byControl.values()];
     for (const f of each ? found : found.slice(0, 1)) {
       const est = oddsRatio(f.counts);
-      if (est) rows.push({ key: `${t.id}|${f.effect.o}|${f.effect.g[1]}`, trial: t, effect: f.effect, counts: f.counts, arms: f.arms, est });
+      const row = { key: `${t.id}|${f.effect.o}|${f.effect.g[1]}`, trial: t, effect: f.effect, counts: f.counts, arms: f.arms };
+      if (est) rows.push({ ...row, est });
+      else dropped?.push({ ...row, est: { est: 1, lo: 1, hi: 1, log: 0 } });
     }
   }
   return rows;
@@ -403,15 +609,15 @@ export function measuredRows(trials: readonly Trial[], match: (e: TrialEffect, t
   return rows;
 }
 
-/** Pooled mean difference (random effects, as `pool`), from the rows with an interval. Null with fewer than two. */
-export function poolDifferences(rows: readonly { diff: number; variance?: number }[]): { est: number; lo: number; hi: number; k: number; i2: number; tau2: number } | null {
+/** Pooled mean difference by random effects (`randomEffects`: REML, Hartung–Knapp–Sidik–Jonkman, a prediction interval),
+ * from the rows with an interval. Null with fewer than two. */
+export function poolDifferences(rows: readonly { diff: number; variance?: number }[]): { est: number; lo: number; hi: number; k: number; i2: number; tau2: number; pi?: [number, number]; method: "hksj" | "wald" } | null {
   const use = rows.filter((r) => r.variance && r.variance > 0 && Number.isFinite(r.diff)) as { diff: number; variance: number }[];
-  if (use.length < 2) return null;
-  const { mu, se, tau2, i2 } = dersimonianLaird(
+  const re = randomEffects(
     use.map((r) => r.diff),
     use.map((r) => r.variance),
   );
-  return { est: mu, lo: mu - Z95 * se, hi: mu + Z95 * se, k: use.length, i2, tau2 };
+  return re ? { est: re.mu, lo: re.lo, hi: re.hi, k: re.k, i2: re.i2, tau2: re.tau2, pi: re.pi, method: re.method } : null;
 }
 
 /** "−1.2" / "0.045" / "12": a measured value to a sensible number of figures, with a real minus sign. */

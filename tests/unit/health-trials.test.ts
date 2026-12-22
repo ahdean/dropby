@@ -6,7 +6,27 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { axisRange } from "@/components/adventure/health/ForestPlot";
-import { FAMILIES, countedRows, measuredRows, normalQuantile, oddsRatio, pool, poolDifferences, ratioText, reported, reportedRows, riskRatio, treatments, valueText, type Trial, type TrialsIndex } from "@/lib/health/trials";
+import {
+  FAMILIES,
+  countedRows,
+  mantelHaenszel,
+  measuredRows,
+  normalQuantile,
+  oddsRatio,
+  pool,
+  poolDifferences,
+  randomEffects,
+  ratioText,
+  remlTau2,
+  reported,
+  reportedRows,
+  riskRatio,
+  tQuantile,
+  treatments,
+  valueText,
+  type Trial,
+  type TrialsIndex,
+} from "@/lib/health/trials";
 
 const dir = "public/health/trials";
 
@@ -213,5 +233,52 @@ describe("measured outcomes (a mean a group, not people counted)", () => {
     expect(FAMILIES.hba1c.better).toBe("lower");
     // Every family's values in its unit: HbA1c changes are a few points, not mmol/mol.
     for (const r of rows) expect(Math.abs(r.treated)).toBeLessThan(5);
+  });
+});
+
+describe("pooling methods, checked against independent implementations (scipy, statsmodels)", () => {
+  // BCG vaccine trials (Colditz 1994; metafor's dat.bcg), log risk ratios: REML τ² 0.3132 and μ −0.7145, as metafor gives.
+  const ys = [-0.88931133392, -1.585388657201, -1.3480731483, -1.441551190021, -0.217547322211, -0.786115585819, -1.620898223598, 0.011952333524, -0.469417648738, -1.371344803473, -0.339358828338, 0.445913400571, -0.017313948217];
+  const vs = [0.325584765004, 0.194581121398, 0.415367965368, 0.020010031902, 0.05121017217, 0.006905618456, 0.223017247572, 0.003961579298, 0.056434210463, 0.073024793613, 0.012412213972, 0.5325058452, 0.071404659684];
+
+  it("has Student's t quantiles", () => {
+    expect(tQuantile(0.975, 1)).toBeCloseTo(12.706204736, 6);
+    expect(tQuantile(0.975, 2)).toBeCloseTo(4.302652730, 6);
+    expect(tQuantile(0.975, 3)).toBeCloseTo(3.182446305, 6);
+    expect(tQuantile(0.975, 5)).toBeCloseTo(2.570581836, 6);
+    expect(tQuantile(0.975, 10)).toBeCloseTo(2.228138852, 6);
+    expect(tQuantile(0.975, 30)).toBeCloseTo(2.042272456, 6);
+    expect(tQuantile(0.975, 100)).toBeCloseTo(1.983971519, 6);
+  });
+
+  it("estimates τ² by REML, the interval by Hartung–Knapp–Sidik–Jonkman, and a prediction interval", () => {
+    expect(remlTau2(ys, vs)).toBeCloseTo(0.3132432611, 6);
+    const re = randomEffects(ys, vs)!;
+    expect(re.mu).toBeCloseTo(-0.7145323424, 6);
+    expect(re.lo).toBeCloseTo(-1.1084437141, 5);
+    expect(re.hi).toBeCloseTo(-0.3206209708, 5);
+    expect(re.pi![0]).toBeCloseTo(-2.0090576563, 5);
+    expect(re.pi![1]).toBeCloseTo(0.5799929714, 5);
+    expect(re.i2).toBeCloseTo(92.11734685, 4);
+    expect(re.method).toBe("hksj");
+    // Two trials: the standard interval (HKSJ's single degree of freedom would make it uselessly wide), and no prediction interval.
+    const two = randomEffects(ys.slice(0, 2), vs.slice(0, 2))!;
+    expect(two.method).toBe("wald");
+    expect(two.pi).toBeUndefined();
+    // Identical trials: τ² 0, and an interval no narrower than the standard one.
+    const same = randomEffects([0.1, 0.1, 0.1], [0.01, 0.01, 0.01])!;
+    expect(same.tau2).toBe(0);
+    expect(same.hi - same.lo).toBeGreaterThanOrEqual(2 * 1.959964 * Math.sqrt(0.01 / 3) - 1e-12);
+  });
+
+  it("pools sparse counts by Mantel–Haenszel without adding ½ to empty cells (Robins–Breslow–Greenland interval)", () => {
+    const mh = mantelHaenszel([[3, 120, 1, 118], [0, 200, 2, 100], [5, 400, 9, 390], [0, 50, 0, 52], [12, 1000, 20, 1010]])!;
+    expect(mh.est).toBeCloseTo(0.6063856195, 8);
+    expect(mh.lo).toBeCloseTo(0.3464651060, 8);
+    expect(mh.hi).toBeCloseTo(1.0613002960, 8);
+    // The trial with no events in either group adds nothing.
+    expect(mh.k).toBe(4);
+    expect(mh.none).toBe(1);
+    expect(mantelHaenszel([[0, 100, 0, 100]])).toBeNull();
   });
 });

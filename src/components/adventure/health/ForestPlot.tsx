@@ -20,6 +20,8 @@ export interface ForestSummary {
   est: number;
   lo: number;
   hi: number;
+  /** A 95% prediction interval, drawn as a thin line through the diamond. */
+  pi?: [number, number];
 }
 
 const TICKS = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100];
@@ -52,7 +54,8 @@ export function ForestPlot({
   onPick,
 }: {
   rows: readonly ForestRow[];
-  summary?: ForestSummary | null;
+  /** The pooled estimates under the rows (one, or one a subgroup). */
+  summary?: ForestSummary | readonly ForestSummary[] | null;
   measure: string;
   /** What each side of 1 means ("Fewer had it on the treatment", "More had it on the treatment"). */
   left: string;
@@ -60,7 +63,8 @@ export function ForestPlot({
   picked?: string | null;
   onPick?: (key: string) => void;
 }) {
-  const [a, b] = axisRange([...rows, ...(summary ? [summary] : [])]);
+  const summaries: readonly ForestSummary[] = !summary ? [] : Array.isArray(summary) ? summary : [summary as ForestSummary];
+  const [a, b] = axisRange([...rows, ...summaries, ...summaries.flatMap((s) => (s.pi ? [{ lo: s.pi[0], hi: s.pi[1] }] : []))]);
   const span = Math.log(b) - Math.log(a);
   const x = (v: number) => Math.min(100, Math.max(0, (100 * (Math.log(Math.max(v, 1e-9)) - Math.log(a))) / span));
   const ticks = TICKS.filter((t) => t >= a && t <= b);
@@ -104,23 +108,26 @@ export function ForestPlot({
           </button>
         );
       })}
-      {summary && (
-        <div className={`${grid} items-center border-t-2 border-black px-1 pt-1`}>
+      {summaries.map((sm, i) => (
+        <div key={sm.label} className={`${grid} items-center px-1 pt-1 ${i === 0 ? "border-t-2 border-black" : ""}`}>
           <span className="col-span-2 min-w-0 sm:col-span-1">
-            <span className="block text-ink">◆ {summary.label}</span>
-            {summary.sub && <span className="block text-[12px] text-ink-faint">{summary.sub}</span>}
+            <span className="block text-ink">◆ {sm.label}</span>
+            {sm.sub && <span className="block text-[12px] text-ink-faint">{sm.sub}</span>}
           </span>
           <span className={cell}>
-            {bar({ ...summary, lo: summary.est, hi: summary.est })}
+            {bar({ ...sm, lo: sm.est, hi: sm.est })}
+            {sm.pi && (
+              <span className="absolute top-1/2 h-px -translate-y-1/2 bg-ink-dim" style={{ left: `${x(sm.pi[0])}%`, width: `${Math.max(0.5, x(sm.pi[1]) - x(sm.pi[0]))}%` }} aria-hidden="true" />
+            )}
             <svg className="absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">
-              <polygon points={`${x(summary.lo)},5 ${x(summary.est)},0 ${x(summary.hi)},5 ${x(summary.est)},10`} className="fill-[var(--color-locked)]" />
+              <polygon points={`${x(sm.lo)},5 ${x(sm.est)},0 ${x(sm.hi)},5 ${x(sm.est)},10`} className="fill-[var(--color-locked)]" />
             </svg>
           </span>
           <span className="whitespace-nowrap text-right tabular-nums text-ink">
-            {ratioText(summary.est)} <span className="text-ink-faint">({ratioText(summary.lo)}–{ratioText(summary.hi)})</span>
+            {ratioText(sm.est)} <span className="text-ink-faint">({ratioText(sm.lo)}–{ratioText(sm.hi)})</span>
           </span>
         </div>
-      )}
+      ))}
       {/* The axis. */}
       <div className={`${grid} px-1`}>
         <span className="hidden sm:block" />

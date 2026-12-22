@@ -412,6 +412,8 @@ def counted(om):
             e = round(v * n)
         if 0 <= e <= n:
             out[m["groupId"]] = (e, n)
+    if out:
+        out["_scale"] = scale
     return out or None
 
 
@@ -583,9 +585,14 @@ def trial(s, extra):
         pairs = comparisons(groups, arms)
         counts = counted(om)
         if counts:
+            scale = counts.pop("_scale")
             for a, b, cmp in pairs:
                 if a in counts and b in counts:
-                    effects.append({**base, "g": [name_index(byid[a].get("title")), name_index(byid[b].get("title"))], "dr": what(byid[a].get("title")), "cmp": cmp, "n": [*counts[a], *counts[b]]})
+                    e = {**base, "g": [name_index(byid[a].get("title")), name_index(byid[b].get("title"))], "dr": what(byid[a].get("title")), "cmp": cmp, "n": [*counts[a], *counts[b]]}
+                    # Counts the trial posted as a percentage or proportion of each group, turned back into people here.
+                    if scale != "count":
+                        e["np"] = 1
+                    effects.append(e)
         meas = measured(om) if typ == "p" and not counts and len(measured_done) < 4 else None
         if meas:
             how, vals = meas
@@ -599,6 +606,8 @@ def trial(s, extra):
                 e = {**base, "g": [name_index(byid[a].get("title")), name_index(byid[b].get("title"))], "dr": what(byid[a].get("title")), "cmp": cmp, "pt": how, "u": unit, "ch": change, "mv": [sig(va * k), sig(vb * k)], "nn": [na, nb]}
                 if fam:
                     e["f"] = fam
+                    if k != 1:
+                        e["cv"] = sig(k)
                 if sa is not None and sb is not None:
                     e["se"] = [sig(sa * k, 3), sig(sb * k, 3)]
                 # The trial's own difference between these two groups, turned to treatment minus comparison by the groups' values.
@@ -612,8 +621,16 @@ def trial(s, extra):
                         continue
                     if (va - vb) * d < 0:
                         d, lo, hi = -d, -hi, -lo
-                    half = (hi - lo) / 2 * Z[95] / Z[lvl]
-                    e["md"] = [sig(d * k), sig((d - half) * k), sig((d + half) * k)]
+                        e["mdf"] = 1
+                    if lvl != 95:
+                        e["md95"] = lvl
+                    if lvl == 95:
+                        # As posted (only its sign turned, if it was the other way round, and its unit converted).
+                        e["md"] = [sig(d * k), sig(lo * k), sig(hi * k)]
+                    else:
+                        # Another level (90%, 99%): its width turned into a 95% interval's, around the estimate.
+                        half = (hi - lo) / 2 * Z[95] / Z[lvl]
+                        e["md"] = [sig(d * k), sig((d - half) * k), sig((d + half) * k)]
                     if an.get("nonInferiorityType") in ("NON_INFERIORITY", "NON_INFERIORITY_OR_EQUIVALENCE", "EQUIVALENCE"):
                         e["ni"] = 1
                     break

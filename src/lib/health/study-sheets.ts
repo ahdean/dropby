@@ -169,7 +169,7 @@ t: Power :: the chance a trial finds an effect if it's really there; 80–90% is
     id: "healthmeta",
     title: "Meta-analysis and forest plots",
     emoji: "🌲",
-    blurb: "Pooling studies: inverse-variance weights, fixed and random effects, heterogeneity (I²), and how to read a forest plot.",
+    blurb: "Pooling studies: inverse-variance weights, fixed and random effects (REML, Hartung–Knapp), prediction intervals, rare events (Mantel–Haenszel), heterogeneity (I²), and how to read a forest plot.",
     reading: [
       wiki("Meta-analysis"),
       wiki("Forest plot"),
@@ -186,15 +186,23 @@ f: pooled ln OR = {Σ w_i × ln OR_i // Σ w_i} ; SE = √{1 // Σ w_i} | fixed 
 ## Heterogeneity
 f: Q = Σ w_i (ln OR_i − pooled)² | if the k studies differ only by chance, Q ≈ k − 1
 f: I² = {Q − (k − 1) // Q} | the share of the spread that's real difference: ~25% low, ~50% moderate, ~75% high
-## Random effects (DerSimonian–Laird)
-f: τ² = max(0, {Q − (k − 1) // Σw − Σw² / Σw}) | the variance of the true effects between studies
-f: w_i* = {1 // SE_i² + τ²} | then pool as before
+## Random effects
+f: w_i* = {1 // SE_i² + τ²} | τ²: the variance of the true effects between studies; then pool as before
 - Small studies get relatively more weight and the interval widens: honest when trials differ in people, doses and follow-up
-- This tab's diamonds pool by random effects
+t: DerSimonian–Laird :: the old, quick estimate of τ²: max(0, (Q − (k − 1)) ÷ (Σw − Σw²/Σw)); too-narrow intervals with few studies
+t: REML :: restricted maximum likelihood: τ² that makes the studies most likely; Cochrane's default now, and this tab's
+t: Hartung–Knapp–Sidik–Jonkman :: an interval from the studies' own scatter around the pooled value, with t (k − 1 degrees of freedom) instead of 1.96; kept no narrower than the standard one; used with 3 or more studies
+f: prediction interval = pooled ± t_{k−2} × √{τ² + SE²} | where a new study's true effect would probably fall
+## Rare events
+- Deaths and serious side effects: many trials have none in a group; adding ½ to empty cells pulls odds ratios towards 1
+f: OR_MH = {Σ a_i d_i / N_i // Σ b_i c_i / N_i} | Mantel–Haenszel: no correction needed; trials with none in either group add nothing
+- Its interval: Robins–Breslow–Greenland. It assumes one common effect (fixed effect); this tab shows the random-effects estimate beside it
+- Peto's odds ratio is an alternative for very rare events in trials with equal groups
+- This tab pools against placebo and against no treatment separately: they're different comparisons
 ## Reading a forest plot
 - One row a study: the square is its estimate (its size, its weight), the line its 95% interval
 - The line at 1: no difference; to its left, fewer on the treatment
-- The ◆ diamond: the pooled estimate, its width the interval
+- The ◆ diamond: the pooled estimate, its width the interval; a thin line through it, the prediction interval
 - The scale is logarithmic, so 0.5 and 2 sit the same distance from 1
 > Whether fewer is better depends on the outcome: fewer deaths, good; fewer people improving, bad
 ## Traps

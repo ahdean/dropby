@@ -50,6 +50,22 @@ const grid = "grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 sm:grid-cols-[minmax(0
 /** A difference and its interval: "−0.48 (−0.57 to −0.40)". */
 const diffText = (r: { diff: number; lo?: number; hi?: number }) => `${r.diff > 0 ? "+" : ""}${valueText(r.diff)}${r.lo !== undefined && r.hi !== undefined ? ` (${valueText(r.lo)} to ${valueText(r.hi)})` : ""}`;
 
+/** Where a row's difference came from: the trial's own analysis as posted (no mark); the trial's, adjusted here (†: its
+ * sign turned to treatment minus comparison, or its 90%/99% interval scaled to 95%); or worked out here from the groups'
+ * values and standard errors (*). */
+const diffMark = (r: MeasureRow) => (r.from === "groups" ? "*" : r.from === "trial" && (r.effect.mdf || r.effect.md95) ? "†" : "");
+
+export interface PooledMeasure {
+  label: string;
+  est: number;
+  lo: number;
+  hi: number;
+  k: number;
+  i2: number;
+  pi?: [number, number];
+  method: "hksj" | "wald";
+}
+
 /**
  * Measured results, a row a trial: where the comparison group ended up (○) and where the treatment group did (●), on the
  * measure's own scale (a change from the start, with 0 marked, or the value at the end), the gap between them coloured by
@@ -73,7 +89,8 @@ export function MeasureChart({
   better?: "lower" | "higher";
   /** What the comparison group had ("placebo", "the other treatment"). */
   compared: string;
-  pooled?: { est: number; lo: number; hi: number; k: number; i2: number } | null;
+  /** Pooled differences, one a kind of comparison (against placebo; against no treatment or usual care). */
+  pooled?: readonly PooledMeasure[];
   own?: boolean;
   picked?: string | null;
   onPick?: (key: string) => void;
@@ -106,7 +123,9 @@ export function MeasureChart({
               </span>
               <span className="block truncate text-[12px] text-ink-faint">
                 {own ? `${r.trial.ac ?? r.trial.id}${r.trial.y ? ` · ${r.trial.y}` : ""} · ` : ""}● {valueText(r.treated)} vs ○ {valueText(r.compared)}
-                {own ? ` ${r.effect.u ?? ""}` : ""} · {r.people[0].toLocaleString()} vs {r.people[1].toLocaleString()} people{r.effect.pt === "median" ? " · medians" : ""}
+                {own ? ` ${r.effect.u ?? ""}` : ""}
+                {r.effect.cv ? ` (converted from ${r.effect.u})` : ""} · {r.people[0].toLocaleString()} vs {r.people[1].toLocaleString()} people{r.effect.pt === "median" ? " · medians" : ""}
+                {r.effect.cmp === "none" ? " · vs no treatment" : ""}
               </span>
             </span>
             <span className="relative h-5" aria-hidden="true">
@@ -115,7 +134,10 @@ export function MeasureChart({
               <Dot x={b} filled={false} title={`${compared}: ${valueText(r.compared)}`} />
               <Dot x={a} filled title={`Treatment: ${valueText(r.treated)}`} />
             </span>
-            <span className="whitespace-nowrap text-right tabular-nums text-ink-dim">{diffText(r)}</span>
+            <span className="whitespace-nowrap text-right tabular-nums text-ink-dim">
+              {diffText(r)}
+              {diffMark(r)}
+            </span>
           </button>
         );
       })}
@@ -144,27 +166,33 @@ export function MeasureChart({
         )}
         <span>right: the difference, treatment minus {compared} (95% CI)</span>
       </div>
-      {pooled && <PooledDifference pooled={pooled} unit={unit} better={better} />}
+      <p className="px-1 text-[11px] text-ink-faint">
+        Posted by the trials: each group&apos;s value (● ○), and differences with no mark (the trial&apos;s own analysis). † the trial&apos;s, adjusted here (turned to treatment minus comparison, or a 90% or 99% interval made
+        95%). * Worked out here: the difference of the two groups&apos; values, its interval from their standard errors (worked out from the posted SD, SE or interval), or several doses combined.
+      </p>
+      {pooled?.map((p, i) => <PooledDifference key={p.label} pooled={p} unit={unit} better={better} first={i === 0} />)}
     </div>
   );
 }
 
-/** The pooled difference as a diamond on a scale centred on 0 (no difference). */
-function PooledDifference({ pooled, unit, better }: { pooled: { est: number; lo: number; hi: number; k: number; i2: number }; unit: string; better?: "lower" | "higher" }) {
-  const m = Math.max(Math.abs(pooled.lo), Math.abs(pooled.hi)) * 1.15 || 1;
+/** The pooled difference as a diamond on a scale centred on 0 (no difference), with its prediction interval as a thin line. */
+function PooledDifference({ pooled, unit, better, first }: { pooled: PooledMeasure; unit: string; better?: "lower" | "higher"; first: boolean }) {
+  const m = Math.max(Math.abs(pooled.lo), Math.abs(pooled.hi), ...(pooled.pi ? pooled.pi.map(Math.abs) : [])) * 1.15 || 1;
   const at = (v: number) => (100 * (v + m)) / (2 * m);
   const ticks = niceTicks(-m, m, 4);
   return (
-    <div className="space-y-0.5 border-t-2 border-black px-1 pt-1">
+    <div className={`space-y-0.5 px-1 pt-1 ${first ? "border-t-2 border-black" : ""}`}>
       <div className={`${grid} items-center`}>
         <span className="col-span-2 min-w-0 sm:col-span-1">
-          <span className="block text-ink">◆ Pooled difference</span>
+          <span className="block text-ink">◆ {pooled.label}</span>
           <span className="block text-[12px] text-ink-faint">
-            {pooled.k} randomised trials (random effects) · I² {Math.round(pooled.i2)}%
+            {pooled.k} randomised trials, random effects (REML{pooled.method === "hksj" ? ", Hartung–Knapp interval" : ""}) · I² {Math.round(pooled.i2)}%
+            {pooled.pi ? ` · a new trial: ${valueText(pooled.pi[0])} to ${valueText(pooled.pi[1])}` : ""}
           </span>
         </span>
         <span className="relative h-5" aria-hidden="true">
           <span className="absolute inset-y-0 w-px bg-ink" style={{ left: "50%" }} />
+          {pooled.pi && <span className="absolute top-1/2 h-px -translate-y-1/2 bg-ink-dim" style={{ left: `${at(pooled.pi[0])}%`, width: `${at(pooled.pi[1]) - at(pooled.pi[0])}%` }} />}
           <svg className="absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 100 10" preserveAspectRatio="none">
             <polygon points={`${at(pooled.lo)},5 ${at(pooled.est)},0 ${at(pooled.hi)},5 ${at(pooled.est)},10`} style={{ fill: pooled.lo > 0 || pooled.hi < 0 ? moveColour(pooled.est, better) : "var(--color-ink-dim)" }} />
           </svg>
@@ -184,9 +212,12 @@ function PooledDifference({ pooled, unit, better }: { pooled: { est: number; lo:
         </span>
         <span className="text-right text-[11px] text-ink-faint">Difference, {unit}</span>
       </div>
-      <p className="text-[11px] text-ink-faint">
-        For a difference, no difference is 0 (for a ratio it&apos;s 1). A diamond clear of 0 (coloured) means the trials together show a difference; one across 0 (grey), that they can&apos;t tell.
-      </p>
+      {first && (
+        <p className="text-[11px] text-ink-faint">
+          Worked out here. For a difference, no difference is 0 (for a ratio it&apos;s 1). A diamond clear of 0 (coloured) means the trials together show a difference; one across 0 (grey), that they can&apos;t tell. The
+          thin line: where a new trial&apos;s true difference would probably fall, given how much they differ. Exploratory: only trials that posted results on ClinicalTrials.gov, with no check of each one&apos;s risk of bias.
+        </p>
+      )}
     </div>
   );
 }

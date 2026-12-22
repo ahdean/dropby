@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ForestPlot, type ForestRow, type ForestSummary } from "./ForestPlot";
-import { MeasureChart } from "./MeasureChart";
+import { MeasureChart, type PooledMeasure } from "./MeasureChart";
 import { SheetLinks } from "./SheetLinks";
 import { conditionBurden, loadBurden, type Burden } from "@/lib/health/burden";
 import {
   FAMILIES,
   countedRows,
+  mantelHaenszel,
   measuredRows,
   pool,
   poolDifferences,
@@ -42,39 +43,61 @@ const COMPARED: Record<string, string> = { placebo: "placebo", none: "no treatme
 
 const cap = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const pct = (a: number, n: number) => (n ? `${((100 * a) / n).toFixed(a / n < 0.1 ? 1 : 0)}%` : "");
-const countsText = (c: readonly number[]) => `${c[0].toLocaleString()}/${c[1].toLocaleString()} vs ${c[2].toLocaleString()}/${c[3].toLocaleString()}`;
+/** "12/300 vs 20/298"; "≈" where the counts were worked out here from a posted percentage or proportion. */
+const countsText = (c: readonly number[], derived?: boolean) => `${derived ? "≈" : ""}${c[0].toLocaleString()}/${c[1].toLocaleString()} vs ${c[2].toLocaleString()}/${c[3].toLocaleString()}`;
+const MEASURE_ORDER = ["HR", "OR", "RR", "IRR"] as const;
+
+/** Pooled odds ratios for people counted (deaths, serious side effects), one a kind of comparison (placebo; no treatment
+ * or usual care): Mantel–Haenszel without zero corrections as the estimate, with the random-effects estimate and its
+ * prediction interval alongside as a check. */
+function countedSummaries(rows: PlotRow[], dropped: PlotRow[]): ForestSummary[] {
+  const groups: [string, (cmp: string) => boolean][] = [
+    ["against placebo", (c) => c === "placebo"],
+    ["against no treatment or usual care", (c) => c === "none"],
+  ];
+  return groups.flatMap(([name, isIt]) => {
+    const rs = rows.filter((r) => isIt(r.effect.cmp) && r.counts);
+    const none = dropped.filter((r) => isIt(r.effect.cmp)).length;
+    if (rs.length < 2) return [];
+    const mh = mantelHaenszel(rs.map((r) => r.counts!));
+    if (!mh) return [];
+    const re = pool(rs.map((r) => r.est));
+    return [
+      {
+        label: `Pooled ${name}`,
+        sub:
+          `${mh.k} trials, Mantel–Haenszel (no zero correction)${none ? `; ${none} more had none in either group, which adds nothing` : ""} · I² ${Math.round(mh.i2)}%` +
+          (re ? ` · random effects ${ratioText(re.est)} (${ratioText(re.lo)}–${ratioText(re.hi)})${re.pi ? `, a new trial ${ratioText(re.pi[0])}–${ratioText(re.pi[1])}` : ""}` : ""),
+        est: mh.est,
+        lo: mh.lo,
+        hi: mh.hi,
+      },
+    ];
+  });
+}
 const monthDay = (d: string) => {
   const t = new Date(`${d}T12:00:00Z`);
   return Number.isNaN(t.getTime()) ? d : t.toLocaleDateString("en-US", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 };
 
 /** The rows in order (by `tier` first if given: ⭐ first choices, then FDA-approved drugs, then the rest; then newest trial
- * first; then the most precise), with the pooled diamond. */
+ * first; then the most precise), squares sized by precision, with any pooled diamonds. */
 function plotted(
   rows: PlotRow[],
   label: (r: PlotRow) => string,
   sub: (r: PlotRow) => string,
   all: boolean,
-  pooledLabel?: string,
+  summaries: ForestSummary[] = [],
   tier?: (r: PlotRow) => number,
-): { rows: ForestRow[]; summary: ForestSummary | null; total: number } {
-  const p = pooledLabel ? pool(rows.map((r) => r.est)) : null;
+): { rows: ForestRow[]; summary: ForestSummary[]; total: number } {
   const order = rows
-    .map((r, i) => ({ r, w: p?.weights[i] ?? 1 / (r.est.variance ?? 1e9) }))
+    .map((r) => ({ r, w: 1 / (r.est.variance ?? 1e9) }))
     .sort((a, b) => (tier ? tier(a.r) - tier(b.r) : 0) || (b.r.trial.y || 0) - (a.r.trial.y || 0) || b.w - a.w);
   const shown = all ? order : order.slice(0, SHOWN);
   return {
     total: rows.length,
     rows: shown.map(({ r, w }) => ({ key: r.key, label: label(r), sub: sub(r), est: r.est.est, lo: r.est.lo, hi: r.est.hi, weight: w })),
-    summary: p
-      ? {
-          label: pooledLabel!,
-          sub: `${p.k} randomised trials pooled (random effects) · I² ${Math.round(p.i2)}%`,
-          est: p.est,
-          lo: p.lo,
-          hi: p.hi,
-        }
-      : null,
+    summary: summaries,
   };
 }
 
@@ -181,14 +204,19 @@ function MeasureDetail({ row, family }: { row: MeasureRow; family?: MeasureFamil
       <TrialHead t={t} facts={trialFacts(t, e, row.arms)} />
       <p className="text-ink-dim">
         {MEAN_KIND[e.pt ?? "mean"]} {e.ch ? "change from the start" : "at the end"}: <b className="text-ink">{sign(row.treated)}</b> on the treatment ({row.people[0].toLocaleString()} people) against{" "}
-        <b className="text-ink">{sign(row.compared)}</b> on {COMPARED[e.cmp]} ({row.people[1].toLocaleString()}), in {unit}
-        {family && e.u && family.unit !== e.u ? ` (the trial reported it in ${e.u})` : ""}. The difference: <b className="text-ink">{sign(row.diff)}</b>
+        <b className="text-ink">{sign(row.compared)}</b> on {COMPARED[e.cmp]} ({row.people[1].toLocaleString()}), in {unit}:{" "}
+        {e.cv ? `as posted, converted here from ${e.u}` : row.arms > 1 ? "as posted, the treatment groups combined here (weighted by people)" : "as posted"}. The difference:{" "}
+        <b className="text-ink">{sign(row.diff)}</b>
         {row.lo !== undefined && row.hi !== undefined ? ` (95% CI ${valueText(row.lo)} to ${valueText(row.hi)})` : ""}
         {row.from === "trial"
-          ? ", from the trial's own analysis (often adjusted for where people started)."
+          ? e.mdf
+            ? ": the trial's own analysis, which posted it as comparison minus treatment, turned round here."
+            : e.md95
+              ? `: the trial's own analysis, its ${e.md95}% interval made a 95% one here.`
+              : ": the trial's own analysis, as posted (often adjusted for where people started)."
           : row.from === "groups"
-            ? ", worked out here from each group's standard error."
-            : `: no interval, as the trial posted ${e.pt === "median" ? "medians" : "no spread"}.`}
+            ? ": worked out here, the two groups' values subtracted, and its interval from their standard errors (themselves worked out from the posted spread)."
+            : `: worked out here, with no interval, as the trial posted ${e.pt === "median" ? "medians" : "no spread"}.`}
       </p>
       {e.ni === 1 && (
         <p className="text-[13px] text-ink-dim">
@@ -212,15 +240,17 @@ function TrialDetail({ row }: { row: PlotRow }) {
       <TrialHead t={t} facts={trialFacts(t, e, row.arms)} />
       {c ? (
         <p className="text-ink-dim">
-          {c[0].toLocaleString()} of {c[1].toLocaleString()} ({pct(c[0], c[1])}) had it on the treatment, against {c[2].toLocaleString()} of {c[3].toLocaleString()} ({pct(c[2], c[3])}) on {COMPARED[e.cmp]}. Odds ratio{" "}
+          {c[0].toLocaleString()} of {c[1].toLocaleString()} ({pct(c[0], c[1])}) had it on the treatment, against {c[2].toLocaleString()} of {c[3].toLocaleString()} ({pct(c[2], c[3])}) on {COMPARED[e.cmp]}
+          {e.np ? " (counts worked out here from the percentages the trial posted)" : row.arms > 1 ? " (as posted, the treatment groups added together here)" : " (as posted)"}. Worked out here from those: odds ratio{" "}
           <b className="text-ink">{ratioText(row.est.est)}</b> (95% CI {ratioText(row.est.lo)}–{ratioText(row.est.hi)})
           {rr && Number.isFinite(rr.rr) ? `; risk ratio ${ratioText(rr.rr)}; a difference of ${rr.rd >= 0 ? "+" : ""}${rr.rd.toFixed(1)} percentage points` : ""}
           {nnt ? `: one ${rr!.rd > 0 ? "more" : "fewer"} person had it for every ${nnt.toLocaleString()} treated.` : "."}
         </p>
       ) : (
         <p className="text-ink-dim">
-          The trial&apos;s own analysis reported a {MEASURE[e.m ?? "OR"]} of <b className="text-ink">{ratioText(row.est.est)}</b> (95% CI {ratioText(row.est.lo)}–{ratioText(row.est.hi)}){e.p ? `, p = ${e.p}` : ""}. Which group it
-          counted as the reference isn&apos;t always clear from the record; ClinicalTrials.gov has the details.
+          The trial&apos;s own analysis posted a {MEASURE[e.m ?? "OR"]} of <b className="text-ink">{ratioText(row.est.est)}</b> (95% CI {ratioText(row.est.lo)}–{ratioText(row.est.hi)}
+          {e.ci && e.ci[2] && e.ci[2] !== 95 ? `; its ${e.ci[2]}% interval made a 95% one here` : ", as posted"}){e.p ? `, p = ${e.p}` : ""}. Which group it counted as the reference isn&apos;t always clear from the
+          record; ClinicalTrials.gov has the details.
         </p>
       )}
     </div>
@@ -293,7 +323,9 @@ export function TrialsExplorer() {
   const plots = useMemo(() => {
     if (!trials) return [];
     const who = (r: PlotRow) => `${r.trial.ac ? `${r.trial.ac} · ` : ""}${cap(r.effect.dr || r.trial.gn[r.effect.g[0]] || "Treatment")}`;
-    const counted = (r: PlotRow) => `${r.counts ? countsText(r.counts) : ""}${r.trial.y ? ` · ${r.trial.y}` : ""}`;
+    const counted = (r: PlotRow) => `${r.counts ? countsText(r.counts, r.effect.np === 1) : ""}${r.trial.y ? ` · ${r.trial.y}` : ""}`;
+    const countedFrom =
+      "Posted by the trials: the counts (≈ where worked out here from a posted percentage). Worked out here: each odds ratio and its 95% interval (Woolf's; ½ added to every cell when one is 0).";
     if (view === "treatment") {
       if (!theDrug) return [];
       const mine = (e: { dr: string }) => e.dr === theDrug;
@@ -302,46 +334,54 @@ export function TrialsExplorer() {
       const main = countedRows(trials, (e) => mine(e) && e.k === "p", true, against);
       const have = new Set(main.map((r) => `${r.trial.id}|${r.effect.o}`));
       const rep = reportedRows(trials, (e) => mine(e) && e.k === "p", against).filter((r) => !have.has(`${r.trial.id}|${r.effect.o}`));
-      // Against other treatments, each trial's comparison differs: shown, not pooled.
-      const pooled = active ? undefined : `${cap(theDrug)}, pooled`;
+      // Serious side effects and deaths: pooled against placebo and against no treatment separately (not against other
+      // treatments, where each trial's comparison differs).
+      const safety = (k: "sae" | "death") => {
+        const dropped: PlotRow[] = [];
+        const rows = countedRows(trials, (e) => mine(e) && e.k === k, false, against, dropped);
+        return plotted(rows, (r) => `${who(r)}${vs(r)}`, counted, all, active ? [] : countedSummaries(rows, dropped));
+      };
+      const pooledNote = active
+        ? " Each trial compared it with a different treatment, so they aren't pooled."
+        : " Pooled (◆) against placebo, and separately against no treatment or usual care, by Mantel–Haenszel: the method for rare events, with no ½ added to empty cells; trials with none in either group add nothing. The random-effects estimate (REML, Hartung–Knapp) and where a new trial would probably fall are given alongside. Exploratory: only trials that posted results on ClinicalTrials.gov, with no check of each trial's risk of bias, and of different lengths.";
       return [
         {
           title: "Main results: people counted",
-          note: "Each trial's main (primary) outcomes that count people, newest trials first. They differ from trial to trial, so they aren't pooled. Odds ratios from the counts: when the outcome is common (over about 1 in 10), an odds ratio is further from 1 than the risk ratio, so tap a trial for its risk ratio and difference. For outcomes timed to an event (\"time to first…\"), the counts leave out how long people were followed, so the trial's own hazard ratio is the better measure: its record has it.",
+          note: `Each trial's main (primary) outcomes that count people, newest trials first. They differ from trial to trial, so they aren't pooled. When the outcome is common (over about 1 in 10), an odds ratio is further from 1 than the risk ratio: tap a trial for its risk ratio and difference. For outcomes timed to an event ("time to first…"), the counts leave out how long people were followed, so the trial's own hazard ratio (below, if it posted one) is the better measure. ${countedFrom}`,
           measure: "Odds ratio",
           ...plotted(
             main,
             (r) => cap(r.effect.o),
-            (r) => `${r.trial.ac ?? r.trial.id}${r.trial.y ? ` · ${r.trial.y}` : ""} · ${r.counts ? countsText(r.counts) : ""}${vs(r)}`,
+            (r) => `${r.trial.ac ?? r.trial.id}${r.trial.y ? ` · ${r.trial.y}` : ""} · ${r.counts ? countsText(r.counts, r.effect.np === 1) : ""}${vs(r)}`,
             all,
           ),
         },
-        {
-          title: "Main results, as the trials reported them",
-          note: "Ratios the trials' own analyses reported (odds, risk, hazard or rate ratios), where they didn't post counts. Different measures, and the record doesn't always say which group was the reference, so a ratio may be the other way round: read the trial's record before trusting its direction.",
-          measure: "Reported ratio",
+        // The trials' own ratios: one plot a measure, never two measures on one scale.
+        ...MEASURE_ORDER.map((m) => ({
+          title: `Main results, as the trials reported them: ${MEASURE[m]}s`,
+          note: `${cap(MEASURE[m])}s the trials' own analyses posted, where they didn't post counts. Posted by the trials: each ratio and its interval († a 90% or 99% interval turned into a 95% one here). The record doesn't always say which group was the reference, so a ratio may be the other way round: read the trial's record before trusting its direction.`,
+          measure: `${cap(MEASURE[m])}, as reported`,
           left: "Below 1",
           right: "Above 1",
           ...plotted(
-            rep,
+            rep.filter((r) => r.effect.m === m),
             (r) => cap(r.effect.o),
-            (r) => `${r.trial.ac ?? r.trial.id}${r.trial.y ? ` · ${r.trial.y}` : ""} · ${MEASURE[r.effect.m ?? "OR"]}${vs(r)}`,
+            (r) => `${r.trial.ac ?? r.trial.id}${r.trial.y ? ` · ${r.trial.y}` : ""}${r.effect.ci && r.effect.ci[2] && r.effect.ci[2] !== 95 ? ` · † ${r.effect.ci[2]}% interval` : ""}${vs(r)}`,
             all,
           ),
-        },
+          hideEmpty: true,
+        })),
         {
           title: "Serious side effects",
-          note: active
-            ? "People with any serious adverse event, as every trial reports them. Each trial compared it with a different treatment, so they aren't pooled."
-            : "People with any serious adverse event, as every trial reports them: the same outcome in each trial, so pooled.",
+          note: `People with any serious adverse event, as every trial reports them (its adverse-event table, as posted).${pooledNote} ${countedFrom}`,
           measure: "Odds ratio",
-          ...plotted(countedRows(trials, (e) => mine(e) && e.k === "sae", false, against), (r) => `${who(r)}${vs(r)}`, counted, all, pooled),
+          ...safety("sae"),
         },
         {
           title: "Deaths",
-          note: "Deaths from any cause during the trial.",
+          note: `Deaths from any cause during the trial (its all-cause mortality table, as posted).${pooledNote} ${countedFrom}`,
           measure: "Odds ratio",
-          ...plotted(countedRows(trials, (e) => mine(e) && e.k === "death", false, against), (r) => `${who(r)}${vs(r)}`, counted, all, pooled),
+          ...safety("death"),
         },
       ];
     }
@@ -349,14 +389,14 @@ export function TrialsExplorer() {
     return [
       {
         title: kind === "sae" ? "Serious side effects, every treatment against placebo" : "Deaths, every treatment against placebo",
-        note: `One row a trial: ${kind === "sae" ? "people with any serious adverse event" : "deaths from any cause during the trial"} on the treatment against on placebo or no treatment. ⭐ First-choice treatments first, then FDA-approved drugs, then the rest; newest trials first in each. Different treatments aren't pooled together (one diamond for unlike drugs would mean little): pick one under By treatment for its pooled estimate.`,
+        note: `One row a trial: ${kind === "sae" ? "people with any serious adverse event" : "deaths from any cause during the trial"} on the treatment against on placebo or no treatment. ⭐ First-choice treatments first, then FDA-approved drugs, then the rest; newest trials first in each. Different treatments aren't pooled together (one diamond for unlike drugs would mean little): pick one under By treatment for its pooled estimate. ${countedFrom}`,
         measure: "Odds ratio",
         ...plotted(
           countedRows(trials, (e) => e.k === kind),
           (r) => `${tierOf(r.effect.dr) === 0 ? "⭐ " : ""}${who(r)}${tierOf(r.effect.dr) <= 1 ? " · FDA ✓" : ""}`,
           counted,
           all,
-          undefined,
+          [],
           (r) => tierOf(r.effect.dr),
         ),
       },
@@ -374,16 +414,30 @@ export function TrialsExplorer() {
     const other: MeasureRow[] = [];
     for (const r of rows) {
       if (r.effect.f && FAMILIES[r.effect.f]) {
-        // A change from the start if its title says so, or if a value is below 0 (none of these measures can be, at the end).
+        // A change from the start if its title says so, or if a value is below 0 (none of these measures can be, at the end);
+        // means and medians apart (different measures).
         const change = r.effect.ch === 1 || r.treated < 0 || r.compared < 0 ? 1 : 0;
-        const key = `${r.effect.f}|${change}`;
+        const key = `${r.effect.f}|${change}|${r.effect.pt === "median" ? "median" : "mean"}`;
         byFamily.set(key, [...(byFamily.get(key) ?? []), r]);
       } else other.push(r);
     }
     const groups = [...byFamily]
       .map(([key, rs]) => {
-        const [f, ch] = key.split("|");
-        return { key, family: FAMILIES[f], change: ch === "1", rows: rs, pooled: against === "inactive" ? poolDifferences(rs.filter((r) => r.effect.pt !== "median")) : null };
+        const [f, ch, kind] = key.split("|");
+        // Pooled against placebo, and separately against no treatment or usual care; medians aren't (no standard error).
+        const pooled: PooledMeasure[] =
+          against === "inactive" && kind === "mean"
+            ? (
+                [
+                  ["Pooled against placebo", "placebo"],
+                  ["Pooled against no treatment or usual care", "none"],
+                ] as const
+              ).flatMap(([label, cmp]) => {
+                const p = poolDifferences(rs.filter((r) => r.effect.cmp === cmp));
+                return p ? [{ label, ...p }] : [];
+              })
+            : [];
+        return { key, family: FAMILIES[f], change: ch === "1", median: kind === "median", rows: rs, pooled };
       })
       .sort((a, b) => b.rows.length - a.rows.length);
     return { groups, other };
@@ -556,7 +610,8 @@ export function TrialsExplorer() {
                 <div key={g.key} className="space-y-1">
                   <div className="text-[14px] text-ink">
                     {g.family.name}
-                    {g.change ? ", change from the start" : ", at the end"}{" "}
+                    {g.change ? ", change from the start" : ", at the end"}
+                    {g.median ? " (medians)" : ""}{" "}
                     <span className="text-ink-faint">
                       ({g.family.unit}
                       {g.family.better ? `; ${g.family.better} is better` : ""})
@@ -605,7 +660,9 @@ export function TrialsExplorer() {
               )}
             </div>
           )}
-          {plots.map((p) => (
+          {plots
+            .filter((p) => !("hideEmpty" in p && p.hideEmpty && !p.rows.length))
+            .map((p) => (
             <div key={p.title} className="space-y-1">
               <div className="text-[15px] text-ink">{p.title}</div>
               <p className="text-[12px] text-ink-faint">{p.note}</p>
@@ -620,7 +677,7 @@ export function TrialsExplorer() {
                   onPick={(k) => setPicked(picked === k ? null : k)}
                 />
               ) : (
-                <p className="text-[14px] text-ink-faint">{p.title === "Main results, as the trials reported them" ? "None: every trial here posted its counts." : `No randomised trials with this against ${against === "active" && view === "treatment" ? "another treatment" : "a placebo or no treatment"}.`}</p>
+                <p className="text-[14px] text-ink-faint">{`No randomised trials with this against ${against === "active" && view === "treatment" ? "another treatment" : "a placebo or no treatment"}.`}</p>
               )}
               {p.total > p.rows.length && (
                 <button type="button" className="text-[13px] text-ink-dim underline decoration-dotted" onClick={() => setAll(true)}>
@@ -648,8 +705,10 @@ export function TrialsExplorer() {
                 of evidence isn&apos;t evidence of absence). An odds ratio of 0 would be something else: nobody on the treatment had it.
               </li>
               <li>
-                The ◆ diamond pools the trials: its middle is the combined estimate, its width the interval. &ldquo;Random effects&rdquo; lets the true effect differ from trial to trial; I² is how much of the spread between
-                trials is real difference rather than chance (0% none, over 50% a lot).
+                The ◆ diamond pools the trials: its middle is the combined estimate, its width the interval. Deaths and serious side effects are pooled by Mantel–Haenszel, which handles groups where nobody had it
+                without adding ½ to them; measurements by random effects (REML, with the Hartung–Knapp interval), which lets the true effect differ from trial to trial, and a thin line for where a new trial would
+                probably fall. Placebo and no-treatment comparisons are pooled apart. I² is how much of the spread between trials is real difference rather than chance (0% none, over 50% a lot). Every pooled number is
+                worked out here, and exploratory: not a systematic review.
               </li>
               <li>Whether fewer is better depends on the outcome: fewer deaths or side effects is good; fewer people getting better is not.</li>
               <li>
