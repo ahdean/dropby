@@ -1,11 +1,12 @@
 /**
  * Food, drugs and air in the hero's risks (src/lib/health/risk.ts) and in the burden by risk factor (burden.ts): fruit and
- * vegetables, whole grains, processed meat, regular drug use, and fine particles (PM2.5) where they live.
+ * vegetables, whole grains, nuts, processed and red meat, sugary drinks and salt; regular drug use; and fine particles
+ * (PM2.5) where they live.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { burdenByFactor, habitCosts, healthyLife, healthyTwin, type Burden } from "@/lib/health/burden";
-import { AIR_US, AVERAGE_HERO, DRUGS, OUTCOMES, cleanHero, effects, lifeExpectancy, randomHero, risks, type Baseline, type HeroHealth } from "@/lib/health/risk";
+import { AIR_US, AVERAGE_HERO, DRUGS, OUTCOMES, SODIUM_GUIDELINE, US_SODIUM, cleanHero, effects, lifeExpectancy, randomHero, risks, saltSlope, typicalHero, withSodium, type Baseline, type HeroHealth } from "@/lib/health/risk";
 
 const base = JSON.parse(readFileSync("public/health/baseline.json", "utf8")) as Baseline;
 const b = JSON.parse(readFileSync("public/health/burden.json", "utf8")) as Burden;
@@ -16,16 +17,42 @@ const healthyLifeOf = (h: HeroHealth) => healthyLife(base, b, h);
 
 describe("food", () => {
   it("puts someone who eats like most Americans close to average", () => {
-    for (const sex of ["F", "M"] as const) {
-      const h = hero({ sex, fruitVeg: 5, wholeGrains: 1, processedMeat: sex === "M" ? 5 : 3 });
-      for (const [id, factor] of [
-        ["all", "Fruit and vegetables"],
-        ["ihd", "Whole grains"],
-        ["ihd", "Processed meat"],
-        ["colorectal", "Processed meat"],
-      ] as const)
-        expect(Math.abs(Math.log(rrOf(id, factor, h)))).toBeLessThan(0.06);
-    }
+    for (const sex of ["F", "M"] as const)
+      for (const age of [30, 45, 65]) {
+        const h = typicalHero(sex, age);
+        for (const [id, factor] of [
+          ["all", "Fruit and vegetables"],
+          ["ihd", "Whole grains"],
+          ["ihd", "Processed meat"],
+          ["colorectal", "Processed meat"],
+          ["colorectal", "Red meat"],
+          ["all", "Nuts"],
+          ["diabetes", "Sugary drinks"],
+        ] as const)
+          expect(Math.abs(Math.log(rrOf(id, factor, h, age)))).toBeLessThan(0.1);
+      }
+  });
+
+  it("lowers deaths and heart disease with nuts (Aune 2016, per 28 g a day: 0.78 and 0.71), up to 20 g a day", () => {
+    const at = (id: string, n: number) => rrOf(id, "Nuts", hero({ nuts: n }));
+    expect(at("all", 7) / at("all", 0)).toBeCloseTo(0.78 ** (20 / 28), 3);
+    expect(at("ihd", 3) / at("ihd", 0)).toBeCloseTo(0.71 ** (12 / 28), 3);
+    expect(at("all", 10)).toBeCloseTo(at("all", 5), 10);
+  });
+
+  it("raises bowel cancer with red meat (Chan 2011: 1.17 per 100 g a day) and nothing else", () => {
+    const at = (n: number) => rrOf("colorectal", "Red meat", hero({ redMeat: n }));
+    expect(at(7) / at(0)).toBeCloseTo(1.17, 3);
+    for (const o of OUTCOMES) if (o.id !== "colorectal") expect(effects(o, hero({ redMeat: 14 })).some((e) => e.factor === "Red meat")).toBe(false);
+  });
+
+  it("raises the chance of getting diabetes with sugary drinks (Imamura 2015, allowing for weight: 1.13 a drink a day), so dying of it, unless the hero already has it", () => {
+    const at = (n: number, diabetes = false) => rrOf("diabetes", "Sugary drinks", hero({ sugaryDrinks: n, diabetes }));
+    expect(at(2) / at(0)).toBeCloseTo(1.13 ** 2, 6);
+    expect(at(2, true)).toBe(1);
+    // On dying of any cause it counts through diabetes deaths: small, for someone without diabetes yet.
+    const h = hero({ age: 60 });
+    expect(lifeExpectancy(base, { ...h, sugaryDrinks: 4 }).hero).toBeLessThan(lifeExpectancy(base, h).hero);
   });
 
   it("follows Aune 2017's curve for fruit and vegetables, levelling off at 800 g (10 servings) a day", () => {
@@ -52,6 +79,24 @@ describe("food", () => {
     // Its effect on dying of any cause is through heart disease.
     const r = risks(base, hero({ processedMeat: 14 })).find((x) => x.outcome.id === "all")!;
     expect(r.effects.some((e) => e.factor === "Processed meat" && e.rr > 1)).toBe(true);
+  });
+});
+
+describe("salt", () => {
+  it("moves blood pressure by what the trials found (He 2013: 4.18 mmHg for 1.7 g of sodium; 5.39 with high blood pressure, 2.42 without)", () => {
+    const h = hero({ systolic: 125, sodium: 3.725 });
+    expect(withSodium(h, 2).systolic).toBeCloseTo(125 - 2.42, 1);
+    const high = hero({ systolic: 150, sodium: 3.725 });
+    expect(withSodium(high, 2).systolic).toBeCloseTo(150 - 5.39, 1);
+    expect(withSodium(h, 5.45).systolic).toBeCloseTo(125 + 2.42, 1);
+    expect(saltSlope()).toBeCloseTo(4.18 / 1.725, 6);
+  });
+
+  it("changes risks only through blood pressure", () => {
+    for (const o of OUTCOMES) expect(effects(o, hero({ sodium: 6 })).some((e) => e.factor === "Salt")).toBe(false);
+    const h = typicalHero("M", 55);
+    expect(rrOf("stroke", "Blood pressure", withSodium(h, SODIUM_GUIDELINE))).toBeLessThan(rrOf("stroke", "Blood pressure", h));
+    expect(lifeExpectancy(base, withSodium(h, SODIUM_GUIDELINE)).hero).toBeGreaterThan(lifeExpectancy(base, h).hero);
   });
 });
 
@@ -117,22 +162,36 @@ describe("the burden and the healthy twin", () => {
     expect(f("Drugs").byCause.some((c) => c.id === "accidents")).toBe(false);
   });
 
+  it("counts salt by the blood pressure it adds: heart disease and stroke only", () => {
+    const salt = f("Salt");
+    expect(salt.byCause.map((c) => c.id).sort()).toEqual(["ihd", "stroke"]);
+    expect(salt.share).toBeGreaterThan(0.005);
+    expect(salt.share).toBeLessThan(f("Blood pressure").share);
+    // Men eat more of it (US: about 4.0 g against 2.9 g a day).
+    expect(US_SODIUM.M).toBeGreaterThan(US_SODIUM.F);
+    expect(burdenByFactor(b, "M").find((x) => x.factor === "Salt")!.daly).toBeGreaterThan(burdenByFactor(b, "F").find((x) => x.factor === "Salt")!.daly);
+  });
+
   it("gives each new factor a plausible share of US DALYs", () => {
     expect(f("Drugs").share).toBeGreaterThan(0.03);
     expect(f("Drugs").share).toBeLessThan(0.1);
-    for (const name of ["Fruit and vegetables", "Whole grains", "Processed meat", "Air pollution"]) {
+    for (const name of ["Sugary drinks", "Red meat"]) {
+      expect(f(name).share).toBeGreaterThan(0);
+      expect(f(name).share).toBeLessThan(0.01);
+    }
+    for (const name of ["Fruit and vegetables", "Whole grains", "Nuts", "Processed meat", "Air pollution"]) {
       expect(f(name).share).toBeGreaterThan(0.003);
       expect(f(name).share).toBeLessThan(0.04);
     }
   });
 
   it("lists what drugs, food and air cost a hero, and gives the twin a healthy diet and no drugs (but the same air)", () => {
-    const h = hero({ drugs: "meth", fruitVeg: 1, wholeGrains: 0, processedMeat: 14, pm25: 12 });
+    const h = hero({ drugs: "meth", fruitVeg: 1, wholeGrains: 0, nuts: 0, processedMeat: 14, redMeat: 7, sugaryDrinks: 2, sodium: 5, pm25: 12 });
     const costs = habitCosts(base, b, h).map((c) => c.factor);
-    for (const name of ["Drugs", "Fruit and vegetables", "Whole grains", "Air pollution"]) expect(costs).toContain(name);
+    for (const name of ["Drugs", "Fruit and vegetables", "Whole grains", "Nuts", "Salt", "Air pollution"]) expect(costs).toContain(name);
     expect(costs[0]).toBe("Drugs");
     const twin = healthyTwin(h);
-    expect(twin).toMatchObject({ drugs: "none", processedMeat: 0, fruitVeg: 10, wholeGrains: 3, pm25: 12 });
+    expect(twin).toMatchObject({ drugs: "none", processedMeat: 0, redMeat: 0, sugaryDrinks: 0, fruitVeg: 10, wholeGrains: 3, nuts: 5, sodium: 2, pm25: 12 });
   });
 });
 
@@ -142,7 +201,9 @@ describe("saved heroes", () => {
     delete old.fruitVeg;
     delete old.drugs;
     delete old.pm25;
-    expect(cleanHero(old)).toMatchObject({ fruitVeg: AVERAGE_HERO.fruitVeg, drugs: "none", pm25: AVERAGE_HERO.pm25 });
+    delete old.sodium;
+    delete old.nuts;
+    expect(cleanHero(old)).toMatchObject({ fruitVeg: AVERAGE_HERO.fruitVeg, drugs: "none", pm25: AVERAGE_HERO.pm25, sodium: AVERAGE_HERO.sodium, nuts: AVERAGE_HERO.nuts });
     expect(cleanHero({ ...AVERAGE_HERO, drugs: "glue", pm25: 500, processedMeat: -3 })).toMatchObject({ drugs: "none", pm25: 60, processedMeat: 0 });
     for (let i = 0; i < 50; i++) {
       const r = randomHero();

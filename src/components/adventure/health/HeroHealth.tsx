@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BodyFigure, riskColour } from "./BodyFigure";
 import { Button } from "@/components/ui/Button";
 import { habitCosts, healthyLife, healthyTwin, heroBurden, loadBurden, type Burden } from "@/lib/health/burden";
-import { AIR_US, AVERAGE_HERO, DRUGS, JOBS, bmiOf, cleanHero, lifeExpectancy, loadBaseline, randomHero, risks, type Baseline, type HeroHealth as Hero, type Organ, type Risk } from "@/lib/health/risk";
+import { AIR_US, AVERAGE_HERO, DRUGS, JOBS, SODIUM_GUIDELINE, US_SODIUM, bmiOf, cleanHero, lifeExpectancy, loadBaseline, randomHero, risks, saltSlope, typicalHero, withSodium, type Baseline, type HeroHealth as Hero, type Organ, type Risk } from "@/lib/health/risk";
 
 const CM_PER_IN = 2.54;
 const KG_PER_LB = 0.45359237;
@@ -52,6 +52,15 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 const input = "w-full min-w-0 border-2 border-black bg-panel px-1 py-0.5 text-[15px] text-ink";
+
+function Group({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <fieldset className="mt-2 min-w-0">
+      <legend className="text-[13px] text-ink">{title}</legend>
+      <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-4">{children}</div>
+    </fieldset>
+  );
+}
 
 /**
  * The hero's health (🔭 observational): a made-up profile, kept on this device only, and what it means for their risks —
@@ -120,7 +129,7 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
 
       <details open className="border-2 border-black bg-panel p-2">
         <summary className="cursor-pointer text-[15px] text-ink">✏️ Your hero</summary>
-        <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Group title="Body and habits">
           <Field label="Age">
             <input type="number" className={input} min={18} max={99} value={hero.age} onChange={(e) => set({ ...hero, age: Number(e.target.value) })} />
           </Field>
@@ -152,21 +161,6 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
           <Field label="Exercise (min a week)">
             <input type="number" className={input} min={0} max={2000} step={10} value={hero.exercise} onChange={(e) => set({ ...hero, exercise: Number(e.target.value) })} />
           </Field>
-          <Field label="Blood pressure (top number)">
-            <input type="number" className={input} min={80} max={220} value={hero.systolic} onChange={(e) => set({ ...hero, systolic: Number(e.target.value) })} />
-          </Field>
-          <Field label="Cholesterol (total, mg/dL)">
-            <input type="number" className={input} min={100} max={400} value={hero.cholesterol} onChange={(e) => set({ ...hero, cholesterol: Number(e.target.value) })} />
-          </Field>
-          <Field label="Fruit and veg (a day)">
-            <input type="number" className={input} min={0} max={30} value={hero.fruitVeg} onChange={(e) => set({ ...hero, fruitVeg: Number(e.target.value) })} />
-          </Field>
-          <Field label="Whole grains (a day)">
-            <input type="number" className={input} min={0} max={20} value={hero.wholeGrains} onChange={(e) => set({ ...hero, wholeGrains: Number(e.target.value) })} />
-          </Field>
-          <Field label="Processed meat (a week)">
-            <input type="number" className={input} min={0} max={50} value={hero.processedMeat} onChange={(e) => set({ ...hero, processedMeat: Number(e.target.value) })} />
-          </Field>
           <Field label="Drugs (used regularly)">
             <select className={input} value={hero.drugs} onChange={(e) => set({ ...hero, drugs: e.target.value })}>
               <option value="none">None of these</option>
@@ -177,6 +171,43 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
               ))}
             </select>
           </Field>
+          <Field label="Blood pressure (top number)">
+            <input type="number" className={input} min={80} max={220} step={0.1} value={hero.systolic} onChange={(e) => set({ ...hero, systolic: Number(e.target.value) })} />
+          </Field>
+          <Field label="Cholesterol (total, mg/dL)">
+            <input type="number" className={input} min={100} max={400} value={hero.cholesterol} onChange={(e) => set({ ...hero, cholesterol: Number(e.target.value) })} />
+          </Field>
+        </Group>
+        <Group title="🍽️ Food">
+          <Field label="Fruit and veg (a day)">
+            <input type="number" className={input} min={0} max={30} value={hero.fruitVeg} onChange={(e) => set({ ...hero, fruitVeg: Number(e.target.value) })} />
+          </Field>
+          <Field label="Whole grains (a day)">
+            <input type="number" className={input} min={0} max={20} value={hero.wholeGrains} onChange={(e) => set({ ...hero, wholeGrains: Number(e.target.value) })} />
+          </Field>
+          <Field label="Nuts (handfuls a week)">
+            <input type="number" className={input} min={0} max={50} value={hero.nuts} onChange={(e) => set({ ...hero, nuts: Number(e.target.value) })} />
+          </Field>
+          <Field label="Sugary drinks (a day)">
+            <input type="number" className={input} min={0} max={20} step={0.5} value={hero.sugaryDrinks} onChange={(e) => set({ ...hero, sugaryDrinks: Number(e.target.value) })} />
+          </Field>
+          <Field label="Processed meat (a week)">
+            <input type="number" className={input} min={0} max={50} value={hero.processedMeat} onChange={(e) => set({ ...hero, processedMeat: Number(e.target.value) })} />
+          </Field>
+          <Field label="Red meat (a week)">
+            <input type="number" className={input} min={0} max={50} value={hero.redMeat} onChange={(e) => set({ ...hero, redMeat: Number(e.target.value) })} />
+          </Field>
+          <Field label="Salt (g of sodium a day)">
+            <input type="number" className={input} min={0.5} max={10} step={0.1} value={hero.sodium} onChange={(e) => set(withSodium(hero, Math.min(10, Math.max(0.5, Number(e.target.value)))))} />
+          </Field>
+        </Group>
+        <p className="mt-1 text-[12px] text-ink-faint">
+          A serving of fruit or veg is a piece or half a cup (80 g); of whole grains, a slice of wholemeal bread or half a cup of oats or brown rice (30 g); a handful of nuts or peanuts, 28 g; a sugary drink, a glass or small can
+          of soda, sweet tea or an energy drink (250 mL); processed meat, two slices of ham, a hot dog or three rashers of bacon (50 g); red meat, a burger, a pork chop or a small steak (100 g). Sodium: a teaspoon of salt has 2.3
+          g; US adults eat {US_SODIUM.F} (women) to {US_SODIUM.M} (men), WHO&apos;s limit is {SODIUM_GUIDELINE}. Changing it moves their blood pressure by what 34 randomised trials found (about {saltSlope(hero.systolic).toFixed(1)}{" "}
+          mmHg a gram for them), and that&apos;s how it changes their risks.
+        </p>
+        <Group title="📍 Where they live and work">
           <Field label="Where they live">
             <select className={input} value={hero.place} onChange={(e) => set({ ...hero, place: e.target.value, pm25: baseline?.air?.states[e.target.value] ?? baseline?.air?.us ?? AIR_US })}>
               <option value="">The United States as a whole</option>
@@ -199,11 +230,10 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
               ))}
             </select>
           </Field>
-        </div>
+        </Group>
         <p className="mt-1 text-[12px] text-ink-faint">
-          A serving of fruit or veg is a piece or half a cup (80 g); of whole grains, a slice of wholemeal bread or half a cup of oats or brown rice (30 g); of processed meat, two slices of ham, a hot dog or three rashers of bacon
-          (50 g). Drugs means regular or problem use, as in the studies (cannabis isn&apos;t in: large studies haven&apos;t clearly tied it to these causes of death). PM2.5 is the year&apos;s average of fine particles in the air
-          where they live: picking a state sets it to that state&apos;s for 2019 (the whole country&apos;s: {(baseline?.air?.us ?? AIR_US).toFixed(1)}; WHO&apos;s guideline: 5).
+          Drugs means regular or problem use, as in the studies (cannabis isn&apos;t in: large studies haven&apos;t clearly tied it to these causes of death). PM2.5 is the year&apos;s average of fine particles in the air where they
+          live: picking a state sets it to that state&apos;s for 2019 (the whole country&apos;s: {(baseline?.air?.us ?? AIR_US).toFixed(1)}; WHO&apos;s guideline: 5).
         </p>
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[14px] text-ink-dim">
           <label className="flex items-center gap-1">
@@ -255,7 +285,7 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
             size="sm"
             variant="dark"
             onClick={() =>
-              set({ ...AVERAGE_HERO, age: hero.age, sex: hero.sex, heightCm: hero.sex === "M" ? 176 : 163, weightKg: hero.sex === "M" ? 90 : 77, processedMeat: hero.sex === "M" ? 5 : 3, pm25: baseline?.air?.us ?? AIR_US })
+              set({ ...typicalHero(hero.sex, hero.age), pm25: baseline?.air?.us ?? AIR_US })
             }
           >
             ↺ Typical values
@@ -371,7 +401,8 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
                 <b>Penetrance</b>: for a gene, the chance a carrier gets the disease by a given age (BRCA1: about 72% for breast cancer by 80).
               </li>
               <li>
-                <b>Food and drugs</b>: the food studies compare people who eat more and less of something, who differ in other ways too, so they may overstate it. The drug studies compare regular or problem users with everyone of
+                <b>Food and drugs</b>: the food studies compare people who eat more and less of something, who differ in other ways too, so they may overstate it. Salt is the exception: its effect on blood pressure is from randomised
+                trials (🧪). Sugary drinks count here only through getting diabetes, and red meat only through bowel cancer: their bigger harm, through weight, is in your hero&apos;s weight. The drug studies compare regular or problem users with everyone of
                 the same age and sex; users smoke and drink more than most, so setting those too counts some of it twice, and most of the people studied were under 50.
               </li>
               <li>
@@ -513,8 +544,8 @@ function HealthyYears({ hero, baseline, burden }: { hero: Hero; baseline: Baseli
             <span className="inline-block h-2.5 w-2.5" style={{ background: "#ffc93a" }} /> years with illness
           </span>
           <span>
-            Healthy twin: same age, sex, height and home; never smoked, BMI 22.5, 115 mmHg, 170 mg/dL, 300 minutes&apos; exercise a week, no alcohol, diabetes, processed meat or drugs, at least 10 servings of fruit and veg and 3 of
-            whole grains a day.
+            Healthy twin: same age, sex, height and home; never smoked, BMI 22.5, 115 mmHg, 170 mg/dL, 300 minutes&apos; exercise a week, no alcohol, diabetes, processed or red meat, sugary drinks or drugs, at least 10
+            servings of fruit and veg and 3 of whole grains a day, 5 handfuls of nuts a week, and no more than 2 g of sodium a day.
           </span>
         </div>
       </div>

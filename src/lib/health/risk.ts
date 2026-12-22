@@ -1,6 +1,6 @@
 /**
  * The hero's risks: a made-up health profile (age, sex, weight, smoking, drink, exercise, blood pressure, cholesterol,
- * diabetes, family history, genes, food, drugs, the air where they live) turned into the chance of each leading cause of death and each common cancer, this
+ * diabetes, family history, genes, food and salt, drugs, the air where they live) turned into the chance of each leading cause of death and each common cancer, this
  * year, over ten years and over a lifetime, and how many times an average person's of the same age and sex that is.
  *
  * All of it is observational evidence (🔭): nobody can be randomly assigned a gene, an age or a smoking habit. The method
@@ -53,6 +53,14 @@ export interface HeroHealth {
   wholeGrains: number;
   /** Processed meat: servings a week (bacon, ham, hot dogs, sausages, deli meat: about 50 g). */
   processedMeat: number;
+  /** Red meat (beef, pork, lamb, not processed): servings a week (a burger, a pork chop or a small steak: about 100 g). */
+  redMeat: number;
+  /** Nuts and peanuts: handfuls a week (about 28 g, an ounce). */
+  nuts: number;
+  /** Sugary drinks (soda, sweetened juice drinks, sweet tea, energy drinks): a day (a glass or small can, about 250 mL). */
+  sugaryDrinks: number;
+  /** Sodium: grams a day (a teaspoon of salt has 2.3 g). Its effect is through blood pressure: changing it moves `systolic`. */
+  sodium: number;
   /** A drug they use regularly (an id from DRUGS), or "none". */
   drugs: string;
   /** Fine particles in the air where they live (PM2.5): the yearly average, µg/m³. */
@@ -77,9 +85,20 @@ export const AVERAGE_HERO: HeroHealth = {
   fruitVeg: 5,
   wholeGrains: 1,
   processedMeat: 3,
+  redMeat: 3,
+  nuts: 2,
+  sugaryDrinks: 0.5,
+  sodium: 2.9,
   drugs: "none",
   pm25: 8.1,
 };
+
+/** A hero of this sex and age who lives and eats like most Americans (US averages, rounded). */
+export function typicalHero(sex: Sex, age: number): HeroHealth {
+  return sex === "F"
+    ? { ...AVERAGE_HERO, sex, age }
+    : { ...AVERAGE_HERO, sex, age, heightCm: 176, weightKg: 90, processedMeat: 5, redMeat: 5, nuts: 3, sugaryDrinks: 1, sodium: 4 };
+}
 
 export const bmiOf = (h: Pick<HeroHealth, "heightCm" | "weightKg">) => h.weightKg / (h.heightCm / 100) ** 2;
 
@@ -200,6 +219,11 @@ const S = {
   micha: { label: "Micha et al., Circulation 2010 (processed meat and heart disease, 20 studies)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC2885952/" },
   chan: { label: "Chan et al., PLoS One 2011 (processed meat and bowel cancer, 21 studies)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC3108955/" },
   nci: { label: "National Cancer Institute, usual dietary intakes of US adults (NHANES 2007–2010)", url: "https://epi.grants.cancer.gov/diet/usualintakes/national-data-usual-dietary-intakes-2007-to-2010.pdf" },
+  aune16nuts: { label: "Aune et al., BMC Med 2016 (nuts, 20 studies)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC5137221/" },
+  imamura: { label: "Imamura et al., BMJ 2015 (sugary drinks and type 2 diabetes, 17 cohorts; allowing for weight)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC4510779/" },
+  he13: { label: "He, Li and MacGregor, BMJ 2013 (Cochrane review of 34 randomised trials of less salt)", url: "https://pubmed.ncbi.nlm.nih.gov/23558162/" },
+  nchsSsb: { label: "NCHS Data Brief 270 (sugary drinks among US adults, 2011–2014)", url: "https://www.cdc.gov/nchs/products/databriefs/db270.htm" },
+  nchsSodium: { label: "NCHS Health E-Stat 124 (sodium intake of US adults, 2017–March 2020)", url: "https://www.cdc.gov/nchs/data/hestat/hestat124.htm" },
   larney: { label: "Larney et al., JAMA Psychiatry 2020 (opioids, 124 studies)", url: "https://jamanetwork.com/journals/jamapsychiatry/fullarticle/2758109" },
   peacock: { label: "Peacock et al., Addiction 2021 (cocaine, 21 cohorts)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC7914269/" },
   stockings: { label: "Stockings et al., Addiction 2019 (amphetamines, 25 cohorts)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC6732053/" },
@@ -327,6 +351,54 @@ function fruitVegRR(id: string, servings: number): number {
 const WHOLE_GRAIN_90: Record<string, number> = { all: 0.83, ihd: 0.81 };
 /** Each 50 g a day of processed meat: heart disease (Micha 2010) and bowel cancer (Chan 2011); counted up to 100 g a day. */
 const MEAT_50: Record<string, [number, Source]> = { ihd: [1.42, S.micha], colorectal: [1.18, S.chan] };
+/** Each 100 g a day of red meat (not processed): bowel cancer (Chan 2011: 1.17); counted up to 200 g a day. Micha 2010 found
+ * none for heart disease (1.00 per 100 g a day). */
+const RED_MEAT_100: Record<string, number> = { colorectal: 1.17 };
+/** Aune 2016: each 28 g a day of nuts (a handful), all causes and heart disease; counted up to 20 g a day, past which its
+ * curves show little more fall (stroke's 0.93 wasn't clear). */
+const NUTS_28: Record<string, number> = { all: 0.78, ihd: 0.71 };
+/** Imamura 2015: type 2 diabetes for each sugary drink a day (about 250 mL), allowing for weight (1.18 without: weight is
+ * the hero's own factor); here on dying of diabetes, for a hero who hasn't got it yet. */
+const SUGARY_DRINK = 1.13;
+/** US adults' sugary drinks on a given day (none, one, two, three or more; NCHS 2011–2014), and how much more or less
+ * than the average for their sex each age drinks (20–39, 40–59, 60 and over, by calories from them). */
+const US_SUGARY: Record<Sex, [number, number][]> = {
+  F: [
+    [0, 0.549],
+    [1, 0.273],
+    [2, 0.115],
+    [3.5, 0.064],
+  ],
+  M: [
+    [0, 0.464],
+    [1, 0.291],
+    [2, 0.16],
+    [3.5, 0.086],
+  ],
+};
+const SUGARY_BY_AGE: Record<Sex, number[]> = { F: [1.42, 0.98, 0.49], M: [1.39, 0.96, 0.46] };
+/** NCI usual intakes (as above): red meat in ounce-equivalents of cooked lean meat (28 g), nuts and seeds in
+ * ounce-equivalents (half an ounce, 14 g, each); by age (19–30, 31–50, 51–70, 71+), and their spread. */
+const US_RED_MEAT: Record<Sex, number[]> = { F: [1.2, 1.3, 1.2, 1.1], M: [2.2, 2.4, 2.0, 1.6] };
+const RED_MEAT_SD: Record<Sex, number> = { F: 0.55, M: 1.1 };
+const US_NUTS: Record<Sex, number[]> = { F: [0.4, 0.6, 0.7, 0.5], M: [0.5, 0.8, 0.9, 0.7] };
+
+// --- Salt ---------------------------------------------------------------------------------------------------------------
+
+/** He 2013 (34 randomised trials of at least four weeks): 75 mmol (1.7 g) a day less sodium lowered systolic pressure by
+ * 4.18 mmHg; 5.39 in people with high blood pressure, 2.42 in others. Salt's effect on deaths is through blood pressure
+ * (Lewington, above): the hero's pressure already includes their salt, so changing salt moves their pressure. */
+const SALT_TRIALS = { grams: 1.725, all: 4.18, high: 5.39, normal: 2.42 };
+/** WHO's limit (2 g of sodium, 5 g of salt, a day), and US adults' average (2017–March 2020). */
+export const SODIUM_GUIDELINE = 2;
+export const US_SODIUM: Record<Sex, number> = { F: 2.95, M: 4.02 };
+/** How many mmHg each gram of sodium a day adds: for someone with this systolic pressure, or for everyone on average. */
+export const saltSlope = (systolic?: number) => (systolic === undefined ? SALT_TRIALS.all : systolic >= 140 ? SALT_TRIALS.high : SALT_TRIALS.normal) / SALT_TRIALS.grams;
+/** The hero eating this much sodium instead, with their blood pressure moved as the trials found. */
+export function withSodium(h: HeroHealth, sodium: number, slope = saltSlope(h.systolic)): HeroHealth {
+  return { ...h, sodium, systolic: Math.round((h.systolic - slope * (h.sodium - sodium)) * 10) / 10 };
+}
+export const SALT_SOURCES = [S.he13, S.nchsSodium];
 /** What US adults eat (NCI usual intakes, NHANES 2007–2010), by age (19–30, 31–50, 51–70, 71+): fruit and vegetables in
  * cup-equivalents (about two servings each), whole grains in ounce-equivalents (about a serving each), cured (processed)
  * meat in ounce-equivalents (28 g each); and the spread across people. */
@@ -502,6 +574,19 @@ export function effects(o: Outcome, h: HeroHealth, age = h.age): Effect[] {
     const rr = (gPerDay: number) => per50 ** (Math.min(gPerDay, 100) / 50);
     add("Processed meat", `${fmtServings(h.processedMeat)} a week`, rr((h.processedMeat * 50) / 7) / averageOver(28.35 * US_CURED_MEAT[sex][nb], 22, rr), source);
   }
+  if (RED_MEAT_100[o.id]) {
+    const rr = (gPerDay: number) => RED_MEAT_100[o.id] ** (Math.min(gPerDay, 200) / 100);
+    add("Red meat", `${fmtServings(h.redMeat)} a week`, rr((h.redMeat * 100) / 7) / averageOver(28.35 * US_RED_MEAT[sex][nb], 28.35 * RED_MEAT_SD[sex], rr), S.chan);
+  }
+  if (NUTS_28[o.id]) {
+    const rr = (gPerDay: number) => NUTS_28[o.id] ** (Math.min(gPerDay, 20) / 28);
+    add("Nuts", `${h.nuts} ${h.nuts === 1 ? "handful" : "handfuls"} a week`, rr((h.nuts * 28) / 7) / averageOver(14.2 * US_NUTS[sex][nb], 8.5, rr), S.aune16nuts);
+  }
+  if (o.id === "diabetes" && !h.diabetes) {
+    const k = SUGARY_BY_AGE[sex][age < 40 ? 0 : age < 60 ? 1 : 2];
+    const avg = US_SUGARY[sex].reduce((s2, [n, p2]) => s2 + p2 * SUGARY_DRINK ** (n * k), 0);
+    add("Sugary drinks", `${h.sugaryDrinks} a day`, SUGARY_DRINK ** Math.min(h.sugaryDrinks, 10) / avg, S.imamura);
+  }
   // Drugs (regular or problematic use).
   const smrs = DRUGS.map((d) => [d, drugSMR(d, o.id, sex, age)] as const).filter((x): x is readonly [Drug, number] => x[1] !== null);
   if (smrs.length) {
@@ -623,33 +708,33 @@ export function contextEffects(b: Baseline, o: Outcome, h: HeroHealth, age: numb
   return out;
 }
 
-/** Factors whose studies measured heart disease and stroke, not deaths from every cause: their effect on dying of any cause is
- * the heart disease and stroke deaths they add (or take away). */
-const THROUGH_HEART = new Set(["Blood pressure", "Cholesterol", "Family", "Processed meat"]);
+/** Factors whose studies measured heart disease and stroke (or getting diabetes), not deaths from every cause: their effect on
+ * dying of any cause is the heart disease, stroke and diabetes deaths they add (or take away). */
+const THROUGH = new Set(["Blood pressure", "Cholesterol", "Family", "Processed meat", "Sugary drinks"]);
 
 /** The hero's yearly death rate from any cause: the all-cause relative risks (smoking, weight, diabetes, exercise, alcohol,
- * fruit and vegetables, whole grains, drugs, air), plus the heart disease and stroke deaths their blood pressure,
- * cholesterol, family history and processed meat add; and those as effects. */
+ * fruit and vegetables, whole grains, nuts, drugs, air), plus the heart disease, stroke and diabetes deaths their blood
+ * pressure (and so their salt), cholesterol, family history, processed meat and sugary drinks add; and those as effects. */
 export function allCause(b: Baseline, h: HeroHealth, age: number): { rate: number; rr: number; through: Effect[] } {
   const all = OUTCOMES.find((o) => o.id === "all")!;
   const base = baseRate(b, all, h.sex, age);
   const rate = base * effects(all, h, age).reduce((x, e) => x * e.rr, 1) * placeRatio(b, all, h);
-  const extra = new Map<string, { add: number; value: string; source: Source }>();
-  for (const id of ["ihd", "stroke"]) {
+  const extra = new Map<string, { add: number; value: string; source: Source; via: string[] }>();
+  for (const id of ["ihd", "stroke", "diabetes"]) {
     const o = OUTCOMES.find((x) => x.id === id)!;
     const own = baseRate(b, o, h.sex, age);
     const fx = effects(o, h, age);
     const total = fx.reduce((x, e) => x * e.rr, 1);
     for (const e of fx) {
-      if (!THROUGH_HEART.has(e.factor)) continue;
+      if (!THROUGH.has(e.factor)) continue;
       const had = extra.get(e.factor);
       const add = own * total * (1 - 1 / e.rr);
-      extra.set(e.factor, { add: (had?.add ?? 0) + add, value: e.value, source: e.source });
+      extra.set(e.factor, { add: (had?.add ?? 0) + add, value: e.value, source: e.source, via: [...(had?.via ?? []), o.id === "ihd" ? "heart disease" : o.name.toLowerCase()] });
     }
   }
   const added = [...extra.values()].reduce((x, v) => x + v.add, 0);
   const final = Math.max(0.3 * rate, rate + added) + jobExtra(h, age);
-  const through = [...extra].map(([factor, v]) => ({ factor, value: `${v.value} (through heart disease and stroke)`, rr: final / Math.max(1e-12, final - v.add), source: v.source }));
+  const through = [...extra].map(([factor, v]) => ({ factor, value: `${v.value} (through ${v.via.join(" and ")})`, rr: final / Math.max(1e-12, final - v.add), source: v.source }));
   return { rate: final, rr: base > 0 ? final / base : 1, through: through.filter((e) => Math.abs(Math.log(e.rr)) > 0.005) };
 }
 
@@ -760,6 +845,10 @@ export function randomHero(rand: () => number = Math.random): HeroHealth {
     fruitVeg: pick([1, 2, 3, 4, 5, 5, 6, 8, 10]),
     wholeGrains: pick([0, 0, 1, 1, 2, 3, 4]),
     processedMeat: pick([0, 1, 2, 3, 5, 7, 10, 14]),
+    redMeat: pick([0, 1, 3, 5, 7, 10]),
+    nuts: pick([0, 0, 1, 2, 3, 5, 7]),
+    sugaryDrinks: pick([0, 0, 0, 0.5, 1, 2, 3]),
+    sodium: Math.round(15 + rand() * 40) / 10,
     drugs: rand() < 0.06 ? pick(DRUGS).id : "none",
     pm25: Math.round(40 + rand() * 80) / 10,
   };
@@ -790,6 +879,10 @@ export function cleanHero(x: unknown): HeroHealth {
     fruitVeg: n(o.fruitVeg, 0, 30, a.fruitVeg),
     wholeGrains: n(o.wholeGrains, 0, 20, a.wholeGrains),
     processedMeat: n(o.processedMeat, 0, 50, a.processedMeat),
+    redMeat: n(o.redMeat, 0, 50, a.redMeat),
+    nuts: n(o.nuts, 0, 50, a.nuts),
+    sugaryDrinks: n(o.sugaryDrinks, 0, 20, a.sugaryDrinks),
+    sodium: n(o.sodium, 0.5, 10, a.sodium),
     drugs: DRUGS.some((d) => d.id === o.drugs) ? (o.drugs as string) : "none",
     pm25: n(o.pm25, 0, 60, a.pm25),
   };
