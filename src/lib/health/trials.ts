@@ -288,19 +288,27 @@ export function reportedRows(trials: readonly Trial[], match: (e: TrialEffect, t
   return rows;
 }
 
-/** The treatments a condition's randomised trials compared with a placebo or no treatment (or with another treatment), most-tested first: [name, trials]. */
-export function treatments(trials: readonly Trial[], against: Against = "inactive"): [string, number][] {
-  const count = new Map<string, Set<string>>();
+/** The treatments a condition's randomised trials compared with a placebo or no treatment (or with another treatment), most-tested
+ * first: [name, trials, the year the first of them started, the year the latest started] (0 for years not given). */
+export function treatments(trials: readonly Trial[], against: Against = "inactive"): [string, number, number, number][] {
+  const count = new Map<string, { ids: Set<string>; first: number; last: number }>();
   for (const t of trials) {
     if (t.r !== 1) continue;
     for (const e of t.e) {
       if (isAgainst(e.cmp, against) && e.dr) {
-        if (!count.has(e.dr)) count.set(e.dr, new Set());
-        count.get(e.dr)!.add(t.id);
+        const c = count.get(e.dr) ?? { ids: new Set<string>(), first: 0, last: 0 };
+        count.set(e.dr, c);
+        c.ids.add(t.id);
+        if (t.y) {
+          c.first = c.first ? Math.min(c.first, t.y) : t.y;
+          c.last = Math.max(c.last, t.y);
+        }
       }
     }
   }
-  return [...count].map(([d, s]): [string, number] => [d, s.size]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  return [...count]
+    .map(([d, c]): [string, number, number, number] => [d, c.ids.size, c.first, c.last])
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
 
 /** "1.23" / "0.045" / "12": a ratio to a sensible number of figures. */

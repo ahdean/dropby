@@ -603,6 +603,12 @@ function HealthyYears({ hero, baseline, burden }: { hero: Hero; baseline: Baseli
         ) : (
           <p className="text-ink-dim">Nothing to gain: your hero&apos;s habits are already healthy ones.</p>
         )}
+        {costs.length > 0 && (
+          <p className="mt-1 text-[12px] text-ink-faint">
+            Each with only that one thing changed, from today. These follow from observational studies (people who already live that way), so they&apos;re what the studies&apos; associations imply, not proven gains; and
+            they overlap, so they don&apos;t add up.
+          </p>
+        )}
         <p className="mt-1 text-[12px] text-ink-faint">
           The healthy years your hero would gain with each changed and everything else the same: their share of the burden of disease, the &ldquo;potential&rdquo; burden a habit adds. Changing several adds up to less than the sum,
           since each removes some of the same risk.

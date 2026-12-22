@@ -211,6 +211,7 @@ plot: 0.69 + 0.31exp(-x/250) [0,1000] [0.6,1.05] | a curve that flattens: steep 
       wiki("Intention-to-treat analysis"),
       wiki("Off-label use"),
       { name: "FDA: the drug development process", url: "https://www.fda.gov/patients/learn-about-drug-and-device-approvals/drug-development-process", site: "FDA" },
+      { name: "FDA: Demonstrating substantial evidence of effectiveness (draft guidance)", url: "https://www.fda.gov/regulatory-information/search-fda-guidance-documents/demonstrating-substantial-evidence-effectiveness-human-drug-and-biological-products", site: "FDA" },
       { name: "Drugs@FDA", url: "https://www.accessdata.fda.gov/scripts/cder/daf/", site: "FDA" },
       { name: "ClinicalTrials.gov", url: "https://clinicaltrials.gov/", site: "NIH" },
     ],
@@ -236,6 +237,15 @@ t: Crossover :: each person has both, one after the other
 t: Intention to treat :: analyse everyone in the group they were assigned, whatever they took
 t: Primary outcome :: the one the trial is built and sized for, named beforehand
 t: Surrogate outcome :: a measurement (blood pressure, HbA1c) standing in for what matters (strokes, deaths)
+## Approved, yet the lines cross 1
+- 1 is no difference (log 0); an odds ratio of 0 would mean nobody on the treatment had it
+- A line crossing 1 fits no difference and some benefit or harm: it couldn't tell, which isn't showing there's none
+t: Substantial evidence :: the FDA's bar: usually two adequate, well-controlled trials, or one plus confirming evidence, on their pre-named main outcome
+- That outcome is often a measurement (HbA1c, blood pressure, symptoms) that a plot of people counted can't show
+- Deaths and serious side effects are safety outcomes: trials aren't sized for them, so crossing 1 there is the hoped-for "no clear harm"
+- Many trials come after approval: new uses, groups, doses, head-to-head; a miss there doesn't undo the approval
+t: Non-inferiority trial :: built to show "no worse than" another drug, within a set margin: crossing 1 is the goal
+- Small trials that each cross 1 can, pooled, rule it out
 ## ClinicalTrials.gov
 - US law (FDAAA 801, 2007; widened by the 2017 Final Rule) requires most drug and device trials to register and to post results within a year of finishing
 - This tab: 76,772 interventional trials with posted results (48,813 randomised), standardised into each group's counts and each trial's reported ratios

@@ -64,7 +64,8 @@ export const STANDARD_CARE: Record<string, Care> = {
   diabetes: {
     summary:
       "For type 2 diabetes: diet, activity and weight management, with drugs chosen for the person: those with proven heart and kidney benefit (an SGLT2 inhibitor or a GLP-1 or GIP/GLP-1 drug) for anyone with or at high risk of heart disease, heart failure or kidney disease, whatever their blood sugar; metformin remains a common start; insulin when needed. (Type 1 diabetes needs insulin.)",
-    first: ["metformin", ...SGLT2, ...GLP1],
+    // Sotagliflozin is an SGLT inhibitor, but the FDA approved it for heart failure, not diabetes.
+    first: ["metformin", ...SGLT2.filter((d) => d !== "sotagliflozin"), ...GLP1],
     also: [...DPP4, ...INSULINS, "pioglitazone", "glipizide", "glimepiride", "glyburide"],
     guideline: { label: "American Diabetes Association, Standards of Care in Diabetes 2026, section 9", url: "https://doi.org/10.2337/dc26-S009" },
   },

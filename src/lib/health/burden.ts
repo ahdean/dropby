@@ -478,11 +478,14 @@ export interface HabitCost {
   years: number;
 }
 
-/** What each of the hero's habits and conditions costs them: the healthy years (and years of life) they'd gain with it changed to a healthy one, everything else the same. */
+/** What each of the hero's habits and conditions costs them: the healthy years (and years of life) they'd gain with it changed to a
+ * healthy one, everything else the same (smoking: quitting now, to a former smoker's risks). The relative risks are from
+ * observational studies, so these are what the studies' associations imply, not proven gains. */
 export function habitCosts(base: Baseline, b: Burden, h: HeroHealth): HabitCost[] {
   const healthyWeight = 22.5 * (h.heightCm / 100) ** 2;
   const changes: [string, string, HeroHealth | null][] = [
-    ["Smoking", "never having smoked", h.smoking !== "never" ? { ...h, smoking: "never" } : null],
+    // Quitting makes a smoker a former smoker, not a never smoker: their risks fall, but not all the way (Thun 2013).
+    ["Smoking", "quitting now (a former smoker's risks)", h.smoking === "current" ? { ...h, smoking: "former" } : null],
     ["Weight", "a BMI of 22.5", Math.abs(h.weightKg - healthyWeight) > 2 ? { ...h, weightKg: healthyWeight } : null],
     ["Blood pressure", "115 mmHg", h.systolic > 120 ? { ...h, systolic: 115 } : null],
     ["Cholesterol", "170 mg/dL", h.cholesterol > 180 ? { ...h, cholesterol: 170 } : null],

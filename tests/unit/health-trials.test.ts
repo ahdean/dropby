@@ -76,7 +76,7 @@ describe("the maths", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].counts).toEqual([12, 200, 6, 100]);
     expect(rows[0].arms).toBe(2);
-    expect(treatments([t])).toEqual([["x", 1]]);
+    expect(treatments([t])).toEqual([["x", 1, 2020, 2020]]);
     const rep = trial({ id: "NCT4", e: [{ o: "Death", k: "p", c: "death", g: [0, 2], dr: "x", cmp: "placebo", m: "HR", v: 0.8, ci: [0.7, 0.92, 95] }] });
     expect(reportedRows([rep], () => true)[0].est.est).toBe(0.8);
     expect(reportedRows([rep], () => true, "active")).toHaveLength(0);

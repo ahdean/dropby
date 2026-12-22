@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ForestPlot, type ForestRow, type ForestSummary } from "./ForestPlot";
 import { SheetLinks } from "./SheetLinks";
 import { conditionBurden, loadBurden, type Burden } from "@/lib/health/burden";
@@ -27,10 +27,20 @@ const monthDay = (d: string) => {
   return Number.isNaN(t.getTime()) ? d : t.toLocaleDateString("en-US", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 };
 
-/** The rows, heaviest (most precise) first, with the pooled diamond. */
-function plotted(rows: PlotRow[], label: (r: PlotRow) => string, sub: (r: PlotRow) => string, all: boolean, pooledLabel?: string): { rows: ForestRow[]; summary: ForestSummary | null; total: number } {
+/** The rows in order (by `tier` first if given: ⭐ first choices, then FDA-approved drugs, then the rest; then newest trial
+ * first; then the most precise), with the pooled diamond. */
+function plotted(
+  rows: PlotRow[],
+  label: (r: PlotRow) => string,
+  sub: (r: PlotRow) => string,
+  all: boolean,
+  pooledLabel?: string,
+  tier?: (r: PlotRow) => number,
+): { rows: ForestRow[]; summary: ForestSummary | null; total: number } {
   const p = pooledLabel ? pool(rows.map((r) => r.est)) : null;
-  const order = rows.map((r, i) => ({ r, w: p?.weights[i] ?? 1 / (r.est.variance ?? 1e9) })).sort((a, b) => b.w - a.w);
+  const order = rows
+    .map((r, i) => ({ r, w: p?.weights[i] ?? 1 / (r.est.variance ?? 1e9) }))
+    .sort((a, b) => (tier ? tier(a.r) - tier(b.r) : 0) || (b.r.trial.y || 0) - (a.r.trial.y || 0) || b.w - a.w);
   const shown = all ? order : order.slice(0, SHOWN);
   return {
     total: rows.length,
@@ -194,7 +204,17 @@ export function TrialsExplorer() {
   }, [area]);
 
   const trials = loaded?.area === area ? loaded.trials : null;
-  const drugs = useMemo(() => (trials ? treatments(trials, view === "treatment" ? against : "inactive") : []), [trials, view, against]);
+  /** 0: a first choice in the condition's guideline; 1: an FDA-approved drug (every drug in it); 2: the rest. */
+  const tiers = useMemo(() => {
+    const names = new Set((trials ?? []).flatMap((t) => t.e.map((e) => e.dr)));
+    return new Map([...names].map((d) => [d, careOf(area, d) === "first" ? 0 : fda && approvalOf(fda, d).approved ? 1 : 2]));
+  }, [trials, area, fda]);
+  const tierOf = useCallback((d: string) => tiers.get(d) ?? 2, [tiers]);
+  // ⭐ first choices, then FDA-approved drugs, then the rest; in each, the most recently tested first (then the most tested).
+  const drugs = useMemo(
+    () => (trials ? treatments(trials, view === "treatment" ? against : "inactive").sort((a, b) => tierOf(a[0]) - tierOf(b[0]) || b[3] - a[3] || b[1] - a[1] || a[0].localeCompare(b[0])) : []),
+    [trials, view, against, tierOf],
+  );
   const theDrug = drug && drugs.some(([d]) => d === drug) ? drug : (drugs[0]?.[0] ?? null);
   // Each condition's US burden (DALYs a year per 100,000), where WHO has a cause for it: the biggest first in each group.
   const dalys = useMemo(() => new Map((index?.areas ?? []).map((a) => [a.id, burden ? conditionBurden(burden, a.id) : null])), [index, burden]);
@@ -221,12 +241,25 @@ export function TrialsExplorer() {
       return [
         {
           title: "Main results",
-          note: "Each trial's main (primary) outcomes. They differ from trial to trial, so they aren't pooled. Odds ratios worked out from the counts; where a trial gave only its own ratio, that's shown, marked.",
-          measure: "Ratio",
+          note: "Each trial's main (primary) outcomes that count people, newest trials first. They differ from trial to trial, so they aren't pooled. Odds ratios from the counts: when the outcome is common (over about 1 in 10), an odds ratio is further from 1 than the risk ratio, so tap a trial for its risk ratio and difference. For outcomes timed to an event (\"time to first…\"), the counts leave out how long people were followed, so the trial's own hazard ratio is the better measure: its record has it.",
+          measure: "Odds ratio",
           ...plotted(
-            [...main, ...rep],
+            main,
             (r) => cap(r.effect.o),
-            (r) => `${r.trial.ac ?? r.trial.id} · ${r.counts ? countsText(r.counts) : `${r.effect.m} as reported`}${vs(r)}`,
+            (r) => `${r.trial.ac ?? r.trial.id}${r.trial.y ? ` · ${r.trial.y}` : ""} · ${r.counts ? countsText(r.counts) : ""}${vs(r)}`,
+            all,
+          ),
+        },
+        {
+          title: "Main results, as the trials reported them",
+          note: "Ratios the trials' own analyses reported (odds, risk, hazard or rate ratios), where they didn't post counts. Different measures, and the record doesn't always say which group was the reference, so a ratio may be the other way round: read the trial's record before trusting its direction.",
+          measure: "Reported ratio",
+          left: "Below 1",
+          right: "Above 1",
+          ...plotted(
+            rep,
+            (r) => cap(r.effect.o),
+            (r) => `${r.trial.ac ?? r.trial.id}${r.trial.y ? ` · ${r.trial.y}` : ""} · ${MEASURE[r.effect.m ?? "OR"]}${vs(r)}`,
             all,
           ),
         },
@@ -250,15 +283,19 @@ export function TrialsExplorer() {
     return [
       {
         title: kind === "sae" ? "Serious side effects, every treatment against placebo" : "Deaths, every treatment against placebo",
-        note:
-          kind === "sae"
-            ? "One row a trial: people with any serious adverse event on the treatment against on placebo or no treatment. Pooled, it says whether the treatments tried for this condition, taken together, brought more serious side effects."
-            : "One row a trial: deaths from any cause during the trial. Pooled, it says whether the treatments tried for this condition, taken together, changed how many died.",
+        note: `One row a trial: ${kind === "sae" ? "people with any serious adverse event" : "deaths from any cause during the trial"} on the treatment against on placebo or no treatment. ⭐ First-choice treatments first, then FDA-approved drugs, then the rest; newest trials first in each. Different treatments aren't pooled together (one diamond for unlike drugs would mean little): pick one under By treatment for its pooled estimate.`,
         measure: "Odds ratio",
-        ...plotted(countedRows(trials, (e) => e.k === kind), who, counted, all, "All treatments, pooled"),
+        ...plotted(
+          countedRows(trials, (e) => e.k === kind),
+          (r) => `${tierOf(r.effect.dr) === 0 ? "⭐ " : ""}${who(r)}${tierOf(r.effect.dr) <= 1 ? " · FDA ✓" : ""}`,
+          counted,
+          all,
+          undefined,
+          (r) => tierOf(r.effect.dr),
+        ),
       },
     ];
-  }, [trials, view, theDrug, all, against]);
+  }, [trials, view, theDrug, all, against, tierOf]);
 
   const pickedRow = useMemo(() => {
     if (!picked || !trials) return null;
@@ -389,17 +426,25 @@ export function TrialsExplorer() {
               }}
               aria-label="Treatment"
             >
-              {drugs.slice(0, 80).map(([d, n]) => {
+              {drugs.slice(0, 120).map(([d, n, first, last]) => {
                 const care = careOf(area, d);
                 const approved = fda ? approvalOf(fda, d).approved : false;
                 return (
                   <option key={d} value={d}>
-                    {cap(d)} ({n} {n === 1 ? "trial" : "trials"}){approved ? " · FDA ✓" : ""}
-                    {care === "first" ? " · ⭐ first choice" : care === "also" ? " · ✓ guideline" : ""}
+                    {care === "first" ? "⭐ " : ""}
+                    {cap(d)} ({n} {n === 1 ? "trial" : "trials"}
+                    {last ? `, ${first === last ? last : `${first}–${last}`}` : ""}){approved ? " · FDA ✓" : ""}
+                    {care === "first" ? " · first choice" : care === "also" ? " · ✓ guideline" : ""}
                   </option>
                 );
               })}
             </select>
+          )}
+          {view === "treatment" && (
+            <p className="text-[12px] text-ink-faint">
+              In order: ⭐ the guideline&apos;s first choices, then FDA-approved drugs (approved for at least one use, not necessarily this one), then the rest; in each, the most recently tested first. Years are when the trials
+              started.
+            </p>
           )}
           {view === "treatment" && theDrug && <DrugCard label={theDrug} area={area} areaName={info?.name ?? area} fda={fda} />}
           {plots.map((p) => (
@@ -411,17 +456,17 @@ export function TrialsExplorer() {
                   rows={p.rows}
                   summary={p.summary}
                   measure={p.measure}
-                  left={view === "treatment" && against === "active" ? "Fewer on this one" : "Fewer on treatment"}
-                  right={view === "treatment" && against === "active" ? "More on this one" : "More on treatment"}
+                  left={"left" in p && p.left ? p.left : view === "treatment" && against === "active" ? "Fewer on this one" : "Fewer on treatment"}
+                  right={"right" in p && p.right ? p.right : view === "treatment" && against === "active" ? "More on this one" : "More on treatment"}
                   picked={picked}
                   onPick={(k) => setPicked(picked === k ? null : k)}
                 />
               ) : (
-                <p className="text-[14px] text-ink-faint">No randomised trials with this against a placebo or no treatment.</p>
+                <p className="text-[14px] text-ink-faint">{p.title === "Main results, as the trials reported them" ? "None: every trial here posted its counts." : `No randomised trials with this against ${against === "active" && view === "treatment" ? "another treatment" : "a placebo or no treatment"}.`}</p>
               )}
               {p.total > p.rows.length && (
                 <button type="button" className="text-[13px] text-ink-dim underline decoration-dotted" onClick={() => setAll(true)}>
-                  Show all {p.total.toLocaleString()} (showing the {p.rows.length} most precise)
+                  Show all {p.total.toLocaleString()} (showing the first {p.rows.length})
                 </button>
               )}
               {pickedRow && p.rows.some((r) => r.key === pickedRow.key) && <TrialDetail row={pickedRow} />}
@@ -435,12 +480,36 @@ export function TrialsExplorer() {
                 The <b>odds ratio</b> compares the odds of having the outcome on the treatment with the odds on placebo. 1 means no difference; 0.5 means half the odds; 2, double. When few people have the outcome it&apos;s close to
                 the risk ratio (how many times as likely).
               </li>
-              <li>A line that crosses 1 means the trial couldn&apos;t tell the treatment from placebo for that outcome.</li>
+              <li>
+                A line that crosses 1 means the trial&apos;s results fit with no difference, and also with some benefit or some harm: it couldn&apos;t tell. That isn&apos;t the same as showing there&apos;s no difference (absence
+                of evidence isn&apos;t evidence of absence). An odds ratio of 0 would be something else: nobody on the treatment had it.
+              </li>
               <li>
                 The ◆ diamond pools the trials: its middle is the combined estimate, its width the interval. &ldquo;Random effects&rdquo; lets the true effect differ from trial to trial; I² is how much of the spread between
                 trials is real difference rather than chance (0% none, over 50% a lot).
               </li>
               <li>Whether fewer is better depends on the outcome: fewer deaths or side effects is good; fewer people getting better is not.</li>
+              <li>
+                <b>Why a drug can be FDA-approved when its trials&apos; lines cross 1:</b>
+                <ul className="mt-1 list-[circle] space-y-1 pl-5">
+                  <li>
+                    The FDA judges the pivotal trials&apos; main, pre-named outcome: usually two adequate, well-controlled trials, or one plus confirming evidence. That outcome is often a measurement (HbA1c, blood
+                    pressure, a symptom score, tumour size), which these plots can&apos;t show: they only show outcomes that count people.
+                  </li>
+                  <li>
+                    Deaths and serious side effects are safety outcomes. Trials are sized to show the drug works, not to find small differences in rare events, so these lines are wide and nearly always cross 1. There, crossing
+                    1 is the hoped-for result: no clear sign of harm. The FDA also weighs every side effect in every trial, not just these.
+                  </li>
+                  <li>
+                    Most trials here came after approval: new uses, other groups of people, other doses, longer follow-up, or head-to-head comparisons. A miss for a new use doesn&apos;t undo the original approval.
+                  </li>
+                  <li>Some trials are built to show a drug is no worse than another (non-inferiority): there, crossing 1 within a set margin is the goal.</li>
+                  <li>Small trials each crossing 1 can together rule it out: look at the ◆ diamond, which pools them.</li>
+                  <li>
+                    Accelerated approval can rest on a surrogate (a lab value or scan) before the outcomes that matter are known; later trials must confirm it, and approvals are withdrawn when they don&apos;t.
+                  </li>
+                </ul>
+              </li>
               <li>
                 <SheetLinks ids={["healthmeta", "healthuncertainty", "healthmeasures", "healthtrials", "healthevidence"]} label="More on each, on a study sheet:" />
               </li>
