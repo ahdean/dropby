@@ -2,14 +2,14 @@
 
 Every interventional study with posted results on ClinicalTrials.gov (76,772 studies, retrieved 20 December 2026), from the cache `scripts/trials.py` downloads, turned into one SQLite database by `scripts/trials_db.py`. The Health tab's trial plots come from the same cache.
 
-**Download** (from this repository's releases, `clinicaltrials-2026-12-20`):
+**Download** (kept in this repository, in `data/clinicaltrials/`; the full edition by Git LFS):
 
 | File | What's in it | Size |
 |---|---|---|
-| [`clinicaltrials-full.sqlite.xz`](https://github.com/ahdean/dropby/releases/download/clinicaltrials-2026-12-20/clinicaltrials-full.sqlite.xz) | Everything: every posted outcome, number, analysis, arm, intervention and adverse-event group, as posted, plus the tab's own tables | 227 MB (2.1 GB unpacked) |
-| [`clinicaltrials-tab.sqlite.xz`](https://github.com/ahdean/dropby/releases/download/clinicaltrials-2026-12-20/clinicaltrials-tab.sqlite.xz) | The light edition: studies, their conditions, the tab's condition areas, and every comparison the tab can plot (`effects`) | 17 MB (106 MB unpacked) |
+| [`clinicaltrials-full.sqlite.xz`](https://media.githubusercontent.com/media/ahdean/dropby/main/data/clinicaltrials/clinicaltrials-full.sqlite.xz) | Everything: every posted outcome, number, analysis, arm, intervention and adverse-event group, as posted, plus the tab's own tables | 227 MB (2.1 GB unpacked) |
+| [`clinicaltrials-tab.sqlite.xz`](https://github.com/ahdean/dropby/raw/main/data/clinicaltrials/clinicaltrials-tab.sqlite.xz) | The light edition: studies, their conditions, the tab's condition areas, and every comparison the tab can plot (`effects`) | 17 MB (106 MB unpacked) |
 
-Unpack with `xz -d <file>` (or 7-Zip on Windows; The Unarchiver on a Mac), then open the `.sqlite` file in [DB Browser for SQLite](https://sqlitebrowser.org/) (free; File → Open Database, then "Execute SQL"), Python's `sqlite3`, or any SQL tool. The checksums are in the release's `SHA256SUMS`.
+Unpack with `xz -d <file>` (or 7-Zip on Windows; The Unarchiver on a Mac), then open the `.sqlite` file in [DB Browser for SQLite](https://sqlitebrowser.org/) (free; File → Open Database, then "Execute SQL"), Python's `sqlite3`, or any SQL tool. The checksums are in `data/clinicaltrials/SHA256SUMS`. A clone without Git LFS gets a small pointer file in place of the full edition: use the link above, or `git lfs pull`.
 
 To rebuild it: `python3 scripts/trials.py <cache> public` (downloads into `<cache>` if it's empty), then `python3 scripts/trials_db.py <cache> clinicaltrials-full.sqlite`.
 
