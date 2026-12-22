@@ -15,6 +15,8 @@ To rebuild it: `python3 scripts/trials.py <cache> public` (downloads into `<cach
 
 Data from ClinicalTrials.gov, a service of the U.S. National Library of Medicine. NLM asks to be credited and to say when the data was retrieved.
 
+Every method, derived number and assumption behind the Health tab, and every change to them, is in [health-methods-log.md](health-methods-log.md).
+
 ## Two kinds of table
 
 **As posted.** These are reshaped from ClinicalTrials.gov's records, with nothing worked out. Every value is the text the record has; columns ending `_num` are the same text read as a number (empty where it isn't one, such as "NA").
@@ -63,28 +65,23 @@ The `notes` table says all of this inside the file; `meta` has the source, the q
    - Kaplan–Meier and other estimated percentages are not turned into counts.
    - Serious adverse events and deaths come from `event_groups` as posted (`event groups`; 88,259).
 9. **Measured outcomes** (`shape` `measured`). These are main (primary) outcomes only, up to four a study.
-   - `t_value`, `c_value`: the posted MEAN, LEAST_SQUARES_MEAN or MEDIAN.
+   - `t_value`, `c_value`: the posted MEAN, LEAST_SQUARES_MEAN or MEDIAN, **exactly as posted, in the posted unit**.
    - `t_se`, `c_se`: worked out here from the posted spread: a standard deviation ÷ √(people), a standard error as posted, or a confidence interval's width ÷ (2 × its z). There are none for medians.
    - `family`: the measure many trials share, from the title and unit (HbA1c, systolic and diastolic blood pressure, weight, LDL cholesterol, FEV1, fasting glucose, MADRS, HAM-D, PANSS, ADAS-Cog).
-   - `family_factor`: what the values were multiplied by to put them in the family's unit. This happened 930 times:
-     - HbA1c mmol/mol → percentage points, ÷10.929;
-     - LDL and glucose mmol/L → mg/dL, ×38.67 and ×18.016;
-     - FEV1 litres → mL, ×1000;
-     - pounds → kg, ×0.4536.
+   - `family_factor_not_applied`: where a trial used another unit than its family's (930: HbA1c in mmol/mol, LDL or glucose in mmol/L, FEV1 in litres, weight in pounds), the factor that *would* convert it, for reference only. Values are never converted; the tab charts these trials apart, in their own unit.
    - `change_from_start`: 1 if the title says change, reduction, increase, improvement or "from baseline". The tab also treats a negative value as a change.
-10. **The trial's own mean difference** (`diff`, `diff_lo`, `diff_hi`). This is the posted analysis for exactly these two groups whose estimate is a mean, least-squares mean or adjusted mean difference, with its two-sided interval.
-    - `diff_turned` 1 (983 times): its sign and interval turned to treatment minus comparison, because it had the opposite sign to the groups' own values.
-    - `diff_level` (542): the interval's level when not 95%; its width was scaled to a 95% interval's around the estimate. A 95% interval is kept as posted.
-    - It is multiplied by `family_factor` where there is one.
-11. **Reported ratios** (`shape` `reported`). The trial's posted odds, risk, hazard or rate ratio and interval for two groups, as posted (`ratio_level` is its level). Which group was the reference isn't always clear from the record.
-12. **Rounding.** Values in `effects` are kept to 4 significant figures (standard errors 3). The as-posted tables keep the posted text.
+10. **The trial's own mean difference** (`diff`, `diff_lo`, `diff_hi`). This is the posted analysis for exactly these two groups whose estimate is a mean, least-squares mean or adjusted mean difference, with its two-sided interval, **exactly as posted**.
+    - `diff_level` (542): the interval's level when it isn't 95%, kept as posted.
+    - `diff_posted_reversed` 1 (983): the trial posted it as comparison minus treatment (its sign is the opposite of the two groups' own difference). It is kept as posted; the tab negates it only inside pooled estimates.
+11. **Reported ratios** (`shape` `reported`). The trial's posted odds, risk, hazard or rate ratio and interval for two groups, exactly as posted (`ratio_level` is the interval's level). Which group was the reference isn't always clear from the record.
+12. **Rounding.** Posted values are never rounded. Standard errors worked out here are kept to 3 significant figures. The as-posted tables keep the posted text.
 
 **Worked out in the browser, not stored** (`src/lib/health/trials.ts`):
 - odds ratios from the counts, with Woolf's 95% interval (½ added to every cell only when one is 0, for that trial's own row);
 - risk ratios, risk differences and numbers needed to treat;
 - mean differences from the groups' values and standard errors where the trial posted none;
 - several doses against one comparison group combined, weighted by people;
-- non-95% intervals of reported ratios turned into 95% ones on the log scale;
+- standard errors from posted intervals at their own level (90%, 95%, 99%), for pooling only: posted intervals are shown as posted;
 - all pooling: deaths and serious side effects by Mantel–Haenszel without zero corrections (Robins–Breslow–Greenland interval), with the random-effects estimate beside it; measurements by random effects (REML τ², Hartung–Knapp–Sidik–Jonkman interval with three trials or more, and a prediction interval). Placebo and no-treatment comparisons are pooled apart.
 
 ## Some queries to start with

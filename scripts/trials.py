@@ -603,14 +603,18 @@ def trial(s, extra):
                 if a not in vals or b not in vals:
                     continue
                 (va, sa, na), (vb, sb, nb) = vals[a], vals[b]
-                e = {**base, "g": [name_index(byid[a].get("title")), name_index(byid[b].get("title"))], "dr": what(byid[a].get("title")), "cmp": cmp, "pt": how, "u": unit, "ch": change, "mv": [sig(va * k), sig(vb * k)], "nn": [na, nb]}
+                # Each group's value exactly as posted, in the posted unit (never rounded, converted or turned round).
+                e = {**base, "g": [name_index(byid[a].get("title")), name_index(byid[b].get("title"))], "dr": what(byid[a].get("title")), "cmp": cmp, "pt": how, "u": unit, "ch": change, "mv": [va, vb], "nn": [na, nb]}
                 if fam:
                     e["f"] = fam
                     if k != 1:
-                        e["cv"] = sig(k)
+                        # Posted in another unit than the family's: kept as posted, and charted apart (fx: the factor that would
+                        # convert it, for reference only; never applied).
+                        e["fx"] = sig(k)
                 if sa is not None and sb is not None:
-                    e["se"] = [sig(sa * k, 3), sig(sb * k, 3)]
-                # The trial's own difference between these two groups, turned to treatment minus comparison by the groups' values.
+                    # Worked out here from the posted spread (SD ÷ √n, SE, or an interval's width).
+                    e["se"] = [sig(sa, 3), sig(sb, 3)]
+                # The trial's own difference between these two groups, exactly as posted, with its interval and level.
                 for an in om.get("analyses", []):
                     pt = (an.get("paramType") or "").lower()
                     if set(an.get("groupIds") or []) != {a, b} or not MEAN_DIFF.search(pt) or NOT_MEAN_DIFF.search(pt):
@@ -619,18 +623,12 @@ def trial(s, extra):
                     lvl = num(an.get("ciPctValue")) or 95
                     if d is None or lo is None or hi is None or not lo <= d <= hi or an.get("ciNumSides", "TWO_SIDED") != "TWO_SIDED" or lvl not in Z:
                         continue
-                    if (va - vb) * d < 0:
-                        d, lo, hi = -d, -hi, -lo
-                        e["mdf"] = 1
+                    e["md"] = [d, lo, hi]
                     if lvl != 95:
-                        e["md95"] = lvl
-                    if lvl == 95:
-                        # As posted (only its sign turned, if it was the other way round, and its unit converted).
-                        e["md"] = [sig(d * k), sig(lo * k), sig(hi * k)]
-                    else:
-                        # Another level (90%, 99%): its width turned into a 95% interval's, around the estimate.
-                        half = (hi - lo) / 2 * Z[95] / Z[lvl]
-                        e["md"] = [sig(d * k), sig((d - half) * k), sig((d + half) * k)]
+                        e["mdl"] = lvl
+                    # Posted as comparison minus treatment (its sign is the opposite of the two groups' own values' difference).
+                    if (va - vb) * d < 0:
+                        e["mdr"] = 1
                     if an.get("nonInferiorityType") in ("NON_INFERIORITY", "NON_INFERIORITY_OR_EQUIVALENCE", "EQUIVALENCE"):
                         e["ni"] = 1
                     break

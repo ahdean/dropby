@@ -563,6 +563,7 @@ f: PAF in a state = 1 − {E[RR at the healthiest level] // E[RR as the state's 
     emoji: "🗂️",
     blurb: "Every source behind the Health tab: who makes it, what it measures, what kind of evidence it is, and its terms.",
     reading: [
+      { name: "The Health tab's methods, decisions and changes", url: "https://github.com/ahdean/dropby/blob/main/docs/health-methods-log.md", site: "GitHub" },
       { name: "CDC WONDER", url: "https://wonder.cdc.gov/", site: "CDC" },
       { name: "Behavioral Risk Factor Surveillance System", url: "https://www.cdc.gov/brfss/", site: "CDC" },
       { name: "U.S. Cancer Statistics", url: "https://www.cdc.gov/united-states-cancer-statistics/", site: "CDC" },

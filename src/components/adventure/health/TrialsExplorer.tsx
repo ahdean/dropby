@@ -204,19 +204,25 @@ function MeasureDetail({ row, family }: { row: MeasureRow; family?: MeasureFamil
       <TrialHead t={t} facts={trialFacts(t, e, row.arms)} />
       <p className="text-ink-dim">
         {MEAN_KIND[e.pt ?? "mean"]} {e.ch ? "change from the start" : "at the end"}: <b className="text-ink">{sign(row.treated)}</b> on the treatment ({row.people[0].toLocaleString()} people) against{" "}
-        <b className="text-ink">{sign(row.compared)}</b> on {COMPARED[e.cmp]} ({row.people[1].toLocaleString()}), in {unit}:{" "}
-        {e.cv ? `as posted, converted here from ${e.u}` : row.arms > 1 ? "as posted, the treatment groups combined here (weighted by people)" : "as posted"}. The difference:{" "}
-        <b className="text-ink">{sign(row.diff)}</b>
-        {row.lo !== undefined && row.hi !== undefined ? ` (95% CI ${valueText(row.lo)} to ${valueText(row.hi)})` : ""}
-        {row.from === "trial"
-          ? e.mdf
-            ? ": the trial's own analysis, which posted it as comparison minus treatment, turned round here."
-            : e.md95
-              ? `: the trial's own analysis, its ${e.md95}% interval made a 95% one here.`
-              : ": the trial's own analysis, as posted (often adjusted for where people started)."
-          : row.from === "groups"
-            ? ": worked out here, the two groups' values subtracted, and its interval from their standard errors (themselves worked out from the posted spread)."
-            : `: worked out here, with no interval, as the trial posted ${e.pt === "median" ? "medians" : "no spread"}.`}
+        <b className="text-ink">{sign(row.compared)}</b> on {COMPARED[e.cmp]} ({row.people[1].toLocaleString()}), in {e.fx ? e.u : unit}:{" "}
+        {row.arms > 1 ? "as posted, the treatment groups combined here (weighted by people)" : "exactly as posted"}.{" "}
+        {row.posted ? (
+          <>
+            The trial&apos;s own analysis posted a difference of <b className="text-ink">{sign(row.posted.d)}</b> ({row.posted.level}% CI {valueText(row.posted.lo)} to {valueText(row.posted.hi)})
+            {row.posted.reversed
+              ? `, as ${COMPARED[e.cmp]} minus treatment (its sign is the opposite of the groups' own difference): the same as treatment minus ${COMPARED[e.cmp]} of ${sign(-row.posted.d)}.`
+              : ", as posted (often adjusted for where people started)."}
+          </>
+        ) : row.from === "groups" ? (
+          <>
+            Worked out here: the difference, <b className="text-ink">{sign(row.diff)}</b> (95% CI {valueText(row.lo!)} to {valueText(row.hi!)}), from the two groups&apos; values and their standard errors (themselves worked out
+            from the posted spread).
+          </>
+        ) : (
+          <>
+            Worked out here: the difference, <b className="text-ink">{sign(row.diff)}</b>, with no interval, as the trial posted {e.pt === "median" ? "medians" : "no spread"}.
+          </>
+        )}
       </p>
       {e.ni === 1 && (
         <p className="text-[13px] text-ink-dim">
@@ -248,8 +254,8 @@ function TrialDetail({ row }: { row: PlotRow }) {
         </p>
       ) : (
         <p className="text-ink-dim">
-          The trial&apos;s own analysis posted a {MEASURE[e.m ?? "OR"]} of <b className="text-ink">{ratioText(row.est.est)}</b> (95% CI {ratioText(row.est.lo)}–{ratioText(row.est.hi)}
-          {e.ci && e.ci[2] && e.ci[2] !== 95 ? `; its ${e.ci[2]}% interval made a 95% one here` : ", as posted"}){e.p ? `, p = ${e.p}` : ""}. Which group it counted as the reference isn&apos;t always clear from the
+          The trial&apos;s own analysis posted a {MEASURE[e.m ?? "OR"]} of <b className="text-ink">{ratioText(row.est.est)}</b> ({row.est.level ?? 95}% CI {ratioText(row.est.lo)}–{ratioText(row.est.hi)}
+          {e.ci && e.ci[2] && e.ci[2] !== 95 ? `: a ${e.ci[2]}% interval, as posted` : ", as posted"}){e.p ? `, p = ${e.p}` : ""}. Which group it counted as the reference isn&apos;t always clear from the
           record; ClinicalTrials.gov has the details.
         </p>
       )}
@@ -359,14 +365,14 @@ export function TrialsExplorer() {
         // The trials' own ratios: one plot a measure, never two measures on one scale.
         ...MEASURE_ORDER.map((m) => ({
           title: `Main results, as the trials reported them: ${MEASURE[m]}s`,
-          note: `${cap(MEASURE[m])}s the trials' own analyses posted, where they didn't post counts. Posted by the trials: each ratio and its interval († a 90% or 99% interval turned into a 95% one here). The record doesn't always say which group was the reference, so a ratio may be the other way round: read the trial's record before trusting its direction.`,
+          note: `${cap(MEASURE[m])}s the trials' own analyses posted, where they didn't post counts. Exactly as the trials posted them: each ratio and its interval (marked where the interval is 90% or 99%, as posted). The record doesn't always say which group was the reference, so a ratio may be the other way round: read the trial's record before trusting its direction.`,
           measure: `${cap(MEASURE[m])}, as reported`,
           left: "Below 1",
           right: "Above 1",
           ...plotted(
             rep.filter((r) => r.effect.m === m),
             (r) => cap(r.effect.o),
-            (r) => `${r.trial.ac ?? r.trial.id}${r.trial.y ? ` · ${r.trial.y}` : ""}${r.effect.ci && r.effect.ci[2] && r.effect.ci[2] !== 95 ? ` · † ${r.effect.ci[2]}% interval` : ""}${vs(r)}`,
+            (r) => `${r.trial.ac ?? r.trial.id}${r.trial.y ? ` · ${r.trial.y}` : ""}${r.est.level ? ` · ${r.est.level}% interval, as posted` : ""}${vs(r)}`,
             all,
           ),
           hideEmpty: true,
@@ -417,13 +423,14 @@ export function TrialsExplorer() {
         // A change from the start if its title says so, or if a value is below 0 (none of these measures can be, at the end);
         // means and medians apart (different measures).
         const change = r.effect.ch === 1 || r.treated < 0 || r.compared < 0 ? 1 : 0;
-        const key = `${r.effect.f}|${change}|${r.effect.pt === "median" ? "median" : "mean"}`;
+        // Posted in another unit than the family's (HbA1c in mmol/mol, say): charted apart, in that unit, never converted.
+        const key = `${r.effect.f}|${change}|${r.effect.pt === "median" ? "median" : "mean"}|${r.effect.fx ? r.effect.u : ""}`;
         byFamily.set(key, [...(byFamily.get(key) ?? []), r]);
       } else other.push(r);
     }
     const groups = [...byFamily]
       .map(([key, rs]) => {
-        const [f, ch, kind] = key.split("|");
+        const [f, ch, kind, postedUnit] = key.split("|");
         // Pooled against placebo, and separately against no treatment or usual care; medians aren't (no standard error).
         const pooled: PooledMeasure[] =
           against === "inactive" && kind === "mean"
@@ -437,7 +444,8 @@ export function TrialsExplorer() {
                 return p ? [{ label, ...p }] : [];
               })
             : [];
-        return { key, family: FAMILIES[f], change: ch === "1", median: kind === "median", rows: rs, pooled };
+        const family = postedUnit ? { ...FAMILIES[f], unit: postedUnit } : FAMILIES[f];
+        return { key, family, change: ch === "1", median: kind === "median", rows: rs, pooled };
       })
       .sort((a, b) => b.rows.length - a.rows.length);
     return { groups, other };

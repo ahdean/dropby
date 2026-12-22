@@ -50,10 +50,12 @@ const grid = "grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 sm:grid-cols-[minmax(0
 /** A difference and its interval: "−0.48 (−0.57 to −0.40)". */
 const diffText = (r: { diff: number; lo?: number; hi?: number }) => `${r.diff > 0 ? "+" : ""}${valueText(r.diff)}${r.lo !== undefined && r.hi !== undefined ? ` (${valueText(r.lo)} to ${valueText(r.hi)})` : ""}`;
 
-/** Where a row's difference came from: the trial's own analysis as posted (no mark); the trial's, adjusted here (†: its
- * sign turned to treatment minus comparison, or its 90%/99% interval scaled to 95%); or worked out here from the groups'
- * values and standard errors (*). */
-const diffMark = (r: MeasureRow) => (r.from === "groups" ? "*" : r.from === "trial" && (r.effect.mdf || r.effect.md95) ? "†" : "");
+/** A row's difference as shown: the trial's own exactly as posted (⇄ where it was posted as comparison minus treatment; its
+ * level where not 95%), or worked out here from the groups' values and standard errors (*). */
+const shownDiff = (r: MeasureRow) =>
+  r.posted
+    ? `${diffText({ diff: r.posted.d, lo: r.posted.lo, hi: r.posted.hi })}${r.posted.reversed ? " ⇄" : ""}${r.posted.level !== 95 ? ` ${r.posted.level}%` : ""}`
+    : `${diffText(r)}${r.from === "none" ? "" : "*"}`;
 
 export interface PooledMeasure {
   label: string;
@@ -124,7 +126,7 @@ export function MeasureChart({
               <span className="block truncate text-[12px] text-ink-faint">
                 {own ? `${r.trial.ac ?? r.trial.id}${r.trial.y ? ` · ${r.trial.y}` : ""} · ` : ""}● {valueText(r.treated)} vs ○ {valueText(r.compared)}
                 {own ? ` ${r.effect.u ?? ""}` : ""}
-                {r.effect.cv ? ` (converted from ${r.effect.u})` : ""} · {r.people[0].toLocaleString()} vs {r.people[1].toLocaleString()} people{r.effect.pt === "median" ? " · medians" : ""}
+                {r.effect.fx && !own ? ` ${r.effect.u}` : ""} · {r.people[0].toLocaleString()} vs {r.people[1].toLocaleString()} people{r.effect.pt === "median" ? " · medians" : ""}
                 {r.effect.cmp === "none" ? " · vs no treatment" : ""}
               </span>
             </span>
@@ -135,8 +137,7 @@ export function MeasureChart({
               <Dot x={a} filled title={`Treatment: ${valueText(r.treated)}`} />
             </span>
             <span className="whitespace-nowrap text-right tabular-nums text-ink-dim">
-              {diffText(r)}
-              {diffMark(r)}
+              {shownDiff(r)}
             </span>
           </button>
         );
@@ -167,8 +168,8 @@ export function MeasureChart({
         <span>right: the difference, treatment minus {compared} (95% CI)</span>
       </div>
       <p className="px-1 text-[11px] text-ink-faint">
-        Posted by the trials: each group&apos;s value (● ○), and differences with no mark (the trial&apos;s own analysis). † the trial&apos;s, adjusted here (turned to treatment minus comparison, or a 90% or 99% interval made
-        95%). * Worked out here: the difference of the two groups&apos; values, its interval from their standard errors (worked out from the posted SD, SE or interval), or several doses combined.
+        Exactly as the trials posted them: each group&apos;s value (● ○), and differences with no * (the trial&apos;s own analysis, with its interval; ⇄ marks one posted as comparison minus treatment, and 90% or 99%
+        an interval at that level). * Worked out here: the difference of the two groups&apos; values and its interval from their standard errors (worked out from the posted SD, SE or interval), or several doses combined.
       </p>
       {pooled?.map((p, i) => <PooledDifference key={p.label} pooled={p} unit={unit} better={better} first={i === 0} />)}
     </div>

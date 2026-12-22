@@ -56,10 +56,12 @@ describe("the maths", () => {
     expect(r.lo).toBeCloseTo(0.75, 1);
     expect(r.hi).toBeCloseTo(0.96, 1);
     expect(r.variance).toBeGreaterThan(0);
-    // A 90% interval is widened to a 95% one.
+    // Posted intervals are never changed: a 90% interval stays exactly as posted, marked as 90%; only its standard error (for
+    // pooling) is worked out at that level.
     const r90 = reported(1, [0.8, 1.25, 90]);
-    expect(r90.lo).toBeLessThan(0.8);
-    expect(r90.hi).toBeGreaterThan(1.25);
+    expect([r90.lo, r90.hi, r90.level]).toEqual([0.8, 1.25, 90]);
+    expect(Math.sqrt(r90.variance!)).toBeCloseTo(Math.log(1.25 / 0.8) / (2 * 1.644854), 5);
+    expect(reported(0.85, [0.75, 0.96, 95])).toMatchObject({ est: 0.85, lo: 0.75, hi: 0.96, level: undefined });
     expect(reported(2).variance).toBeUndefined();
   });
 
@@ -193,6 +195,11 @@ describe("measured outcomes (a mean a group, not people counted)", () => {
     const one = measuredRows([trial([hba1c(0, [-1.2, -0.3], { md: [-0.85, -1.1, -0.6] })])], () => true);
     expect(one).toHaveLength(1);
     expect(one[0]).toMatchObject({ treated: -1.2, compared: -0.3, diff: -0.85, lo: -1.1, hi: -0.6, from: "trial", arms: 1 });
+    // Posted as comparison minus treatment, at 90%: shown exactly as posted; turned round only for pooling.
+    const back = measuredRows([trial([hba1c(0, [-1.2, -0.3], { md: [0.85, 0.65, 1.05], mdr: 1, mdl: 90 })])], () => true)[0];
+    expect(back.posted).toEqual({ d: 0.85, lo: 0.65, hi: 1.05, level: 90, reversed: true });
+    expect(back.diff).toBe(-0.85);
+    expect(back.variance).toBeCloseTo(((1.05 - 0.65) / (2 * 1.644854)) ** 2, 6);
     const own = measuredRows([trial([hba1c(0, [-1.2, -0.3])])], () => true)[0];
     expect(own.diff).toBeCloseTo(-0.9, 9);
     expect(own.from).toBe("groups");
@@ -224,14 +231,18 @@ describe("measured outcomes (a mean a group, not people counted)", () => {
 
   it("has the diabetes trials' HbA1c: semaglutide lowers it against placebo, by about 1–1.5 points pooled", () => {
     const trials = (JSON.parse(readFileSync("public/health/trials/diabetes.json", "utf8")) as { trials: Trial[] }).trials;
-    const rows = measuredRows(trials, (e) => e.dr === "semaglutide" && e.f === "hba1c" && e.ch === 1 && e.k === "p");
+    // Trials that posted HbA1c in mmol/mol keep their own unit (never converted) and are charted apart.
+    const rows = measuredRows(trials, (e) => e.dr === "semaglutide" && e.f === "hba1c" && !e.fx && e.ch === 1 && e.k === "p");
+    const mmol = measuredRows(trials, (e) => e.f === "hba1c" && !!e.fx && e.k === "p");
+    expect(mmol.length).toBeGreaterThan(0);
+    for (const r of mmol) expect(r.effect.u!.toLowerCase()).toContain("mmol");
     expect(rows.length).toBeGreaterThan(5);
     const p = poolDifferences(rows)!;
     expect(p.est).toBeLessThan(-0.8);
     expect(p.est).toBeGreaterThan(-2);
     expect(p.hi).toBeLessThan(0);
     expect(FAMILIES.hba1c.better).toBe("lower");
-    // Every family's values in its unit: HbA1c changes are a few points, not mmol/mol.
+    // The percentage-point trials' changes are a few points.
     for (const r of rows) expect(Math.abs(r.treated)).toBeLessThan(5);
   });
 });

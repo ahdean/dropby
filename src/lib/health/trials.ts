@@ -51,13 +51,13 @@ export interface TrialEffect {
   md?: [number, number, number];
   ni?: 1;
   f?: string;
-  /** Provenance: counts worked out here from a posted percentage or proportion (np); the factor a measured value was
-   * converted by into its family's unit (cv); the trial's difference turned round to treatment minus comparison (mdf); the
-   * level of its interval when not 95%, scaled to 95% here (md95). */
+  /** Provenance: counts worked out here from a posted percentage or proportion (np); a measure posted in another unit than
+   * its family's (fx: the factor that would convert it, never applied: such trials are charted apart); the trial's
+   * difference posted as comparison minus treatment (mdr: kept as posted); its interval's level when not 95% (mdl: kept). */
   np?: 1;
-  cv?: number;
-  mdf?: 1;
-  md95?: number;
+  fx?: number;
+  mdr?: 1;
+  mdl?: number;
 }
 
 export interface Trial {
@@ -154,6 +154,8 @@ export interface Estimate {
   /** Its log and the log's variance (for pooling); undefined for a reported ratio with no interval. */
   log: number;
   variance?: number;
+  /** The interval's level when it isn't 95% (a posted 90% or 99% interval, shown as posted). */
+  level?: number;
 }
 
 /**
@@ -180,16 +182,15 @@ export function riskRatio([a, n1, c, n2]: readonly [number, number, number, numb
   return { rr: p2 > 0 ? p1 / p2 : Infinity, rd: 100 * (p1 - p2) };
 }
 
-/** A reported ratio as an estimate: a 95% interval as posted; another level's (90%, 99%) widened or narrowed to 95% around
- * the estimate on the log scale; and the log variance from the interval's width (assuming it was symmetric on the log scale). */
+/** A reported ratio as an estimate: the ratio and its interval exactly as posted (at the posted level), and the log
+ * variance worked out from the interval's width and level (assuming it was symmetric on the log scale), for pooling. */
 export function reported(v: number, ci?: readonly [number, number, number]): Estimate {
   const log = Math.log(v);
   if (!ci) return { est: v, lo: v, hi: v, log };
-  const at95 = !ci[2] || ci[2] === 95;
-  const z = at95 ? Z95 : normalQuantile(0.5 + ci[2] / 200);
+  const level = ci[2] && ci[2] !== 95 ? ci[2] : undefined;
+  const z = level ? normalQuantile(0.5 + level / 200) : Z95;
   const se = (Math.log(ci[1]) - Math.log(ci[0])) / (2 * z);
-  const variance = se > 0 ? se * se : undefined;
-  return at95 ? { est: v, lo: ci[0], hi: ci[1], log, variance } : { est: v, lo: Math.exp(log - Z95 * se), hi: Math.exp(log + Z95 * se), log, variance };
+  return { est: v, lo: ci[0], hi: ci[1], log, variance: se > 0 ? se * se : undefined, level };
 }
 
 /** The standard normal's quantile (Acklam's approximation; good to 1e-9, plenty here). */
@@ -564,13 +565,17 @@ export interface MeasureRow {
   compared: number;
   people: [number, number];
   arms: number;
-  /** The difference (treatment minus comparison) and its 95% interval and variance, where there's one; and whether it's the
-   * trial's own analysis or worked out here from the groups' standard errors. */
+  /** The difference as treatment minus comparison, its 95% interval and variance, for pooling and colouring (worked out
+   * here: for a trial's own difference, its sign turned if it was posted the other way round, and its interval at 95%);
+   * whether it's the trial's own analysis or worked out here from the groups' standard errors. */
   diff: number;
   lo?: number;
   hi?: number;
   variance?: number;
   from: "trial" | "groups" | "none";
+  /** The trial's own difference exactly as posted: value, interval, its level, and whether it was posted as comparison
+   * minus treatment. Shown as is. */
+  posted?: { d: number; lo: number; hi: number; level: number; reversed: boolean };
 }
 
 /**
@@ -595,8 +600,19 @@ export function measuredRows(trials: readonly Trial[], match: (e: TrialEffect, t
       const row: MeasureRow = { key: `${t.id}|m|${key}`, trial: t, effect: e, treated, compared, people: [n, e.nn![1]], arms: es.length, diff: treated - compared, from: "none" };
       if (es.length === 1 && e.md) {
         const [d, lo, hi] = e.md;
-        const se = (hi - lo) / (2 * Z95);
-        Object.assign(row, { diff: d, lo, hi, variance: se > 0 ? se * se : undefined, from: "trial" });
+        const level = e.mdl ?? 95;
+        const se = (hi - lo) / (2 * (level === 95 ? Z95 : normalQuantile(0.5 + level / 200)));
+        const sign = e.mdr ? -1 : 1;
+        Object.assign(row, {
+          diff: sign * d,
+          lo: sign * d - Z95 * se,
+          hi: sign * d + Z95 * se,
+          variance: se > 0 ? se * se : undefined,
+          from: "trial",
+          posted: { d, lo, hi, level, reversed: e.mdr === 1 },
+        });
+        // A posted 95% interval in the treatment-minus-comparison direction is kept exactly.
+        if (level === 95 && !e.mdr) Object.assign(row, { lo, hi });
       } else if (e.pt !== "median" && es.every((x) => x.se)) {
         // The combined groups' standard error: each group's, weighted as its mean is.
         const seT = Math.sqrt(es.reduce((s, x) => s + ((x.nn![0] / n) * x.se![0]) ** 2, 0));
