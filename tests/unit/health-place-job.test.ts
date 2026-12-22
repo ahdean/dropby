@@ -4,7 +4,8 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { AVERAGE_HERO, AVERAGE_WORKER, JOBS, OUTCOMES, cleanHero, heroRate, jobExtra, lifeExpectancy, placeRatio, risks, type Baseline, type HeroHealth } from "@/lib/health/risk";
+import { AVERAGE_HERO, AVERAGE_WORKER, JOBS, OUTCOMES, cleanHero, heroRate, jobExtra, lifeExpectancy, placeRatio,
+  placeShare, risks, type Baseline, type HeroHealth } from "@/lib/health/risk";
 import { habitCosts, type Burden } from "@/lib/health/burden";
 
 const b = JSON.parse(readFileSync("public/health/baseline.json", "utf8")) as Baseline;
@@ -34,13 +35,18 @@ describe("where the hero lives", () => {
     expect(placeRatio(b, outcome("lung"), man({ place: "Kentucky" }))).toBe(b.places!.cancers.Kentucky.lung!.M);
     expect(placeRatio(b, outcome("lung"), man())).toBe(1);
     expect(placeRatio(b, outcome("liver"), man({ place: "Kentucky" }))).toBe(1);
+    // Only the part of the state's ratio its people's habits don't explain is added (tests/unit/health-state-factors.test.ts).
     const here = heroRate(b, outcome("lung"), man({ place: "Kentucky" }), 60).rate;
     const there = heroRate(b, outcome("lung"), man(), 60).rate;
-    expect(here / there).toBeCloseTo(b.places!.cancers.Kentucky.lung!.M!, 6);
+    const left = placeShare(b, outcome("lung"), man({ place: "Kentucky" }), 60).left;
+    expect(here / there).toBeCloseTo(left, 6);
+    expect(left).toBeGreaterThan(1);
+    expect(left).toBeLessThanOrEqual(b.places!.cancers.Kentucky.lung!.M!);
     expect(lifeExpectancy(b, man({ place: "West Virginia" })).hero).toBeLessThan(lifeExpectancy(b, man({ place: "Hawaii" })).hero);
     // It shows among what makes up the risk, with its source.
     const fx = risks(b, man({ place: "West Virginia" })).find((r) => r.outcome.id === "accidents")!.effects.find((e) => e.factor === "Where they live")!;
-    expect(fx.rr).toBe(b.places!.deaths["West Virginia"].accidents);
+    expect(fx.rr).toBeCloseTo(placeShare(b, outcome("accidents"), man({ place: "West Virginia" }), man().age + 0.5).left, 9);
+    expect(fx.rr).toBeGreaterThan(1.2);
     expect(fx.source.url).toMatch(/^https:\/\//);
   });
 });

@@ -236,7 +236,9 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
         </Group>
         <p className="mt-1 text-[12px] text-ink-faint">
           Drugs means regular or problem use, as in the studies (cannabis isn&apos;t in: large studies haven&apos;t clearly tied it to these causes of death). PM2.5 is the year&apos;s average of fine particles in the air where they
-          live: picking a state sets it to that state&apos;s for 2019 (the whole country&apos;s: {(baseline?.air?.us ?? AIR_US).toFixed(1)}; WHO&apos;s guideline: 5).
+          live: picking a state sets it to that state&apos;s for 2019 (the whole country&apos;s: {(baseline?.air?.us ?? AIR_US).toFixed(1)}; WHO&apos;s guideline: 5). A state&apos;s own death and cancer rates come
+          partly from how its people live: so your hero&apos;s habits count as their own, and the state adds only the part of its difference its people&apos;s smoking, weight, exercise and the rest (CDC&apos;s BRFSS survey) don&apos;t
+          explain, shown as &quot;Where they live&quot; in each risk.
         </p>
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[14px] text-ink-dim">
           <label className="flex items-center gap-1">

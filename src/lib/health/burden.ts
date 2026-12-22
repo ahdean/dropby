@@ -12,7 +12,30 @@
  * person's DALYs over a lifetime misleads (a longer life gathers more years of illness and still ends in years lost). What
  * a habit costs is the healthy years they'd gain with it changed to a healthy one and everything else the same.
  */
-import { AIR_GUIDELINE, AVERAGE_WORKER, JOBS, ONSET_OUTCOME, OUTCOMES, SODIUM_GUIDELINE, US_SODIUM, baseRate, diabetesShare, effects, heroRate, saltSlope, typicalHero, withSodium, type Baseline, type HeroHealth, type Sex } from "./risk";
+import {
+  AIR_GUIDELINE,
+  AIR_US,
+  AVERAGE_WORKER,
+  JOBS,
+  ONSET_OUTCOME,
+  OUTCOMES,
+  SODIUM_GUIDELINE,
+  US_POPULATION,
+  US_SODIUM,
+  baseRate,
+  diabetesShare,
+  effects,
+  heroRate,
+  populationFrom,
+  saltSlope,
+  typicalHero,
+  withSodium,
+  type Baseline,
+  type HeroHealth,
+  type PlacePeople,
+  type Population,
+  type Sex,
+} from "./risk";
 
 export interface BurdenCause {
   /** WHO's cause code (0: all causes). */
@@ -133,6 +156,8 @@ export interface StateData {
   deaths: Record<string, Record<string, number>>;
   cancers: { span: string; ratios: Record<string, Record<string, Partial<Record<Sex, number>>>> };
   illness: Record<string, Record<string, number>>;
+  /** Risk factors: each state's age-standardised share against the country's (BRFSS 2019), and PM2.5 (µg/m³). */
+  exposures?: Record<string, Record<string, number>>;
 }
 
 let statesPromise: Promise<StateData | null> | null = null;
@@ -279,6 +304,50 @@ export function stateRatios(d: StateData, state: string, code: number, sex: Sex)
     illnessFrom = `${DEATHS_FROM[stand]}, as a stand-in`;
   }
   return { yll, yld, deathsFrom, illnessFrom };
+}
+
+/** A state's risk factors as a Population (lib/health/risk.ts's populationFrom), so the risk model centres on its people. */
+export function populationOf(d: StateData, state: string): Population {
+  return populationFrom(placePeople(d), state);
+}
+
+/** What populationFrom needs from the state data (scripts/health-baselines.py also puts it in baseline.json for the hero). */
+export const placePeople = (d: StateData): PlacePeople => ({ us: d.us, exposures: d.exposures, diabetes: d.illness.diabetes, overdose: d.deaths["drug-overdose"] });
+
+/** What a state's own figure for a risk factor is, against the country's (null: none, so the country's is used). */
+export function stateExposure(d: StateData, state: string, factor: string): string | null {
+  const pct = (key: string) => {
+    const us = d.us[`exposure:${key}`];
+    const r = d.exposures?.[key]?.[state];
+    return us && r !== undefined ? `${(us * r).toFixed(1)}% here against ${us.toFixed(1)}% in the country` : null;
+  };
+  const items: [string, string][] = {
+    Smoking: [["smoke", "smoking"], ["used to smoke", "former"]],
+    Weight: [["have obesity", "obese"], ["are overweight", "overweight"]],
+    Exercise: [["get no exercise outside work", "inactive"], ["get 150 minutes a week or more", "active"]],
+    "Blood pressure": [["have been told they have high blood pressure", "highbp"]],
+    Cholesterol: [["have been told their cholesterol is high", "highchol"]],
+    Alcohol: [["drink heavily", "heavydrink"]],
+    "Fruit and vegetables": [["eat fruit less than once a day", "lowfruit"], ["eat vegetables less than once a day", "lowveg"]],
+  }[factor] as [string, string][] ?? [];
+  const parts = items.map(([what, key]) => {
+    const t = pct(key);
+    return t ? `adults who ${what}: ${t}` : null;
+  });
+  if (factor === "Diabetes" && d.illness.diabetes?.[state] !== undefined) {
+    const us = d.us["illness:diabetes"];
+    parts.push(`adults told they have diabetes: ${(us * d.illness.diabetes[state]).toFixed(1)}% here against ${us.toFixed(1)}%`);
+  }
+  if (factor === "Air pollution") {
+    const here = d.exposures?.pm25?.[state];
+    parts.push(here !== undefined ? `fine particles (PM2.5): ${here.toFixed(1)} µg/m³ here against ${(d.us["exposure:pm25"] ?? AIR_US).toFixed(1)}` : "no state air figures (the country's used)");
+  }
+  if (factor === "Drugs" && d.deaths["drug-overdose"]?.[state] !== undefined) parts.push(`overdose deaths ×${d.deaths["drug-overdose"][state].toFixed(2)} the country's, standing in for how many use drugs`);
+  const known = parts.filter((p): p is string => p !== null);
+  if (!known.length) return null;
+  const from = factor === "Air pollution" ? "EPA, 2019" : factor === "Drugs" ? "NCHS, 2019" : "BRFSS 2019, age-standardised";
+  const text = `${known.join("; ")} (${from})`;
+  return text[0].toUpperCase() + text.slice(1);
 }
 
 export interface StateTotal {
@@ -503,7 +572,7 @@ export const FACTORS: { factor: string; label: string; healthiest: string; at: (
 ];
 
 /** Whether a hero has diabetes, against everyone of their age and sex (for the burden, which is everyone's). */
-const population = (h: HeroHealth) => ({ hero: h.diabetes ? 1 : 0, like: diabetesShare(h.age + 0.5) });
+const population = (h: HeroHealth, pop: Population = US_POPULATION) => ({ hero: h.diabetes ? 1 : 0, like: Math.min(0.9, diabetesShare(h.age + 0.5) * pop.diabetes) });
 
 /** Adults' age groups on WHO's list (its two children's groups have none of these exposures here) and an age in each. */
 const ADULT_AGES: [number, number][] = [
@@ -535,13 +604,24 @@ export interface FactorBurden {
  * cataracts, weight's osteoarthritis and back pain, alcohol's injuries, air pollution's lung cancer and COPD), so it's a
  * floor. Family history and genes, which no one can change, are left out.
  */
-export function burdenByFactor(b: Burden, who: Who = "all"): FactorBurden[] {
+export function burdenByFactor(b: Burden, who: Who = "all", place?: { data: StateData; state: string }, only?: string): FactorBurden[] {
   const sexes: Sex[] = who === "all" ? ["F", "M"] : [who];
   const byCode = new Map(b.causes.map((c) => [c.code, c]));
   const allCauses = byCode.get(0)!;
   const people = sexes.reduce((s, x) => s + b.population[x].reduce((t, v) => t + v, 0), 0);
-  const total = sexes.reduce((s, x) => s + allCauses.daly[x].reduce((t, v) => t + v, 0), 0);
-  return FACTORS.map((f) => {
+  // In a state: its own exposures to centre on, and its own DALYs for each cause (as usBurden makes them).
+  const pop = place ? populationOf(place.data, place.state) : US_POPULATION;
+  const dalyOf = (cause: BurdenCause | undefined, sex: Sex, band: number) => {
+    if (!cause) return 0;
+    if (!place) return cause.daly[sex][band];
+    const r = stateRatios(place.data, place.state, cause.code, sex);
+    const yld = Math.min(cause.daly[sex][band], cause.yld[sex][band]);
+    return (cause.daly[sex][band] - yld) * r.yll + yld * r.yld;
+  };
+  const total = place
+    ? b.causes.filter((c) => c.leaf && c.code !== 0).reduce((s, c) => s + sexes.reduce((t, x) => t + c.daly[x].reduce((u, _, band) => u + dalyOf(c, x, band), 0), 0), 0)
+    : sexes.reduce((s, x) => s + allCauses.daly[x].reduce((t, v) => t + v, 0), 0);
+  return FACTORS.filter((f) => !only || f.factor === only).map((f) => {
     const byCause = new Map<string, { id: string; name: string; daly: number }>();
     for (const sex of sexes) {
       for (const [band, age] of ADULT_AGES) {
@@ -549,7 +629,7 @@ export function burdenByFactor(b: Burden, who: Who = "all"): FactorBurden[] {
         const healthiest = f.at(typical);
         // Getting diabetes: the share of new cases (so, in time, of people with it) that would go, times WHO's diabetes DALYs;
         // for sugary drinks, also of the heart disease and stroke diabetes brings.
-        const onset = effects(ONSET_OUTCOME(), healthiest, age + 0.5).find((x) => x.factor === f.factor);
+        const onset = effects(ONSET_OUTCOME(), healthiest, age + 0.5, undefined, pop).find((x) => x.factor === f.factor);
         if (onset && onset.rr < 1) {
           const paf = 1 - onset.rr;
           const credit = (id: string, name: string, daly: number) => {
@@ -557,12 +637,12 @@ export function burdenByFactor(b: Burden, who: Who = "all"): FactorBurden[] {
             row.daly += daly;
             byCause.set(id, row);
           };
-          credit("diabetes", "Diabetes", paf * (byCode.get(OUTCOME_CAUSE.diabetes)?.daly[sex][band] ?? 0));
+          credit("diabetes", "Diabetes", paf * dalyOf(byCode.get(OUTCOME_CAUSE.diabetes), sex, band));
           if (f.onlyThroughDiabetes)
             for (const id of ["ihd", "stroke"]) {
               const o = OUTCOMES.find((x) => x.id === id)!;
-              const d = effects(o, { ...typical, diabetes: false }, age + 0.5, { hero: 0, like: diabetesShare(age + 0.5) }).find((x) => x.factor === "Diabetes")?.rr ?? 1;
-              credit(id, o.name, paf * (1 - d) * (byCode.get(OUTCOME_CAUSE[id])?.daly[sex][band] ?? 0));
+              const d = effects(o, { ...typical, diabetes: false }, age + 0.5, population({ ...typical, diabetes: false }, pop), pop).find((x) => x.factor === "Diabetes")?.rr ?? 1;
+              credit(id, o.name, paf * (1 - d) * dalyOf(byCode.get(OUTCOME_CAUSE[id]), sex, band));
             }
         }
         for (const code of f.whole ?? []) {
@@ -570,20 +650,20 @@ export function burdenByFactor(b: Burden, who: Who = "all"): FactorBurden[] {
           if (!cause) continue;
           const id = `who-${code}`;
           const row = byCause.get(id) ?? { id, name: causeName(cause), daly: 0 };
-          row.daly += cause.daly[sex][band];
+          row.daly += dalyOf(cause, sex, band);
           byCause.set(id, row);
         }
         for (const o of OUTCOMES) {
           const code = OUTCOME_CAUSE[o.id];
           if (!code || (o.sex && o.sex !== sex) || f.leaveOut?.includes(o.id)) continue;
           const factor = f.via ?? f.factor;
-          const e = effects(o, healthiest, age + 0.5, population(healthiest)).find((x) => x.factor === factor);
+          const e = effects(o, healthiest, age + 0.5, population(healthiest, pop), pop).find((x) => x.factor === factor);
           if (!e) continue;
           // Against the average person (1), or, for a factor acting through another, against the typical hero's own.
-          const now = f.via ? (effects(o, typical, age + 0.5, population(typical)).find((x) => x.factor === factor)?.rr ?? 1) : 1;
+          const now = f.via ? (effects(o, typical, age + 0.5, population(typical, pop), pop).find((x) => x.factor === factor)?.rr ?? 1) : 1;
           if (e.rr >= now) continue;
           const paf = 1 - e.rr / now;
-          const daly = paf * (byCode.get(code)?.daly[sex][band] ?? 0);
+          const daly = paf * dalyOf(byCode.get(code), sex, band);
           const row = byCause.get(o.id) ?? { id: o.id, name: o.name, daly: 0 };
           row.daly += daly;
           byCause.set(o.id, row);

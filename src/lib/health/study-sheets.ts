@@ -329,13 +329,14 @@ f: HALE = Σ years alive × (1 − share of health lost to illness that year)
       wiki("QRISK"),
       wiki("Framingham Risk Score"),
       wiki("Mediation (statistics)"),
+      { name: "Dwyer-Lindgren et al., Inequalities in life expectancy among US counties, JAMA Internal Medicine 2017", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC5543324/", site: "PMC" },
       { name: "Causal Diagrams: Draw Your Assumptions Before Your Conclusions", url: "https://pll.harvard.edu/course/causal-diagrams-draw-your-assumptions-your-conclusions", site: "Harvard" },
     ],
     source: String.raw`
 # The recipe behind every × and % in Your hero's health, and its assumptions.
 ## The recipe
-flow: the average person's yearly rate (age, sex; 2019) → × each factor's relative risk against the average → × the state's ratio → + the job's extra accidents → the hero's yearly rate → year by year to 10 years and a lifetime
-f: hero's rate = base(age, sex) × Π {RR_i // E[RR_i]} × place + job
+flow: the average person's yearly rate (age, sex; 2019) → × each factor's relative risk against the average → × what's left of the state's ratio once its people's habits are allowed for → + the job's extra accidents → the hero's yearly rate → year by year to 10 years and a lifetime
+f: hero's rate = base(age, sex) × Π {RR_i // E[RR_i]} × place left + job
 ## Centring on the average
 - Studies give relative risks against a reference (never smokers, BMI 22.5); the base rate is everyone's average, smokers included
 f: E[RR] = Σ share × RR | smoking: 1 + current share × (2.76 − 1) + former share × (1.45 − 1)
@@ -349,6 +350,15 @@ f: E[e^{βx}] = e^{βμ + β²σ²/2} | for a smooth factor (blood pressure) spr
 - Weight, exercise, smoking and food already carry what they do through diabetes; getting diabetes is set against someone like the hero
 - Salt moves only blood pressure (from trials), since the blood pressure entered already includes the salt eaten
 - Drugs' death ratios count deaths, not years with illness
+- A state's rates already carry how its people live: only what their habits don't explain is added (below)
+## Where they live
+f: explained = Π {E[RR_i] among the state's people // E[RR_i] among all Americans} | each state's smoking, weight, exercise, blood pressure, cholesterol, diabetes, drinking, fruit and vegetables (BRFSS 2019), air and overdoses
+f: left = {the state's rate // the country's} ÷ explained | kept between 1 and the state's ratio
+- West Virginia's death rate is ×1.30 the country's; its people's habits alone would make it ×1.37, so ×1.00 is left: habits explain all of it
+- Mississippi's kidney disease deaths are ×1.68; habits explain ×1.10, so ×1.52 is put down to the place
+- Kept between 1 and the state's own ratio: habits can explain none to all of a difference, never more, and never turn it round
+- In US counties, smoking, weight, exercise, blood pressure and diabetes explained 74% of the differences in life expectancy (Dwyer-Lindgren 2017)
+> Without it, a West Virginian hero who smokes would count smoking twice: in the state's rate and in their own
 ## Where the numbers come from
 | Factor | Study
 | Smoking | Thun 2013 (US cohorts, NEJM)
@@ -510,6 +520,13 @@ f: attributable DALYs = Σ PAF × the DALYs of each disease the factor causes | 
 - Only the diseases the hero model has are counted, so this tab's shares are a floor
 ## This tab's shares of US DALYs (2019)
 bars: Weight 9; Smoking 7.9; Drugs 6.1; Blood pressure 5.2; Exercise 3.1; Processed meat 2.3; Diabetes 2.2; Alcohol 2.0; Cholesterol 2.0 | % of all US DALYs
+## In a state
+f: PAF in a state = 1 − {E[RR at the healthiest level] // E[RR as the state's people are]} | its own shares from BRFSS 2019, age-standardised
+- Times the state's own DALYs for each disease, so both how many are exposed and how much of the disease there is differ
+- Smoking: 10.2% of West Virginia's DALYs, 11.0% of Kentucky's, 7.9% of the country's, 4.9% of Utah's
+- Weight: 11.4% of Mississippi's, 6.9% of Colorado's; drugs: 8.7% of West Virginia's, 4.3% of Nebraska's
+- Shares go from survey answers to a model's bands: smoking and drinking as said, weight from measured-at-home BMI, high blood pressure and cholesterol as "told by a doctor" moving the average up or down
+- Salt, whole grains, nuts, meat and sugary drinks have no state figures, so stay at the country's
 ## Compared with GBD
 - GBD 2021's US study puts high blood pressure, high blood sugar and tobacco first for deaths, and drug use and alcohol first at ages 15–49
 `,
@@ -538,7 +555,7 @@ bars: Weight 9; Smoking 7.9; Drugs 6.1; Blood pressure 5.2; Exercise 3.1; Proces
 | Census of Fatal Occupational Injuries | BLS | work deaths by job | job hazards
 ## Surveys
 | Source | What | Used for
-| BRFSS | ~400,000 adults phoned each year | states' long-term conditions
+| BRFSS | ~400,000 adults phoned each year | states' long-term conditions and risk factors (smoking, weight, exercise, blood pressure, cholesterol, drinking, fruit and vegetables)
 | NHIS | a household survey | how many smoke
 | NHANES | a sample examined and asked about diet | weight, blood pressure, cholesterol, diet
 | NSDUH | drug use (SAMHSA) | how many have a drug use disorder

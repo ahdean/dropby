@@ -275,6 +275,21 @@ BRFSS_ITEMS = {
     "chd": ("Cardiovascular Disease", "Respondents that have ever reported having coronary heart disease", "Reported having MI or CHD"),
     "stroke": ("Cardiovascular Disease", "Ever told you had a stroke?", "Yes"),
 }
+# Risk factors (each state's own exposures, for its burden by risk factor), the same way.
+BRFSS_EXPOSURES = {
+    "smoking": ("Current Smoker Status", "Adults who are current smokers", "Yes"),
+    "former": ("Smoker Status", "Four Level Smoking Status", "Former smoker"),
+    "underweight": ("BMI Categories", "Weight classification by Body Mass Index", "Underweight (BMI 12.0-18.4)"),
+    "overweight": ("BMI Categories", "Weight classification by Body Mass Index", "Overweight (BMI 25.0-29.9)"),
+    "obese": ("BMI Categories", "Weight classification by Body Mass Index", "Obese (BMI 30.0 - 99.8)"),
+    "inactive": ("Exercise", "During the past month, did you participate in any physical activities?", "No"),
+    "active": ("Aerobic Activity", "Participated in 150 minutes or more of Aerobic Physical Activity per week", "Yes"),
+    "highbp": ("High Blood Pressure", "Adults who have been told they have high blood pressure", "Yes"),
+    "highchol": ("Cholesterol High", "Adults who have had their blood cholesterol checked and have been told it was high", "Yes"),
+    "heavydrink": ("Heavy Drinking", "Heavy drinkers", "Meet criteria for heavy drinking"),
+    "lowfruit": ("Fruit Consumption", "Consumed fruit less than one time per day", "Less than one time per day"),
+    "lowveg": ("Vegetable Consumption", "Consumed vegetables less than one time per day", "Less than one time per day"),
+}
 BRFSS_AGES = {"18-24": (18, 25), "25-34": (25, 35), "35-44": (35, 45), "45-54": (45, 55), "55-64": (55, 65), "65+": (65, 200)}
 CENSUS_STATES = "https://www2.census.gov/programs-surveys/popest/datasets/2010-2019/state/detail/sc-est2019-agesex-civ.csv"
 
@@ -308,7 +323,7 @@ def sos_rates(cause):
 
 
 def brfss_rows(key):
-    topic, question, answer = BRFSS_ITEMS[key]
+    topic, question, answer = BRFSS_ITEMS.get(key) or BRFSS_EXPOSURES[key]
     q = urllib.parse.urlencode(
         {
             "$select": "locationabbr,locationdesc,question,break_out,data_value",
@@ -320,7 +335,7 @@ def brfss_rows(key):
     return [r for r in rows if r["question"].startswith(question) and r.get("data_value")]
 
 
-def state_burden():
+def state_burden(air=None):
     people = state_people()
     names = {}
     # Deaths by cause: each state's age-adjusted rate over the states' population-weighted average.
@@ -352,35 +367,46 @@ def state_burden():
         base = us.get((span, "United States", site, sex))
         if y == span and base and area in people:
             cancers.setdefault(site, {}).setdefault(area, {})[sex] = round(rate / base, 3)
-    # Long-term conditions: each age group's share, age-standardised to the country's adults.
+    # Long-term conditions and risk factors: each age group's share, age-standardised to the country's adults.
     by_group = {s: {g: sum(p[lo:min(hi, 86)]) for g, (lo, hi) in BRFSS_AGES.items()} for s, p in people.items()}
     weights = {g: sum(by_group[s][g] for s in people) for g in BRFSS_AGES}
-    illness = {}
-    for key in BRFSS_ITEMS:
-        prev = {}
-        for r in brfss_rows(key):
-            s = r["locationdesc"]
-            if s in people:
-                prev.setdefault(s, {})[r["break_out"]] = float(r["data_value"]) / 100
-        # Age groups no state reports (too few people with it, as for kidney disease at 18-24) are left out.
-        ages = [g for g in BRFSS_AGES if any(g in prev[s] for s in prev)]
-        us_by = {g: sum(by_group[s][g] * prev[s][g] for s in prev if g in prev[s]) / sum(by_group[s][g] for s in prev if g in prev[s]) for g in ages}
-        counted = sum(weights[g] for g in ages)
-        us_std = sum(weights[g] * us_by[g] for g in ages) / counted
-        illness[key] = {}
-        for s, p in sorted(prev.items()):
-            # A suppressed age group takes the country's share for it.
-            std = sum(weights[g] * p.get(g, us_by[g]) for g in ages) / counted
-            illness[key][s] = round(std / us_std, 3)
-        names[f"illness:{key}"] = round(100 * us_std, 2)
+
+    def standardised(keys, prefix):
+        out = {}
+        for key in keys:
+            prev = {}
+            for r in brfss_rows(key):
+                s = r["locationdesc"]
+                if s in people:
+                    prev.setdefault(s, {})[r["break_out"]] = float(r["data_value"]) / 100
+            # Age groups no state reports (too few people with it, as for kidney disease at 18-24) are left out.
+            ages = [g for g in BRFSS_AGES if any(g in prev[s] for s in prev)]
+            us_by = {g: sum(by_group[s][g] * prev[s][g] for s in prev if g in prev[s]) / sum(by_group[s][g] for s in prev if g in prev[s]) for g in ages}
+            counted = sum(weights[g] for g in ages)
+            us_std = sum(weights[g] * us_by[g] for g in ages) / counted
+            out[key] = {}
+            for s, p in sorted(prev.items()):
+                # A suppressed age group takes the country's share for it.
+                std = sum(weights[g] * p.get(g, us_by[g]) for g in ages) / counted
+                out[key][s] = round(std / us_std, 3)
+            names[f"{prefix}:{key}"] = round(100 * us_std, 2)
+        return out
+
+    illness = standardised(BRFSS_ITEMS, "illness")
+    exposures = standardised(BRFSS_EXPOSURES, "exposure")
+    if air:
+        # Fine particles where people live (µg/m³, not a ratio), from air() above.
+        exposures["pm25"] = air["states"]
+        names["exposure:pm25"] = air["us"]
     return {
-        "source": "NCHS Stats of the States (age-adjusted death rates, 2019); U.S. Cancer Statistics (cancer deaths, " + span + "); CDC BRFSS 2019 (long-term conditions, age-standardised); Census Bureau 2019 populations",
+        "source": "NCHS Stats of the States (age-adjusted death rates, 2019); U.S. Cancer Statistics (cancer deaths, " + span + "); CDC BRFSS 2019 (long-term conditions and risk factors, age-standardised); EPA PM2.5 (CDC tracking); Census Bureau 2019 populations",
         "year": 2019,
         "states": sorted(people),
         "us": names,
         "deaths": deaths,
         "cancers": {"span": span, "ratios": cancers},
         "illness": illness,
+        "exposures": exposures,
     }
 
 
@@ -459,6 +485,7 @@ if __name__ == "__main__":
     pm25 = air()
     print("air", pm25["us"], pm25["sd"], len(pm25["states"]), flush=True)
     os.makedirs(f"{PUBLIC}/health", exist_ok=True)
+    sb = state_burden(pm25)
     json.dump(
         {
             "deaths": {"source": "CDC WONDER, Underlying Cause of Death (NCHS), United States, 2019", "ages": DEATH_AGES, "rates": deaths},
@@ -468,6 +495,13 @@ if __name__ == "__main__":
                 "source": f"Deaths: NCHS Leading Causes of Death, age-adjusted, 2015-2017; cancers: U.S. Cancer Statistics, age-adjusted, {cancer_span}",
                 "deaths": state_d,
                 "cancers": state_c,
+                # Each state's people, so the hero's habits are compared with theirs (lib/health/risk.ts populationFrom).
+                "people": {
+                    "us": {k: v for k, v in sb["us"].items() if k.startswith("exposure:") or k == "illness:diabetes"},
+                    "exposures": {k: v for k, v in sb["exposures"].items() if k != "pm25"} | {"pm25": pm25["states"]},
+                    "diabetes": sb["illness"]["diabetes"],
+                    "overdose": sb["deaths"]["drug-overdose"],
+                },
             },
             "air": pm25,
         },
@@ -477,7 +511,6 @@ if __name__ == "__main__":
     print("causes", list(deaths), "cancers", list(cancers), span, flush=True)
     b = burden()
     json.dump(b, open(f"{PUBLIC}/health/burden.json", "w"), separators=(",", ":"))
-    sb = state_burden()
     json.dump(sb, open(f"{PUBLIC}/health/states.json", "w"), separators=(",", ":"))
     print("states burden", len(sb["states"]), "causes", len(sb["deaths"]), "cancer sites", len(sb["cancers"]["ratios"]), sb["cancers"]["span"], "conditions", len(sb["illness"]), "US", sb["us"], flush=True)
     total = sum(sum(c["daly"]["F"]) + sum(c["daly"]["M"]) for c in b["causes"] if c["code"] == 0)

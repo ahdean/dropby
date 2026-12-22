@@ -1,3 +1,5 @@
+import { normalQuantile } from "./trials";
+
 /**
  * The hero's risks: a made-up health profile (age, sex, weight, smoking, drink, exercise, blood pressure, cholesterol,
  * diabetes, family history, genes, food and salt, drugs, the air where they live) turned into the chance of each leading cause of death and each common cancer, this
@@ -111,7 +113,7 @@ export interface Baseline {
   cancers: { source: string; ages: [number, number][]; rates: Record<string, Partial<Record<Sex, number[]>>> };
   per: number;
   /** Each state's rates against the whole country's: deaths by cause (age-adjusted), and new cancers by site and sex. */
-  places?: { source: string; deaths: Record<string, Record<string, number>>; cancers: Record<string, Record<string, Partial<Record<Sex, number>>>> };
+  places?: { source: string; deaths: Record<string, Record<string, number>>; cancers: Record<string, Record<string, Partial<Record<Sex, number>>>>; people?: PlacePeople };
   /** Fine particles (PM2.5, µg/m³) where people live: the country's average and spread, and each state's. */
   air?: { source: string; us: number; sd: number; states: Record<string, number> };
 }
@@ -249,11 +251,11 @@ const S = {
 export const SOURCES = S;
 
 /** The share of US adults of an age who smoke now, and who used to (NHIS 2019; men a little more, women a little less). */
-function smokers(age: number, sex: Sex): { current: number; former: number } {
+function smokers(age: number, sex: Sex, pop: Population = US_POPULATION): { current: number; former: number } {
   const current = age < 25 ? 0.08 : age < 45 ? 0.167 : age < 65 ? 0.17 : 0.082;
   const former = age < 25 ? 0.03 : age < 45 ? 0.12 : age < 65 ? 0.24 : 0.38;
   const k = sex === "M" ? 1.1 : 0.9;
-  return { current: current * k, former: former * k };
+  return { current: Math.min(0.9, current * k * pop.smoking.current), former: Math.min(0.9, former * k * pop.smoking.former) };
 }
 
 /** Thun 2013: current and former smokers against never smokers (multivariable-adjusted, 2000–2010 cohorts). */
@@ -307,12 +309,12 @@ const BMI_PER5: Record<string, [number, number]> = {
 const BP_HR20: Record<string, number[]> = { ihd: [0.49, 0.5, 0.54, 0.6, 0.67], stroke: [0.36, 0.38, 0.43, 0.5, 0.67] };
 /** US adults' average systolic pressure by age decade (20s … 80s), and its spread. */
 const BP_MEAN = [115, 117, 121, 127, 131, 135, 137];
-const BP_SD = 16;
+export const BP_SD = 16;
 
 /** PSC 2007: the hazard ratio for 1 mmol/L lower total cholesterol, for heart disease deaths, at 40–49, 50–69 and 70–89. */
 const CHOL_HR = (age: number) => (age < 50 ? 0.44 : age < 70 ? 0.66 : 0.83);
 const CHOL_MEAN = [175, 190, 200, 205, 200, 190, 185];
-const CHOL_SD = 38;
+export const CHOL_SD = 38;
 const MG_PER_MMOL = 38.67;
 
 /** Share with diabetes (diagnosed or not; CDC NDSR): 18–44, 45–64, 65 and over. */
@@ -549,6 +551,154 @@ const fmt = (x: number) => (x >= 10 ? x.toFixed(0) : x.toFixed(1));
 /** The expected value of exp(b·X) for X normal(μ, σ): to average a log-linear relative risk over people. */
 const logNormalMean = (b: number, mu: number, sd: number) => Math.exp(b * mu + (b * b * sd * sd) / 2);
 
+// --- A population other than the whole country ---------------------------------------------------------------------------
+
+/** How a population (a US state) differs from the whole country in its risk factors, for centring each relative risk on
+ * that population's average instead (lib/health/burden.ts builds it from the state's BRFSS shares, air and overdose deaths):
+ * multipliers on the US shares and spreads, or shifts in a mean. */
+export interface Population {
+  smoking: { current: number; former: number };
+  /** On BMI_SPREAD's nine bands. */
+  bmi: number[];
+  /** On MET_SPREAD's seven bands. */
+  met: number[];
+  /** Added to the mean systolic pressure (mmHg) and total cholesterol (mg/dL). */
+  systolic: number;
+  cholesterol: number;
+  /** On the share with diabetes. */
+  diabetes: number;
+  /** On DRINK_SPREAD's four bands. */
+  drinks: number[];
+  /** On the mean servings of fruit and vegetables. */
+  fruitVeg: number;
+  /** The mean PM2.5 where people live (µg/m³). */
+  pm25: number;
+  /** On the shares with a drug use disorder. */
+  drugs: number;
+}
+export const US_POPULATION: Population = {
+  smoking: { current: 1, former: 1 },
+  bmi: BMI_SPREAD.map(() => 1),
+  met: MET_SPREAD.map(() => 1),
+  systolic: 0,
+  cholesterol: 0,
+  diabetes: 1,
+  drinks: DRINK_SPREAD.map(() => 1),
+  fruitVeg: 1,
+  pm25: AIR_US,
+  drugs: 1,
+};
+/** A spread's shares times a population's multipliers, adding up to 1 again. */
+function reweighted<T>(spread: readonly T[], share: (x: T) => number, by: readonly number[]): number[] {
+  const w = spread.map((x, i) => share(x) * (by[i] ?? 1));
+  const total = w.reduce((a, b) => a + b, 0);
+  return w.map((x) => x / total);
+}
+const bmiShares = (pop: Population) => reweighted(BMI_SPREAD, ([, p]) => p, pop.bmi);
+const metShares = (pop: Population) => reweighted(MET_SPREAD, (p) => p, pop.met);
+const drinkShares = (pop: Population) => reweighted(DRINK_SPREAD, ([, p]) => p, pop.drinks);
+const DRINKS_TYPICAL = DRINK_SPREAD.map(([d]) => d);
+
+/** A state's people (public/health/states.json, and baseline.json's places.people): the country's shares (BRFSS, as
+ * "exposure:" keys in %, and PM2.5), each state's shares against them (age-standardised; pm25 in µg/m³), how many have
+ * diabetes against the country, and overdose deaths against the country's. */
+export interface PlacePeople {
+  us: Record<string, number>;
+  exposures?: Record<string, Record<string, number>>;
+  diabetes?: Record<string, number>;
+  overdose?: Record<string, number>;
+}
+
+/** A state's risk factors as a Population, so the risk model centres on its people instead of the country's: its BRFSS shares against the country's (age-standardised) turned into multipliers on the model's US spreads
+ * (smoking, weight bands, exercise bands, heavy drinking) or shifts in a mean (blood pressure and cholesterol, moved so the
+ * share over the line moves as the share told it's high does), its share with diabetes, its fruit and vegetables, its air,
+ * and its overdose deaths standing in for drug use. Salt, whole grains, nuts, meat and sugary drinks have no state figures. */
+export function populationFrom(d: PlacePeople, state: string): Population {
+  const x = (key: string) => d.exposures?.[key]?.[state] ?? 1;
+  const us = (key: string) => (d.us[`exposure:${key}`] ?? 0) / 100;
+  const bands = (keys: string[]) => {
+    const now = keys.map(us);
+    const here = keys.map((k, i) => now[i] * x(k));
+    // The group left over (healthy weight; some exercise) is what's left of 100%.
+    const rest = Math.max(0.05, 1 - here.reduce((a, v) => a + v, 0)) / Math.max(0.05, 1 - now.reduce((a, v) => a + v, 0));
+    return [...keys.map(x), rest];
+  };
+  const [under, over, obese, healthy] = bands(["underweight", "overweight", "obese"]);
+  const [inactive, active, some] = bands(["inactive", "active"]);
+  const shift = (key: string, sd: number) => {
+    const p = us(key);
+    return p > 0 ? sd * (normalQuantile(Math.min(0.95, p * x(key))) - normalQuantile(p)) : 0;
+  };
+  // BRFSS's heavy drinking (over 14 drinks a week for men, 7 for women) is about the model's top two bands.
+  const heavyNow = DRINK_SPREAD[2][1] + DRINK_SPREAD[3][1];
+  const heavy = x("heavydrink");
+  const eatsDaily = (k: string, r: number) => 1 - us(k) * r;
+  return {
+    smoking: { current: x("smoking"), former: x("former") },
+    bmi: BMI_SPREAD.map(([b]) => (b < 18.5 ? under : b < 25 ? healthy : b < 30 ? over : obese)),
+    met: [inactive, some, active, active, active, active, active],
+    systolic: shift("highbp", BP_SD),
+    cholesterol: shift("highchol", CHOL_SD),
+    diabetes: d.diabetes?.[state] ?? 1,
+    drinks: DRINK_SPREAD.map((_, i) => (i === 0 ? Math.max(0.05, 1 - DRINK_SPREAD[1][1] - heavyNow * heavy) / DRINK_SPREAD[0][1] : i === 1 ? 1 : heavy)),
+    fruitVeg: (eatsDaily("lowfruit", x("lowfruit")) + eatsDaily("lowveg", x("lowveg"))) / (eatsDaily("lowfruit", 1) + eatsDaily("lowveg", 1)),
+    pm25: d.exposures?.pm25?.[state] ?? d.us["exposure:pm25"] ?? AIR_US,
+    drugs: d.overdose?.[state] ?? 1,
+  };
+}
+
+/** A state's people as a Population (the country's when no state is chosen or its figures aren't known). */
+const popCache = new WeakMap<Baseline, Map<string, Population>>();
+export function placePopulation(b: Baseline, place: string): Population {
+  const people = b.places?.people;
+  if (!place || !people?.exposures) return US_POPULATION;
+  const cache = popCache.get(b) ?? new Map<string, Population>();
+  popCache.set(b, cache);
+  let pop = cache.get(place);
+  if (!pop) {
+    pop = populationFrom(people, place);
+    cache.set(place, pop);
+  }
+  return pop;
+}
+
+/** How much of a state's difference from the country its people's habits explain: the state's rate against the country's
+ * (`observed`), what its people's smoking, weight, exercise, blood pressure, cholesterol, diabetes, drinking, fruit and
+ * vegetables, drugs and air alone would make it (`explained`: each factor's average relative risk among them against
+ * among all Americans, multiplied), and what's left for the place itself (`left`: observed over explained, kept between 1
+ * and observed, so habits can explain none to all of a state's difference, but not more and not the other way). The
+ * hero's own habits are measured against the average American, so the hero's rate is the country's times those times
+ * `left`, and how the state's people live isn't counted on top of how the hero lives. */
+export interface PlaceShare {
+  observed: number;
+  explained: number;
+  left: number;
+}
+const shareCache = new WeakMap<Baseline, Map<string, PlaceShare>>();
+export function placeShare(b: Baseline, o: Outcome, h: HeroHealth, age: number): PlaceShare {
+  const observed = placeRatio(b, o, h);
+  const pop = placePopulation(b, h.place);
+  if (pop === US_POPULATION) return { observed, explained: 1, left: observed };
+  const key = `${h.place}|${h.sex}|${o.id}|${Math.floor(age)}`;
+  const cache = shareCache.get(b) ?? new Map<string, PlaceShare>();
+  shareCache.set(b, cache);
+  const hit = cache.get(key);
+  if (hit) return hit;
+  // The same (typical) person against each population; with diabetes held at each population's own share.
+  const ref = { ...typicalHero(h.sex, Math.floor(age)), diabetes: false };
+  const p = diabetesShare(age);
+  const product = (x: Population) =>
+    effects(o, ref, age, { hero: 0, like: Math.min(0.9, p * x.diabetes) }, x)
+      // Diabetes deaths: the diabetes factor is how they're shared out, not how many; they go with how many have it.
+      .filter((e) => !(o.id === "diabetes" && e.factor === "Diabetes"))
+      .reduce((m, e) => m * e.rr, 1);
+  const explained = (product(US_POPULATION) / product(pop)) * (o.id === "diabetes" ? pop.diabetes : 1);
+  const left = Math.min(Math.max(1, observed), Math.max(Math.min(1, observed), observed / explained));
+  const out = { observed, explained, left };
+  cache.set(key, out);
+  return out;
+}
+
 /** The chance a hero has diabetes at an age, and the chance someone with their weight, exercise, smoking and food would
  * (whose relative risks already carry what those do through diabetes). */
 export interface DiabetesState {
@@ -558,7 +708,7 @@ export interface DiabetesState {
 
 /** Each factor's effect on an outcome for this hero, against the average person of the same age and sex; `state`, the
  * chance they have diabetes by then (by default, as they are now). */
-export function effects(o: Outcome, h: HeroHealth, age = h.age, given?: DiabetesState): Effect[] {
+export function effects(o: Outcome, h: HeroHealth, age = h.age, given?: DiabetesState, pop: Population = US_POPULATION): Effect[] {
   const out: Effect[] = [];
   const add = (factor: string, value: string, rr: number, source: Source) => {
     if (Number.isFinite(rr) && Math.abs(Math.log(rr)) > 0.005) out.push({ factor, value, rr, source });
@@ -568,7 +718,7 @@ export function effects(o: Outcome, h: HeroHealth, age = h.age, given?: Diabetes
   const sm = SMOKING[o.id];
   if (sm) {
     const [cur, form] = sm[sex];
-    const share = smokers(age, sex);
+    const share = smokers(age, sex, pop);
     const avg = 1 + share.current * (cur - 1) + share.former * (form - 1);
     const mine = h.smoking === "current" ? cur : h.smoking === "former" ? form : 1;
     add("Smoking", h.smoking === "current" ? "Smokes" : h.smoking === "former" ? "Used to smoke" : "Never smoked", mine / avg, S.thun);
@@ -577,28 +727,28 @@ export function effects(o: Outcome, h: HeroHealth, age = h.age, given?: Diabetes
   const bmi = bmiOf(h);
   if (o.id === "all") {
     const band = (b: number) => BMI_BANDS.find(([top]) => b < top)![1];
-    const avg = BMI_SPREAD.reduce((s, [b, p]) => s + p * band(b), 0);
+    const avg = bmiShares(pop).reduce((s, p, i) => s + p * band(BMI_SPREAD[i][0]), 0);
     add("Weight", `BMI ${fmt(bmi)}`, band(bmi) / avg, S.gbmc);
   } else if (BMI_PER5[o.id] && !(o.id === "breast" && age < 50)) {
     const [up, down] = BMI_PER5[o.id];
     const rr = (b: number) => (b >= 25 ? up ** ((Math.min(b, 50) - 25) / 5) : down ** ((Math.max(b, 15) - 25) / 5));
-    const avg = BMI_SPREAD.reduce((s, [b, p]) => s + p * rr(b), 0);
+    const avg = bmiShares(pop).reduce((s, p, i) => s + p * rr(BMI_SPREAD[i][0]), 0);
     add("Weight", `BMI ${fmt(bmi)}`, rr(bmi) / avg, S.psc09);
   }
   // Blood pressure and cholesterol (heart disease and stroke; their effect is strongest in middle age).
   if (BP_HR20[o.id]) {
     const beta = -Math.log(BP_HR20[o.id][ageBand5(age)]) / 20;
     const mine = Math.exp(beta * h.systolic);
-    add("Blood pressure", `${Math.round(h.systolic)} mmHg`, mine / logNormalMean(beta, BP_MEAN[decade(age)], BP_SD), S.lewington);
+    add("Blood pressure", `${Math.round(h.systolic)} mmHg`, mine / logNormalMean(beta, BP_MEAN[decade(age)] + pop.systolic, BP_SD), S.lewington);
   }
   if (o.id === "ihd") {
     const beta = -Math.log(CHOL_HR(age)) / MG_PER_MMOL;
-    add("Cholesterol", `${Math.round(h.cholesterol)} mg/dL`, Math.exp(beta * h.cholesterol) / logNormalMean(beta, CHOL_MEAN[decade(age)], CHOL_SD), S.psc07);
+    add("Cholesterol", `${Math.round(h.cholesterol)} mg/dL`, Math.exp(beta * h.cholesterol) / logNormalMean(beta, CHOL_MEAN[decade(age)] + pop.cholesterol, CHOL_SD), S.psc07);
   }
   // Diabetes: against someone like them (their weight, habits and food's own relative risks already carry the diabetes
   // those bring), so what counts is whether they have it, and any more chance of getting it (sugary drinks) than that.
-  const p = diabetesShare(age);
-  const state = given ?? (["ihd", "stroke", "all", "diabetes"].includes(o.id) ? currentDiabetes(h, age) : { hero: h.diabetes ? 1 : 0, like: p });
+  const p = Math.min(0.9, diabetesShare(age) * pop.diabetes);
+  const state = given ?? (["ihd", "stroke", "all", "diabetes"].includes(o.id) ? currentDiabetes(h, age, pop) : { hero: h.diabetes ? 1 : 0, like: p });
   const label = state.hero >= 1 ? "Has diabetes" : state.hero <= 0 ? "No diabetes" : `A ${Math.round(100 * state.hero)}% chance of having diabetes by then`;
   const dm = (rr: number, source: Source) => add("Diabetes", label, (1 + state.hero * (rr - 1)) / (1 + state.like * (rr - 1)), source);
   if (o.id === "ihd") dm(2.0, S.erfc10);
@@ -606,21 +756,21 @@ export function effects(o: Outcome, h: HeroHealth, age = h.age, given?: Diabetes
   if (o.id === "all") dm(1.8, S.erfc11);
   // Deaths from diabetes are nearly all in people who have it (here: 95%).
   if (o.id === "diabetes") add("Diabetes", label, state.hero * (0.95 / p) + (1 - state.hero) * (0.05 / (1 - p)), S.ndsr);
-  if (o.id === "getdiabetes") onsetEffects(h, age, add);
+  if (o.id === "getdiabetes") onsetEffects(h, age, add, pop);
   // Exercise.
   const met = (h.exercise / 60) * 3;
   const metBand = (m: number) => MET_EDGES.reduce((k, edge, i) => (m >= edge ? i : k), 0);
   const metRR = o.id === "all" ? MET_ALL : o.id === "ihd" || o.id === "stroke" ? MET_CVD : null;
   if (metRR) {
-    const avg = MET_SPREAD.reduce((s, share, i) => s + share * metRR[i], 0);
+    const avg = metShares(pop).reduce((s, share, i) => s + share * metRR[i], 0);
     add("Exercise", `${Math.round(h.exercise)} min a week`, metRR[metBand(met)] / avg, S.arem);
   }
   // Alcohol.
   const g = h.drinks * 14;
-  if (o.id === "all") add("Alcohol", `${h.drinks} drinks a week`, ALCOHOL_ALL(g) / DRINK_SPREAD.reduce((s, [d, p2]) => s + p2 * ALCOHOL_ALL(d * 14), 0), S.wood);
-  if (o.id === "stroke") add("Alcohol", `${h.drinks} drinks a week`, 1.14 ** (g / 100) / DRINK_SPREAD.reduce((s, [d, p2]) => s + p2 * 1.14 ** ((d * 14) / 100), 0), S.wood);
-  if (o.id === "breast") add("Alcohol", `${h.drinks} drinks a week`, 1.071 ** (g / 7 / 10) / DRINK_SPREAD.reduce((s, [d, p2]) => s + p2 * 1.071 ** ((d * 14) / 7 / 10), 0), S.hamajima);
-  if (o.id === "liver") add("Alcohol", `${h.drinks} drinks a week`, cirrhosis(g / 7) / DRINK_SPREAD.reduce((s, [d, p2]) => s + p2 * cirrhosis((d * 14) / 7), 0), S.llamosas);
+  if (o.id === "all") add("Alcohol", `${h.drinks} drinks a week`, ALCOHOL_ALL(g) / drinkShares(pop).reduce((s, p2, i) => s + p2 * ALCOHOL_ALL(DRINKS_TYPICAL[i] * 14), 0), S.wood);
+  if (o.id === "stroke") add("Alcohol", `${h.drinks} drinks a week`, 1.14 ** (g / 100) / drinkShares(pop).reduce((s, p2, i) => s + p2 * 1.14 ** ((DRINKS_TYPICAL[i] * 14) / 100), 0), S.wood);
+  if (o.id === "breast") add("Alcohol", `${h.drinks} drinks a week`, 1.071 ** (g / 7 / 10) / drinkShares(pop).reduce((s, p2, i) => s + p2 * 1.071 ** ((DRINKS_TYPICAL[i] * 14) / 7 / 10), 0), S.hamajima);
+  if (o.id === "liver") add("Alcohol", `${h.drinks} drinks a week`, cirrhosis(g / 7) / drinkShares(pop).reduce((s, p2, i) => s + p2 * cirrhosis((DRINKS_TYPICAL[i] * 14) / 7), 0), S.llamosas);
   // Family history.
   if (o.id === "ihd") {
     const rr = sex === "M" ? 2.0 : 1.7;
@@ -638,7 +788,7 @@ export function effects(o: Outcome, h: HeroHealth, age = h.age, given?: Diabetes
   // Food.
   const nb = nciBand(age);
   if (FRUIT_VEG[o.id]) {
-    const avg = averageOver(2 * US_FRUIT_VEG[sex][nb], 2.1, (x) => fruitVegRR(o.id, x));
+    const avg = averageOver(2 * US_FRUIT_VEG[sex][nb] * pop.fruitVeg, 2.1, (x) => fruitVegRR(o.id, x));
     add("Fruit and vegetables", `${fmtServings(h.fruitVeg)} a day`, fruitVegRR(o.id, h.fruitVeg) / avg, S.aune17);
   }
   if (WHOLE_GRAIN_90[o.id]) {
@@ -662,7 +812,7 @@ export function effects(o: Outcome, h: HeroHealth, age = h.age, given?: Diabetes
   const smrs = DRUGS.map((d) => [d, drugSMR(d, o.id, sex, age)] as const).filter((x): x is readonly [Drug, number] => x[1] !== null);
   if (smrs.length) {
     const band = whoBand(age);
-    const avg = 1 + smrs.reduce((s, [d, smr]) => s + (d.share[sex][band] / 100) * (smr - 1), 0);
+    const avg = 1 + smrs.reduce((s, [d, smr]) => s + ((d.share[sex][band] * pop.drugs) / 100) * (smr - 1), 0);
     const mine = drugOf(h);
     const smr = mine ? smrs.find(([d]) => d.id === mine.id)?.[1] : undefined;
     const value = !mine ? "Doesn't use these drugs" : `Uses ${mine.name.toLowerCase()} regularly${smr === undefined ? " (its studies have no figure for this cause)" : ""}`;
@@ -672,7 +822,7 @@ export function effects(o: Outcome, h: HeroHealth, age = h.age, given?: Diabetes
   if (PM_10[o.id]) {
     const [per10, source] = PM_10[o.id];
     const beta = Math.log(per10) / 10;
-    add("Air pollution", `${fmt(h.pm25)} µg/m³ of fine particles (PM2.5)`, Math.exp(beta * Math.min(h.pm25, 60)) / logNormalMean(beta, AIR_US, AIR_SD), source);
+    add("Air pollution", `${fmt(h.pm25)} µg/m³ of fine particles (PM2.5)`, Math.exp(beta * Math.min(h.pm25, 60)) / logNormalMean(beta, pop.pm25, AIR_SD), source);
   }
   return out;
 }
@@ -680,18 +830,18 @@ export function effects(o: Outcome, h: HeroHealth, age = h.age, given?: Diabetes
 const fmtServings = (x: number) => `${Number.isInteger(x) ? x : x.toFixed(1)} ${x === 1 ? "serving" : "servings"}`;
 
 /** What raises or lowers the yearly chance of getting diabetes, each against the average person of the same age and sex. */
-function onsetEffects(h: HeroHealth, age: number, add: (factor: string, value: string, rr: number, source: Source) => void) {
+function onsetEffects(h: HeroHealth, age: number, add: (factor: string, value: string, rr: number, source: Source) => void, pop: Population = US_POPULATION) {
   const sex = h.sex;
   const nb = nciBand(age);
   const bmi = bmiOf(h);
-  add("Weight", `BMI ${fmt(bmi)}`, weightOnsetRR(sex, bmi) / BMI_SPREAD.reduce((s, [b, p]) => s + p * weightOnsetRR(sex, b), 0), S.guh);
-  add("Exercise", `${Math.round(h.exercise)} min a week`, logLinear(SMITH, (h.exercise / 60) * 4.5) / MET_SPREAD.reduce((s, share, i) => s + share * logLinear(SMITH, MET_TYPICAL[i]), 0), S.smith16);
-  const sm = smokers(age, sex);
+  add("Weight", `BMI ${fmt(bmi)}`, weightOnsetRR(sex, bmi) / bmiShares(pop).reduce((s, p, i) => s + p * weightOnsetRR(sex, BMI_SPREAD[i][0]), 0), S.guh);
+  add("Exercise", `${Math.round(h.exercise)} min a week`, logLinear(SMITH, (h.exercise / 60) * 4.5) / metShares(pop).reduce((s, share, i) => s + share * logLinear(SMITH, MET_TYPICAL[i]), 0), S.smith16);
+  const sm = smokers(age, sex, pop);
   add("Smoking", h.smoking === "current" ? "Smokes" : h.smoking === "former" ? "Used to smoke" : "Never smoked", (h.smoking === "current" ? PAN[0] : h.smoking === "former" ? PAN[1] : 1) / (1 + sm.current * (PAN[0] - 1) + sm.former * (PAN[1] - 1)), S.pan15);
   const k = SUGARY_BY_AGE[sex][age < 40 ? 0 : age < 60 ? 1 : 2];
   add("Sugary drinks", `${h.sugaryDrinks} a day`, SUGARY_DRINK ** Math.min(h.sugaryDrinks, 10) / US_SUGARY[sex].reduce((s, [n, p]) => s + p * SUGARY_DRINK ** (n * k), 0), S.imamura);
   const fv = (x: number) => curve(SCHW.fruit, x / 2) * curve(SCHW.veg, x / 2);
-  add("Fruit and vegetables", `${fmtServings(h.fruitVeg)} a day`, fv(h.fruitVeg) / averageOver(2 * US_FRUIT_VEG[sex][nb], 2.1, fv), S.schwingshackl);
+  add("Fruit and vegetables", `${fmtServings(h.fruitVeg)} a day`, fv(h.fruitVeg) / averageOver(2 * US_FRUIT_VEG[sex][nb] * pop.fruitVeg, 2.1, fv), S.schwingshackl);
   const wg = (x: number) => curve(SCHW.wholeGrains, x);
   add("Whole grains", `${fmtServings(h.wholeGrains)} a day`, wg(h.wholeGrains) / averageOver(US_WHOLE_GRAIN[sex][nb], 0.78, wg), S.schwingshackl);
   const pm = (g: number) => curve(SCHW.processedMeat, g / 35);
@@ -705,16 +855,16 @@ export const ONSET_OUTCOME = () => OUTCOMES.find((o) => o.id === "getdiabetes")!
 export const onsetRate = (sex: Sex, age: number) => (age < 18 ? 0 : rateAt(ONSET.ages, ONSET.rates.map((r) => r * ONSET.sex[sex]), 1000, age, false));
 /** How many times the average person's yearly chance of getting diabetes the hero's is, with sugary drinks and without
  * (the rest are factors whose own relative risks carry their effect through diabetes). */
-function onsetMultiplier(h: HeroHealth, age: number): { all: number; like: number } {
-  const fx = effects(ONSET_OUTCOME(), h, age);
+function onsetMultiplier(h: HeroHealth, age: number, pop: Population = US_POPULATION): { all: number; like: number } {
+  const fx = effects(ONSET_OUTCOME(), h, age, undefined, pop);
   const all = fx.reduce((x, e) => x * e.rr, 1);
   const sugary = fx.find((e) => e.factor === "Sugary drinks")?.rr ?? 1;
   return { all, like: all / sugary };
 }
 const withOdds = (p: number, k: number) => (k * p) / (1 - p + k * p);
 /** As they are now: whether the hero has diabetes, and how many people like them would. */
-function currentDiabetes(h: HeroHealth, age: number): DiabetesState {
-  return { hero: h.diabetes ? 1 : 0, like: withOdds(diabetesShare(age), onsetMultiplier(h, age).like) };
+function currentDiabetes(h: HeroHealth, age: number, pop: Population = US_POPULATION): DiabetesState {
+  return { hero: h.diabetes ? 1 : 0, like: withOdds(Math.min(0.9, diabetesShare(age) * pop.diabetes), onsetMultiplier(h, age, pop).like) };
 }
 
 /** The chance the hero has diabetes at each age from now (whole years from their age), and someone like them's: each year,
@@ -724,6 +874,7 @@ function diabetesPath(b: Baseline, h: HeroHealth): DiabetesState[] {
   const hit = pathCache.get(h);
   if (hit && hit.b === b) return hit.path;
   const all = OUTCOMES.find((o) => o.id === "all")!;
+  const onset = ONSET_OUTCOME();
   const start = currentDiabetes(h, h.age);
   let [w, n] = [start.hero, 1 - start.hero];
   let [lw, ln] = [start.like, 1 - start.like];
@@ -732,7 +883,7 @@ function diabetesPath(b: Baseline, h: HeroHealth): DiabetesState[] {
     path.push({ hero: w / Math.max(1e-12, w + n), like: lw / Math.max(1e-12, lw + ln) });
     const age = a + 0.5;
     const m = onsetMultiplier(h, age);
-    const base = onsetRate(h.sex, age);
+    const base = onsetRate(h.sex, age) * placeShare(b, onset, h, age).left;
     const r = baseRate(b, all, h.sex, age) / (1 + 0.8 * diabetesShare(age));
     const step = (with_: number, without: number, inc: number): [number, number] => [with_ * Math.exp(-1.8 * r) + without * Math.exp(-r) * (1 - Math.exp(-inc)), without * Math.exp(-r) * Math.exp(-inc)];
     [w, n] = step(w, n, base * m.all);
@@ -779,7 +930,7 @@ export function heroRate(b: Baseline, o: Outcome, h: HeroHealth, age: number): {
   if (o.id === "all") return allCause(b, h, age);
   const base = baseRate(b, o, h.sex, age);
   if (o.kind === "onset" && h.diabetes) return { rate: 0, rr: 0 };
-  const rr = effects(o, h, age, diabetesState(b, h, age)).reduce((x, e) => x * e.rr, 1) * placeRatio(b, o, h);
+  const rr = effects(o, h, age, diabetesState(b, h, age)).reduce((x, e) => x * e.rr, 1) * placeShare(b, o, h, age).left;
   const carrier = carrierRate(h, o, age);
   if (carrier !== null) return { rate: carrier * rr, rr: base > 0 ? (carrier * rr) / base : 1 };
   const rate = base * rr + (o.id === "accidents" ? jobExtra(h, age) : 0);
@@ -825,7 +976,9 @@ export function jobExtra(h: HeroHealth, age: number): number {
 /** The hero's state's rate of an outcome against the whole country's (1 for the country as a whole, a cause or cancer the
  * state data don't cover, or a state missing from them). */
 export function placeRatio(b: Baseline, o: Outcome, h: HeroHealth): number {
-  if (!h.place || !b.places || o.kind === "onset") return 1;
+  if (!h.place || !b.places) return 1;
+  // Getting diabetes: how many there have it against the country (BRFSS, age-standardised), standing in for how many get it.
+  if (o.kind === "onset") return b.places.people?.diabetes?.[h.place] ?? 1;
   if (o.kind === "death") return b.places.deaths[h.place]?.[o.base] ?? 1;
   return b.places.cancers[h.place]?.[o.base]?.[h.sex] ?? 1;
 }
@@ -833,13 +986,20 @@ export function placeRatio(b: Baseline, o: Outcome, h: HeroHealth): number {
 /** Where they live and what they do, as effects on an outcome (for showing what makes up its relative risk). */
 export function contextEffects(b: Baseline, o: Outcome, h: HeroHealth, age: number, rate: number): Effect[] {
   const out: Effect[] = [];
-  const place = placeRatio(b, o, h);
-  if (h.place && Math.abs(Math.log(place)) > 0.005)
+  const share = placeShare(b, o, h, age);
+  const x2 = (v: number) => `×${v.toFixed(2)}`;
+  if (h.place && (Math.abs(Math.log(share.left)) > 0.005 || Math.abs(Math.log(share.observed)) > 0.005))
     out.push({
       factor: "Where they live",
-      value: `${h.place}, against the whole country (partly from how people there live, so it overlaps their own habits)`,
-      rr: place,
-      source: { label: b.places?.source ?? "NCHS and U.S. Cancer Statistics", url: o.kind === "death" ? "https://data.cdc.gov/d/bi63-dtpu" : "https://www.cdc.gov/united-states-cancer-statistics/" },
+      value:
+        share.explained !== 1
+          ? `${h.place}: its rate is ${x2(share.observed)} the country's; its people's habits alone would make it ${x2(share.explained)}, so ${x2(share.left)} is put down to the place itself (${share.left === 1 ? "habits explain all of it" : share.left === share.observed ? "habits explain none of it" : "the rest"}), as your hero's own habits are already counted`
+          : `${h.place}, against the whole country (partly from how people there live, so it overlaps their own habits)`,
+      rr: share.left,
+      source:
+        o.kind === "onset"
+          ? { label: "CDC BRFSS 2019, adults told they have diabetes, age-standardised", url: "https://data.cdc.gov/d/dttw-5yxu" }
+          : { label: b.places?.source ?? "NCHS and U.S. Cancer Statistics", url: o.kind === "death" ? "https://data.cdc.gov/d/bi63-dtpu" : "https://www.cdc.gov/united-states-cancer-statistics/" },
     });
   const extra = o.id === "accidents" || o.id === "all" ? jobExtra(h, age) : 0;
   if (extra > 0 && rate > extra) {
@@ -860,7 +1020,7 @@ export function allCause(b: Baseline, h: HeroHealth, age: number): { rate: numbe
   const all = OUTCOMES.find((o) => o.id === "all")!;
   const base = baseRate(b, all, h.sex, age);
   const state = diabetesState(b, h, age);
-  const rate = base * effects(all, h, age, state).reduce((x, e) => x * e.rr, 1) * placeRatio(b, all, h);
+  const rate = base * effects(all, h, age, state).reduce((x, e) => x * e.rr, 1) * placeShare(b, all, h, age).left;
   const extra = new Map<string, { add: number; value: string; source: Source; via: string[] }>();
   for (const id of ["ihd", "stroke"]) {
     const o = OUTCOMES.find((x) => x.id === id)!;
