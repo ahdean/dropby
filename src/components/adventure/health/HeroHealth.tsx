@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { BodyFigure, riskColour } from "./BodyFigure";
+import { SheetLinks } from "./SheetLinks";
 import { Button } from "@/components/ui/Button";
 import { habitCosts, healthyLife, healthyTwin, heroBurden, loadBurden, type Burden } from "@/lib/health/burden";
 import { AIR_US, AVERAGE_HERO, DRUGS, JOBS, SODIUM_GUIDELINE, US_SODIUM, bmiOf, cleanHero, diabetesState, lifeExpectancy, loadBaseline, randomHero, risks, saltSlope, typicalHero, withSodium, type Baseline, type HeroHealth as Hero, type Organ, type Outcome, type Risk } from "@/lib/health/risk";
@@ -409,6 +410,9 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
               <li>
                 <b>Getting diabetes</b>: a hero without diabetes can get it. Its yearly chance is the US rate of new cases at their age (CDC), raised or lowered by their weight, exercise, smoking, sugary drinks and food; from then
                 on their risks carry the chance they have it by each age. Tick &ldquo;Has diabetes&rdquo; if they have it now.
+              </li>
+              <li>
+                <SheetLinks ids={["healthmodel", "healthmeasures", "healthlife", "healthgenes", "healthexposures", "healthevidence"]} label="More on each, on a study sheet:" />
               </li>
               <li>
                 <b>Competing risks</b>: lifetime chances allow for dying of something else first. A healthier hero lives longer, so their lifetime chance of diseases of old age (like Alzheimer&apos;s) can go up.

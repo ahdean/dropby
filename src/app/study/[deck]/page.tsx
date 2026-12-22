@@ -2,14 +2,17 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { StudySheet, type SheetMeta } from "@/components/study/StudySheet";
 import { SHEET_DECKS, accentFor, sheetFor } from "@/lib/adventure/study";
-import { studyUrl } from "@/lib/adventure/study-markup";
+import { parseSheet, studyUrl } from "@/lib/adventure/study-markup";
+import { HEALTH_SHEETS, healthSheet } from "@/lib/health/study-sheets";
 import { deck as deckOf, isDeckId, readMore, topic as topicOf } from "@/lib/adventure/wisdom";
 import { coursesFor } from "@/lib/adventure/wisdom-courses";
 
 /**
  * A Wisdom Cards deck's study sheet (lib/adventure/study.ts), open to
  * anyone: the formulas, terms, dates and pictures behind its questions, on
- * one page to zoom about in or print. Every sheet is built ahead of time.
+ * one page to zoom about in or print; or one of the Health tab's sheets on
+ * the methods behind its numbers (lib/health/study-sheets.ts). Every sheet is
+ * built ahead of time.
  */
 
 type Props = { params: Promise<{ deck: string }> };
@@ -18,18 +21,42 @@ type Props = { params: Promise<{ deck: string }> };
 export const instant = false;
 
 export function generateStaticParams() {
-  return SHEET_DECKS.map((deck) => ({ deck }));
+  return [...SHEET_DECKS, ...HEALTH_SHEETS.map((h) => h.id)].map((deck) => ({ deck }));
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { deck } = await params;
+  const h = healthSheet(deck);
+  if (h) return { title: `${h.title}: Health study sheet`, description: h.blurb };
   if (!isDeckId(deck)) return { title: "Study sheet" };
   const d = deckOf(deck);
   return { title: `${d.name} study sheet`, description: `A one-page study sheet for ${d.name}: ${d.blurb}` };
 }
 
+/** A Health tab sheet: the others listed along the top, with its own further reading. */
+function HealthStudyPage({ id }: { id: string }) {
+  const h = healthSheet(id)!;
+  const meta: SheetMeta = {
+    title: h.title,
+    emoji: h.emoji,
+    blurb: h.blurb,
+    topic: "Health: the methods",
+    accent: "#c0392b",
+    accentDark: "#8a2a20",
+    levels: HEALTH_SHEETS.map((x) => ({ href: `/study/${x.id}`, name: `${x.emoji} ${x.title}`, here: x.id === h.id })),
+    questions: 0,
+    about: "One of the Health tab's study sheets on the methods behind its numbers; the tab links each where it's used.",
+    articles: h.reading,
+    courses: [],
+    back: "/adventure",
+    backLabel: "Health",
+  };
+  return <StudySheet sheet={parseSheet(h.id, h.source)} meta={meta} />;
+}
+
 export default async function StudyPage({ params }: Props) {
   const { deck } = await params;
+  if (healthSheet(deck)) return <HealthStudyPage id={deck} />;
   if (!isDeckId(deck)) notFound();
   const sheet = sheetFor(deck);
   if (!sheet) notFound();

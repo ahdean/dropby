@@ -2,8 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ForestPlot, type ForestRow, type ForestSummary } from "./ForestPlot";
+import { SheetLinks } from "./SheetLinks";
 import { conditionBurden, loadBurden, type Burden } from "@/lib/health/burden";
 import { countedRows, pool, ratioText, reportedRows, riskRatio, treatments, trialsFor, trialsIndex, type Against, type PlotRow, type Trial, type TrialsIndex } from "@/lib/health/trials";
+import { STANDARD_CARE, cancerPage, careOf } from "@/lib/health/care";
+import { approvalOf, approvalText, dailyMedUrl, drugsAtFdaUrl, loadFda, type FdaData } from "@/lib/health/fda";
 
 type View = "treatment" | "sae" | "death";
 const VIEWS: { id: View; label: string }[] = [
@@ -42,6 +45,61 @@ function plotted(rows: PlotRow[], label: (r: PlotRow) => string, sub: (r: PlotRo
         }
       : null,
   };
+}
+
+/** A treatment's FDA status (each drug in it) and where it stands in its condition's guideline. */
+function DrugCard({ label, area, areaName, fda }: { label: string; area: string; areaName: string; fda: FdaData | null }) {
+  const approval = fda ? approvalOf(fda, label) : null;
+  const care = careOf(area, label);
+  const guideline = STANDARD_CARE[area]?.guideline;
+  return (
+    <div className="space-y-1 border-2 border-black bg-panel p-2 text-[13px]">
+      {!fda ? (
+        <p className="text-ink-faint">Looking it up at the FDA…</p>
+      ) : !approval?.parts.length ? (
+        <p className="text-ink-dim">Not a drug by name (a placebo, usual care, a procedure or a therapy), so there&apos;s no FDA drug approval to show.</p>
+      ) : (
+        approval.parts.map(({ name, drug }) => (
+          <div key={name}>
+            <div className="text-ink">
+              💊 {cap(name)}:{" "}
+              {drug ? (
+                <span style={{ color: "#40a060" }}>{approvalText(drug)}</span>
+              ) : (
+                <span className="text-ink-dim">not found in Drugs@FDA under this name</span>
+              )}
+            </div>
+            {drug?.i && <p className="text-[12px] text-ink-dim">Its label: &ldquo;{drug.i}&rdquo;</p>}
+            {drug && (
+              <div className="flex flex-wrap gap-x-3 text-[12px]">
+                <a href={drugsAtFdaUrl(drug)} target="_blank" rel="noopener noreferrer" className="text-ink-faint underline decoration-dotted">
+                  Drugs@FDA ({drug.a}) ↗
+                </a>
+                {dailyMedUrl(drug) && (
+                  <a href={dailyMedUrl(drug)!} target="_blank" rel="noopener noreferrer" className="text-ink-faint underline decoration-dotted">
+                    Full label (DailyMed) ↗
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+        ))
+      )}
+      {care && guideline && (
+        <p className="text-ink-dim">
+          {care === "first" ? "⭐ A first choice" : care === "also" ? "✓ Recommended for some (a second choice, an add-on, or for particular people)" : "Not among the drugs recommended"} for {areaName.toLowerCase()} in the{" "}
+          <a href={guideline.url} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">
+            {guideline.label} ↗
+          </a>
+          {care === "not" ? ": it may be newer than the guideline, approved for something else, or still being tested." : "."}
+        </p>
+      )}
+      <p className="text-[11px] text-ink-faint">
+        FDA approval means approved for at least one use, which its label states; not necessarily this condition: trials often test approved drugs for new uses. Drugs still known by a code name, vaccines, blood products and
+        gene therapies aren&apos;t in Drugs@FDA. {fda?.source}.
+      </p>
+    </div>
+  );
 }
 
 /** One trial's record, for the row picked. */
@@ -108,11 +166,15 @@ export function TrialsExplorer() {
   const [against, setAgainst] = useState<Against>("inactive");
   const [picked, setPicked] = useState<string | null>(null);
   const [all, setAll] = useState(false);
+  const [fda, setFda] = useState<FdaData | null>(null);
 
   useEffect(() => {
     let live = true;
     void trialsIndex().then((i) => {
       if (live) setIndex(i);
+    });
+    void loadFda().then((d) => {
+      if (live) setFda(d);
     });
     void loadBurden().then((b) => {
       if (live) setBurden(b);
@@ -269,6 +331,27 @@ export function TrialsExplorer() {
               these plots.
             </p>
           )}
+          {STANDARD_CARE[area] ? (
+            <div className="border-2 border-black bg-panel-2 p-2 text-[13px]">
+              <div className="text-ink">🏥 Standard of care</div>
+              <p className="text-ink-dim">{STANDARD_CARE[area].summary}</p>
+              <a href={STANDARD_CARE[area].guideline.url} target="_blank" rel="noopener noreferrer" className="text-[12px] text-ink-faint underline decoration-dotted">
+                {STANDARD_CARE[area].guideline.label} ↗
+              </a>
+              <p className="text-[11px] text-ink-faint">What the guideline recommends for most adults, for learning: a person&apos;s own treatment is for them and their clinician. ⭐ marks its first choices among the treatments below.</p>
+            </div>
+          ) : cancerPage(area) ? (
+            <div className="border-2 border-black bg-panel-2 p-2 text-[13px]">
+              <div className="text-ink">🏥 Standard of care</div>
+              <p className="text-ink-dim">
+                A cancer&apos;s treatment turns on its exact type, how far it has spread (its stage) and its markers (genes and proteins in the tumour), so there&apos;s no one list. The National Cancer Institute sets it out, from
+                its overview to the treatment summaries doctors use (PDQ):{" "}
+                <a href={cancerPage(area)!} target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">
+                  NCI: {info?.name ?? "this cancer"} ↗
+                </a>
+              </p>
+            </div>
+          ) : null}
           {view === "treatment" && (
             <div className="flex flex-wrap gap-1" role="tablist" aria-label="Compared with">
               {(
@@ -306,13 +389,19 @@ export function TrialsExplorer() {
               }}
               aria-label="Treatment"
             >
-              {drugs.slice(0, 80).map(([d, n]) => (
-                <option key={d} value={d}>
-                  {cap(d)} ({n} {n === 1 ? "trial" : "trials"})
-                </option>
-              ))}
+              {drugs.slice(0, 80).map(([d, n]) => {
+                const care = careOf(area, d);
+                const approved = fda ? approvalOf(fda, d).approved : false;
+                return (
+                  <option key={d} value={d}>
+                    {cap(d)} ({n} {n === 1 ? "trial" : "trials"}){approved ? " · FDA ✓" : ""}
+                    {care === "first" ? " · ⭐ first choice" : care === "also" ? " · ✓ guideline" : ""}
+                  </option>
+                );
+              })}
             </select>
           )}
+          {view === "treatment" && theDrug && <DrugCard label={theDrug} area={area} areaName={info?.name ?? area} fda={fda} />}
           {plots.map((p) => (
             <div key={p.title} className="space-y-1">
               <div className="text-[15px] text-ink">{p.title}</div>
@@ -352,6 +441,9 @@ export function TrialsExplorer() {
                 trials is real difference rather than chance (0% none, over 50% a lot).
               </li>
               <li>Whether fewer is better depends on the outcome: fewer deaths or side effects is good; fewer people getting better is not.</li>
+              <li>
+                <SheetLinks ids={["healthmeta", "healthuncertainty", "healthmeasures", "healthtrials", "healthevidence"]} label="More on each, on a study sheet:" />
+              </li>
             </ul>
           </details>
         </>

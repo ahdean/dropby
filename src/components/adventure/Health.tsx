@@ -2,6 +2,7 @@
 
 import { BurdenChart } from "./health/BurdenChart";
 import { HeroHealth } from "./health/HeroHealth";
+import { SheetLinks } from "./health/SheetLinks";
 import { TrialsExplorer } from "./health/TrialsExplorer";
 
 /**
@@ -21,7 +22,8 @@ export function Health({ storageKey = "solo" }: { storageKey?: string }) {
       </div>
 
       <div className="space-y-2">
-        <h3 className="text-[17px] text-ink">Two kinds of evidence, always labelled</h3>
+        <h3 className="text-[17px] text-ink">Where the numbers come from</h3>
+        <p className="text-[14px] text-ink-dim">Four kinds of source, each labelled where it&apos;s used, and never mixed up:</p>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="border-2 border-black bg-panel p-3">
             <div className="text-[16px] text-ink">🧪 Trial (randomised)</div>
@@ -34,10 +36,25 @@ export function Health({ storageKey = "solo" }: { storageKey?: string }) {
             <div className="text-[16px] text-ink">🔭 Observational</div>
             <p className="text-[15px] text-ink-dim">
               People were watched, not assigned: smokers and non-smokers, carriers of a gene and not. It shows who falls ill more often, but the groups differ in other ways too, which can bias it. It&apos;s the only evidence for
-              risks no one can be assigned, like genes, age or smoking.
+              risks no one can be assigned, like genes, age or smoking. Every relative risk for your hero is from the largest pooled studies of this kind, each named and linked.
+            </p>
+          </div>
+          <div className="border-2 border-black bg-panel p-3">
+            <div className="text-[16px] text-ink">📋 Records and surveys</div>
+            <p className="text-[15px] text-ink-dim">
+              Counts, not studies: every US death certificate (CDC WONDER, NCHS), every new cancer (U.S. Cancer Statistics), and national surveys of how people live and what they have (BRFSS, NHANES, NHIS, NSDUH). They give the
+              average person&apos;s rates and how common each habit is, nationally and by state.
+            </p>
+          </div>
+          <div className="border-2 border-black bg-panel p-3">
+            <div className="text-[16px] text-ink">🧮 Models and guidelines</div>
+            <p className="text-[15px] text-ink-dim">
+              WHO&apos;s burden of disease estimates (built from many sources by a model), this tab&apos;s own sums putting the pieces together (each method shown), the FDA&apos;s approvals (openFDA), and clinical guidelines&apos;
+              standard of care (expert panels weighing all of the above).
             </p>
           </div>
         </div>
+        <SheetLinks label="📚 The methods behind every number, a study sheet each:" />
       </div>
 
       <HeroHealth storageKey={storageKey} />

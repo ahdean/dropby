@@ -21,11 +21,15 @@ export interface SheetMeta {
   /** The topic's three decks (each with its sheet), and which is this one. */
   levels: { href: string; name: string; here: boolean }[];
   questions: number;
+  /** In place of "This sheet covers the N questions…" (for sheets that aren't a deck's). */
+  about?: string;
   /** Wikipedia articles behind the deck's cards, and free courses. */
-  articles: { name: string; url: string }[];
+  articles: { name: string; url: string; site?: string }[];
   courses: { by: string; name: string; url: string }[];
   /** Back to the game. */
   back: string;
+  /** The back link's words (Wisdom Cards' by default). */
+  backLabel?: string;
 }
 
 /** Maths markup or symbols, which a table cell sets in the maths font. */
@@ -349,14 +353,17 @@ export function StudySheet({ sheet, meta }: { sheet: Sheet; meta: SheetMeta }) {
         ))}
         <section className="study-box mb-2.5 rounded-md border border-dashed border-[#8c959f] bg-[#f6f8fa] px-2 py-1.5 text-[11.5px] leading-snug">
           <h2 className="mb-0.5 text-[12px] font-bold uppercase tracking-wide text-[#424a53]">Sources and further reading</h2>
-          <p className="text-[#57606a]">This sheet covers the {meta.questions} questions in {meta.title}, and more besides.{meta.articles.length + meta.courses.length > 0 && " Read further:"}</p>
+          <p className="text-[#57606a]">
+            {meta.about ?? `This sheet covers the ${meta.questions} questions in ${meta.title}, and more besides.`}
+            {meta.articles.length + meta.courses.length > 0 && " Read further:"}
+          </p>
           <ul className="mt-0.5">
             {meta.articles.map((a) => (
               <li key={a.url}>
                 <a href={a.url} target="_blank" rel="noopener noreferrer" className="text-[#0969da] underline">
                   {a.name}
                 </a>
-                <span className="text-[#8c959f]"> · Wikipedia</span>
+                <span className="text-[#8c959f]"> · {a.site ?? "Wikipedia"}</span>
               </li>
             ))}
             {meta.courses.map((c) => (
@@ -377,7 +384,7 @@ export function StudySheet({ sheet, meta }: { sheet: Sheet; meta: SheetMeta }) {
     <div className="study fixed inset-0 flex flex-col bg-[#dfe3e8] text-[12.5px] text-[#1f2328]" style={style}>
       <div className="study-toolbar flex flex-wrap items-center gap-1.5 border-b border-[#c5cbd3] bg-[#f6f8fa] px-2 py-1.5">
         <a href={meta.back} className="rounded px-1.5 py-1 text-[14px] text-[#0969da] hover:bg-white">
-          ← Wisdom Cards
+          ← {meta.backLabel ?? "Wisdom Cards"}
         </a>
         <span className="mr-auto truncate text-[14px] font-semibold">
           {meta.emoji} {meta.title}

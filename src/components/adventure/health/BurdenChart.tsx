@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { SheetLinks } from "./SheetLinks";
 import { GBD_US_2021, burdenByFactor, causeName, loadBurden, loadStates, stateTotals, usBurden, type Burden, type StateData, type Who } from "@/lib/health/burden";
 
 const SHOWN = 15;
@@ -275,6 +276,9 @@ export function BurdenChart() {
               </li>
               <li>
                 From {burden.source}, which WHO builds mostly from the Global Burden of Disease study; for non-commercial use, with credit to WHO. 2019 is the last year before COVID-19 (and matches the hero&apos;s death rates).
+              </li>
+              <li>
+                <SheetLinks ids={["healthdalys", "healthcra", "healthrates", "healthsources"]} label="More on each, on a study sheet:" />
               </li>
             </ul>
           </details>

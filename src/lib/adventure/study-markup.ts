@@ -60,7 +60,8 @@ export interface Section {
 }
 
 export interface Sheet {
-  deck: DeckId;
+  /** The deck it's for (or a Health tab sheet's id). */
+  deck: DeckId | string;
   /** A line under the title. */
   intro?: string;
   sections: Section[];
@@ -79,7 +80,7 @@ const list = (s: string, by: RegExp) =>
     .filter(Boolean);
 
 /** Reads a sheet's markup; says what's wrong (with the line) when it can't. */
-export function parseSheet(deck: DeckId, source: string): Sheet {
+export function parseSheet(deck: DeckId | string, source: string): Sheet {
   const sheet: Sheet = { deck, sections: [] };
   let section: Section | null = null;
   const lines = source.split("\n");
