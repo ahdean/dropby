@@ -27,7 +27,7 @@ describe("food", () => {
           ["colorectal", "Processed meat"],
           ["colorectal", "Red meat"],
           ["all", "Nuts"],
-          ["diabetes", "Sugary drinks"],
+          ["getdiabetes", "Sugary drinks"],
         ] as const)
           expect(Math.abs(Math.log(rrOf(id, factor, h, age)))).toBeLessThan(0.1);
       }
@@ -40,16 +40,15 @@ describe("food", () => {
     expect(at("all", 10)).toBeCloseTo(at("all", 5), 10);
   });
 
-  it("raises bowel cancer with red meat (Chan 2011: 1.17 per 100 g a day) and nothing else", () => {
+  it("raises bowel cancer with red meat (Chan 2011: 1.17 per 100 g a day), and getting diabetes, but not heart disease", () => {
     const at = (n: number) => rrOf("colorectal", "Red meat", hero({ redMeat: n }));
     expect(at(7) / at(0)).toBeCloseTo(1.17, 3);
-    for (const o of OUTCOMES) if (o.id !== "colorectal") expect(effects(o, hero({ redMeat: 14 })).some((e) => e.factor === "Red meat")).toBe(false);
+    for (const o of OUTCOMES) if (o.id !== "colorectal" && o.id !== "getdiabetes") expect(effects(o, hero({ redMeat: 14 })).some((e) => e.factor === "Red meat")).toBe(false);
   });
 
-  it("raises the chance of getting diabetes with sugary drinks (Imamura 2015, allowing for weight: 1.13 a drink a day), so dying of it, unless the hero already has it", () => {
-    const at = (n: number, diabetes = false) => rrOf("diabetes", "Sugary drinks", hero({ sugaryDrinks: n, diabetes }));
+  it("raises the chance of getting diabetes with sugary drinks (Imamura 2015, allowing for weight: 1.13 a drink a day)", () => {
+    const at = (n: number) => rrOf("getdiabetes", "Sugary drinks", hero({ sugaryDrinks: n }));
     expect(at(2) / at(0)).toBeCloseTo(1.13 ** 2, 6);
-    expect(at(2, true)).toBe(1);
     // On dying of any cause it counts through diabetes deaths: small, for someone without diabetes yet.
     const h = hero({ age: 60 });
     expect(lifeExpectancy(base, { ...h, sugaryDrinks: 4 }).hero).toBeLessThan(lifeExpectancy(base, h).hero);

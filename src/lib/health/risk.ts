@@ -12,6 +12,8 @@
  *     exactly ×1), and the factors multiplied together (assuming each acts on its own, as the risk models do);
  *   - risks over time from the yearly rates year by year, allowing for the chance of dying of something else first.
  * For BRCA1 and BRCA2 carriers the breast and ovarian cancer rates are the carriers' own (a penetrance curve).
+ * A hero without diabetes can get it: each year, the US rate of new cases at their age raised or lowered by their weight,
+ * exercise, smoking and food; their later years carry the chance they have it by then (diabetesState).
  */
 
 export type Sex = "F" | "M";
@@ -147,8 +149,8 @@ export type Organ = "body" | "brain" | "lungs" | "heart" | "breast" | "liver" | 
 export interface Outcome {
   id: string;
   name: string;
-  /** Dying of it, or getting it (a cancer found). */
-  kind: "death" | "cancer";
+  /** Dying of it, getting it (a cancer found), or getting a condition that lasts (type 2 diabetes). */
+  kind: "death" | "cancer" | "onset";
   organ: Organ;
   sex?: Sex;
   /** Its key in the baseline (a cause of death, or a cancer site). */
@@ -169,6 +171,14 @@ export const OUTCOMES: Outcome[] = [
   { id: "ovary", name: "Ovarian cancer", kind: "cancer", organ: "ovaries", sex: "F", base: "ovary", about: "Being found to have ovarian cancer." },
   { id: "melanoma", name: "Melanoma", kind: "cancer", organ: "skin", base: "melanoma", about: "Being found to have melanoma, the most serious skin cancer (sunburn and fair skin raise it; not modelled yet)." },
   { id: "diabetes", name: "Diabetes", kind: "death", organ: "pancreas", base: "diabetes", about: "Dying of diabetes and its complications." },
+  {
+    id: "getdiabetes",
+    name: "Getting diabetes",
+    kind: "onset",
+    organ: "pancreas",
+    base: "diabetes",
+    about: "Being found to have diabetes (nearly all type 2 in adults): about one adult in a hundred a year in late middle age. Weight is by far its biggest risk factor; exercise and some foods lower it. Once they have it, it raises heart disease, stroke and dying of any cause, and it's counted in your hero's later years.",
+  },
   { id: "alzheimer", name: "Alzheimer's", kind: "death", organ: "brain", base: "alzheimer", about: "Dying of Alzheimer's disease (age is by far its biggest risk factor)." },
   { id: "kidney", name: "Kidney disease", kind: "death", organ: "kidneys", base: "kidney", about: "Dying of kidney failure and other kidney disease." },
   { id: "liver", name: "Liver disease", kind: "death", organ: "liver", base: "liver", about: "Dying of chronic liver disease and cirrhosis: alcohol and fatty liver are its main causes." },
@@ -221,6 +231,11 @@ const S = {
   nci: { label: "National Cancer Institute, usual dietary intakes of US adults (NHANES 2007–2010)", url: "https://epi.grants.cancer.gov/diet/usualintakes/national-data-usual-dietary-intakes-2007-to-2010.pdf" },
   aune16nuts: { label: "Aune et al., BMC Med 2016 (nuts, 20 studies)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC5137221/" },
   imamura: { label: "Imamura et al., BMJ 2015 (sugary drinks and type 2 diabetes, 17 cohorts; allowing for weight)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC4510779/" },
+  ndsr2020: { label: "CDC National Diabetes Statistics Report 2020 (new cases of diabetes by age, 2017–2018)", url: "https://stacks.cdc.gov/view/cdc/85309" },
+  guh: { label: "Guh et al., BMC Public Health 2009 (weight and type 2 diabetes, 89 studies)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC2667420/" },
+  smith16: { label: "Smith et al., Diabetologia 2016 (exercise and type 2 diabetes, 28 cohorts)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC6207340/" },
+  pan15: { label: "Pan et al., Lancet Diabetes Endocrinol 2015 (smoking and type 2 diabetes, 88 studies)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC4656094/" },
+  schwingshackl: { label: "Schwingshackl et al., Eur J Epidemiol 2017 (food groups and type 2 diabetes)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC5506108/" },
   he13: { label: "He, Li and MacGregor, BMJ 2013 (Cochrane review of 34 randomised trials of less salt)", url: "https://pubmed.ncbi.nlm.nih.gov/23558162/" },
   nchsSsb: { label: "NCHS Data Brief 270 (sugary drinks among US adults, 2011–2014)", url: "https://www.cdc.gov/nchs/products/databriefs/db270.htm" },
   nchsSodium: { label: "NCHS Health E-Stat 124 (sodium intake of US adults, 2017–March 2020)", url: "https://www.cdc.gov/nchs/data/hestat/hestat124.htm" },
@@ -274,11 +289,10 @@ const BMI_SPREAD: [number, number][] = [
   [37.3, 0.11],
   [43, 0.094],
 ];
-/** PSC 2009: each 5 kg/m² higher BMI, above 25 and below it. */
+/** PSC 2009: each 5 kg/m² higher BMI, above 25 and below it (diabetes deaths are left to getting diabetes: below). */
 const BMI_PER5: Record<string, [number, number]> = {
   ihd: [1.39, 1.22],
   stroke: [1.39, 0.92],
-  diabetes: [2.16, 0.96],
   kidney: [1.59, 1.14],
   liver: [1.82, 0.69],
   copd: [1.2, 0.31],
@@ -302,7 +316,7 @@ const CHOL_SD = 38;
 const MG_PER_MMOL = 38.67;
 
 /** Share with diabetes (diagnosed or not; CDC NDSR): 18–44, 45–64, 65 and over. */
-const diabetesShare = (age: number) => (age < 45 ? 0.048 : age < 65 ? 0.189 : 0.292);
+export const diabetesShare = (age: number) => (age < 45 ? 0.048 : age < 65 ? 0.189 : 0.292);
 
 /** Arem 2015: hazard ratios by MET-hours a week (0, under 7.5, 7.5–15, 15–22.5, 22.5–40, 40–75, 75+): all causes, and cardiovascular. */
 const MET_EDGES = [0, 0.1, 7.5, 15, 22.5, 40, 75];
@@ -358,7 +372,7 @@ const RED_MEAT_100: Record<string, number> = { colorectal: 1.17 };
  * curves show little more fall (stroke's 0.93 wasn't clear). */
 const NUTS_28: Record<string, number> = { all: 0.78, ihd: 0.71 };
 /** Imamura 2015: type 2 diabetes for each sugary drink a day (about 250 mL), allowing for weight (1.18 without: weight is
- * the hero's own factor); here on dying of diabetes, for a hero who hasn't got it yet. */
+ * the hero's own factor); on getting diabetes. */
 const SUGARY_DRINK = 1.13;
 /** US adults' sugary drinks on a given day (none, one, two, three or more; NCHS 2011–2014), and how much more or less
  * than the average for their sex each age drinks (20–39, 40–59, 60 and over, by calories from them). */
@@ -382,6 +396,56 @@ const SUGARY_BY_AGE: Record<Sex, number[]> = { F: [1.42, 0.98, 0.49], M: [1.39, 
 const US_RED_MEAT: Record<Sex, number[]> = { F: [1.2, 1.3, 1.2, 1.1], M: [2.2, 2.4, 2.0, 1.6] };
 const RED_MEAT_SD: Record<Sex, number> = { F: 0.55, M: 1.1 };
 const US_NUTS: Record<Sex, number[]> = { F: [0.4, 0.6, 0.7, 0.5], M: [0.5, 0.8, 0.9, 0.7] };
+
+// --- Getting diabetes -------------------------------------------------------------------------------------------------
+
+/** New cases of diagnosed diabetes a year per 1,000 adults (CDC NDSR 2020, Table 2, 2017–2018): 18–44, 45–64, 65 and over;
+ * men 7.3 and women 6.6 against 6.9 for all. */
+const ONSET = { ages: [[18, 45], [45, 65], [65, 85]] as [number, number][], rates: [4.3, 9.9, 8.8], sex: { F: 6.6 / 6.9, M: 7.3 / 6.9 } as Record<Sex, number> };
+/** Guh 2009: type 2 diabetes overweight (BMI 25–30) and obese (30 and over) against a healthy weight; here log-linear
+ * between a typical BMI in each (22.5, 27.5, 35), held at the obese figure beyond (it's the whole group's). */
+const GUH: Record<Sex, [number, number]> = { F: [3.92, 12.41], M: [2.4, 6.74] };
+function weightOnsetRR(sex: Sex, bmi: number): number {
+  const [ow, ob] = GUH[sex];
+  const b = Math.min(Math.max(bmi, 22.5), 35);
+  if (b <= 27.5) return Math.exp((Math.log(ow) * (b - 22.5)) / 5);
+  return Math.exp(Math.log(ow) + ((Math.log(ob) - Math.log(ow)) * (b - 27.5)) / 7.5);
+}
+/** Smith 2016: type 2 diabetes by MET-hours of exercise a week against none: 26% lower at 11.25 (its 150 minutes of
+ * moderate exercise: it counts a minute as 4.5 METs, where Arem counts 3), 36% at 22.5, 53% at 60. */
+const SMITH: [number, number][] = [
+  [0, 1],
+  [11.25, 0.74],
+  [22.5, 0.64],
+  [60, 0.47],
+];
+/** A typical MET-hours a week in each of Arem's bands (MET_SPREAD), for the US average, in Smith's MET-hours. */
+const MET_TYPICAL = [0, 3.75, 11.25, 18.75, 31.25, 57.5, 90].map((x) => x * 1.5);
+/** Pan 2015: current and former smokers against never. */
+const PAN: [number, number] = [1.37, 1.14];
+/** Schwingshackl 2017, non-linear: type 2 diabetes at 0, 1, 2, 3 … servings a day (whole grains 30 g; fruit and vegetables
+ * 80 g; red meat 85 g; processed meat 35 g); held at the last beyond. Fruit and vegetables are taken half and half. Nuts
+ * showed none (1.01). */
+const SCHW = {
+  wholeGrains: [1, 0.78, 0.75, 0.76],
+  fruit: [1, 0.95, 0.92, 0.9, 0.9, 0.91, 0.92, 0.93],
+  veg: [1, 0.96, 0.93, 0.92, 0.92, 0.92, 0.94, 0.95],
+  redMeat: [1, 1.18, 1.37],
+  processedMeat: [1, 1.29, 1.35, 1.39, 1.43],
+};
+function curve(points: number[], servings: number): number {
+  const x = Math.min(Math.max(servings, 0), points.length - 1);
+  const i = Math.min(Math.floor(x), points.length - 2);
+  return Math.exp(Math.log(points[i]) + (Math.log(points[i + 1]) - Math.log(points[i])) * (x - i));
+}
+const logLinear = (pts: [number, number][], x: number) => {
+  const v = Math.min(Math.max(x, pts[0][0]), pts[pts.length - 1][0]);
+  let i = 0;
+  while (i < pts.length - 2 && v > pts[i + 1][0]) i++;
+  const [a, ra] = pts[i];
+  const [c, rc] = pts[i + 1];
+  return Math.exp(Math.log(ra) + ((Math.log(rc) - Math.log(ra)) * (v - a)) / (c - a));
+};
 
 // --- Salt ---------------------------------------------------------------------------------------------------------------
 
@@ -485,8 +549,16 @@ const fmt = (x: number) => (x >= 10 ? x.toFixed(0) : x.toFixed(1));
 /** The expected value of exp(b·X) for X normal(μ, σ): to average a log-linear relative risk over people. */
 const logNormalMean = (b: number, mu: number, sd: number) => Math.exp(b * mu + (b * b * sd * sd) / 2);
 
-/** Each factor's effect on an outcome for this hero, against the average person of the same age and sex. */
-export function effects(o: Outcome, h: HeroHealth, age = h.age): Effect[] {
+/** The chance a hero has diabetes at an age, and the chance someone with their weight, exercise, smoking and food would
+ * (whose relative risks already carry what those do through diabetes). */
+export interface DiabetesState {
+  hero: number;
+  like: number;
+}
+
+/** Each factor's effect on an outcome for this hero, against the average person of the same age and sex; `state`, the
+ * chance they have diabetes by then (by default, as they are now). */
+export function effects(o: Outcome, h: HeroHealth, age = h.age, given?: DiabetesState): Effect[] {
   const out: Effect[] = [];
   const add = (factor: string, value: string, rr: number, source: Source) => {
     if (Number.isFinite(rr) && Math.abs(Math.log(rr)) > 0.005) out.push({ factor, value, rr, source });
@@ -523,14 +595,18 @@ export function effects(o: Outcome, h: HeroHealth, age = h.age): Effect[] {
     const beta = -Math.log(CHOL_HR(age)) / MG_PER_MMOL;
     add("Cholesterol", `${Math.round(h.cholesterol)} mg/dL`, Math.exp(beta * h.cholesterol) / logNormalMean(beta, CHOL_MEAN[decade(age)], CHOL_SD), S.psc07);
   }
-  // Diabetes.
+  // Diabetes: against someone like them (their weight, habits and food's own relative risks already carry the diabetes
+  // those bring), so what counts is whether they have it, and any more chance of getting it (sugary drinks) than that.
   const p = diabetesShare(age);
-  const dm = (rr: number, source: Source) => add("Diabetes", h.diabetes ? "Has diabetes" : "No diabetes", (h.diabetes ? rr : 1) / (1 + p * (rr - 1)), source);
+  const state = given ?? (["ihd", "stroke", "all", "diabetes"].includes(o.id) ? currentDiabetes(h, age) : { hero: h.diabetes ? 1 : 0, like: p });
+  const label = state.hero >= 1 ? "Has diabetes" : state.hero <= 0 ? "No diabetes" : `A ${Math.round(100 * state.hero)}% chance of having diabetes by then`;
+  const dm = (rr: number, source: Source) => add("Diabetes", label, (1 + state.hero * (rr - 1)) / (1 + state.like * (rr - 1)), source);
   if (o.id === "ihd") dm(2.0, S.erfc10);
   if (o.id === "stroke") dm(2.0, S.erfc10);
   if (o.id === "all") dm(1.8, S.erfc11);
   // Deaths from diabetes are nearly all in people who have it (here: 95%).
-  if (o.id === "diabetes") add("Diabetes", h.diabetes ? "Has diabetes" : "No diabetes", h.diabetes ? 0.95 / p : 0.05 / (1 - p), S.ndsr);
+  if (o.id === "diabetes") add("Diabetes", label, state.hero * (0.95 / p) + (1 - state.hero) * (0.05 / (1 - p)), S.ndsr);
+  if (o.id === "getdiabetes") onsetEffects(h, age, add);
   // Exercise.
   const met = (h.exercise / 60) * 3;
   const metBand = (m: number) => MET_EDGES.reduce((k, edge, i) => (m >= edge ? i : k), 0);
@@ -582,11 +658,6 @@ export function effects(o: Outcome, h: HeroHealth, age = h.age): Effect[] {
     const rr = (gPerDay: number) => NUTS_28[o.id] ** (Math.min(gPerDay, 20) / 28);
     add("Nuts", `${h.nuts} ${h.nuts === 1 ? "handful" : "handfuls"} a week`, rr((h.nuts * 28) / 7) / averageOver(14.2 * US_NUTS[sex][nb], 8.5, rr), S.aune16nuts);
   }
-  if (o.id === "diabetes" && !h.diabetes) {
-    const k = SUGARY_BY_AGE[sex][age < 40 ? 0 : age < 60 ? 1 : 2];
-    const avg = US_SUGARY[sex].reduce((s2, [n, p2]) => s2 + p2 * SUGARY_DRINK ** (n * k), 0);
-    add("Sugary drinks", `${h.sugaryDrinks} a day`, SUGARY_DRINK ** Math.min(h.sugaryDrinks, 10) / avg, S.imamura);
-  }
   // Drugs (regular or problematic use).
   const smrs = DRUGS.map((d) => [d, drugSMR(d, o.id, sex, age)] as const).filter((x): x is readonly [Drug, number] => x[1] !== null);
   if (smrs.length) {
@@ -608,6 +679,74 @@ export function effects(o: Outcome, h: HeroHealth, age = h.age): Effect[] {
 
 const fmtServings = (x: number) => `${Number.isInteger(x) ? x : x.toFixed(1)} ${x === 1 ? "serving" : "servings"}`;
 
+/** What raises or lowers the yearly chance of getting diabetes, each against the average person of the same age and sex. */
+function onsetEffects(h: HeroHealth, age: number, add: (factor: string, value: string, rr: number, source: Source) => void) {
+  const sex = h.sex;
+  const nb = nciBand(age);
+  const bmi = bmiOf(h);
+  add("Weight", `BMI ${fmt(bmi)}`, weightOnsetRR(sex, bmi) / BMI_SPREAD.reduce((s, [b, p]) => s + p * weightOnsetRR(sex, b), 0), S.guh);
+  add("Exercise", `${Math.round(h.exercise)} min a week`, logLinear(SMITH, (h.exercise / 60) * 4.5) / MET_SPREAD.reduce((s, share, i) => s + share * logLinear(SMITH, MET_TYPICAL[i]), 0), S.smith16);
+  const sm = smokers(age, sex);
+  add("Smoking", h.smoking === "current" ? "Smokes" : h.smoking === "former" ? "Used to smoke" : "Never smoked", (h.smoking === "current" ? PAN[0] : h.smoking === "former" ? PAN[1] : 1) / (1 + sm.current * (PAN[0] - 1) + sm.former * (PAN[1] - 1)), S.pan15);
+  const k = SUGARY_BY_AGE[sex][age < 40 ? 0 : age < 60 ? 1 : 2];
+  add("Sugary drinks", `${h.sugaryDrinks} a day`, SUGARY_DRINK ** Math.min(h.sugaryDrinks, 10) / US_SUGARY[sex].reduce((s, [n, p]) => s + p * SUGARY_DRINK ** (n * k), 0), S.imamura);
+  const fv = (x: number) => curve(SCHW.fruit, x / 2) * curve(SCHW.veg, x / 2);
+  add("Fruit and vegetables", `${fmtServings(h.fruitVeg)} a day`, fv(h.fruitVeg) / averageOver(2 * US_FRUIT_VEG[sex][nb], 2.1, fv), S.schwingshackl);
+  const wg = (x: number) => curve(SCHW.wholeGrains, x);
+  add("Whole grains", `${fmtServings(h.wholeGrains)} a day`, wg(h.wholeGrains) / averageOver(US_WHOLE_GRAIN[sex][nb], 0.78, wg), S.schwingshackl);
+  const pm = (g: number) => curve(SCHW.processedMeat, g / 35);
+  add("Processed meat", `${fmtServings(h.processedMeat)} a week`, pm((h.processedMeat * 50) / 7) / averageOver(28.35 * US_CURED_MEAT[sex][nb], 22, pm), S.schwingshackl);
+  const rm = (g: number) => curve(SCHW.redMeat, g / 85);
+  add("Red meat", `${fmtServings(h.redMeat)} a week`, rm((h.redMeat * 100) / 7) / averageOver(28.35 * US_RED_MEAT[sex][nb], 28.35 * RED_MEAT_SD[sex], rm), S.schwingshackl);
+}
+
+export const ONSET_OUTCOME = () => OUTCOMES.find((o) => o.id === "getdiabetes")!;
+/** The average person's yearly chance (as a rate) of being found to have diabetes at an age. */
+export const onsetRate = (sex: Sex, age: number) => (age < 18 ? 0 : rateAt(ONSET.ages, ONSET.rates.map((r) => r * ONSET.sex[sex]), 1000, age, false));
+/** How many times the average person's yearly chance of getting diabetes the hero's is, with sugary drinks and without
+ * (the rest are factors whose own relative risks carry their effect through diabetes). */
+function onsetMultiplier(h: HeroHealth, age: number): { all: number; like: number } {
+  const fx = effects(ONSET_OUTCOME(), h, age);
+  const all = fx.reduce((x, e) => x * e.rr, 1);
+  const sugary = fx.find((e) => e.factor === "Sugary drinks")?.rr ?? 1;
+  return { all, like: all / sugary };
+}
+const withOdds = (p: number, k: number) => (k * p) / (1 - p + k * p);
+/** As they are now: whether the hero has diabetes, and how many people like them would. */
+function currentDiabetes(h: HeroHealth, age: number): DiabetesState {
+  return { hero: h.diabetes ? 1 : 0, like: withOdds(diabetesShare(age), onsetMultiplier(h, age).like) };
+}
+
+/** The chance the hero has diabetes at each age from now (whole years from their age), and someone like them's: each year,
+ * those without it get it at their yearly rate, and those with it die 1.8 times as often (ERFC 2011). */
+const pathCache = new WeakMap<HeroHealth, { b: Baseline; path: DiabetesState[] }>();
+function diabetesPath(b: Baseline, h: HeroHealth): DiabetesState[] {
+  const hit = pathCache.get(h);
+  if (hit && hit.b === b) return hit.path;
+  const all = OUTCOMES.find((o) => o.id === "all")!;
+  const start = currentDiabetes(h, h.age);
+  let [w, n] = [start.hero, 1 - start.hero];
+  let [lw, ln] = [start.like, 1 - start.like];
+  const path: DiabetesState[] = [];
+  for (let a = h.age; a < 111; a++) {
+    path.push({ hero: w / Math.max(1e-12, w + n), like: lw / Math.max(1e-12, lw + ln) });
+    const age = a + 0.5;
+    const m = onsetMultiplier(h, age);
+    const base = onsetRate(h.sex, age);
+    const r = baseRate(b, all, h.sex, age) / (1 + 0.8 * diabetesShare(age));
+    const step = (with_: number, without: number, inc: number): [number, number] => [with_ * Math.exp(-1.8 * r) + without * Math.exp(-r) * (1 - Math.exp(-inc)), without * Math.exp(-r) * Math.exp(-inc)];
+    [w, n] = step(w, n, base * m.all);
+    [lw, ln] = step(lw, ln, base * m.like);
+  }
+  pathCache.set(h, { b, path });
+  return path;
+}
+/** The chance the hero has diabetes at an age (as they are now, for this year). */
+export function diabetesState(b: Baseline, h: HeroHealth, age: number): DiabetesState {
+  const path = diabetesPath(b, h);
+  return path[Math.min(path.length - 1, Math.max(0, Math.floor(age - h.age)))];
+}
+
 /** BRCA1 and BRCA2 carriers' own yearly rates of breast and ovarian cancer, per 1,000 women, by age decade (20s … 70s):
  * fitted to Kuchenbaecker 2017 (breast cancer by 80: 72% and 69%; ovarian 44% and 17%; breast cancer peaking at 28 per
  * 1,000 a year in BRCA1 carriers' 40s and 31 in BRCA2 carriers' 50s). */
@@ -628,6 +767,7 @@ function carrierRate(h: HeroHealth, o: Outcome, age: number): number | null {
 
 /** The average person's yearly rate (per person) of an outcome at an age. */
 export function baseRate(b: Baseline, o: Outcome, sex: Sex, age: number): number {
+  if (o.kind === "onset") return onsetRate(sex, age);
   const table = o.kind === "death" ? b.deaths : b.cancers;
   const rates = table.rates[o.base]?.[sex];
   if (!rates) return 0;
@@ -638,7 +778,8 @@ export function baseRate(b: Baseline, o: Outcome, sex: Sex, age: number): number
 export function heroRate(b: Baseline, o: Outcome, h: HeroHealth, age: number): { rate: number; rr: number } {
   if (o.id === "all") return allCause(b, h, age);
   const base = baseRate(b, o, h.sex, age);
-  const rr = effects(o, h, age).reduce((x, e) => x * e.rr, 1) * placeRatio(b, o, h);
+  if (o.kind === "onset" && h.diabetes) return { rate: 0, rr: 0 };
+  const rr = effects(o, h, age, diabetesState(b, h, age)).reduce((x, e) => x * e.rr, 1) * placeRatio(b, o, h);
   const carrier = carrierRate(h, o, age);
   if (carrier !== null) return { rate: carrier * rr, rr: base > 0 ? (carrier * rr) / base : 1 };
   const rate = base * rr + (o.id === "accidents" ? jobExtra(h, age) : 0);
@@ -684,7 +825,7 @@ export function jobExtra(h: HeroHealth, age: number): number {
 /** The hero's state's rate of an outcome against the whole country's (1 for the country as a whole, a cause or cancer the
  * state data don't cover, or a state missing from them). */
 export function placeRatio(b: Baseline, o: Outcome, h: HeroHealth): number {
-  if (!h.place || !b.places) return 1;
+  if (!h.place || !b.places || o.kind === "onset") return 1;
   if (o.kind === "death") return b.places.deaths[h.place]?.[o.base] ?? 1;
   return b.places.cancers[h.place]?.[o.base]?.[h.sex] ?? 1;
 }
@@ -708,28 +849,29 @@ export function contextEffects(b: Baseline, o: Outcome, h: HeroHealth, age: numb
   return out;
 }
 
-/** Factors whose studies measured heart disease and stroke (or getting diabetes), not deaths from every cause: their effect on
- * dying of any cause is the heart disease, stroke and diabetes deaths they add (or take away). */
-const THROUGH = new Set(["Blood pressure", "Cholesterol", "Family", "Processed meat", "Sugary drinks"]);
+/** Factors whose studies measured heart disease and stroke, not deaths from every cause: their effect on dying of any cause
+ * is the heart disease and stroke deaths they add (or take away). (Sugary drinks count through getting diabetes.) */
+const THROUGH = new Set(["Blood pressure", "Cholesterol", "Family", "Processed meat"]);
 
-/** The hero's yearly death rate from any cause: the all-cause relative risks (smoking, weight, diabetes, exercise, alcohol,
- * fruit and vegetables, whole grains, nuts, drugs, air), plus the heart disease, stroke and diabetes deaths their blood
- * pressure (and so their salt), cholesterol, family history, processed meat and sugary drinks add; and those as effects. */
+/** The hero's yearly death rate from any cause: the all-cause relative risks (smoking, weight, diabetes or the chance of it
+ * by then, exercise, alcohol, fruit and vegetables, whole grains, nuts, drugs, air), plus the heart disease and stroke
+ * deaths their blood pressure (and so their salt), cholesterol, family history and processed meat add; and those as effects. */
 export function allCause(b: Baseline, h: HeroHealth, age: number): { rate: number; rr: number; through: Effect[] } {
   const all = OUTCOMES.find((o) => o.id === "all")!;
   const base = baseRate(b, all, h.sex, age);
-  const rate = base * effects(all, h, age).reduce((x, e) => x * e.rr, 1) * placeRatio(b, all, h);
+  const state = diabetesState(b, h, age);
+  const rate = base * effects(all, h, age, state).reduce((x, e) => x * e.rr, 1) * placeRatio(b, all, h);
   const extra = new Map<string, { add: number; value: string; source: Source; via: string[] }>();
-  for (const id of ["ihd", "stroke", "diabetes"]) {
+  for (const id of ["ihd", "stroke"]) {
     const o = OUTCOMES.find((x) => x.id === id)!;
     const own = baseRate(b, o, h.sex, age);
-    const fx = effects(o, h, age);
+    const fx = effects(o, h, age, state);
     const total = fx.reduce((x, e) => x * e.rr, 1);
     for (const e of fx) {
       if (!THROUGH.has(e.factor)) continue;
       const had = extra.get(e.factor);
       const add = own * total * (1 - 1 / e.rr);
-      extra.set(e.factor, { add: (had?.add ?? 0) + add, value: e.value, source: e.source, via: [...(had?.via ?? []), o.id === "ihd" ? "heart disease" : o.name.toLowerCase()] });
+      extra.set(e.factor, { add: (had?.add ?? 0) + add, value: e.value, source: e.source, via: [...(had?.via ?? []), o.id === "ihd" ? "heart disease" : "stroke"] });
     }
   }
   const added = [...extra.values()].reduce((x, v) => x + v.add, 0);
@@ -776,14 +918,14 @@ export function risks(b: Baseline, h: HeroHealth): Risk[] {
   const all = OUTCOMES.find((o) => o.id === "all")!;
   const myDeath = (age: number) => heroRate(b, all, h, age).rate;
   const avgDeath = (age: number) => baseRate(b, all, h.sex, age);
-  return OUTCOMES.filter((o) => !o.sex || o.sex === h.sex).map((o) => {
+  return OUTCOMES.filter((o) => (!o.sex || o.sex === h.sex) && !(o.kind === "onset" && h.diabetes)).map((o) => {
     const mine = (age: number) => heroRate(b, o, h, age).rate;
     const avg = (age: number) => baseRate(b, o, h.sex, age);
     const now = heroRate(b, o, h, h.age + 0.5);
     const year = prob(now.rate);
     const avgYear = prob(avg(h.age + 0.5));
     const odds = (p: number) => p / (1 - p);
-    const cancer = o.kind === "cancer";
+    const cancer = o.kind !== "death";
     return {
       outcome: o,
       year,

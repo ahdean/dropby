@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BodyFigure, riskColour } from "./BodyFigure";
 import { Button } from "@/components/ui/Button";
 import { habitCosts, healthyLife, healthyTwin, heroBurden, loadBurden, type Burden } from "@/lib/health/burden";
-import { AIR_US, AVERAGE_HERO, DRUGS, JOBS, SODIUM_GUIDELINE, US_SODIUM, bmiOf, cleanHero, lifeExpectancy, loadBaseline, randomHero, risks, saltSlope, typicalHero, withSodium, type Baseline, type HeroHealth as Hero, type Organ, type Risk } from "@/lib/health/risk";
+import { AIR_US, AVERAGE_HERO, DRUGS, JOBS, SODIUM_GUIDELINE, US_SODIUM, bmiOf, cleanHero, diabetesState, lifeExpectancy, loadBaseline, randomHero, risks, saltSlope, typicalHero, withSodium, type Baseline, type HeroHealth as Hero, type Organ, type Outcome, type Risk } from "@/lib/health/risk";
 
 const CM_PER_IN = 2.54;
 const KG_PER_LB = 0.45359237;
@@ -18,6 +18,8 @@ export function pctText(p: number): string {
   if (x < 10) return `${x.toFixed(1)}%`;
   return `${Math.round(x)}%`;
 }
+/** 🕯️ dying of it, 🎗️ getting a cancer, 🩺 getting a condition that lasts. */
+const icon = (o: Outcome) => (o.kind === "cancer" ? "🎗️" : o.kind === "onset" ? "🩺" : "🕯️");
 const timesText = (rr: number) => `×${rr >= 10 ? rr.toFixed(0) : rr.toFixed(rr >= 1 ? 1 : 2)}`;
 
 function load(key: string): Hero {
@@ -355,8 +357,7 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-ink">
-                      {r.outcome.kind === "cancer" ? "🎗️ " : "🕯️ "}
-                      {r.outcome.name}
+                      {icon(r.outcome)} {r.outcome.name}
                     </span>
                     <span className="block truncate text-[12px] text-ink-faint">
                       {pctText(r.year)} this year · {r.outcome.id === "all" ? `${pctText(r.tenYears)} in 10 years (${pctText(r.avgTenYears)})` : `${pctText(r.lifetime)} lifetime (${pctText(r.avgLifetime)})`}
@@ -369,7 +370,7 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
                 </button>
               ))}
               <div className="grid grid-cols-[minmax(0,1fr)_5rem_3.5rem] gap-x-2 px-1 text-[10px] text-ink-faint">
-                <span>🕯️ dying of it · 🎗️ getting it</span>
+                <span>🕯️ dying of it · 🎗️ 🩺 getting it</span>
                 <span className="flex justify-between">
                   <span>¼</span>
                   <span>×1</span>
@@ -402,8 +403,12 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
               </li>
               <li>
                 <b>Food and drugs</b>: the food studies compare people who eat more and less of something, who differ in other ways too, so they may overstate it. Salt is the exception: its effect on blood pressure is from randomised
-                trials (🧪). Sugary drinks count here only through getting diabetes, and red meat only through bowel cancer: their bigger harm, through weight, is in your hero&apos;s weight. The drug studies compare regular or problem users with everyone of
+                trials (🧪). Sugary drinks count through getting diabetes, and red meat through bowel cancer and getting diabetes; their harm through weight gain is in your hero&apos;s weight. The drug studies compare regular or problem users with everyone of
                 the same age and sex; users smoke and drink more than most, so setting those too counts some of it twice, and most of the people studied were under 50.
+              </li>
+              <li>
+                <b>Getting diabetes</b>: a hero without diabetes can get it. Its yearly chance is the US rate of new cases at their age (CDC), raised or lowered by their weight, exercise, smoking, sugary drinks and food; from then
+                on their risks carry the chance they have it by each age. Tick &ldquo;Has diabetes&rdquo; if they have it now.
               </li>
               <li>
                 <b>Competing risks</b>: lifetime chances allow for dying of something else first. A healthier hero lives longer, so their lifetime chance of diseases of old age (like Alzheimer&apos;s) can go up.
@@ -422,7 +427,7 @@ function RiskDetail({ risk: r, hero, baseline }: { risk: Risk; hero: Hero; basel
     <div className="space-y-2 border-2 border-black bg-panel-2 p-3 text-[14px]">
       <div>
         <div className="text-[16px] text-ink">
-          {r.outcome.kind === "cancer" ? "🎗️" : "🕯️"} {r.outcome.name} <span className="text-[12px] text-ink-faint">· 🔭 observational</span>
+          {icon(r.outcome)} {r.outcome.name} <span className="text-[12px] text-ink-faint">· 🔭 observational</span>
         </div>
         <p className="text-ink-dim">{r.outcome.about}</p>
       </div>
@@ -453,6 +458,7 @@ function RiskDetail({ risk: r, hero, baseline }: { risk: Risk; hero: Hero; basel
         Relative risk <b style={{ color: riskColour(r.rr) }}>{timesText(r.rr)}</b> an average {hero.sex === "F" ? "woman" : "man"} of {hero.age}&apos;s this year; odds ratio {r.oddsRatio.toFixed(2)}.
         {carrier ? " For a BRCA carrier the yearly chance is the carriers' own (from 9,856 carriers followed over time), not the average person's raised." : ""}
       </p>
+      {r.outcome.kind === "onset" && <DiabetesYears hero={hero} baseline={baseline} />}
       {r.effects.length > 0 && (
         <div>
           <div className="text-ink">What makes up {timesText(r.rr)}</div>
@@ -491,8 +497,31 @@ function RiskDetail({ risk: r, hero, baseline }: { risk: Risk; hero: Hero; basel
         </div>
       )}
       <p className="text-[12px] text-ink-faint">
-        The average person&apos;s chances: {r.outcome.kind === "death" ? baseline.deaths.source : baseline.cancers.source}. Risks over time assume your hero&apos;s habits stay as they are and that the death rates of 2019 hold,
+        The average person&apos;s chances: {r.outcome.kind === "death" ? baseline.deaths.source : r.outcome.kind === "onset" ? "CDC National Diabetes Statistics Report 2020 (new cases, 2017–2018)" : baseline.cancers.source}. Risks over time assume your hero&apos;s habits stay as they are and that the death rates of 2019 hold,
         allowing for dying of something else first. Relative risks from observational studies can be biased: people who differ in one habit differ in others too (confounding), and habits are mostly self-reported.
+      </p>
+    </div>
+  );
+}
+
+/** The chance the hero has diabetes at each later age, and what it does to their other risks. */
+function DiabetesYears({ hero, baseline }: { hero: Hero; baseline: Baseline }) {
+  const ages = [10, 20, 30, 40].map((d) => hero.age + d).filter((a) => a <= 100);
+  return (
+    <div className="space-y-1">
+      <div className="text-ink">The chance they have it by then</div>
+      <div className="grid grid-cols-4 gap-2 text-center">
+        {ages.map((a) => (
+          <div key={a} className="border-2 border-black bg-panel p-1">
+            <div className="text-[12px] text-ink-faint">At {a}</div>
+            <div className="text-[16px] text-ink">{pctText(diabetesState(baseline, hero, a + 0.5).hero)}</div>
+          </div>
+        ))}
+      </div>
+      <p className="text-[12px] text-ink-faint">
+        Each year, those without it get it at their yearly chance, and those with it die 1.8 times as often (ERFC 2011). In those later years, diabetes raises heart disease and stroke (×2.0) and dying of any cause (×1.8) in
+        proportion to the chance they have it, and counts its years lived with illness, so it shows in your hero&apos;s lifetime risks, life expectancy and healthy years. Their weight, exercise, smoking and food already carry
+        what those do through diabetes in their own relative risks, so there it&apos;s set against someone like them: what&apos;s added is whether they have it now and, for sugary drinks, the extra chance of getting it.
       </p>
     </div>
   );

@@ -12,7 +12,7 @@
  * person's DALYs over a lifetime misleads (a longer life gathers more years of illness and still ends in years lost). What
  * a habit costs is the healthy years they'd gain with it changed to a healthy one and everything else the same.
  */
-import { AIR_GUIDELINE, AVERAGE_WORKER, JOBS, OUTCOMES, SODIUM_GUIDELINE, US_SODIUM, baseRate, effects, heroRate, saltSlope, typicalHero, withSodium, type Baseline, type HeroHealth, type Sex } from "./risk";
+import { AIR_GUIDELINE, AVERAGE_WORKER, JOBS, ONSET_OUTCOME, OUTCOMES, SODIUM_GUIDELINE, US_SODIUM, baseRate, diabetesShare, effects, heroRate, saltSlope, typicalHero, withSodium, type Baseline, type HeroHealth, type Sex } from "./risk";
 
 export interface BurdenCause {
   /** WHO's cause code (0: all causes). */
@@ -287,7 +287,7 @@ function isUnder(b: Burden, code: number, parent: number): boolean {
 /** The risk factors, each with its healthiest level (the "theoretical minimum risk exposure level") and a hero there; the
  * hero model's causes it leaves out, and WHO causes that are wholly its own (alcohol and drug use disorders, which on WHO's
  * list include deaths from drug overdoses). */
-export const FACTORS: { factor: string; label: string; healthiest: string; at: (h: HeroHealth) => HeroHealth; leaveOut?: string[]; whole?: number[]; via?: string }[] = [
+export const FACTORS: { factor: string; label: string; healthiest: string; at: (h: HeroHealth) => HeroHealth; leaveOut?: string[]; whole?: number[]; via?: string; onlyThroughDiabetes?: boolean }[] = [
   { factor: "Smoking", label: "🚬 Smoking", healthiest: "never having smoked", at: (h) => ({ ...h, smoking: "never" }) },
   { factor: "Weight", label: "⚖️ High body weight", healthiest: "a BMI of 22.5", at: (h) => ({ ...h, weightKg: 22.5 * (h.heightCm / 100) ** 2 }), leaveOut: ["accidents"] },
   { factor: "Blood pressure", label: "🩸 High blood pressure", healthiest: "115 mmHg", at: (h) => ({ ...h, systolic: 115 }) },
@@ -300,13 +300,17 @@ export const FACTORS: { factor: string; label: string; healthiest: string; at: (
   { factor: "Processed meat", label: "🥓 Processed meat", healthiest: "none", at: (h) => ({ ...h, processedMeat: 0 }) },
   { factor: "Red meat", label: "🥩 Red meat", healthiest: "none", at: (h) => ({ ...h, redMeat: 0 }) },
   { factor: "Nuts", label: "🥜 Too few nuts", healthiest: "5 handfuls a week (20 g a day)", at: (h) => ({ ...h, nuts: Math.max(h.nuts, 5) }) },
-  { factor: "Sugary drinks", label: "🥤 Sugary drinks", healthiest: "none", at: (h) => ({ ...h, sugaryDrinks: 0 }) },
+  // Sugary drinks act only through getting diabetes here: their share of it, and of the heart disease and stroke it brings.
+  { factor: "Sugary drinks", label: "🥤 Sugary drinks", healthiest: "none", at: (h) => ({ ...h, sugaryDrinks: 0 }), onlyThroughDiabetes: true },
   // Salt acts through blood pressure: its share is what blood pressure would fall by, everyone at 2 g of sodium a day.
   { factor: "Salt", label: "🧂 Too much salt", healthiest: `${SODIUM_GUIDELINE} g of sodium a day (WHO's limit)`, at: (h) => withSodium(h, Math.min(h.sodium, SODIUM_GUIDELINE), saltSlope()), via: "Blood pressure" },
   // Overdoses are in WHO's drug use disorders (and in the hero model's accidents), so accidents are left out here.
   { factor: "Drugs", label: "💊 Drug use", healthiest: "not using drugs", at: (h) => ({ ...h, drugs: "none" }), leaveOut: ["accidents"], whole: [870] },
   { factor: "Air pollution", label: "🏭 Air pollution (PM2.5)", healthiest: `WHO's guideline, ${AIR_GUIDELINE} µg/m³`, at: (h) => ({ ...h, pm25: Math.min(h.pm25, AIR_GUIDELINE) }) },
 ];
+
+/** Whether a hero has diabetes, against everyone of their age and sex (for the burden, which is everyone's). */
+const population = (h: HeroHealth) => ({ hero: h.diabetes ? 1 : 0, like: diabetesShare(h.age + 0.5) });
 
 /** Adults' age groups on WHO's list (its two children's groups have none of these exposures here) and an age in each. */
 const ADULT_AGES: [number, number][] = [
@@ -350,6 +354,24 @@ export function burdenByFactor(b: Burden, who: Who = "all"): FactorBurden[] {
       for (const [band, age] of ADULT_AGES) {
         const typical = { ...typicalHero(sex, age), sodium: US_SODIUM[sex] };
         const healthiest = f.at(typical);
+        // Getting diabetes: the share of new cases (so, in time, of people with it) that would go, times WHO's diabetes DALYs;
+        // for sugary drinks, also of the heart disease and stroke diabetes brings.
+        const onset = effects(ONSET_OUTCOME(), healthiest, age + 0.5).find((x) => x.factor === f.factor);
+        if (onset && onset.rr < 1) {
+          const paf = 1 - onset.rr;
+          const credit = (id: string, name: string, daly: number) => {
+            const row = byCause.get(id) ?? { id, name, daly: 0 };
+            row.daly += daly;
+            byCause.set(id, row);
+          };
+          credit("diabetes", "Diabetes", paf * (byCode.get(OUTCOME_CAUSE.diabetes)?.daly[sex][band] ?? 0));
+          if (f.onlyThroughDiabetes)
+            for (const id of ["ihd", "stroke"]) {
+              const o = OUTCOMES.find((x) => x.id === id)!;
+              const d = effects(o, { ...typical, diabetes: false }, age + 0.5, { hero: 0, like: diabetesShare(age + 0.5) }).find((x) => x.factor === "Diabetes")?.rr ?? 1;
+              credit(id, o.name, paf * (1 - d) * (byCode.get(OUTCOME_CAUSE[id])?.daly[sex][band] ?? 0));
+            }
+        }
         for (const code of f.whole ?? []) {
           const cause = byCode.get(code);
           if (!cause) continue;
@@ -362,10 +384,10 @@ export function burdenByFactor(b: Burden, who: Who = "all"): FactorBurden[] {
           const code = OUTCOME_CAUSE[o.id];
           if (!code || (o.sex && o.sex !== sex) || f.leaveOut?.includes(o.id)) continue;
           const factor = f.via ?? f.factor;
-          const e = effects(o, healthiest, age + 0.5).find((x) => x.factor === factor);
+          const e = effects(o, healthiest, age + 0.5, population(healthiest)).find((x) => x.factor === factor);
           if (!e) continue;
           // Against the average person (1), or, for a factor acting through another, against the typical hero's own.
-          const now = f.via ? (effects(o, typical, age + 0.5).find((x) => x.factor === factor)?.rr ?? 1) : 1;
+          const now = f.via ? (effects(o, typical, age + 0.5, population(typical)).find((x) => x.factor === factor)?.rr ?? 1) : 1;
           if (e.rr >= now) continue;
           const paf = 1 - e.rr / now;
           const daly = paf * (byCode.get(code)?.daly[sex][band] ?? 0);
