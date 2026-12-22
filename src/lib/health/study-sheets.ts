@@ -119,6 +119,14 @@ f: RR(x) = RR_{per unit}^{x / unit} | 40 mmHg lower: 0.5² = 0.25
 plot: exp(0.0347x) [0,60] [0,8] | a risk doubling every 20 units
 ## Odds ratios in this tab
 - The forest plots show odds ratios from each trial's counts (and the trial's own reported ratios where it gave them)
+## Measurements: mean differences
+f: MD = mean_{treatment} − mean_{comparison} | no difference is 0 (for a ratio it's 1)
+f: SE(MD) = √{SE_T² + SE_C²} | each group's SE = SD ÷ √n
+- Usually a change from the start: both groups often improve, so the comparison group's change is taken off
+t: Regression to the mean :: people enrolled when their numbers are at their worst drift back towards their usual, treated or not
+t: Least-squares mean :: an average adjusted for where people started (analysis of covariance)
+- Only the same measure in the same unit is pooled (HbA1c in percentage points, blood pressure in mmHg); medians aren't, having no standard error
+- A standardised mean difference (MD ÷ SD) can put different scales together; this tab doesn't
 `,
   },
   {
@@ -361,7 +369,7 @@ f: E[e^{βx}] = e^{βμ + β²σ²/2} | for a smooth factor (blood pressure) spr
 - Salt moves only blood pressure (from trials), since the blood pressure entered already includes the salt eaten
 - Drugs' death ratios count deaths, not years with illness
 - A state's rates already carry how its people live: only what their habits don't explain is added (below)
-## Where they live
+## Where they live (hidden in the tab for now)
 f: explained = Π {E[RR_i] among the state's people // E[RR_i] among all Americans} | each state's smoking, weight, exercise, blood pressure, cholesterol, diabetes, drinking, fruit and vegetables (BRFSS 2019), air and overdoses
 f: left = {the state's rate // the country's} ÷ explained | kept between 1 and the state's ratio
 - West Virginia's death rate is ×1.30 the country's; its people's habits alone would make it ×1.37, so ×1.00 is left: habits explain all of it
@@ -498,7 +506,7 @@ f: YLD = people living with it × its disability weight | from 0 (full health) t
 ## WHO and GBD
 - WHO's Global Health Estimates are built mostly from the Global Burden of Disease study (IHME), with WHO's own data
 - GBD's risk-factor and state numbers can't be passed on, so this tab works out its own from public US data
-## States
+## States (hidden in the tab for now)
 f: state YLL = US YLL × {state's age-adjusted death rate for the cause // the country's}
 f: state YLD = US YLD × {share of the state's adults with the condition // the country's} | BRFSS 2019, age-standardised
 - As if each state had the country's ages, so they compare fairly
@@ -530,7 +538,7 @@ f: attributable DALYs = Σ PAF × the DALYs of each disease the factor causes | 
 - Only the diseases the hero model has are counted, so this tab's shares are a floor
 ## This tab's shares of US DALYs (2019)
 bars: Weight 9; Smoking 7.9; Drugs 6.1; Blood pressure 5.2; Exercise 3.1; Processed meat 2.3; Diabetes 2.2; Alcohol 2.0; Cholesterol 2.0 | % of all US DALYs
-## In a state
+## In a state (hidden in the tab for now)
 f: PAF in a state = 1 − {E[RR at the healthiest level] // E[RR as the state's people are]} | its own shares from BRFSS 2019, age-standardised
 - Times the state's own DALYs for each disease, so both how many are exposed and how much of the disease there is differ
 - Smoking: 10.2% of West Virginia's DALYs, 11.0% of Kentucky's, 7.9% of the country's, 4.9% of Utah's

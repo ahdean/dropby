@@ -38,6 +38,19 @@ export interface TrialEffect {
   v?: number;
   ci?: [number, number, number];
   p?: string;
+  /** Measured (a mean or median a group, not people counted): how (mean, least-squares mean, median), the unit, whether
+   * it's a change from the start (1), each group's value (treatment, comparison), their standard errors and people
+   * measured, the trial's own difference [treatment minus comparison, low, high] (95%), whether that analysis was for
+   * non-inferiority, and the measure many trials share (`FAMILIES`), its values turned into the family's unit. */
+  pt?: "mean" | "ls" | "median";
+  u?: string;
+  ch?: 0 | 1;
+  mv?: [number, number];
+  se?: [number, number];
+  nn?: [number, number];
+  md?: [number, number, number];
+  ni?: 1;
+  f?: string;
 }
 
 export interface Trial {
@@ -186,6 +199,21 @@ export function normalQuantile(p: number): number {
   return ((((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q) / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
 }
 
+/** DerSimonian–Laird random-effects pooling of values `ys` with variances `vs`: the pooled value, its standard error, τ²,
+ * I² and each one's weight. */
+function dersimonianLaird(ys: readonly number[], vs: readonly number[]): { mu: number; se: number; tau2: number; i2: number; weights: number[] } {
+  const w = vs.map((v) => 1 / v);
+  const sw = w.reduce((s, x) => s + x, 0);
+  const fixed = ys.reduce((s, y, i) => s + w[i] * y, 0) / sw;
+  const q = ys.reduce((s, y, i) => s + w[i] * (y - fixed) ** 2, 0);
+  const df = ys.length - 1;
+  const c = sw - w.reduce((s, x) => s + x * x, 0) / sw;
+  const tau2 = Math.max(0, (q - df) / c);
+  const wr = vs.map((v) => 1 / (v + tau2));
+  const swr = wr.reduce((s, x) => s + x, 0);
+  return { mu: ys.reduce((s, y, i) => s + wr[i] * y, 0) / swr, se: Math.sqrt(1 / swr), tau2, i2: q > df ? (100 * (q - df)) / q : 0, weights: wr.map((x) => x / swr) };
+}
+
 export interface Pooled extends Estimate {
   /** How many estimates went in. */
   k: number;
@@ -205,30 +233,13 @@ export function pool(estimates: readonly Estimate[]): Pooled | null {
   const xs = estimates.map((e) => (e.variance && e.variance > 0 && Number.isFinite(e.log) ? e : null));
   const use = xs.filter((e): e is Estimate & { variance: number } => e !== null);
   if (use.length < 2) return null;
-  const w = use.map((e) => 1 / e.variance);
-  const sw = w.reduce((s, x) => s + x, 0);
-  const fixed = use.reduce((s, e, i) => s + w[i] * e.log, 0) / sw;
-  const q = use.reduce((s, e, i) => s + w[i] * (e.log - fixed) ** 2, 0);
-  const df = use.length - 1;
-  const c = sw - w.reduce((s, x) => s + x * x, 0) / sw;
-  const tau2 = Math.max(0, (q - df) / c);
-  const wr = use.map((e) => 1 / (e.variance + tau2));
-  const swr = wr.reduce((s, x) => s + x, 0);
-  const log = use.reduce((s, e, i) => s + wr[i] * e.log, 0) / swr;
-  const se = Math.sqrt(1 / swr);
+  const { mu: log, se, tau2, i2, weights: wu } = dersimonianLaird(
+    use.map((e) => e.log),
+    use.map((e) => e.variance),
+  );
   let j = 0;
-  const weights = xs.map((e) => (e ? wr[j++] / swr : 0));
-  return {
-    est: Math.exp(log),
-    lo: Math.exp(log - Z95 * se),
-    hi: Math.exp(log + Z95 * se),
-    log,
-    variance: se * se,
-    k: use.length,
-    tau2,
-    i2: q > df ? (100 * (q - df)) / q : 0,
-    weights,
-  };
+  const weights = xs.map((e) => (e ? wu[j++] : 0));
+  return { est: Math.exp(log), lo: Math.exp(log - Z95 * se), hi: Math.exp(log + Z95 * se), log, variance: se * se, k: use.length, tau2, i2, weights };
 }
 
 // --- Picking rows for a plot ---------------------------------------------------------------------------------
@@ -309,6 +320,105 @@ export function treatments(trials: readonly Trial[], against: Against = "inactiv
   return [...count]
     .map(([d, c]): [string, number, number, number] => [d, c.ids.size, c.first, c.last])
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+
+// --- Measured outcomes --------------------------------------------------------------------------------------
+
+/** A measure many trials share, in one unit (scripts/trials.py family_of turns each trial's into it), and which way is better. */
+export interface MeasureFamily {
+  name: string;
+  /** What it is, for someone new to it. */
+  about: string;
+  unit: string;
+  better?: "lower" | "higher";
+}
+export const FAMILIES: Record<string, MeasureFamily> = {
+  hba1c: { name: "HbA1c", about: "average blood sugar over the last 2–3 months, as the % of haemoglobin with sugar stuck to it", unit: "percentage points", better: "lower" },
+  fpg: { name: "Fasting blood sugar", about: "blood sugar after a night without food", unit: "mg/dL", better: "lower" },
+  sbp: { name: "Systolic blood pressure", about: "the top number: the pressure as the heart beats", unit: "mmHg", better: "lower" },
+  dbp: { name: "Diastolic blood pressure", about: "the bottom number: the pressure between beats", unit: "mmHg", better: "lower" },
+  weight: { name: "Body weight", about: "in kilograms (1 kg is 2.2 lb)", unit: "kg" },
+  weightpct: { name: "Body weight, % change", about: "the share of their weight people lost or gained", unit: "%" },
+  ldl: { name: "LDL cholesterol", about: "the cholesterol that builds up in arteries", unit: "mg/dL", better: "lower" },
+  ldlpct: { name: "LDL cholesterol, % change", about: "the share of their LDL that went", unit: "%", better: "lower" },
+  fev1: { name: "FEV1", about: "how much air someone can blow out in one second: the lungs' main measure", unit: "mL", better: "higher" },
+  madrs: { name: "Depression score (MADRS)", about: "the Montgomery–Åsberg scale, 0 to 60; higher is more depressed", unit: "points", better: "lower" },
+  hamd: { name: "Depression score (HAM-D)", about: "the Hamilton scale, 0 to 52 (17-item); higher is more depressed", unit: "points", better: "lower" },
+  panss: { name: "Psychosis symptoms (PANSS)", about: "the Positive and Negative Syndrome Scale, 30 to 210; higher is more ill", unit: "points", better: "lower" },
+  adascog: { name: "Memory and thinking (ADAS-Cog)", about: "the Alzheimer's Disease Assessment Scale; higher is more impaired", unit: "points", better: "lower" },
+};
+
+export interface MeasureRow {
+  key: string;
+  trial: Trial;
+  effect: TrialEffect;
+  /** Each group's value (treatment groups combined, weighted by how many were measured, if a trial had several against one
+   * comparison), their people, and how many treatment groups were combined. */
+  treated: number;
+  compared: number;
+  people: [number, number];
+  arms: number;
+  /** The difference (treatment minus comparison) and its 95% interval and variance, where there's one; and whether it's the
+   * trial's own analysis or worked out here from the groups' standard errors. */
+  diff: number;
+  lo?: number;
+  hi?: number;
+  variance?: number;
+  from: "trial" | "groups" | "none";
+}
+
+/**
+ * Rows from randomised (not crossover) trials' measured main outcomes that match, one a trial, outcome and comparison group
+ * (several treatment groups against one placebo combined, so the placebo group isn't counted twice).
+ */
+export function measuredRows(trials: readonly Trial[], match: (e: TrialEffect, t: Trial) => boolean, against: Against = "inactive"): MeasureRow[] {
+  const rows: MeasureRow[] = [];
+  for (const t of trials) {
+    if (t.r !== 1 || t.x) continue;
+    const byControl = new Map<string, TrialEffect[]>();
+    for (const e of t.e) {
+      if (!e.mv || !e.nn || !isAgainst(e.cmp, against) || !match(e, t)) continue;
+      const key = `${e.o}|${e.g[1]}`;
+      byControl.set(key, [...(byControl.get(key) ?? []), e]);
+    }
+    for (const [key, es] of byControl) {
+      const e = es[0];
+      const n = es.reduce((s, x) => s + x.nn![0], 0);
+      const treated = es.reduce((s, x) => s + x.mv![0] * x.nn![0], 0) / n;
+      const compared = e.mv![1];
+      const row: MeasureRow = { key: `${t.id}|m|${key}`, trial: t, effect: e, treated, compared, people: [n, e.nn![1]], arms: es.length, diff: treated - compared, from: "none" };
+      if (es.length === 1 && e.md) {
+        const [d, lo, hi] = e.md;
+        const se = (hi - lo) / (2 * Z95);
+        Object.assign(row, { diff: d, lo, hi, variance: se > 0 ? se * se : undefined, from: "trial" });
+      } else if (e.pt !== "median" && es.every((x) => x.se)) {
+        // The combined groups' standard error: each group's, weighted as its mean is.
+        const seT = Math.sqrt(es.reduce((s, x) => s + ((x.nn![0] / n) * x.se![0]) ** 2, 0));
+        const se = Math.sqrt(seT ** 2 + e.se![1] ** 2);
+        if (se > 0) Object.assign(row, { lo: row.diff - Z95 * se, hi: row.diff + Z95 * se, variance: se * se, from: "groups" });
+      }
+      rows.push(row);
+    }
+  }
+  return rows;
+}
+
+/** Pooled mean difference (random effects, as `pool`), from the rows with an interval. Null with fewer than two. */
+export function poolDifferences(rows: readonly { diff: number; variance?: number }[]): { est: number; lo: number; hi: number; k: number; i2: number; tau2: number } | null {
+  const use = rows.filter((r) => r.variance && r.variance > 0 && Number.isFinite(r.diff)) as { diff: number; variance: number }[];
+  if (use.length < 2) return null;
+  const { mu, se, tau2, i2 } = dersimonianLaird(
+    use.map((r) => r.diff),
+    use.map((r) => r.variance),
+  );
+  return { est: mu, lo: mu - Z95 * se, hi: mu + Z95 * se, k: use.length, i2, tau2 };
+}
+
+/** "−1.2" / "0.045" / "12": a measured value to a sensible number of figures, with a real minus sign. */
+export function valueText(x: number): string {
+  const a = Math.abs(x);
+  const t = a >= 100 ? x.toFixed(0) : a >= 10 ? x.toFixed(1) : a >= 1 ? x.toFixed(2) : a === 0 ? "0" : x.toPrecision(2);
+  return t.replace("-", "−");
 }
 
 /** "1.23" / "0.045" / "12": a ratio to a sensible number of figures. */

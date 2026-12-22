@@ -444,6 +444,104 @@ def num(v):
         return None
 
 
+# --- Measured outcomes (a mean or median a group, not people counted) ------------------------------------------
+MEAN_TYPES = {"MEAN": "mean", "LEAST_SQUARES_MEAN": "ls", "MEDIAN": "median"}
+# The trial's own difference between two groups' means (not a risk, rate or response difference, nor a median's).
+MEAN_DIFF = re.compile(r"mean diff|ls ?mean|least squares? mean|lsm\b|adjusted mean|treatment diff|^difference$|difference in (ls |least squares? |adjusted )?mean|mean change diff")
+NOT_MEAN_DIFF = re.compile(r"risk|proportion|response|rate|odds|median|percentage of|ratio")
+Z = {80: 1.2816, 90: 1.6449, 95: 1.96, 97.5: 2.2414, 99: 2.5758}
+
+
+def family_of(title, unit):
+    """A measure many trials share, in one unit: (family, factor to multiply by) or (None, 1). HbA1c in percentage points,
+    blood pressure in mmHg, weight in kg (or % change), LDL in mg/dL (or % change), FEV1 in mL, fasting glucose in mg/dL, and
+    the main depression and schizophrenia scales in their points."""
+    t, u = (title or "").lower(), (unit or "").lower()
+    pct = bool(re.search(r"percent|%", u)) or bool(re.search(r"percent(age)? change|% change", t))
+    if re.search(r"\bh(b|emoglobin|aemoglobin)? ?a1c|glycated h|glycosylated h", t) and not re.search(r"percent(age)? change|% change|relative", t):
+        if "mmol/mol" in u:
+            return "hba1c", 1 / 10.929
+        if pct:
+            return "hba1c", 1
+    sys_, dia = bool(re.search(r"systolic|\b\w{0,3}sbp\b", t)), bool(re.search(r"diastolic|\b\w{0,3}dbp\b", t))
+    if sys_ != dia and re.search(r"mm ?\*?hg|millimet", u):
+        return ("sbp" if sys_ else "dbp"), 1
+    if re.search(r"\bbody weight|\bweight\b", t) and not re.search(r"birth|adjusted|bearing|lean|fat|gain in|weight of|per kg|kg/m", t):
+        if pct:
+            return "weightpct", 1
+        if re.search(r"^(kg|kilogram|kilograms)\b", u):
+            return "weight", 1
+        if re.search(r"^(lb|lbs|pound|pounds)\b", u):
+            return "weight", 0.4536
+    if re.search(r"\bldl\b|ldl-c|low[- ]density lipoprotein", t) and not re.search(r"oxidi|particle|lp\(a\)|apolipoprotein", t):
+        if pct:
+            return "ldlpct", 1
+        if "mg/dl" in u:
+            return "ldl", 1
+        if "mmol/l" in u:
+            return "ldl", 38.67
+    if re.search(r"\bfev ?1|fev\(1\)|forced expiratory volume in (1|one) second", t) and not re.search(r"fvc|predicted|percent|%", t + " " + u):
+        if re.search(r"^(ml|milliliter|millilitre)", u):
+            return "fev1", 1
+        if re.search(r"^(l|liter|litre|liters|litres)\b", u):
+            return "fev1", 1000
+    if re.search(r"fasting (plasma |serum |blood )?glucose|\bfpg\b", t) and not pct:
+        if "mg/dl" in u:
+            return "fpg", 1
+        if "mmol/l" in u:
+            return "fpg", 18.016
+    if re.search(r"\bmadrs\b|montgomery", t):
+        return "madrs", 1
+    if re.search(r"ham-?d\b|hamd-?17|hamilton (rating scale for |depression)|\bhdrs\b|\bhrsd\b", t):
+        return "hamd", 1
+    if re.search(r"\bpanss\b|positive and negative syndrome", t):
+        return "panss", 1
+    if re.search(r"adas-?cog", t):
+        return "adascog", 1
+    return None, 1
+
+
+def measured(om):
+    """{group id: (value, standard error or None, people)} and how (mean, ls, median) for an outcome with one number a group
+    that isn't a count of people, else None. Standard errors from the posted SD (÷√n), SE, or confidence interval."""
+    kind = MEAN_TYPES.get(om.get("paramType"))
+    classes = om.get("classes") or []
+    if not kind or len(classes) != 1 or len(classes[0].get("categories") or []) != 1:
+        return None
+    unit = (om.get("unitOfMeasure") or "").strip().lower()
+    if COUNT_UNIT.match(unit) or PCT_UNIT.match(unit):
+        return None
+    denoms = classes[0].get("denoms") or om.get("denoms") or []
+    den = {}
+    for d in denoms:
+        if len(denoms) == 1 or re.fullmatch(PEOPLE, (d.get("units") or "").lower()):
+            den = {c["groupId"]: int(c["value"]) for c in d.get("counts", []) if str(c.get("value", "")).isdigit()}
+            break
+    disp = (om.get("dispersionType") or "").lower()
+    ci = re.match(r"(\d+(\.\d+)?)% confidence", disp)
+    out = {}
+    for m in classes[0]["categories"][0].get("measurements") or []:
+        v, n = num(m.get("value")), den.get(m.get("groupId"))
+        if v is None or not n:
+            continue
+        se = None
+        if kind != "median":
+            sp = num(m.get("spread"))
+            lo, hi = num(m.get("lowerLimit")), num(m.get("upperLimit"))
+            if disp == "standard deviation" and sp is not None and sp >= 0:
+                se = sp / math.sqrt(n)
+            elif disp == "standard error" and sp is not None and sp >= 0:
+                se = sp
+            elif ci and lo is not None and hi is not None and hi >= lo and float(ci.group(1)) in Z:
+                se = (hi - lo) / (2 * Z[float(ci.group(1))])
+        out[m["groupId"]] = (v, se, n)
+    return (kind, out) if len(out) >= 2 else None
+
+
+def sig(x, n=4):
+    return float(f"{x:.{n}g}") if x is not None else None
+
+
 # --- One trial, standardised ------------------------------------------------------------------------------
 def year(d):
     return int(d[:4]) if d and d[:4].isdigit() else 0
@@ -462,7 +560,7 @@ def trial(s, extra):
     arms = ps.get("armsInterventionsModule", {}).get("armGroups", [])
     iv_mesh = ex.get("ivMesh", [])
     alloc = info.get("allocation")
-    names, effects = [], []
+    names, effects, measured_done = [], [], []
 
     def name_index(title):
         t = cut(title, 80)
@@ -488,6 +586,39 @@ def trial(s, extra):
             for a, b, cmp in pairs:
                 if a in counts and b in counts:
                     effects.append({**base, "g": [name_index(byid[a].get("title")), name_index(byid[b].get("title"))], "dr": what(byid[a].get("title")), "cmp": cmp, "n": [*counts[a], *counts[b]]})
+        meas = measured(om) if typ == "p" and not counts and len(measured_done) < 4 else None
+        if meas:
+            how, vals = meas
+            fam, k = family_of(title, om.get("unitOfMeasure"))
+            unit = cut(om.get("unitOfMeasure"), 40)
+            change = 1 if re.search(r"\bchange|reduction|decrease|increase|improvement|from baseline", title.lower()) else 0
+            for a, b, cmp in pairs:
+                if a not in vals or b not in vals:
+                    continue
+                (va, sa, na), (vb, sb, nb) = vals[a], vals[b]
+                e = {**base, "g": [name_index(byid[a].get("title")), name_index(byid[b].get("title"))], "dr": what(byid[a].get("title")), "cmp": cmp, "pt": how, "u": unit, "ch": change, "mv": [sig(va * k), sig(vb * k)], "nn": [na, nb]}
+                if fam:
+                    e["f"] = fam
+                if sa is not None and sb is not None:
+                    e["se"] = [sig(sa * k, 3), sig(sb * k, 3)]
+                # The trial's own difference between these two groups, turned to treatment minus comparison by the groups' values.
+                for an in om.get("analyses", []):
+                    pt = (an.get("paramType") or "").lower()
+                    if set(an.get("groupIds") or []) != {a, b} or not MEAN_DIFF.search(pt) or NOT_MEAN_DIFF.search(pt):
+                        continue
+                    d, lo, hi = num(an.get("paramValue")), num(an.get("ciLowerLimit")), num(an.get("ciUpperLimit"))
+                    lvl = num(an.get("ciPctValue")) or 95
+                    if d is None or lo is None or hi is None or not lo <= d <= hi or an.get("ciNumSides", "TWO_SIDED") != "TWO_SIDED" or lvl not in Z:
+                        continue
+                    if (va - vb) * d < 0:
+                        d, lo, hi = -d, -hi, -lo
+                    half = (hi - lo) / 2 * Z[95] / Z[lvl]
+                    e["md"] = [sig(d * k), sig((d - half) * k), sig((d + half) * k)]
+                    if an.get("nonInferiorityType") in ("NON_INFERIORITY", "NON_INFERIORITY_OR_EQUIVALENCE", "EQUIVALENCE"):
+                        e["ni"] = 1
+                    break
+                effects.append(e)
+                measured_done.append(title)
         for an in om.get("analyses", []):
             m = ratio_of(an.get("paramType"))
             v, lo, hi = num(an.get("paramValue")), num(an.get("ciLowerLimit")), num(an.get("ciUpperLimit"))

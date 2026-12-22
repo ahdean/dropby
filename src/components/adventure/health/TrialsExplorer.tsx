@@ -2,9 +2,30 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ForestPlot, type ForestRow, type ForestSummary } from "./ForestPlot";
+import { MeasureChart } from "./MeasureChart";
 import { SheetLinks } from "./SheetLinks";
 import { conditionBurden, loadBurden, type Burden } from "@/lib/health/burden";
-import { countedRows, pool, ratioText, reportedRows, riskRatio, treatments, trialsFor, trialsIndex, type Against, type PlotRow, type Trial, type TrialsIndex } from "@/lib/health/trials";
+import {
+  FAMILIES,
+  countedRows,
+  measuredRows,
+  pool,
+  poolDifferences,
+  ratioText,
+  reportedRows,
+  riskRatio,
+  treatments,
+  trialsFor,
+  trialsIndex,
+  valueText,
+  type Against,
+  type MeasureFamily,
+  type MeasureRow,
+  type PlotRow,
+  type Trial,
+  type TrialEffect,
+  type TrialsIndex,
+} from "@/lib/health/trials";
 import { STANDARD_CARE, cancerPage, careOf } from "@/lib/health/care";
 import { approvalOf, approvalText, dailyMedUrl, drugsAtFdaUrl, loadFda, type FdaData } from "@/lib/health/fda";
 
@@ -112,23 +133,22 @@ function DrugCard({ label, area, areaName, fda }: { label: string; area: string;
   );
 }
 
-/** One trial's record, for the row picked. */
-function TrialDetail({ row }: { row: PlotRow }) {
-  const t = row.trial;
-  const e = row.effect;
-  const c = row.counts;
-  const rr = c ? riskRatio(c) : null;
-  const nnt = rr && Math.abs(rr.rd) > 0.01 ? Math.ceil(100 / Math.abs(rr.rd)) : null;
-  const facts: [string, string][] = [
+/** A trial's design and what a row compares. */
+function trialFacts(t: Trial, e: TrialEffect, arms: number): [string, string][] {
+  return [
     ["Design", `🧪 Randomised${t.ph ? ` · phase ${t.ph}` : ""} · ${MASKING[t.mk] ?? "blinding not said"}`],
     ["People enrolled", t.n.toLocaleString()],
     ["Started", t.y ? String(t.y) : "Not said"],
     ["Sponsor", `${t.sp}${t.sc ? ` (${t.sc === "nih" ? "NIH" : t.sc === "fed" ? "U.S. government" : t.sc})` : ""}`],
     ["Outcome", `${e.o}${e.tf ? ` · over ${e.tf}` : ""}`],
-    ["Compared", `${cap(t.gn[e.g[0]] ?? e.dr)} vs ${t.gn[e.g[1]] ?? COMPARED[e.cmp]}${row.arms > 1 ? ` (${row.arms} treatment groups combined against one ${COMPARED[e.cmp]} group)` : ""}`],
+    ["Compared", `${cap(t.gn[e.g[0]] ?? e.dr)} vs ${t.gn[e.g[1]] ?? COMPARED[e.cmp]}${arms > 1 ? ` (${arms} treatment groups combined against one ${COMPARED[e.cmp]} group)` : ""}`],
   ];
+}
+
+/** The trial's title, link and facts. */
+function TrialHead({ t, facts }: { t: Trial; facts: [string, string][] }) {
   return (
-    <div className="space-y-2 border-2 border-black bg-panel-2 p-3 text-[14px]">
+    <>
       <div>
         <a href={`https://clinicaltrials.gov/study/${t.id}`} target="_blank" rel="noopener noreferrer" className="text-ink underline decoration-dotted">
           {t.ac ? `${t.ac}: ` : ""}
@@ -144,6 +164,52 @@ function TrialDetail({ row }: { row: PlotRow }) {
           </div>
         ))}
       </dl>
+    </>
+  );
+}
+
+const MEAN_KIND = { mean: "Average", ls: "Adjusted average (least-squares mean)", median: "Middle value (median)" } as const;
+
+/** One trial's measured result, for the row picked. */
+function MeasureDetail({ row, family }: { row: MeasureRow; family?: MeasureFamily }) {
+  const t = row.trial;
+  const e = row.effect;
+  const unit = family?.unit ?? e.u ?? "";
+  const sign = (x: number) => `${x > 0 ? "+" : ""}${valueText(x)}`;
+  return (
+    <div className="space-y-2 border-2 border-black bg-panel-2 p-3 text-[14px]">
+      <TrialHead t={t} facts={trialFacts(t, e, row.arms)} />
+      <p className="text-ink-dim">
+        {MEAN_KIND[e.pt ?? "mean"]} {e.ch ? "change from the start" : "at the end"}: <b className="text-ink">{sign(row.treated)}</b> on the treatment ({row.people[0].toLocaleString()} people) against{" "}
+        <b className="text-ink">{sign(row.compared)}</b> on {COMPARED[e.cmp]} ({row.people[1].toLocaleString()}), in {unit}
+        {family && e.u && family.unit !== e.u ? ` (the trial reported it in ${e.u})` : ""}. The difference: <b className="text-ink">{sign(row.diff)}</b>
+        {row.lo !== undefined && row.hi !== undefined ? ` (95% CI ${valueText(row.lo)} to ${valueText(row.hi)})` : ""}
+        {row.from === "trial"
+          ? ", from the trial's own analysis (often adjusted for where people started)."
+          : row.from === "groups"
+            ? ", worked out here from each group's standard error."
+            : `: no interval, as the trial posted ${e.pt === "median" ? "medians" : "no spread"}.`}
+      </p>
+      {e.ni === 1 && (
+        <p className="text-[13px] text-ink-dim">
+          The trial&apos;s analysis was for <b>non-inferiority</b>: built to show the treatment is no worse than the comparison by more than a set margin. Its interval crossing 0 is no failure; what matters is that it stays
+          inside the margin (its record says what that was).
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** One trial's record, for the row picked. */
+function TrialDetail({ row }: { row: PlotRow }) {
+  const t = row.trial;
+  const e = row.effect;
+  const c = row.counts;
+  const rr = c ? riskRatio(c) : null;
+  const nnt = rr && Math.abs(rr.rd) > 0.01 ? Math.ceil(100 / Math.abs(rr.rd)) : null;
+  return (
+    <div className="space-y-2 border-2 border-black bg-panel-2 p-3 text-[14px]">
+      <TrialHead t={t} facts={trialFacts(t, e, row.arms)} />
       {c ? (
         <p className="text-ink-dim">
           {c[0].toLocaleString()} of {c[1].toLocaleString()} ({pct(c[0], c[1])}) had it on the treatment, against {c[2].toLocaleString()} of {c[3].toLocaleString()} ({pct(c[2], c[3])}) on {COMPARED[e.cmp]}. Odds ratio{" "}
@@ -240,7 +306,7 @@ export function TrialsExplorer() {
       const pooled = active ? undefined : `${cap(theDrug)}, pooled`;
       return [
         {
-          title: "Main results",
+          title: "Main results: people counted",
           note: "Each trial's main (primary) outcomes that count people, newest trials first. They differ from trial to trial, so they aren't pooled. Odds ratios from the counts: when the outcome is common (over about 1 in 10), an odds ratio is further from 1 than the risk ratio, so tap a trial for its risk ratio and difference. For outcomes timed to an event (\"time to first…\"), the counts leave out how long people were followed, so the trial's own hazard ratio is the better measure: its record has it.",
           measure: "Odds ratio",
           ...plotted(
@@ -296,6 +362,34 @@ export function TrialsExplorer() {
       },
     ];
   }, [trials, view, theDrug, all, against, tierOf]);
+
+  // Measured main results: one chart a measure many trials share (in its unit, pooled against placebo or nothing), and the rest
+  // each on its own scale; newest trials first.
+  const measures = useMemo(() => {
+    if (!trials || view !== "treatment" || !theDrug) return { groups: [], other: [] as MeasureRow[] };
+    const rows = measuredRows(trials, (e) => e.dr === theDrug && e.k === "p", against).sort(
+      (a, b) => (b.trial.y || 0) - (a.trial.y || 0) || b.people[0] + b.people[1] - (a.people[0] + a.people[1]),
+    );
+    const byFamily = new Map<string, MeasureRow[]>();
+    const other: MeasureRow[] = [];
+    for (const r of rows) {
+      if (r.effect.f && FAMILIES[r.effect.f]) {
+        // A change from the start if its title says so, or if a value is below 0 (none of these measures can be, at the end).
+        const change = r.effect.ch === 1 || r.treated < 0 || r.compared < 0 ? 1 : 0;
+        const key = `${r.effect.f}|${change}`;
+        byFamily.set(key, [...(byFamily.get(key) ?? []), r]);
+      } else other.push(r);
+    }
+    const groups = [...byFamily]
+      .map(([key, rs]) => {
+        const [f, ch] = key.split("|");
+        return { key, family: FAMILIES[f], change: ch === "1", rows: rs, pooled: against === "inactive" ? poolDifferences(rs.filter((r) => r.effect.pt !== "median")) : null };
+      })
+      .sort((a, b) => b.rows.length - a.rows.length);
+    return { groups, other };
+  }, [trials, view, theDrug, against]);
+  const pickedMeasure = useMemo(() => [...measures.groups.flatMap((g) => g.rows), ...measures.other].find((r) => r.key === picked) ?? null, [measures, picked]);
+  const comparedName = against === "active" ? "the other treatment" : "placebo or none";
 
   const pickedRow = useMemo(() => {
     if (!picked || !trials) return null;
@@ -447,6 +541,70 @@ export function TrialsExplorer() {
             </p>
           )}
           {view === "treatment" && theDrug && <DrugCard label={theDrug} area={area} areaName={info?.name ?? area} fda={fda} />}
+          {view === "treatment" && theDrug && (measures.groups.length > 0 || measures.other.length > 0) && (
+            <div className="space-y-3">
+              <div>
+                <div className="text-[15px] text-ink">📏 Main results: measurements</div>
+                <p className="text-[12px] text-ink-faint">
+                  Main outcomes that measure something (blood sugar, blood pressure, a symptom score) rather than count people. Each row is a trial: where the {comparedName} group ended up (○) and where the treatment group did
+                  (●), usually as a change from the start. The {against === "active" ? "other treatment's" : "placebo"} group often changes too (the placebo effect, the care everyone in a trial gets, and people enrolled at a bad
+                  moment drifting back, called regression to the mean), so it&apos;s the gap between them that&apos;s the treatment&apos;s doing. On the right, that gap and its 95% interval: the trial&apos;s own analysis
+                  where it posted one, else worked out here from the groups&apos; standard errors. Newest trials first; tap one for its record.
+                </p>
+              </div>
+              {measures.groups.map((g) => (
+                <div key={g.key} className="space-y-1">
+                  <div className="text-[14px] text-ink">
+                    {g.family.name}
+                    {g.change ? ", change from the start" : ", at the end"}{" "}
+                    <span className="text-ink-faint">
+                      ({g.family.unit}
+                      {g.family.better ? `; ${g.family.better} is better` : ""})
+                    </span>
+                  </div>
+                  <p className="text-[12px] text-ink-faint">{cap(g.family.about)}.</p>
+                  <MeasureChart
+                    rows={all ? g.rows : g.rows.slice(0, SHOWN)}
+                    unit={g.family.unit}
+                    change={g.change}
+                    better={g.family.better}
+                    compared={comparedName}
+                    pooled={g.pooled}
+                    picked={picked}
+                    onPick={(k) => setPicked(picked === k ? null : k)}
+                  />
+                  {g.rows.length > SHOWN && !all && (
+                    <button type="button" className="text-[13px] text-ink-dim underline decoration-dotted" onClick={() => setAll(true)}>
+                      Show all {g.rows.length.toLocaleString()} (showing the newest {SHOWN})
+                    </button>
+                  )}
+                  {pickedMeasure && g.rows.some((r) => r.key === pickedMeasure.key) && <MeasureDetail row={pickedMeasure} family={g.family} />}
+                </div>
+              ))}
+              {measures.other.length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-[14px] text-ink">
+                    {measures.groups.length ? "Other measurements" : "Measurements"} <span className="text-ink-faint">(each trial&apos;s own measure, on its own scale)</span>
+                  </div>
+                  <MeasureChart
+                    own
+                    rows={all ? measures.other : measures.other.slice(0, 10)}
+                    unit=""
+                    change={false}
+                    compared={comparedName}
+                    picked={picked}
+                    onPick={(k) => setPicked(picked === k ? null : k)}
+                  />
+                  {measures.other.length > 10 && !all && (
+                    <button type="button" className="text-[13px] text-ink-dim underline decoration-dotted" onClick={() => setAll(true)}>
+                      Show all {measures.other.length.toLocaleString()} (showing the newest 10)
+                    </button>
+                  )}
+                  {pickedMeasure && measures.other.some((r) => r.key === pickedMeasure.key) && <MeasureDetail row={pickedMeasure} />}
+                </div>
+              )}
+            </div>
+          )}
           {plots.map((p) => (
             <div key={p.title} className="space-y-1">
               <div className="text-[15px] text-ink">{p.title}</div>
@@ -473,9 +631,14 @@ export function TrialsExplorer() {
             </div>
           ))}
           <details className="text-[14px] text-ink-dim">
-            <summary className="cursor-pointer text-ink">How to read a forest plot</summary>
+            <summary className="cursor-pointer text-ink">How to read these charts</summary>
             <ul className="mt-1 list-disc space-y-1 pl-5">
-              <li>Each row is a trial. The square is its estimate; the line through it is the 95% confidence interval, the range the true value probably lies in. Bigger squares count for more.</li>
+              <li>
+                <b>📏 Measurements</b> (blood sugar, blood pressure, a score): each row is a trial, ○ where the comparison group ended up and ● where the treatment group did, on the measure&apos;s own scale. The gap is the
+                treatment&apos;s effect; on the right, that difference with its 95% interval. For a difference, no difference is <b>0</b>; the ◆ under them pools the trials&apos; differences (only trials against a placebo or
+                nothing, measured the same way).
+              </li>
+              <li><b>Forest plots</b> (people counted): each row is a trial. The square is its estimate; the line through it is the 95% confidence interval, the range the true value probably lies in. Bigger squares count for more.</li>
               <li>
                 The <b>odds ratio</b> compares the odds of having the outcome on the treatment with the odds on placebo. 1 means no difference; 0.5 means half the odds; 2, double. When few people have the outcome it&apos;s close to
                 the risk ratio (how many times as likely).

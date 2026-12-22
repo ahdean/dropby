@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BodyFigure, riskColour } from "./BodyFigure";
 import { SheetLinks } from "./SheetLinks";
 import { Button } from "@/components/ui/Button";
-import { habitCosts, healthyLife, healthyTwin, heroBurden, loadBurden, type Burden } from "@/lib/health/burden";
+import { SHOW_STATE_ESTIMATES, habitCosts, healthyLife, healthyTwin, heroBurden, loadBurden, type Burden } from "@/lib/health/burden";
 import { AIR_US, AVERAGE_HERO, DRUGS, JOBS, SODIUM_GUIDELINE, US_SODIUM, bmiOf, cleanHero, diabetesState, lifeExpectancy, loadBaseline, randomHero, risks, saltSlope, typicalHero, withSodium, type Baseline, type HeroHealth as Hero, type Organ, type Outcome, type Risk } from "@/lib/health/risk";
 
 const CM_PER_IN = 2.54;
@@ -71,9 +71,13 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
  * against the average person of the same age and sex, and, for any of them, what makes up the difference and where the
  * numbers come from.
  */
+/** The hero as the tab uses them: with the state estimates hidden, living in the country as a whole. */
+const nationwide = (h: Hero): Hero => (SHOW_STATE_ESTIMATES || !h.place ? h : { ...h, place: "" });
+
 export function HeroHealth({ storageKey }: { storageKey: string }) {
   const key = `wheet:hero-health:${storageKey}`;
-  const [hero, setHero] = useState<Hero>(() => (typeof window === "undefined" ? AVERAGE_HERO : load(key)));
+  // With the state estimates hidden (burden.ts SHOW_STATE_ESTIMATES), a hero always lives in "the United States as a whole".
+  const [hero, setHero] = useState<Hero>(() => (typeof window === "undefined" ? AVERAGE_HERO : nationwide(load(key))));
   const [baseline, setBaseline] = useState<Baseline | null>(null);
   const [burden, setBurden] = useState<Burden | null>(null);
   const [picked, setPicked] = useState<string>("ihd");
@@ -92,7 +96,7 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
   }, []);
 
   const set = (next: Hero) => {
-    const h = cleanHero(next);
+    const h = nationwide(cleanHero(next));
     setHero(h);
     try {
       window.localStorage.setItem(key, JSON.stringify(h));
@@ -210,17 +214,19 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
           g; US adults eat {US_SODIUM.F} (women) to {US_SODIUM.M} (men), WHO&apos;s limit is {SODIUM_GUIDELINE}. Changing it moves their blood pressure by what 34 randomised trials found (about {saltSlope(hero.systolic).toFixed(1)}{" "}
           mmHg a gram for them), and that&apos;s how it changes their risks.
         </p>
-        <Group title="📍 Where they live and work">
-          <Field label="Where they live">
-            <select className={input} value={hero.place} onChange={(e) => set({ ...hero, place: e.target.value, pm25: baseline?.air?.states[e.target.value] ?? baseline?.air?.us ?? AIR_US })}>
-              <option value="">The United States as a whole</option>
-              {states.map((st) => (
-                <option key={st} value={st}>
-                  {st}
-                </option>
-              ))}
-            </select>
-          </Field>
+        <Group title={SHOW_STATE_ESTIMATES ? "📍 Where they live and work" : "📍 Their air and work"}>
+          {SHOW_STATE_ESTIMATES && (
+            <Field label="Where they live">
+              <select className={input} value={hero.place} onChange={(e) => set({ ...hero, place: e.target.value, pm25: baseline?.air?.states[e.target.value] ?? baseline?.air?.us ?? AIR_US })}>
+                <option value="">The United States as a whole</option>
+                {states.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
           <Field label="Air: PM2.5 (µg/m³)">
             <input type="number" className={input} min={0} max={60} step={0.1} value={hero.pm25} onChange={(e) => set({ ...hero, pm25: Number(e.target.value) })} />
           </Field>
@@ -236,9 +242,13 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
         </Group>
         <p className="mt-1 text-[12px] text-ink-faint">
           Drugs means regular or problem use, as in the studies (cannabis isn&apos;t in: large studies haven&apos;t clearly tied it to these causes of death). PM2.5 is the year&apos;s average of fine particles in the air where they
-          live: picking a state sets it to that state&apos;s for 2019 (the whole country&apos;s: {(baseline?.air?.us ?? AIR_US).toFixed(1)}; WHO&apos;s guideline: 5). A state&apos;s own death and cancer rates come
-          partly from how its people live: so your hero&apos;s habits count as their own, and the state adds only the part of its difference its people&apos;s smoking, weight, exercise and the rest (CDC&apos;s BRFSS survey) don&apos;t
-          explain, shown as &quot;Where they live&quot; in each risk.
+          live{SHOW_STATE_ESTIMATES ? ": picking a state sets it to that state's for 2019" : ""} (the whole country&apos;s, 2019: {(baseline?.air?.us ?? AIR_US).toFixed(1)}; WHO&apos;s guideline: 5; see your state&apos;s at{" "}
+          <a href="https://www.epa.gov/outdoor-air-quality-data" target="_blank" rel="noopener noreferrer" className="underline decoration-dotted">
+            EPA ↗
+          </a>
+          ).
+          {SHOW_STATE_ESTIMATES &&
+            " A state's own death and cancer rates come partly from how its people live: so your hero's habits count as their own, and the state adds only the part of its difference its people's smoking, weight, exercise and the rest (CDC's BRFSS survey) don't explain, shown as \"Where they live\" in each risk."}
         </p>
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[14px] text-ink-dim">
           <label className="flex items-center gap-1">

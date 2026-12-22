@@ -43,7 +43,7 @@ export function Health({ storageKey = "solo" }: { storageKey?: string }) {
             <div className="text-[16px] text-ink">📋 Records and surveys</div>
             <p className="text-[15px] text-ink-dim">
               Counts, not studies: every US death certificate (CDC WONDER, NCHS), every new cancer (U.S. Cancer Statistics), and national surveys of how people live and what they have (BRFSS, NHANES, NHIS, NSDUH). They give the
-              average person&apos;s rates and how common each habit is, nationally and by state.
+              average person&apos;s rates and how common each habit is across the country.
             </p>
           </div>
           <div className="border-2 border-black bg-panel p-3">
@@ -67,7 +67,7 @@ export function Health({ storageKey = "solo" }: { storageKey?: string }) {
         <h3 className="text-[17px] text-ink">Coming</h3>
         <ul className="list-disc space-y-1 pl-5 text-[15px] text-ink-dim">
           <li>Finer places (county air and death rates) and more of a job&apos;s hazards (dusts and chemicals that cause cancer, night shifts), and more genes and conditions (Lynch syndrome, BRCA in men, past heart attacks).</li>
-          <li>Getting high blood pressure and high cholesterol over the years too, air pollution&apos;s effects on lung cancer and COPD, and each state&apos;s own risk factors (smoking, weight, exercise) in its burden.</li>
+          <li>Getting high blood pressure and high cholesterol over the years too, air pollution&apos;s effects on lung cancer and COPD. Each state&apos;s burden of disease and risk factors are built but hidden until their methods are checked.</li>
         </ul>
       </div>
 

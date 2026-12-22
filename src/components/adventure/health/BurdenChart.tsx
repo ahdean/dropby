@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { SheetLinks } from "./SheetLinks";
-import { GBD_US_2021, burdenByFactor, causeName, loadBurden, loadStates, stateExposure, stateTotals, usBurden, type Burden, type StateData, type Who } from "@/lib/health/burden";
+import { GBD_US_2021, SHOW_STATE_ESTIMATES, burdenByFactor, causeName, loadBurden, loadStates, stateExposure, stateTotals, usBurden, type Burden, type StateData, type Who } from "@/lib/health/burden";
 
 const SHOWN = 15;
 const YLL = "#ff7272";
@@ -38,9 +38,10 @@ export function BurdenChart() {
     void loadBurden().then((b) => {
       if (live) setBurden(b);
     });
-    void loadStates().then((d) => {
-      if (live) setStates(d);
-    });
+    if (SHOW_STATE_ESTIMATES)
+      void loadStates().then((d) => {
+        if (live) setStates(d);
+      });
     return () => {
       live = false;
     };
@@ -107,14 +108,16 @@ export function BurdenChart() {
             </option>
           ))}
         </select>
-        <select className="w-full min-w-0 max-w-full border-2 border-black bg-panel px-1 py-1 text-[15px] sm:w-auto" value={place} onChange={(e) => setPlace(e.target.value)} aria-label="Where">
-          <option value="">The United States</option>
-          {states?.states.map((st) => (
-            <option key={st} value={st}>
-              {st}
-            </option>
-          ))}
-        </select>
+        {SHOW_STATE_ESTIMATES && (
+          <select className="w-full min-w-0 max-w-full border-2 border-black bg-panel px-1 py-1 text-[15px] sm:w-auto" value={place} onChange={(e) => setPlace(e.target.value)} aria-label="Where">
+            <option value="">The United States</option>
+            {states?.states.map((st) => (
+              <option key={st} value={st}>
+                {st}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
       {!burden ? (
         <p className="text-[15px] text-ink-faint">Loading the burden of disease…</p>
@@ -193,7 +196,7 @@ export function BurdenChart() {
               </button>
             )}
           </div>
-          {ranking.length > 0 && (
+          {SHOW_STATE_ESTIMATES && ranking.length > 0 && (
             <details className="space-y-1 border-t-2 border-black pt-2">
               <summary className="cursor-pointer text-[15px] text-ink">🗺️ The states compared</summary>
               <label className="flex flex-wrap items-center gap-2 text-[13px] text-ink-dim">

@@ -6,7 +6,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { axisRange } from "@/components/adventure/health/ForestPlot";
-import { countedRows, normalQuantile, oddsRatio, pool, ratioText, reported, reportedRows, riskRatio, treatments, type Trial, type TrialsIndex } from "@/lib/health/trials";
+import { FAMILIES, countedRows, measuredRows, normalQuantile, oddsRatio, pool, poolDifferences, ratioText, reported, reportedRows, riskRatio, treatments, valueText, type Trial, type TrialsIndex } from "@/lib/health/trials";
 
 const dir = "public/health/trials";
 
@@ -108,10 +108,16 @@ describe("the trials' data", () => {
         expect(t.id).toMatch(/^NCT\d{8}$/);
         expect([1, 0, -1]).toContain(t.r);
         for (const e of t.e) {
-          // Counted (four counts, each group's people with it no more than those counted) or reported (a ratio).
+          // Counted (four counts, each group's people with it no more than those counted), measured (each group's value and
+          // people), or reported (a ratio).
           if (e.n) {
             expect(e.n[0]).toBeLessThanOrEqual(e.n[1]);
             expect(e.n[2]).toBeLessThanOrEqual(e.n[3]);
+          } else if (e.mv) {
+            expect(e.mv).toHaveLength(2);
+            expect(e.nn![0]).toBeGreaterThan(0);
+            expect(["mean", "ls", "median"]).toContain(e.pt);
+            if (e.md) expect(e.md[1]).toBeLessThanOrEqual(e.md[2]);
           } else {
             expect(["OR", "RR", "HR", "IRR"]).toContain(e.m);
             expect(e.v).toBeGreaterThan(0);
@@ -141,5 +147,71 @@ describe("the trials' data", () => {
     expect(or.lo).toBeLessThan(1);
     // Its serious side effects too, from the adverse events every trial reports.
     expect(t.e.some((e) => e.k === "sae" && e.n && e.cmp === "placebo")).toBe(true);
+  });
+});
+
+describe("measured outcomes (a mean a group, not people counted)", () => {
+  const trial = (e: Trial["e"]): Trial => ({ id: "NCT1", t: "", ph: "3", r: 1, x: 0, mk: 2, pp: "treatment", n: 300, y: 2020, sp: "", sc: "industry", cd: [], iv: [], gn: ["Low", "High", "Placebo"], e });
+  const hba1c = (g0: number, mv: [number, number], over: Partial<Trial["e"][number]> = {}) => ({
+    o: "Change in HbA1c",
+    k: "p" as const,
+    c: "event" as const,
+    g: [g0, 2] as [number, number],
+    dr: "x",
+    cmp: "placebo" as const,
+    pt: "ls" as const,
+    u: "%",
+    ch: 1 as const,
+    mv,
+    se: [0.1, 0.1] as [number, number],
+    nn: [100, 100] as [number, number],
+    f: "hba1c",
+    ...over,
+  });
+
+  it("takes the trial's own difference for one treatment group, and works one out from the groups' errors otherwise", () => {
+    const one = measuredRows([trial([hba1c(0, [-1.2, -0.3], { md: [-0.85, -1.1, -0.6] })])], () => true);
+    expect(one).toHaveLength(1);
+    expect(one[0]).toMatchObject({ treated: -1.2, compared: -0.3, diff: -0.85, lo: -1.1, hi: -0.6, from: "trial", arms: 1 });
+    const own = measuredRows([trial([hba1c(0, [-1.2, -0.3])])], () => true)[0];
+    expect(own.diff).toBeCloseTo(-0.9, 9);
+    expect(own.from).toBe("groups");
+    expect(own.hi! - own.lo!).toBeCloseTo(2 * 1.959964 * Math.sqrt(0.02), 6);
+    // Two doses against one placebo: combined (weighted by people), so the placebo group counts once.
+    const two = measuredRows([trial([hba1c(0, [-1, -0.2], { nn: [100, 80] }), hba1c(1, [-1.6, -0.2], { nn: [300, 80] })])], () => true);
+    expect(two).toHaveLength(1);
+    expect(two[0].treated).toBeCloseTo(-1.45, 9);
+    expect(two[0].people).toEqual([400, 80]);
+    expect(two[0].arms).toBe(2);
+    // Medians: shown, but no interval, so not pooled.
+    expect(measuredRows([trial([hba1c(0, [-1, -0.2], { pt: "median", se: undefined })])], () => true)[0].from).toBe("none");
+    // Not randomised, or crossover: left out.
+    expect(measuredRows([{ ...trial([hba1c(0, [-1, 0])]), r: 0 }], () => true)).toHaveLength(0);
+  });
+
+  it("pools mean differences, where no difference is 0", () => {
+    const p = poolDifferences([
+      { diff: -1, variance: 0.01 },
+      { diff: -1, variance: 0.04 },
+    ])!;
+    expect(p.est).toBeCloseTo(-1, 9);
+    expect(p.i2).toBe(0);
+    expect(p.hi).toBeLessThan(0);
+    expect(poolDifferences([{ diff: -1, variance: 0.01 }])).toBeNull();
+    expect(valueText(-1.234)).toBe("−1.23");
+    expect(valueText(12.34)).toBe("12.3");
+  });
+
+  it("has the diabetes trials' HbA1c: semaglutide lowers it against placebo, by about 1–1.5 points pooled", () => {
+    const trials = (JSON.parse(readFileSync("public/health/trials/diabetes.json", "utf8")) as { trials: Trial[] }).trials;
+    const rows = measuredRows(trials, (e) => e.dr === "semaglutide" && e.f === "hba1c" && e.ch === 1 && e.k === "p");
+    expect(rows.length).toBeGreaterThan(5);
+    const p = poolDifferences(rows)!;
+    expect(p.est).toBeLessThan(-0.8);
+    expect(p.est).toBeGreaterThan(-2);
+    expect(p.hi).toBeLessThan(0);
+    expect(FAMILIES.hba1c.better).toBe("lower");
+    // Every family's values in its unit: HbA1c changes are a few points, not mmol/mol.
+    for (const r of rows) expect(Math.abs(r.treated)).toBeLessThan(5);
   });
 });

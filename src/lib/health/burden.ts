@@ -145,6 +145,11 @@ export function usBurden(b: Burden, who: Who = "all", age: number | "all" = "all
 
 // --- States ----------------------------------------------------------------------------------------------------------
 
+/** Whether the tab shows the state estimates built here with this tab's own methods (each state's burden of disease, its
+ * burden by risk factor, and the hero's "where they live" adjustment). Off for now: the code and data stay, and tests
+ * still cover them, so they can come back once the methods are understood and checked. */
+export const SHOW_STATE_ESTIMATES = false;
+
 /** Each state against the country (public/health/states.json, made by scripts/health-baselines.py): deaths by cause
  * (age-adjusted, 2019), cancer deaths by site and sex, and how many adults have eight long-term conditions (age-standardised). */
 export interface StateData {
