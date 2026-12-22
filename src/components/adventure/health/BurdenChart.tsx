@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { GBD_US_2021, burdenByFactor, causeName, loadBurden, usBurden, type Burden, type Who } from "@/lib/health/burden";
+import { GBD_US_2021, burdenByFactor, causeName, loadBurden, loadStates, stateTotals, usBurden, type Burden, type StateData, type Who } from "@/lib/health/burden";
 
 const SHOWN = 15;
 const YLL = "#ff7272";
@@ -10,10 +10,15 @@ const YLD = "#ffc93a";
 /** "1,234". */
 const num = (x: number) => Math.round(x).toLocaleString("en-US");
 
+const times = (x: number) => `×${x.toFixed(2)}`;
+/** The country's healthy years lost a year per 100,000 (for everyone or one sex, all ages or one age group). */
+const usTotalFor = (b: Burden, who: Who, age: number | "all") => usBurden(b, who, age).reduce((s, r) => s + r.daly, 0);
+
 /**
  * The burden of disease in the United States (WHO's Global Health Estimates, 2019): healthy years of life lost (DALYs) a
  * year per 100,000 people, by cause, split into years lost to dying early (YLL) and years lived with illness or disability
- * (YLD); for everyone, women or men, at all ages or one age group.
+ * (YLD); for everyone, women or men, at all ages or one age group; and in each state (its deaths by cause and long-term
+ * conditions against the country's), with every state ranked.
  */
 export function BurdenChart() {
   const [burden, setBurden] = useState<Burden | null>(null);
@@ -21,27 +26,37 @@ export function BurdenChart() {
   const [age, setAge] = useState<number | "all">("all");
   const [all, setAll] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
+  const [states, setStates] = useState<StateData | null>(null);
+  const [place, setPlace] = useState("");
+  const [picked, setPicked] = useState<number | null>(null);
   useEffect(() => {
     let live = true;
     void loadBurden().then((b) => {
       if (live) setBurden(b);
     });
+    void loadStates().then((d) => {
+      if (live) setStates(d);
+    });
     return () => {
       live = false;
     };
   }, []);
-  const rows = useMemo(() => (burden ? usBurden(burden, who, age) : []), [burden, who, age]);
+  const where = useMemo(() => (place && states ? { data: states, state: place } : undefined), [place, states]);
+  const rows = useMemo(() => (burden ? usBurden(burden, who, age, where) : []), [burden, who, age, where]);
+  const usTotal = useMemo(() => (burden ? usTotalFor(burden, who, age) : 0), [burden, who, age]);
+  const ranking = useMemo(() => (burden && states ? stateTotals(burden, states, who, age) : []), [burden, states, who, age]);
   const factors = useMemo(() => (burden ? burdenByFactor(burden, who) : []), [burden, who]);
   const topFactor = factors[0]?.daly ?? 1;
   const total = rows.reduce((s, r) => s + r.daly, 0);
   const yllShare = total ? rows.reduce((s, r) => s + r.yll, 0) / total : 0;
   const shown = all ? rows : rows.slice(0, SHOWN);
-  const top = shown[0]?.daly ?? 1;
+  const top = Math.max(shown[0]?.daly ?? 1, ...shown.map((r) => r.us ?? 0));
+  const placeName = place || "the United States";
 
   return (
     <div className="space-y-2">
       <div>
-        <h3 className="text-[17px] text-ink">📉 Burden of disease in the United States</h3>
+        <h3 className="text-[17px] text-ink">📉 Burden of disease in {placeName}</h3>
         <p className="text-[14px] text-ink-dim">
           Healthy years of life lost to each cause (DALYs): years lost to dying early, plus years lived with illness or disability, weighted by how much health they take. A year a person each, per 100,000 people.
         </p>
@@ -73,6 +88,14 @@ export function BurdenChart() {
             </option>
           ))}
         </select>
+        <select className="w-full min-w-0 max-w-full border-2 border-black bg-panel px-1 py-1 text-[15px] sm:w-auto" value={place} onChange={(e) => setPlace(e.target.value)} aria-label="Where">
+          <option value="">The United States</option>
+          {states?.states.map((st) => (
+            <option key={st} value={st}>
+              {st}
+            </option>
+          ))}
+        </select>
       </div>
       {!burden ? (
         <p className="text-[15px] text-ink-faint">Loading the burden of disease…</p>
@@ -82,19 +105,54 @@ export function BurdenChart() {
             {num(total)} healthy years lost a year per 100,000 {who === "F" ? "women" : who === "M" ? "men" : "people"}
             {age === "all" ? "" : ` aged ${burden.ages[age][1] >= 100 ? `${burden.ages[age][0]} and over` : `${burden.ages[age][0]}–${burden.ages[age][1] - 1}`}`}: {Math.round(100 * yllShare)}% from dying early,{" "}
             {Math.round(100 * (1 - yllShare))}% from living with illness.
+            {where && usTotal > 0 && (
+              <>
+                {" "}
+                <b>{times(total / usTotal)}</b> the country&apos;s ({num(usTotal)}), as if {place} had the country&apos;s ages.
+              </>
+            )}
           </p>
           <div className="space-y-1" role="figure" aria-label="Healthy years lost by cause">
             {shown.map((r, i) => (
-              <div key={r.cause.code} className="grid grid-cols-[1.5rem_minmax(0,9rem)_minmax(0,1fr)_3.5rem] items-center gap-x-2 text-[13px] sm:grid-cols-[1.5rem_minmax(0,14rem)_minmax(0,1fr)_4rem]">
-                <span className="text-right text-ink-faint">{i + 1}</span>
-                <span className="truncate text-ink" title={r.cause.name}>
-                  {causeName(r.cause)}
-                </span>
-                <span className="flex h-3" aria-hidden="true">
-                  <span style={{ width: `${(100 * r.yll) / top}%`, background: YLL }} />
-                  <span style={{ width: `${(100 * r.yld) / top}%`, background: YLD }} />
-                </span>
-                <span className="text-right tabular-nums text-ink-dim">{num(r.daly)}</span>
+              <div key={r.cause.code}>
+                <button
+                  type="button"
+                  disabled={!where}
+                  onClick={() => setPicked(picked === r.cause.code ? null : r.cause.code)}
+                  aria-expanded={where ? picked === r.cause.code : undefined}
+                  className={`grid w-full grid-cols-[1.5rem_minmax(0,9rem)_minmax(0,1fr)_3.5rem] items-center gap-x-2 text-left text-[13px] sm:grid-cols-[1.5rem_minmax(0,14rem)_minmax(0,1fr)_4rem] ${where ? (picked === r.cause.code ? "bg-panel-3" : "hover:bg-panel-2") : ""}`}
+                >
+                  <span className="text-right text-ink-faint">{i + 1}</span>
+                  <span className="truncate text-ink" title={r.cause.name}>
+                    {causeName(r.cause)}
+                  </span>
+                  <span className="relative flex h-3" aria-hidden="true">
+                    <span style={{ width: `${(100 * r.yll) / top}%`, background: YLL }} />
+                    <span style={{ width: `${(100 * r.yld) / top}%`, background: YLD }} />
+                    {r.us !== undefined && <span className="absolute inset-y-[-2px] w-0.5 bg-ink" style={{ left: `${Math.min(99.5, (100 * r.us) / top)}%` }} />}
+                  </span>
+                  <span className="text-right tabular-nums text-ink-dim">{num(r.daly)}</span>
+                </button>
+                {where && picked === r.cause.code && (
+                  <div className="ml-8 border-l-2 border-black pl-2 text-[12px] text-ink-dim">
+                    <div>
+                      The country&apos;s: {num(r.us ?? 0)} ({times(r.daly / Math.max(1e-9, r.us ?? 1))} here).
+                    </div>
+                    <div>
+                      Dying early: {num(r.yll)} against {num(r.usYll ?? 0)},{" "}
+                      {r.deathsFrom ? `from ${place}'s ${r.deathsFrom} against the country's` : "at the country's rate (no state figures for it)"}.
+                    </div>
+                    <div>
+                      Living with it: {num(r.yld)} against {num(r.usYld ?? 0)},{" "}
+                      {!r.illnessFrom
+                        ? "at the country's rate (no state figures for it)"
+                        : /stand-in/.test(r.illnessFrom)
+                          ? `following ${place}'s ${r.illnessFrom.replace(", as a stand-in", "")} against the country's, as a stand-in`
+                          : `from ${place}'s share of ${r.illnessFrom}, against the country's (by age)`}
+                      .
+                    </div>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -105,17 +163,59 @@ export function BurdenChart() {
             <span className="flex items-center gap-1">
               <span className="inline-block h-2.5 w-2.5" style={{ background: YLD }} /> living with illness (YLD)
             </span>
+            {where && (
+              <span className="flex items-center gap-1">
+                <span className="inline-block h-3 w-0.5 bg-ink" /> the country&apos;s · tap a cause for where {place}&apos;s comes from
+              </span>
+            )}
             {rows.length > SHOWN && (
               <button type="button" className="underline decoration-dotted" onClick={() => setAll(!all)}>
                 {all ? `Show the top ${SHOWN}` : `Show all ${rows.length} causes`}
               </button>
             )}
           </div>
+          {ranking.length > 0 && (
+            <details className="space-y-1 border-t-2 border-black pt-2">
+              <summary className="cursor-pointer text-[15px] text-ink">🗺️ The states compared</summary>
+              <p className="text-[13px] text-ink-dim">
+                Healthy years lost a year per 100,000 {who === "F" ? "women" : who === "M" ? "men" : "people"}
+                {age === "all" ? "" : ` at these ages`} in each state, as if each had the country&apos;s ages (so an older state isn&apos;t counted worse for being older). Tap one to see its causes.
+              </p>
+              <div className="space-y-0.5">
+                {ranking.map((t, i) => (
+                  <button
+                    key={t.state}
+                    type="button"
+                    onClick={() => setPlace(place === t.state ? "" : t.state)}
+                    aria-pressed={place === t.state}
+                    className={`grid w-full grid-cols-[1.5rem_minmax(0,8.5rem)_minmax(0,1fr)_3.5rem_2.75rem] items-center gap-x-2 text-left text-[13px] sm:grid-cols-[1.5rem_minmax(0,11rem)_minmax(0,1fr)_4rem_3rem] ${place === t.state ? "bg-panel-3" : "hover:bg-panel-2"}`}
+                  >
+                    <span className="text-right text-ink-faint">{i + 1}</span>
+                    <span className="truncate text-ink">{t.state}</span>
+                    <span className="flex h-3" aria-hidden="true">
+                      <span style={{ width: `${(100 * t.yll) / ranking[0].daly}%`, background: YLL }} />
+                      <span style={{ width: `${(100 * t.yld) / ranking[0].daly}%`, background: YLD }} />
+                    </span>
+                    <span className="text-right tabular-nums text-ink-dim">{num(t.daly)}</span>
+                    <span className="text-right tabular-nums text-ink-faint">{times(t.daly / Math.max(1e-9, usTotal))}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="text-[12px] text-ink-faint">
+                How a state&apos;s numbers are made: WHO publishes the burden for the country only, so each cause&apos;s years lost to dying early are the country&apos;s times the state&apos;s age-adjusted death rate for it against
+                the country&apos;s (NCHS Stats of the States, 2019: 16 causes, and infant deaths for newborns&apos; conditions; U.S. Cancer Statistics for cancer deaths by site and sex, {states?.cancers.span}), and its years
+                lived with illness are the country&apos;s times how many of the state&apos;s adults have the condition against the country&apos;s, by age (CDC&apos;s BRFSS survey, 2019: diabetes, depression, COPD, asthma,
+                arthritis, kidney disease, heart disease and stroke; drug and alcohol use disorders follow the state&apos;s overdose and liver deaths as a stand-in). Causes with no state figures (back pain, falls&apos; injuries,
+                hearing loss, anxiety and most others lived with) stay at the country&apos;s, so states differ less than they truly do. The Global Burden of Disease study estimates every state itself, but its numbers can&apos;t be
+                passed on; its 2021 US study (below) ranks them similarly.
+              </p>
+            </details>
+          )}
           <div className="space-y-1 border-t-2 border-black pt-2">
             <div className="text-[15px] text-ink">What causes the burden: risk factors</div>
             <p className="text-[13px] text-ink-dim">
               The healthy years each risk factor takes from {who === "F" ? "women" : who === "M" ? "men" : "people"} in the United States, a year per 100,000 (all ages): the share of each disease&apos;s DALYs that would go if
-              everyone were at the healthiest level. Tap one for the diseases it causes.
+              everyone were at the healthiest level. Tap one for the diseases it causes.{place ? " (For the whole country: the states' own risk factors aren't in yet.)" : ""}
             </p>
             {factors.map((f) => (
               <div key={f.factor}>

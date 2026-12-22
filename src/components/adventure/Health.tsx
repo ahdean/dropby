@@ -50,7 +50,7 @@ export function Health({ storageKey = "solo" }: { storageKey?: string }) {
         <h3 className="text-[17px] text-ink">Coming</h3>
         <ul className="list-disc space-y-1 pl-5 text-[15px] text-ink-dim">
           <li>Finer places (county air and death rates) and more of a job&apos;s hazards (dusts and chemicals that cause cancer, night shifts), and more genes and conditions (Lynch syndrome, BRCA in men, past heart attacks).</li>
-          <li>Getting high blood pressure and high cholesterol over the years too, air pollution&apos;s effects on lung cancer and COPD, and the burden state by state.</li>
+          <li>Getting high blood pressure and high cholesterol over the years too, air pollution&apos;s effects on lung cancer and COPD, and each state&apos;s own risk factors (smoking, weight, exercise) in its burden.</li>
         </ul>
       </div>
 

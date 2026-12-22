@@ -19,8 +19,17 @@ Where it comes from:
     cause on WHO's list (built mostly from the Global Burden of Disease study). WHO's estimates are for non-commercial use,
     with credit to WHO.
 
-What it writes: <public>/health/baseline.json (rates per 100,000 people a year, by age group and sex) and
-<public>/health/burden.json (thousands of DALYs and YLDs a year, and thousands of people, by cause, age group and sex).
+  - burden by state (public/health/states.json): each state's deaths by cause against the country's, 2019 (NCHS "Stats of
+    the States": age-adjusted death rates by state for 16 causes, and infant mortality; the country's rate is the states'
+    average weighted by population, Census Bureau 2019), its cancer deaths by site and sex (U.S. Cancer Statistics, the
+    latest five years), and how many of its adults have eight long-term conditions (CDC's Behavioral Risk Factor
+    Surveillance System, 2019, by age group, age-standardised to the country's adults). CDC WONDER's web service gives
+    national data only, so the states come from these instead.
+
+What it writes: <public>/health/baseline.json (rates per 100,000 people a year, by age group and sex),
+<public>/health/burden.json (thousands of DALYs and YLDs a year, and thousands of people, by cause, age group and sex) and
+<public>/health/states.json (each state's ratios to the country: deaths by cause, cancer deaths by site and sex, and
+long-term conditions).
 
   python3 scripts/health-baselines.py <cache dir> public
 """
@@ -251,6 +260,130 @@ def air():
     }
 
 
+# --- Burden by state -------------------------------------------------------------------------------------------------
+SOS = "https://www.cdc.gov/nchs/state-stats/deaths"
+SOS_CAUSES = ["accidents", "alzheimers", "cancer", "diabetes", "drug-overdose", "flu-pneumonia", "heart-disease", "homicide", "hypertension", "kidney-disease", "liver-disease", "parkinsons-disease", "respiratory-disease", "stroke", "suicide", "infant-mortality"]
+BRFSS = "https://data.cdc.gov/resource/dttw-5yxu.json"
+# key: (topic, the question as it starts, the answer counted)
+BRFSS_ITEMS = {
+    "diabetes": ("Diabetes", "Have you ever been told by a doctor that you have diabetes?", "Yes"),
+    "depression": ("Depression", "Ever told you that you have a form of depression?", "Yes"),
+    "copd": ("COPD", "Ever told you have COPD?", "Yes"),
+    "asthma": ("Asthma", "Adults who have been told they currently have asthma", "Yes"),
+    "arthritis": ("Arthritis", "Adults who have been told they have arthritis", "Yes"),
+    "kidney": ("Kidney", "Ever told you have kidney disease?", "Yes"),
+    "chd": ("Cardiovascular Disease", "Respondents that have ever reported having coronary heart disease", "Reported having MI or CHD"),
+    "stroke": ("Cardiovascular Disease", "Ever told you had a stroke?", "Yes"),
+}
+BRFSS_AGES = {"18-24": (18, 25), "25-34": (25, 35), "35-44": (35, 45), "45-54": (45, 55), "55-64": (55, 65), "65+": (65, 200)}
+CENSUS_STATES = "https://www2.census.gov/programs-surveys/popest/datasets/2010-2019/state/detail/sc-est2019-agesex-civ.csv"
+
+
+def fetch(url, path, timeout=300):
+    """A file, kept in the cache (written only once it has all come). Through curl, as www.cdc.gov turns away Python's."""
+    if not os.path.exists(path):
+        r = subprocess.run(["curl", "-sfL", "-m", str(timeout), "-o", f"{path}.part", url], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise SystemExit(f"couldn't get {url} (curl {r.returncode})")
+        os.replace(f"{path}.part", path)
+    return path
+
+
+def state_people():
+    """{state: [people at each single year of age, 0 to 85+]}, 2019 (the 50 states and DC)."""
+    out = {}
+    for r in csv.DictReader(open(fetch(CENSUS_STATES, f"{CACHE}/sc-est2019-agesex-civ.csv"), encoding="latin-1")):
+        if r["SUMLEV"] == "040" and r["SEX"] == "0" and int(r["AGE"]) < 999:
+            out.setdefault(r["NAME"], [0] * 86)[int(r["AGE"])] = int(r["POPEST2019_CIV"])
+    return out
+
+
+def sos_rates(cause):
+    """A Stats of the States cause's 2019 rates: {state abbreviation: rate}. Its page names the data file behind its map."""
+    page = open(fetch(f"{SOS}/{cause}.html", f"{CACHE}/sos_{cause}.html"), encoding="utf-8", errors="ignore").read()
+    path = re.search(r"/nchs/pressroom/sosmap/[^\"]*\.json", page).group(0)
+    data = json.load(open(fetch(f"https://www.cdc.gov{path}", f"{CACHE}/sos_{cause}.json")))
+    # Too few deaths for a reliable rate ("Unreliable", "Suppressed"): left out, so the state gets the country's.
+    return {r["STATE"]: float(r["RATE"]) for r in data["data"] if r.get("YEAR") == "2019" and num(str(r.get("RATE"))) is not None}
+
+
+def brfss_rows(key):
+    topic, question, answer = BRFSS_ITEMS[key]
+    q = urllib.parse.urlencode(
+        {
+            "$select": "locationabbr,locationdesc,question,break_out,data_value",
+            "$where": f"year='2019' AND topic='{topic}' AND response='{answer}' AND break_out_category in('Age Group','Overall')",
+            "$limit": 5000,
+        }
+    )
+    rows = json.load(open(fetch(f"{BRFSS}?{q}", f"{CACHE}/brfss_{key}.json")))
+    return [r for r in rows if r["question"].startswith(question) and r.get("data_value")]
+
+
+def state_burden():
+    people = state_people()
+    names = {}
+    # Deaths by cause: each state's age-adjusted rate over the states' population-weighted average.
+    total = {s: sum(p) for s, p in people.items()}
+    deaths = {}
+    abbr = {}
+    for key in BRFSS_ITEMS:
+        for r in brfss_rows(key):
+            abbr[r["locationabbr"]] = r["locationdesc"]
+    for cause in SOS_CAUSES:
+        rates = {abbr[a]: v for a, v in sos_rates(cause).items() if abbr.get(a) in people}
+        us = sum(total[s] * v for s, v in rates.items()) / sum(total[s] for s in rates)
+        deaths[cause] = {s: round(v / us, 3) for s, v in sorted(rates.items())}
+        names[cause] = round(us, 2)
+    # Cancer deaths by site and sex: the state file against the national one, the latest years both have.
+    def mortality(name):
+        out = {}
+        with zipfile.ZipFile(f"{CACHE}/uscs.zip") as z, z.open(name) as f:
+            for r in csv.DictReader((line.decode("latin-1") for line in f), delimiter="|"):
+                if r["RACE"] == "All Races" and r["EVENT_TYPE"] == "Mortality" and re.fullmatch(r"\d{4}-\d{4}", r["YEAR"]) and r["SEX"] in ("Female", "Male"):
+                    rate = num(r["AGE_ADJUSTED_RATE"])
+                    if rate:
+                        out[(r["YEAR"], r.get("AREA", "United States"), r["SITE"], r["SEX"][0])] = rate
+        return out
+    st, us = mortality("BYAREA.TXT"), mortality("BYSITE.TXT")
+    span = max(y for y, _, _, _ in st)
+    cancers = {}
+    for (y, area, site, sex), rate in st.items():
+        base = us.get((span, "United States", site, sex))
+        if y == span and base and area in people:
+            cancers.setdefault(site, {}).setdefault(area, {})[sex] = round(rate / base, 3)
+    # Long-term conditions: each age group's share, age-standardised to the country's adults.
+    by_group = {s: {g: sum(p[lo:min(hi, 86)]) for g, (lo, hi) in BRFSS_AGES.items()} for s, p in people.items()}
+    weights = {g: sum(by_group[s][g] for s in people) for g in BRFSS_AGES}
+    illness = {}
+    for key in BRFSS_ITEMS:
+        prev = {}
+        for r in brfss_rows(key):
+            s = r["locationdesc"]
+            if s in people:
+                prev.setdefault(s, {})[r["break_out"]] = float(r["data_value"]) / 100
+        # Age groups no state reports (too few people with it, as for kidney disease at 18-24) are left out.
+        ages = [g for g in BRFSS_AGES if any(g in prev[s] for s in prev)]
+        us_by = {g: sum(by_group[s][g] * prev[s][g] for s in prev if g in prev[s]) / sum(by_group[s][g] for s in prev if g in prev[s]) for g in ages}
+        counted = sum(weights[g] for g in ages)
+        us_std = sum(weights[g] * us_by[g] for g in ages) / counted
+        illness[key] = {}
+        for s, p in sorted(prev.items()):
+            # A suppressed age group takes the country's share for it.
+            std = sum(weights[g] * p.get(g, us_by[g]) for g in ages) / counted
+            illness[key][s] = round(std / us_std, 3)
+        names[f"illness:{key}"] = round(100 * us_std, 2)
+    return {
+        "source": "NCHS Stats of the States (age-adjusted death rates, 2019); U.S. Cancer Statistics (cancer deaths, " + span + "); CDC BRFSS 2019 (long-term conditions, age-standardised); Census Bureau 2019 populations",
+        "year": 2019,
+        "states": sorted(people),
+        "us": names,
+        "deaths": deaths,
+        "cancers": {"span": span, "ratios": cancers},
+        "illness": illness,
+    }
+
+
 # --- Burden of disease (WHO Global Health Estimates) ----------------------------------------------------------------
 GHE = "https://cdn.who.int/media/docs/default-source/gho-documents/global-health-estimates"
 GHE_FILES = {"daly": "daly_bycountry_age_sex_2019_2026-10-01.xlsx", "yld": "yld_bycountry_age_sex_2019_2026-10-01.xlsx"}
@@ -344,5 +477,8 @@ if __name__ == "__main__":
     print("causes", list(deaths), "cancers", list(cancers), span, flush=True)
     b = burden()
     json.dump(b, open(f"{PUBLIC}/health/burden.json", "w"), separators=(",", ":"))
+    sb = state_burden()
+    json.dump(sb, open(f"{PUBLIC}/health/states.json", "w"), separators=(",", ":"))
+    print("states burden", len(sb["states"]), "causes", len(sb["deaths"]), "cancer sites", len(sb["cancers"]["ratios"]), sb["cancers"]["span"], "conditions", len(sb["illness"]), "US", sb["us"], flush=True)
     total = sum(sum(c["daly"]["F"]) + sum(c["daly"]["M"]) for c in b["causes"] if c["code"] == 0)
     print("burden causes", len(b["causes"]), "leaves", sum(c["leaf"] for c in b["causes"]), "US DALYs (000)", round(total), "population (000)", round(sum(b["population"]["F"]) + sum(b["population"]["M"])), flush=True)

@@ -89,23 +89,216 @@ export interface CauseBurden {
   daly: number;
   yll: number;
   yld: number;
+  /** For a state: the country's DALYs a year per 100,000 for the cause, and where the state's deaths and illness came from (null: no state data, so the country's). */
+  us?: number;
+  usYll?: number;
+  usYld?: number;
+  deathsFrom?: string | null;
+  illnessFrom?: string | null;
 }
 
-/** The United States' burden by cause (the most detailed causes), for everyone or one sex, all ages or one age group, per 100,000 people, biggest first. */
-export function usBurden(b: Burden, who: Who = "all", age: number | "all" = "all"): CauseBurden[] {
+/** The United States' burden by cause (the most detailed causes), for everyone or one sex, all ages or one age group, per
+ * 100,000 people, biggest first; or, with `place`, a state's (see stateRatios). */
+export function usBurden(b: Burden, who: Who = "all", age: number | "all" = "all", place?: { data: StateData; state: string }): CauseBurden[] {
   const sexes: Sex[] = who === "all" ? ["F", "M"] : [who];
   const ages = age === "all" ? b.ages.map((_, i) => i) : [age];
-  const sum = (by: Record<Sex, number[]>) => sexes.reduce((s, x) => s + ages.reduce((t, i) => t + (by[x][i] ?? 0), 0), 0);
+  const sum = (by: Record<Sex, number[]>, k: (sex: Sex) => number = () => 1) => sexes.reduce((s, x) => s + k(x) * ages.reduce((t, i) => t + (by[x][i] ?? 0), 0), 0);
   const people = sum(b.population);
   return b.causes
     .filter((c) => c.leaf && c.code !== 0)
     .map((cause) => {
-      const daly = (1e5 * sum(cause.daly)) / people;
-      const yld = Math.min(daly, (1e5 * sum(cause.yld)) / people);
-      return { cause, daly, yld, yll: daly - yld };
+      const us = (1e5 * sum(cause.daly)) / people;
+      const usYld = Math.min(us, (1e5 * sum(cause.yld)) / people);
+      if (!place) return { cause, daly: us, yld: usYld, yll: us - usYld };
+      const r = (sex: Sex) => stateRatios(place.data, place.state, cause.code, sex);
+      const yll = Math.max(0, (1e5 * (sum(cause.daly, (x) => r(x).yll) - sum(cause.yld, (x) => r(x).yll))) / people);
+      const yld = (1e5 * sum(cause.yld, (x) => r(x).yld)) / people;
+      const one = r(sexes[0]);
+      return { cause, daly: yll + yld, yll, yld, us, usYll: us - usYld, usYld, deathsFrom: one.deathsFrom, illnessFrom: one.illnessFrom };
     })
     .filter((c) => c.daly > 0)
     .sort((a, b2) => b2.daly - a.daly);
+}
+
+// --- States ----------------------------------------------------------------------------------------------------------
+
+/** Each state against the country (public/health/states.json, made by scripts/health-baselines.py): deaths by cause
+ * (age-adjusted, 2019), cancer deaths by site and sex, and how many adults have eight long-term conditions (age-standardised). */
+export interface StateData {
+  source: string;
+  year: number;
+  states: string[];
+  /** The country's rates (deaths per 100,000, age-adjusted; infant deaths per 1,000 births; "illness:" keys, the % of adults with it). */
+  us: Record<string, number>;
+  deaths: Record<string, Record<string, number>>;
+  cancers: { span: string; ratios: Record<string, Record<string, Partial<Record<Sex, number>>>> };
+  illness: Record<string, Record<string, number>>;
+}
+
+let statesPromise: Promise<StateData | null> | null = null;
+export function loadStates(): Promise<StateData | null> {
+  statesPromise ??= fetch("/health/states.json")
+    .then((r) => (r.ok ? (r.json() as Promise<StateData>) : null))
+    .catch(() => {
+      statesPromise = null;
+      return null;
+    });
+  return statesPromise;
+}
+
+/** What stands in for each of WHO's causes' deaths in a state: a cause on NCHS's Stats of the States (by its page name). */
+const STATE_DEATHS: [number[], string][] = [
+  [[1110, 1130, 1150, 1160], "heart-disease"],
+  [[1120], "hypertension"],
+  [[1140, 1141, 1142], "stroke"],
+  [[1180, 1190, 1200], "respiratory-disease"],
+  [[950], "alzheimers"],
+  [[960], "parkinsons-disease"],
+  [[800], "diabetes"],
+  [[1270, 1271, 1272, 1273], "kidney-disease"],
+  [[860, 1230, 1231, 1232, 1233, 1234], "liver-disease"],
+  [[870, 871, 872, 873, 874, 875], "drug-overdose"],
+  [[390], "flu-pneumonia"],
+  [[1530, 1540, 1550, 1560, 1570, 1575, 1580, 1590], "accidents"],
+  [[1610], "suicide"],
+  [[1620, 1630], "homicide"],
+  // Newborns' conditions, cot deaths and birth defects (most of whose deaths are of babies): infant deaths.
+  [[500, 510, 520, 530, 1505, 1410, 1420, 1430, 1440, 1450, 1460], "infant-mortality"],
+];
+/** WHO's cancers, as U.S. Cancer Statistics' sites (cancer deaths by state and sex); other cancers take all cancers'. */
+const STATE_CANCERS: Record<number, string> = {
+  621: "Oral Cavity and Pharynx",
+  622: "Oral Cavity and Pharynx",
+  623: "Oral Cavity and Pharynx",
+  630: "Esophagus",
+  640: "Stomach",
+  650: "Colon and Rectum",
+  661: "Liver and Intrahepatic Bile Duct",
+  662: "Liver and Intrahepatic Bile Duct",
+  663: "Liver and Intrahepatic Bile Duct",
+  664: "Liver and Intrahepatic Bile Duct",
+  670: "Pancreas",
+  680: "Lung and Bronchus",
+  691: "Melanomas of the Skin",
+  700: "Female Breast",
+  710: "Cervix",
+  720: "Corpus and Uterus, NOS",
+  730: "Ovary",
+  740: "Prostate",
+  742: "Testis",
+  745: "Kidney and Renal Pelvis",
+  750: "Urinary Bladder",
+  751: "Brain and Other Nervous System",
+  753: "Larynx",
+  754: "Thyroid",
+  755: "Mesothelioma",
+  761: "Hodgkin Lymphoma",
+  762: "Non-Hodgkin Lymphoma",
+  763: "Myeloma",
+  770: "Leukemias",
+};
+/** WHO's causes whose years lived with illness follow how many adults in the state have the condition (BRFSS); drug and
+ * alcohol use disorders follow the state's overdose and liver deaths, as a stand-in (BRFSS doesn't ask). */
+const STATE_ILLNESS: Record<number, string> = {
+  800: "diabetes",
+  831: "depression",
+  832: "depression",
+  1180: "copd",
+  1190: "asthma",
+  1350: "arthritis",
+  1360: "arthritis",
+  1270: "kidney",
+  1271: "kidney",
+  1272: "kidney",
+  1273: "kidney",
+  1130: "chd",
+  1140: "stroke",
+  1141: "stroke",
+  1142: "stroke",
+};
+/** Plain names for what a state's numbers come from. */
+const DEATHS_FROM: Record<string, string> = {
+  "heart-disease": "heart disease deaths",
+  hypertension: "high blood pressure deaths",
+  stroke: "stroke deaths",
+  "respiratory-disease": "chronic lung disease deaths",
+  alzheimers: "Alzheimer's deaths",
+  "parkinsons-disease": "Parkinson's deaths",
+  diabetes: "diabetes deaths",
+  "kidney-disease": "kidney disease deaths",
+  "liver-disease": "liver disease deaths",
+  "drug-overdose": "drug overdose deaths",
+  "flu-pneumonia": "flu and pneumonia deaths",
+  accidents: "accidental deaths",
+  suicide: "suicides",
+  homicide: "homicides",
+  "infant-mortality": "infant deaths",
+  cancer: "cancer deaths",
+};
+const ILLNESS_FROM: Record<string, string> = {
+  diabetes: "adults with diabetes",
+  depression: "adults ever told they have depression",
+  copd: "adults with COPD",
+  asthma: "adults with asthma",
+  arthritis: "adults with arthritis",
+  kidney: "adults with kidney disease",
+  chd: "adults who've had heart disease or a heart attack",
+  stroke: "adults who've had a stroke",
+};
+const ILLNESS_STAND_IN: Record<number, string> = { 860: "liver-disease", 871: "drug-overdose", 872: "drug-overdose", 873: "drug-overdose", 874: "drug-overdose", 875: "drug-overdose" };
+
+/** How many times the country's a state's deaths (so years of life lost) and years lived with illness are for one of WHO's
+ * causes and a sex, and what they're from (null: no state data, so the country's: ×1). */
+export function stateRatios(d: StateData, state: string, code: number, sex: Sex): { yll: number; yld: number; deathsFrom: string | null; illnessFrom: string | null } {
+  let yll = 1;
+  let deathsFrom: string | null = null;
+  const site = STATE_CANCERS[code];
+  const siteRatio = site ? d.cancers.ratios[site]?.[state]?.[sex] : undefined;
+  if (siteRatio !== undefined) {
+    yll = siteRatio;
+    deathsFrom = `${site.replace(", NOS", "").toLowerCase()} cancer deaths`;
+  } else if (code >= 610 && code <= 790 && d.deaths.cancer?.[state] !== undefined) {
+    yll = d.deaths.cancer[state];
+    deathsFrom = DEATHS_FROM.cancer;
+  } else {
+    const key = STATE_DEATHS.find(([codes]) => codes.includes(code))?.[1];
+    if (key && d.deaths[key]?.[state] !== undefined) {
+      yll = d.deaths[key][state];
+      deathsFrom = DEATHS_FROM[key];
+    }
+  }
+  let yld = 1;
+  let illnessFrom: string | null = null;
+  const ill = STATE_ILLNESS[code];
+  const stand = ILLNESS_STAND_IN[code];
+  if (ill && d.illness[ill]?.[state] !== undefined) {
+    yld = d.illness[ill][state];
+    illnessFrom = ILLNESS_FROM[ill];
+  } else if (stand && d.deaths[stand]?.[state] !== undefined) {
+    yld = d.deaths[stand][state];
+    illnessFrom = `${DEATHS_FROM[stand]}, as a stand-in`;
+  }
+  return { yll, yld, deathsFrom, illnessFrom };
+}
+
+export interface StateTotal {
+  state: string;
+  /** DALYs, YLLs and YLDs a year per 100,000 people, age-standardised to the country (as if it had the country's ages). */
+  daly: number;
+  yll: number;
+  yld: number;
+}
+
+/** Every state's burden, all causes, biggest first (for everyone or one sex, all ages or one age group). */
+export function stateTotals(b: Burden, d: StateData, who: Who = "all", age: number | "all" = "all"): StateTotal[] {
+  return d.states
+    .map((state) => {
+      const rows = usBurden(b, who, age, { data: d, state });
+      const yll = rows.reduce((s, r) => s + r.yll, 0);
+      const yld = rows.reduce((s, r) => s + r.yld, 0);
+      return { state, daly: yll + yld, yll, yld };
+    })
+    .sort((x, y) => y.daly - x.daly);
 }
 
 
