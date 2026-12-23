@@ -26,7 +26,7 @@ import type { Occurrence } from "@/lib/recurrence";
 import { useProfiles } from "@/lib/data/profiles";
 import { useSession } from "@/lib/data/session";
 import { useConnections, useGroups } from "@/lib/data/social";
-import { DOOR_ICON, defaultTitleFor } from "@/lib/event-icon";
+import { DOOR_ICON } from "@/lib/event-icon";
 import {
   addDays,
   diffDays,
@@ -95,7 +95,7 @@ export function CalendarScreen() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { userId } = useSession();
-  const { toast, toastError, choose } = useFeedback();
+  const { toast, toastError, choose, dismissUndo } = useFeedback();
   const actions = useBlockActions();
 
   const zone = useZone();
@@ -234,6 +234,11 @@ export function CalendarScreen() {
   const [invite, setInvite] = useState<{ blockId: string; occurrence: number } | null>(null);
   const [offscreen, setOffscreen] = useState<OffscreenList | null>(null);
   const inviteBlock = invite ? (blocks.find((b) => b.id === invite.blockId) ?? null) : null;
+
+  // Opening anything (a block, a friend's time, a list) takes away an "Undo" message: it would sit over it.
+  useEffect(() => {
+    if (editor || sheet || cluster || offscreen || ideas || chatPop || invite) dismissUndo();
+  }, [chatPop, cluster, dismissUndo, editor, ideas, invite, offscreen, sheet]);
   // Read from the live list, so the card reflects an answer the moment it is given.
 
   /**
@@ -277,12 +282,15 @@ export function CalendarScreen() {
   );
 
   /**
-   * Tapping a block: your own opens straight in the editor (its chat is at the
-   * bottom); a friend's opens its window, with details and the chat.
+   * Tapping a block: your own drops its details down from it (title, place,
+   * details; "More" for the whole editor and its chat), or opens the editor if
+   * it isn't on screen; a friend's opens its window, with details and the chat.
    */
   const openItem = useCallback((item: CalendarItem) => {
-    if (item.mine) setEditor({ mode: "edit", block: item.block, occurrence: item.occurrence });
-    else setSheet({ blockId: item.block.id, occurrence: item.occurrence.index });
+    if (item.mine) {
+      const anchor = document.querySelector<HTMLElement>(`[data-gesture="move"][data-item="${CSS.escape(item.key)}"]`);
+      setEditor({ mode: "edit", block: item.block, occurrence: item.occurrence, anchor });
+    } else setSheet({ blockId: item.block.id, occurrence: item.occurrence.index });
   }, []);
 
   /** The buttons that drop down from a block on hover (computers): answer, or write a message. */
@@ -389,7 +397,6 @@ export function CalendarScreen() {
       preset: {
         type: "join",
         emoji: DOOR_ICON,
-        title: defaultTitleFor(DOOR_ICON),
         audience: { audience: "custom", userIds: c.userIds, groupIds: [] },
       },
     });
@@ -549,11 +556,12 @@ export function CalendarScreen() {
         minDay={minDay}
         maxDay={maxDay}
         onClose={() => setEditor(null)}
-        onSaved={({ blockId, occurrence, invite: wantsInvite, type }) => {
-          setEditor(null);
+        onSaved={({ blockId, occurrence, invite: wantsInvite, type, quiet }) => {
+          // From the drop-down: it has closed already (and another block may be open by now).
+          if (!quiet) setEditor(null);
           if (wantsInvite) setInvite({ blockId, occurrence });
           // A saved event: show it the way friends see it (Edit to go back, ✕ to close).
-          else if (type === "join") setSheet({ blockId, occurrence, preview: true });
+          else if (type === "join" && !quiet) setSheet({ blockId, occurrence, preview: true });
         }}
       />
       <FriendsDialog

@@ -38,6 +38,7 @@ export function LocationField({
   mapsSteps = false,
   suggestions = [],
   onManage,
+  compact = false,
 }: {
   id: string;
   value: string;
@@ -60,6 +61,8 @@ export function LocationField({
   suggestions?: { key: string; label: string; detail?: string; value: string; saved?: boolean }[];
   /** A "Manage saved places" link at the bottom of that list. */
   onManage?: () => void;
+  /** Leave out the how-to line under the box (only news, such as "Pinned", shows): for small spaces. */
+  compact?: boolean;
 }) {
   const { label, link } = splitLocation(value);
   const [lookingUp, setLookingUp] = useState(false);
@@ -302,7 +305,7 @@ export function LocationField({
         </div>
       ) : null}
 
-      <p className="mt-1 text-[16px] text-ink-faint" role="status">
+      <p className={`mt-1 text-[16px] text-ink-faint ${compact && !note && !lookingUp && !needsName ? "sr-only" : ""}`} role="status">
         {note && !link ? (
           <span className="text-locked">{note}</span>
         ) : lookingUp

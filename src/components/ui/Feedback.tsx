@@ -39,6 +39,8 @@ interface Question {
 interface FeedbackApi {
   /** Show a short message. `action` adds one button, e.g. Undo. */
   toast: (message: string, kind?: ToastKind, action?: ToastAction) => void;
+  /** Take away messages with a button (Undo), e.g. once something else is opened: they would sit over it. */
+  dismissUndo: () => void;
   /** Report a failed action; accepts whatever was thrown. */
   toastError: (error: unknown, fallback?: string) => void;
   /** Ask a yes/no question. Resolves true when confirmed. */
@@ -98,6 +100,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
   const api = useMemo<FeedbackApi>(
     () => ({
       toast,
+      dismissUndo: () => setToasts((list) => (list.some((t) => t.action) ? list.filter((t) => !t.action) : list)),
       toastError: (error, fallback) => toast(errorMessage(error, fallback), "error"),
       confirm: ({ title, body, confirmLabel = "Yes", danger = false }) =>
         new Promise<boolean>((resolve) => {

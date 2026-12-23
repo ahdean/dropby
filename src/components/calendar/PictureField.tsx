@@ -1,32 +1,24 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Dialog } from "@/components/ui/Dialog";
 import { EventPicture } from "@/components/ui/EventPicture";
 import { PixelIcon } from "@/components/ui/PixelIcon";
+import { PRESET_GROUPS, presetById, presetSrc } from "@/lib/event-picture";
+import { EVENT_PRESETS } from "@/lib/event-presets";
 
-/**
- * The event's picture, as a small square button beside the title: a camera
- * when there is none (tap to add one), the picture itself when there is (tap
- * to change it), with a ✕ to take it off. A new picture is only shown here
- * until the event is saved; the editor uploads it then.
- */
-export function PictureButton({
-  id,
-  path,
-  file,
-  onPick,
-  onRemove,
-}: {
-  id: string;
+/** What the event's picture is while it is being edited (nothing is uploaded until it is saved). */
+export interface PictureChoice {
   /** The picture already saved with the event. */
   path: string | null;
-  /** A picture chosen but not saved yet. */
+  /** A picture of your own, chosen but not saved yet. */
   file: File | null;
-  onPick: (file: File) => void;
-  onRemove: () => void;
-}) {
-  const input = useRef<HTMLInputElement>(null);
-  // A local address for the chosen file, let go of when it changes or the editor closes.
+  /** One of the preset pictures, chosen but not saved yet. */
+  preset: string | null;
+}
+
+/** A local address for a chosen file, let go of when it changes or the editor closes. */
+function useFilePreview(file: File | null): string | null {
   const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
   useEffect(
     () => () => {
@@ -34,43 +26,156 @@ export function PictureButton({
     },
     [preview],
   );
+  return preview;
+}
 
-  const has = Boolean(file || path);
+/**
+ * The event's picture as a wide cover at the top of the event, with Change
+ * (the preset pictures, or one of your own) in its corner. With no picture, a
+ * striped space that opens the same choice.
+ */
+export function CoverPicture({
+  value,
+  onPreset,
+  onFile,
+  onRemove,
+  className = "aspect-[3/1]",
+}: {
+  value: PictureChoice;
+  onPreset: (id: string) => void;
+  onFile: (file: File) => void;
+  onRemove: () => void;
+  /** Its shape (a short strip in the drop-down, taller in the editor). */
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const preview = useFilePreview(value.file);
+  const src = preview ?? (value.preset ? presetSrc(value.preset) : null);
+  const has = Boolean(src || value.path);
+  const label = value.preset ? presetById(value.preset)?.label : undefined;
   return (
-    <span className="relative shrink-0">
+    <div className="relative">
       <button
         type="button"
-        onClick={() => input.current?.click()}
-        aria-label={has ? "Change the picture" : "Add a picture"}
-        title={has ? "Change the picture" : "Add a picture"}
-        className={`tile flex h-full min-h-[44px] w-12 items-center justify-center overflow-hidden ${has ? "!p-0" : "tile-dark text-ink-faint"}`}
+        onClick={() => setOpen(true)}
+        aria-label={has ? `Change the picture${label ? ` (now: ${label})` : ""}` : "Add a picture"}
+        className={`slot block w-full overflow-hidden ${className}`}
       >
-        {has ? <EventPicture path={path} src={preview} className="h-full w-full" /> : <PixelIcon name="camera" size={18} />}
+        {has ? (
+          <EventPicture path={value.path} src={src} className="h-full w-full" />
+        ) : (
+          <span className="flex h-full w-full items-center justify-center gap-2 text-ink-faint">
+            <PixelIcon name="camera" size={16} />
+            Add a picture
+          </span>
+        )}
       </button>
       {has && (
-        <button
-          type="button"
-          onClick={onRemove}
-          aria-label="Take the picture off"
-          title="Take the picture off"
-          className="idea-badge absolute -right-2 -top-2 flex items-center justify-center"
-        >
-          <PixelIcon name="x" size={8} />
+        <button type="button" onClick={() => setOpen(true)} className="btn btn-sm tile tile-dark absolute bottom-2 right-2">
+          <PixelIcon name="edit" size={11} />
+          Change
         </button>
       )}
-      <input
-        ref={input}
-        id={id}
-        type="file"
-        accept="image/*"
-        className="sr-only"
-        tabIndex={-1}
-        onChange={(event) => {
-          const chosen = event.target.files?.[0];
-          if (chosen) onPick(chosen);
-          event.target.value = ""; // so choosing the same file again still counts
-        }}
-      />
-    </span>
+      {open && (
+        <PicturePicker
+          chosen={value.preset}
+          hasPicture={has}
+          onClose={() => setOpen(false)}
+          onPreset={(id) => {
+            onPreset(id);
+            setOpen(false);
+          }}
+          onFile={(file) => {
+            onFile(file);
+            setOpen(false);
+          }}
+          onRemove={() => {
+            onRemove();
+            setOpen(false);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Pictures to choose from: your own (from the phone or computer) first, then
+ * the presets in groups (Party, Food & drink, …), scrolling.
+ */
+function PicturePicker({
+  chosen,
+  hasPicture,
+  onClose,
+  onPreset,
+  onFile,
+  onRemove,
+}: {
+  chosen: string | null;
+  hasPicture: boolean;
+  onClose: () => void;
+  onPreset: (id: string) => void;
+  onFile: (file: File) => void;
+  onRemove: () => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <Dialog open onClose={onClose} title="Pick a picture" wide>
+      <div className="space-y-4">
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn tile tile-dark" onClick={() => input.current?.click()}>
+            <PixelIcon name="camera" size={14} />
+            Upload your own
+          </button>
+          {hasPicture && (
+            <button type="button" className="btn-ghost" onClick={onRemove}>
+              No picture
+            </button>
+          )}
+          <input
+            ref={input}
+            type="file"
+            accept="image/*"
+            className="sr-only"
+            tabIndex={-1}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) onFile(file);
+              event.target.value = ""; // so choosing the same file again still counts
+            }}
+          />
+        </div>
+        {PRESET_GROUPS.map((group) => (
+          <section key={group} aria-label={group}>
+            <div className="label">{group}</div>
+            <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+              {EVENT_PRESETS.filter((preset) => preset.group === group).map((preset) => (
+                <li key={preset.id}>
+                  <button
+                    type="button"
+                    onClick={() => onPreset(preset.id)}
+                    aria-pressed={preset.id === chosen}
+                    title={preset.label}
+                    className={`relative block aspect-[3/2] w-full overflow-hidden border-2 ${
+                      preset.id === chosen ? "border-join outline outline-2 outline-join" : "border-black hover:border-ink-faint"
+                    }`}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element -- small static thumbnails; next/image adds nothing here */}
+                    <img src={presetSrc(preset.id, true)} alt={preset.label} className="h-full w-full object-cover" loading="lazy" decoding="async" draggable={false} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+        <p className="text-[15px] text-ink-faint">
+          Photos from{" "}
+          <a href="https://pxhere.com" target="_blank" rel="noopener noreferrer" className="link">
+            pxhere
+          </a>
+          , free to use (CC0).
+        </p>
+      </div>
+    </Dialog>
   );
 }

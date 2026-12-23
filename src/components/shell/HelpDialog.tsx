@@ -40,7 +40,7 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
           </li>
           <li className="flex items-center gap-3">
             <Swatch kind="join" />
-            <span><strong className="text-join">Join me</strong>: you&apos;re hosting something. Friends can see and join in.</span>
+            <span><strong className="text-join">Event</strong>: you&apos;re hosting something. Friends can see and join in.</span>
           </li>
           <li className="flex items-center gap-3">
             <Swatch kind="locked" />
@@ -58,7 +58,7 @@ export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => vo
         <div className="divider" />
         <ul className="list-disc space-y-2 pl-5 text-ink-dim">
           <li><span className="text-ink">Add free time:</span> drag across a day to show when you&apos;re free.</li>
-          <li><span className="text-ink">Host something:</span> tap your block, switch it to Join me and add the details.</li>
+          <li><span className="text-ink">Host something:</span> tap your block, flip it to Event and add a title, place and details.</li>
           <li><span className="text-ink">Change it:</span> drag the middle to move it, drag an end to resize it, tap to edit or delete.</li>
           <li><span className="text-ink">Empty means busy.</span> Only add the times you want friends to see.</li>
           <li><span className="text-ink">Sharing:</span> new blocks share with all your connections unless you pick people or groups.</li>

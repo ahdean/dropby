@@ -75,3 +75,43 @@ export function Segmented<T extends string>({
     </div>
   );
 }
+
+/**
+ * A lever between two choices, with both names on it ("Free | Event"): a tap
+ * anywhere flips it. The lit half is the one chosen.
+ */
+export function Toggle<T extends string>({
+  value,
+  onChange,
+  left,
+  right,
+  label,
+  className = "",
+}: {
+  value: T;
+  onChange: (value: T) => void;
+  left: { value: T; label: ReactNode; activeClass: string };
+  right: { value: T; label: ReactNode; activeClass: string };
+  label: string;
+  className?: string;
+}) {
+  const onRight = value === right.value;
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={onRight}
+      aria-label={`${label}: ${onRight ? "on" : "off"}`}
+      onClick={() => onChange(onRight ? left.value : right.value)}
+      className={`slot relative inline-grid h-10 w-[10rem] shrink-0 grid-cols-2 items-center p-[3px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-locked ${className}`}
+    >
+      <span
+        aria-hidden="true"
+        className={`tile absolute inset-y-[3px] w-[calc(50%-3px)] transition-[left] duration-100 ${onRight ? `${right.activeClass} left-1/2` : `${left.activeClass} left-[3px]`}`}
+      />
+      {/* the chosen name sits on the lit half, in the tiles' own dark ink */}
+      <span className={`relative text-center ${onRight ? "text-ink-faint" : "text-[color:var(--color-stone-ink)]"}`}>{left.label}</span>
+      <span className={`relative text-center ${onRight ? "text-[color:var(--color-stone-ink)]" : "text-ink-faint"}`}>{right.label}</span>
+    </button>
+  );
+}

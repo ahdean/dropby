@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { eventPictureSrc } from "@/lib/event-picture";
 
 /**
@@ -9,16 +10,18 @@ export function EventPicture({
   src,
   alt = "",
   className = "",
+  style,
 }: {
   path?: string | null;
   src?: string | null;
   alt?: string;
   className?: string;
+  style?: CSSProperties;
 }) {
   const url = src ?? eventPictureSrc(path);
   if (!url) return null;
   return (
-    <span className={`event-picture block overflow-hidden ${className}`}>
+    <span className={`event-picture block overflow-hidden ${className}`} style={style}>
       {/* eslint-disable-next-line @next/next/no-img-element -- user-uploaded picture served from Supabase storage */}
       <img src={url} alt={alt} className="h-full w-full object-cover" draggable={false} loading="lazy" decoding="async" />
     </span>

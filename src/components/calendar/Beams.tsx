@@ -3,9 +3,10 @@
 import { createContext, useContext, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { Avatar, AvatarStack } from "@/components/ui/Avatar";
 import { EventIcon } from "@/components/ui/EventIcon";
+import { EventPicture } from "@/components/ui/EventPicture";
 import { readIdeas } from "@/lib/activities";
 import { PixelIcon } from "@/components/ui/PixelIcon";
-import { iconAsText } from "@/lib/event-icon";
+import { iconAsText, isDoorIcon } from "@/lib/event-icon";
 import type { BlockStatus, CalendarItem, FriendFreeCluster, OffscreenEntry } from "@/lib/calendar/model";
 import { addDays, formatDayKey, formatMinutesShort, formatSpan } from "@/lib/time";
 import { useSession } from "@/lib/data/session";
@@ -166,6 +167,17 @@ function CutMark({ edge, vertical }: { edge: "start" | "end"; vertical: boolean 
   );
 }
 
+/**
+ * What an event is marked with on the calendar: a small copy of its picture,
+ * or its icon (one chosen in the past, or the door when it has no picture).
+ */
+function EventMark({ block, size, max = 2 }: { block: CalendarItem["block"]; size: number; max?: number }) {
+  if (block.type === "join" && block.picture_path && isDoorIcon(block.emoji)) {
+    return <EventPicture path={block.picture_path} className="shrink-0 border border-black" style={{ height: size, width: Math.round(size * 1.5) }} />;
+  }
+  return <EventIcon value={block.emoji} size={size} max={max} />;
+}
+
 function BeamLabel({ item, vertical }: { item: CalendarItem; vertical: boolean }) {
   const { block, status, inCount } = item;
   const text = block.title?.trim();
@@ -180,7 +192,7 @@ function BeamLabel({ item, vertical }: { item: CalendarItem; vertical: boolean }
       }`}
     >
       <span className="plate">
-        <EventIcon value={block.emoji} size={17} max={2} />
+        <EventMark block={block} size={17} />
         {text && <span className="truncate">{text}</span>}
         {status === "locked" && inCount > 0 && <span className="shrink-0 text-locked">+{inCount}</span>}
         {ideas > 0 && <IdeaMarks ideas={ideaList} roomy={text ? "@min-[230px]:flex" : "@min-[110px]:flex"} short={text ? "@min-[230px]:hidden" : "@min-[110px]:hidden"} />}
@@ -310,7 +322,7 @@ export function FriendEventBeam({
           vertical ? "flex-col items-start py-1" : ""
         }`}
       >
-        <EventIcon value={item.block.emoji} size={vertical ? 17 : 14} max={1} />
+        <EventMark block={item.block} size={vertical ? 17 : 14} max={1} />
         <Avatar person={host} size={vertical ? 16 : 14} className="shrink-0" />
         {item.block.title && <span className={`truncate leading-none text-ink ${vertical ? "text-[16px]" : "text-[15px]"}`}>{item.block.title}</span>}
       </button>

@@ -7,6 +7,8 @@
  * most come first; ties go to the one used most recently.
  */
 
+import { splitLocation } from "./maps";
+
 export interface PlaceUse {
   location: string | null;
   /** When the event carrying it was last saved (ISO). */
@@ -46,4 +48,18 @@ export function rankPlaces(uses: readonly PlaceUse[], limit = 12, hidden: Readon
     .sort((a, b) => b.count - a.count || (a.latest < b.latest ? 1 : a.latest > b.latest ? -1 : 0))
     .slice(0, limit)
     .map((place) => place.text);
+}
+
+/** Longest name a saved place may have (the database allows 40). */
+export const PLACE_NAME_MAX = 40;
+
+/**
+ * A saved place's name, taken from its one box: the first part of the words
+ * (Google Maps fills in "Joe's Pizza, 7 Carmine St" → "Joe's Pizza"), or
+ * "Pinned place" for a pin with no words. Edit the words to change the name.
+ */
+export function placeNameFrom(address: string): string {
+  const { label, link } = splitLocation(address);
+  const first = label.split(",")[0].replace(/\s+/g, " ").trim();
+  return (first || (link ? "Pinned place" : "")).slice(0, PLACE_NAME_MAX).trim();
 }

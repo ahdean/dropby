@@ -3,17 +3,16 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { LocationField } from "@/components/places/LocationField";
 import { MaraNudge } from "@/components/mara/MaraNudge";
-import { Button } from "@/components/ui/Button";
+import { Button, IconButton } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
-import { EventIcon } from "@/components/ui/EventIcon";
 import { useFeedback } from "@/components/ui/Feedback";
 import { PixelIcon } from "@/components/ui/PixelIcon";
-import { Segmented } from "@/components/ui/Switch";
-import { EmojiPicker } from "@/components/ui/EmojiPicker";
+import { Toggle } from "@/components/ui/Switch";
 import { locationLabel, splitLocation } from "@/lib/maps";
 import { describeConflict, expandBlocks, findConflict } from "@/lib/calendar/model";
 import { MIN_BLOCK_MINUTES, SNAP_MINUTES } from "@/lib/constants";
-import { DOOR_ICON, MAX_ICONS, defaultTitleFor, isAutomaticTitle, joinIcons, splitIcons, toggleIcon } from "@/lib/event-icon";
+import { DOOR_ICON, defaultTitleFor, isAutomaticTitle } from "@/lib/event-icon";
+import { presetFile, presetFor } from "@/lib/event-picture";
 import { PlacesDialog } from "@/components/places/PlacesManager";
 import { PlaceFinder } from "@/components/places/PlaceFinder";
 import { locationForPlace } from "@/lib/places-search";
@@ -42,11 +41,12 @@ import { removeEventPictureIfUnused, useEventPictureUpload } from "@/lib/data/ev
 import { useSavedPlaces } from "@/lib/data/saved-places";
 import { useSession } from "@/lib/data/session";
 import { shiftSeries, type Occurrence } from "@/lib/recurrence";
-import { addDays, formatDayKey, formatMinutes, minutesFromDay, utcToZoned, zonedToUtc, type DayKey } from "@/lib/time";
+import { addDays, formatDayKey, formatMinutes, formatSpan, minutesFromDay, utcToZoned, zonedToUtc, type DayKey } from "@/lib/time";
 import type { BlockDraft, BlockType, CalendarBlock, Group, Profile } from "@/lib/types";
 import { EVERYONE } from "@/lib/audience";
 import { AudiencePicker, type AudienceValue } from "./AudiencePicker";
-import { PictureButton } from "./PictureField";
+import { CoverPicture } from "./PictureField";
+import { AnchoredBox } from "./Anchored";
 import { ChatBox, ChatList, EVERYONE as CHAT_EVERYONE, useBlockChat, type ChatTarget } from "@/components/event/Chat";
 import { AvatarStack } from "@/components/ui/Avatar";
 import type { DayRange } from "./useBlockGestures";
@@ -73,7 +73,18 @@ export type EditorState =
       chatTo?: string | null;
       /** Scroll down to the chat when opening (from a chat notification). */
       focusChat?: boolean;
+      /**
+       * The block on the calendar that was tapped: the details drop down from
+       * it (title, place, details) instead of opening the whole editor.
+       */
+      anchor?: HTMLElement | null;
     };
+
+/**
+ * Ideas (activities to pick, options to vote on) in the editor. Hidden for
+ * now; the code stays so they can come back by setting this to true.
+ */
+const SHOW_IDEAS = false;
 
 /** The longest a block may be (the database allows up to 24 hours). */
 const MAX_BLOCK_MINUTES = 24 * 60;
@@ -94,6 +105,10 @@ interface Form {
   picturePath: string | null;
   /** A newly chosen picture, uploaded when the event is saved. */
   pictureFile: File | null;
+  /** A preset picture (public/event-presets), stored with the event when it is saved. */
+  presetId: string | null;
+  /** The preset was picked for you (not by you), so a new title may swap it for one that suits it. */
+  autoPicture: boolean;
   rsvp: boolean;
   audience: AudienceValue;
   /** Ideas of what to do (Free time only). */
@@ -101,20 +116,30 @@ interface Form {
 }
 
 
+/** What the automatic picture is chosen by, so it stays the same each time the block is opened. */
+function pictureSeed(state: EditorState): string {
+  return state.mode === "create" ? `${state.range.dayKey}:${state.range.startMin}` : state.block.id;
+}
+
 function initialForm(state: EditorState, zone: string): Form {
   if (state.mode === "create") {
+    const type = state.preset?.type ?? "free";
+    const title = state.preset?.title ?? "";
     return {
-      type: state.preset?.type ?? "free",
+      type,
       dayKey: state.range.dayKey,
       startMin: state.range.startMin,
       endMin: state.range.endMin,
       repeat: false,
-      title: state.preset?.title ?? "",
+      title,
       emoji: state.preset?.emoji ?? DOOR_ICON,
       location: state.preset?.location ?? "",
       description: state.preset?.description ?? "",
       picturePath: null,
       pictureFile: null,
+      // Every new event starts with a picture (one that suits its title, if any).
+      presetId: type === "join" ? presetFor(title, pictureSeed(state)) : null,
+      autoPicture: type === "join",
       rsvp: true,
       audience: state.preset?.audience ?? EVERYONE,
       ideas: state.preset?.ideas ?? [],
@@ -135,10 +160,26 @@ function initialForm(state: EditorState, zone: string): Form {
     description: block.description ?? "",
     picturePath: block.picture_path ?? null,
     pictureFile: null,
+    // An event without a picture is shown with one (saved only if the event is saved).
+    presetId: block.type === "join" && !block.picture_path ? presetFor(block.title ?? "", pictureSeed(state)) : null,
+    autoPicture: block.type === "join" && !block.picture_path,
     rsvp: block.rsvp_enabled,
     audience: { audience: block.audience, userIds: block.shared_user_ids, groupIds: block.shared_group_ids },
     ideas: readIdeas(block.ideas),
   };
+}
+
+/**
+ * The form as text, to tell whether anything was changed (a picture picked
+ * for you doesn't count: closing the drop-down then saves nothing).
+ */
+function fingerprint(f: Form): string {
+  return JSON.stringify({
+    ...f,
+    pictureFile: f.pictureFile ? `${f.pictureFile.name}:${f.pictureFile.size}:${f.pictureFile.lastModified}` : null,
+    presetId: f.autoPicture ? null : f.presetId,
+    autoPicture: null,
+  });
 }
 
 /** The same place, give or take capitals and spaces? */
@@ -169,8 +210,11 @@ interface EditorProps {
   minDay: DayKey;
   maxDay: DayKey;
   onClose: () => void;
-  /** Called after a successful save. `invite` asks the parent to open "Invite by text". */
-  onSaved: (result: { blockId: string; occurrence: number; invite: boolean; type: BlockType }) => void;
+  /**
+   * Called after a successful save. `invite` asks the parent to open "Invite
+   * by text". `quiet`: saved from the drop-down, which has already closed.
+   */
+  onSaved: (result: { blockId: string; occurrence: number; invite: boolean; type: BlockType; quiet: boolean }) => void;
 }
 
 /**
@@ -180,7 +224,9 @@ interface EditorProps {
  */
 export function BlockEditor(props: EditorProps) {
   if (!props.state) return null;
-  return <EditorDialog {...props} state={props.state} />;
+  // A fresh form for each block (the drop-down is not modal: another block can be tapped while one is open).
+  const key = props.state.mode === "create" ? `new:${pictureSeed(props.state)}` : `${props.state.block.id}:${props.state.occurrence.index}`;
+  return <EditorDialog key={key} {...props} state={props.state} />;
 }
 
 function EditorDialog({
@@ -206,15 +252,33 @@ function EditorDialog({
   const [finderOpen, setFinderOpen] = useState(false);
   /** The movie finder (for a movie plan: see a movie, movie night, a watch party). */
   const [moviesOpen, setMoviesOpen] = useState(false);
-  const [iconsOpen, setIconsOpen] = useState(false);
-  const { toast, toastError, choose } = useFeedback();
+  const { toast, toastError, choose, dismissUndo } = useFeedback();
   const ids = useId();
+  // An "Undo" message from before (a block just added or deleted) would sit over the editor.
+  useEffect(() => dismissUndo(), [dismissUndo]);
 
-  const [form, setForm] = useState<Form>(() => initialForm(state, zone));
+  const [start] = useState(() => {
+    const first = initialForm(state, zone);
+    return { form: first, print: fingerprint(first) };
+  });
+  const [form, setForm] = useState<Form>(start.form);
+  /** Tapped on the calendar: the short drop-down, until "More" opens the whole editor. */
+  const anchor = state.mode === "edit" ? (state.anchor ?? null) : null;
+  const [expanded, setExpanded] = useState(!anchor);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
+  const seed = pictureSeed(state);
+  /** A new title; a picture that was picked for you follows it ("Pizza night" → pizza). */
+  const setTitle = (title: string) =>
+    setForm((f) => ({ ...f, title, presetId: f.type === "join" && f.autoPicture ? presetFor(title, seed) : f.presetId }));
+  const picture = { path: form.picturePath, file: form.pictureFile, preset: form.presetId };
+  const pictureHandlers = {
+    onPreset: (id: string) => setForm((f) => ({ ...f, presetId: id, autoPicture: false, pictureFile: null })),
+    onFile: (file: File) => setForm((f) => ({ ...f, pictureFile: file, presetId: null, autoPicture: false })),
+    onRemove: () => setForm((f) => ({ ...f, pictureFile: null, picturePath: null, presetId: null, autoPicture: false })),
+  };
 
   /** Is this saved place the one in "Where" (same words, or the same pin)? */
   const isChosen = (place: { address: string }) => {
@@ -279,9 +343,6 @@ function EditorDialog({
   const planKinds = libraryIdeaNamed(form.title)?.kinds ?? [];
   const orderedPlaces = planKinds.length > 0 ? (({ suited, others }) => [...suited, ...others])(placesFor(planKinds, savedPlaces)) : savedPlaces;
 
-  // The event's icons (the first is the main one) and how many more fit.
-  const icons = splitIcons(form.emoji || DOOR_ICON);
-  const freeIconSlots = Math.max(0, MAX_ICONS - icons.length);
   // For the Where box: your saved places (by nickname), then places from your past events.
   const placeSuggestions = [
     ...orderedPlaces.map((place) => {
@@ -311,13 +372,20 @@ function EditorDialog({
     [form.startMin, form.endMin],
   );
 
-  /** Free → Join me: start from the door and its title. A note typed on the Free block is kept as the title. */
+  /** Free → Event: a note typed on the Free block is kept as the title, and it gets a picture. */
   const changeType = (type: BlockType) =>
     setForm((f) => {
       if (type === f.type) return f;
       if (type === "join") {
         const emoji = f.emoji || DOOR_ICON;
-        return { ...f, type, emoji, title: f.title.trim() === "" ? defaultTitleFor(emoji) : f.title };
+        const bare = !f.picturePath && !f.pictureFile && !f.presetId;
+        return {
+          ...f,
+          type,
+          emoji,
+          presetId: bare ? presetFor(f.title, seed) : f.presetId,
+          autoPicture: bare || f.autoPicture,
+        };
       }
       // Join me → Free: an automatic event title makes no sense as a note.
       return { ...f, type, title: isAutomaticTitle(f.title) ? "" : f.title };
@@ -383,7 +451,8 @@ function EditorDialog({
     ideas: (f.type === "free" || f.type === "join") && JSON.stringify(f.ideas) !== originalIdeas ? f.ideas : undefined,
   });
 
-  const save = async (invite: boolean) => {
+  /** `quiet`: from the drop-down, which closes straight away while this finishes. */
+  const save = async (invite: boolean, quiet = false) => {
     const problem = validate(form);
     setError(problem);
     if (problem) return;
@@ -408,8 +477,15 @@ function EditorDialog({
         : null;
       if (repeating && !scope) return;
 
-      // The picture: upload a new one; otherwise only mention it if it was removed.
-      const nextPicture = form.type !== "join" ? null : form.pictureFile ? await uploadPicture(form.pictureFile) : form.picturePath;
+      // The picture: upload a new one (yours, or a copy of the preset); otherwise only mention it if it was removed.
+      const nextPicture =
+        form.type !== "join"
+          ? null
+          : form.pictureFile
+            ? await uploadPicture(form.pictureFile)
+            : form.presetId
+              ? await uploadPicture(await presetFile(form.presetId))
+              : form.picturePath;
       const draft: BlockDraft = { ...toDraft(form), picture_path: nextPicture !== originalPicture ? nextPicture : undefined };
 
       if (state.mode === "create") {
@@ -429,9 +505,9 @@ function EditorDialog({
           occurrence = state.occurrence.index;
         }
       }
-      toast("Saved", "success");
+      if (!quiet) toast("Saved", "success");
       if (draft.picture_path !== undefined) void removeEventPictureIfUnused(originalPicture);
-      onSaved({ blockId, occurrence, invite, type: form.type });
+      onSaved({ blockId, occurrence, invite, type: form.type, quiet });
     } catch (failure) {
       toastError(
         isPicturesNotSetUp(failure)
@@ -520,90 +596,54 @@ function EditorDialog({
     </>
   );
 
+  const typeToggle = (
+    <Toggle
+      label="Event"
+      value={form.type}
+      onChange={changeType}
+      left={{ value: "free", label: "Free", activeClass: "tile-free" }}
+      right={{ value: "join", label: "Event", activeClass: "tile-join" }}
+    />
+  );
+  const locationField = (id: string, compact = false) => (
+    <LocationField
+      id={id}
+      compact={compact}
+      value={form.location}
+      onChange={(location) => set("location", location)}
+      placeholder="Location"
+      suggestions={placeSuggestions}
+      onManage={() => setPlacesOpen("manage")}
+    />
+  );
+
   const details = (
       <form id={`${ids}-form`} onSubmit={submit} className="space-y-5">
-        <div>
-          <div className="label">What is it?</div>
-          <Segmented
-            label="Block type"
-            value={form.type}
-            onChange={changeType}
-            options={[
-              { value: "free", label: "Free", activeClass: "tile-free" },
-              { value: "join", label: "Join me", activeClass: "tile-join" },
-            ]}
-          />
-          <p className="mt-2 text-[17px] text-ink-faint">
+        <div className="flex items-center gap-3">
+          {typeToggle}
+          <p className="text-[17px] leading-tight text-ink-faint">
             {isJoin ? "You're hosting something and friends can join." : "You're available. Friends see your face over this time."}
           </p>
         </div>
 
-        {/* second: what it's called (an event: its icons, title and picture on one line) */}
+        {/* second: what it's called (an event: its picture, then its title) */}
         {isJoin ? (
-          <div>
-            <label htmlFor={`${ids}-title`} className="label">Title</label>
-            <div className="flex items-stretch gap-2">
-              {/* the main icon, as friends will see it: tap to change the icons */}
-              <button
-                type="button"
-                className="tile flex w-12 shrink-0 items-center justify-center"
-                onClick={() => setIconsOpen(true)}
-                aria-label="Change the icons"
-                title="Change the icons"
-              >
-                <EventIcon value={icons[0] ?? DOOR_ICON} size={22} max={1} />
-              </button>
-              <span className="relative flex min-w-0 flex-1">
-                <input
-                  id={`${ids}-title`}
-                  className="field min-w-0 flex-1"
-                  style={{ paddingRight: `${0.7 + (icons.length - 1 + freeIconSlots) * 1.7}rem` }}
-                  value={form.title}
-                  maxLength={80}
-                  placeholder="wheet"
-                  onChange={(e) => set("title", e.target.value)}
-                />
-                {/* at the end of the title: any more icons (tap one to take it off), then faint + to add more */}
-                <span className="absolute inset-y-0 right-2 flex items-center gap-1">
-                  {icons.slice(1).map((icon, index) => (
-                    <button
-                      key={`${icon}-${index}`}
-                      type="button"
-                      onClick={() => set("emoji", joinIcons(toggleIcon(icons, icon)))}
-                      aria-label="Take this icon off"
-                      title="Tap to take this icon off"
-                      className="flex h-6 w-6 items-center justify-center"
-                    >
-                      <EventIcon value={icon} size={17} max={1} />
-                    </button>
-                  ))}
-                  {Array.from({ length: freeIconSlots }, (_, index) => (
-                    <button
-                      key={index}
-                      type="button"
-                      onClick={() => setIconsOpen(true)}
-                      aria-label="Add an icon"
-                      title="Add an icon"
-                      className="flex h-6 w-6 items-center justify-center border-2 border-dashed border-current text-ink-faint opacity-50 hover:opacity-100"
-                    >
-                      <PixelIcon name="plus" size={9} />
-                    </button>
-                  ))}
-                </span>
-              </span>
-              <PictureButton
-                id={`${ids}-picture`}
-                path={form.picturePath}
-                file={form.pictureFile}
-                onPick={(file) => setForm((f) => ({ ...f, pictureFile: file }))}
-                onRemove={() => setForm((f) => ({ ...f, pictureFile: null, picturePath: null }))}
-              />
-            </div>
+          <div className="space-y-2">
+            <CoverPicture value={picture} {...pictureHandlers} className="aspect-[5/2]" />
+            <label htmlFor={`${ids}-title`} className="sr-only">Title</label>
+            <input
+              id={`${ids}-title`}
+              className="field"
+              value={form.title}
+              maxLength={80}
+              placeholder="Title"
+              onChange={(e) => setTitle(e.target.value)}
+            />
           </div>
         ) : (
           <div>
-            <label htmlFor={`${ids}-note`} className="label">Note (optional)</label>
-            <input id={`${ids}-note`} className="field" value={form.title} maxLength={80} placeholder="Down for anything" onChange={(e) => set("title", e.target.value)} />
+            <label htmlFor={`${ids}-note`} className="sr-only">Note</label>
+            <input id={`${ids}-note`} className="field" value={form.title} maxLength={80} placeholder="Add a note (optional)" onChange={(e) => set("title", e.target.value)} />
           </div>
         )}
 
@@ -661,15 +701,9 @@ function EditorDialog({
         {isJoin && (
           <>
             <div>
-              <label htmlFor={`${ids}-location`} className="label">Where</label>
+              <label htmlFor={`${ids}-location`} className="sr-only">Location</label>
               {/* Click into the empty box for your saved places and ones you've used before; typing narrows them. */}
-              <LocationField
-                id={`${ids}-location`}
-                value={form.location}
-                onChange={(location) => set("location", location)}
-                suggestions={placeSuggestions}
-                onManage={() => setPlacesOpen("manage")}
-              />
+              {locationField(`${ids}-location`)}
               {form.location.trim() !== "" && !savedPlaces.some(isChosen) && (
                 <button type="button" className="btn btn-sm tile tile-dark mt-2" onClick={() => setPlacesOpen("save")}>
                   <PixelIcon name="plus" size={11} />
@@ -678,8 +712,8 @@ function EditorDialog({
               )}
             </div>
             <div>
-              <label htmlFor={`${ids}-description`} className="label">Details</label>
-              <textarea id={`${ids}-description`} className="field" rows={3} value={form.description} maxLength={2000} placeholder="Bring a topping!" onChange={(e) => set("description", e.target.value)} />
+              <label htmlFor={`${ids}-description`} className="sr-only">Details</label>
+              <textarea id={`${ids}-description`} className="field" rows={3} value={form.description} maxLength={2000} placeholder="Add details here" onChange={(e) => set("description", e.target.value)} />
             </div>
           </>
         )}
@@ -697,11 +731,102 @@ function EditorDialog({
       </form>
   );
 
+  /** Close the drop-down, saving what was changed (in the background: the block updates at once). */
+  const dismissDrop = () => {
+    if (fingerprint(form) === start.print) {
+      onClose();
+      return;
+    }
+    const problem = validate(form);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    onClose();
+    void save(false, true);
+  };
+  const inviteFromDrop = () => {
+    const problem = validate(form);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    onClose();
+    void save(true, true);
+  };
+
+  if (anchor && !expanded) {
+    // The details, dropped down from the block: the day and time are already set by where it is.
+    return (
+      <AnchoredBox anchor={anchor} width={380} onDismiss={dismissDrop} label={isJoin ? form.title.trim() || "Event" : "Free time"} className="block-drop max-h-[min(85dvh,40rem)]">
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            dismissDrop();
+          }}
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          <div className="flex items-center gap-2 border-b-2 border-black bg-panel-2 px-2 py-1.5">
+            {typeToggle}
+            <span className="min-w-0 flex-1 text-right text-[15px] leading-tight text-ink-faint">
+              <span className="block truncate">{formatDayKey(form.dayKey)}</span>
+              <span className="block truncate">{formatSpan(form.dayKey, form.startMin, form.endMin)}</span>
+            </span>
+            <button type="button" className="btn tile tile-dark !min-h-[30px] !w-8 shrink-0 !p-0" onClick={dismissDrop} aria-label="Close" title="Close">
+              <PixelIcon name="x" size={11} />
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2">
+            {isJoin ? (
+              <>
+                <CoverPicture value={picture} {...pictureHandlers} className="aspect-[3/1]" />
+                <input aria-label="Title" className="field" value={form.title} maxLength={80} placeholder="Title" onChange={(e) => setTitle(e.target.value)} />
+                {locationField(`${ids}-drop-location`, true)}
+                <textarea
+                  aria-label="Details"
+                  className="field"
+                  rows={2}
+                  value={form.description}
+                  maxLength={2000}
+                  placeholder="Add details here"
+                  onChange={(e) => set("description", e.target.value)}
+                />
+              </>
+            ) : (
+              <input aria-label="Note" className="field" value={form.title} maxLength={80} placeholder="Add a note (optional)" onChange={(e) => set("title", e.target.value)} />
+            )}
+            {error && (
+              <p className="text-danger" role="alert">
+                {error}
+              </p>
+            )}
+          </div>
+          <div className="flex items-center gap-2 border-t-2 border-black bg-panel-2 p-2">
+            <IconButton icon="trash" label="Delete" onClick={remove} className="!min-h-[38px] !w-10" size={13} />
+            <button type="button" className="btn-ghost" onClick={() => setExpanded(true)} title="The time, who it's shared with, and the chat">
+              More
+            </button>
+            <span className="flex-1" />
+            {isJoin && (
+              <Button variant="dark" icon="send" onClick={inviteFromDrop}>
+                Invite
+              </Button>
+            )}
+            <Button type="submit" variant={isJoin ? "join" : "free"} icon="check">
+              Done
+            </Button>
+          </div>
+        </form>
+        <PlacesDialog open={placesOpen !== null} onClose={() => setPlacesOpen(null)} />
+      </AnchoredBox>
+    );
+  }
+
   return (
     <Dialog
       open
       onClose={onClose}
-      title={editing ? "Edit block" : "New block"}
+      title={isJoin ? (editing ? "Edit event" : "New event") : editing ? "Free time" : "New free time"}
       footer={footer}
     >
       {details}
@@ -710,7 +835,7 @@ function EditorDialog({
         <EditorChat block={editing.block} occurrence={editing.occurrence} chatTo={editing.chatTo ?? null} focus={Boolean(editing.focusChat)} zone={zone} />
       )}
       {/* Last: ideas. For an event, activities to give it an icon and name, and real places near home; for Free time, ideas friends can pick. */}
-      <section aria-label="Ideas" className="mt-5 space-y-2 border-t-2 border-black pt-4">
+      {SHOW_IDEAS && <section aria-label="Ideas" className="mt-5 space-y-2 border-t-2 border-black pt-4">
         <div className="label !mb-0 flex items-center gap-2">
           <PixelIcon name="bulb" size={12} />
           Ideas
@@ -775,21 +900,7 @@ function EditorDialog({
             onMakePlan={makePlan}
           />
         )}
-      </section>
-      {iconsOpen && (
-        <Dialog
-          open
-          onClose={() => setIconsOpen(false)}
-          title="Icons"
-          footer={
-            <Button variant="free" icon="check" onClick={() => setIconsOpen(false)}>
-              Done
-            </Button>
-          }
-        >
-          <EmojiPicker value={form.emoji || DOOR_ICON} onChange={(emoji) => set("emoji", emoji)} />
-        </Dialog>
-      )}
+      </section>}
       <ActivitiesDialog open={activitiesOpen} onClose={() => setActivitiesOpen(false)} />
       {moviesOpen && (
         <MovieFinder
