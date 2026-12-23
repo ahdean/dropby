@@ -25,6 +25,15 @@ import {
   type TowerKind,
 } from "@/lib/adventure/defense";
 import {
+  APE_VS_HEROES,
+  OASIS,
+  SWING,
+  TROOP,
+  TROOP_KINDS,
+  WALL_MAX,
+  swing,
+  vinePairs,
+  whyNotBuild as whyNotBuildHere,
   BUILDS,
   HERO_KINDS,
   HUNTER_HEROES,
@@ -348,21 +357,149 @@ describe("Battle: the cheetah and the orangutan", () => {
     expect(castSkill(b, ape, "vinewrap")).toBe(false);
   });
 
-  it("mends its side's towers and raises them a level", () => {
+  it("mends its side's towers (and no longer raises them: that's gone)", () => {
     const b = duel("orangutan");
     const ape = heroOf(b)!;
     ape.hero.level = 10;
     ape.hero.points = 10;
-    for (const id of ["seedtree", "vinewrap", "mend", "graft"] as const) expect(learnSkill(b, ape, id), id).toBe(true);
+    for (const id of ["seedtree", "vinewrap", "mend", "junglecall"] as const) expect(learnSkill(b, ape, id), id).toBe(true);
+    expect(Object.keys(SKILLS)).not.toContain("graft");
     const tower = [...b.buildings.values()].find((s) => s.team === SUN && s.kind === "tower" && s.tier === 0)!;
     put(ape, tower.x - 2, tower.y);
     tower.hp = tower.maxHp * 0.3;
     expect(castSkill(b, ape, "mend")).toBe(true);
     expect(tower.hp).toBeCloseTo(tower.maxHp * 0.5);
-    const maxHp = tower.maxHp;
-    expect(castSkill(b, ape, "graft")).toBe(true);
-    expect(tower.level).toBe(2);
-    expect(tower.maxHp).toBeGreaterThan(maxHp);
+  });
+
+  it("calls its troop to it: monkeys (every third a banana thrower) gather round it and go round and round", () => {
+    const b = duel("orangutan");
+    const ape = heroOf(b)!;
+    const at = openSpot(b);
+    put(ape, at.x, at.y);
+    ape.ready = 1e9;
+    ape.hero.level = 10;
+    ape.hero.points = 10;
+    learnSkill(b, ape, "seedtree");
+    learnSkill(b, ape, "seedtree");
+    learnSkill(b, ape, "seedtree");
+    castSkill(b, ape, "seedtree");
+    stepBattle(b, 14, quiet, seeded(4));
+    const troop = b.units.filter((u) => !u.dead && u.owner === ape.id && TROOP_KINDS.includes(u.kind as (typeof TROOP_KINDS)[number]));
+    expect(troop.length).toBeGreaterThanOrEqual(4);
+    expect(troop.some((u) => u.kind === "bananamonkey")).toBe(true);
+    expect(UNITS.bananamonkey.range).toBeGreaterThanOrEqual(4);
+    const c = { x: ape.x + 1, y: ape.y + 1 };
+    const near = (list: BUnit[], p: { x: number; y: number }) => list.filter((u) => Math.hypot(u.x + 0.5 - p.x, u.y + 0.5 - p.y) < 6).length;
+    expect(near(troop, c)).toBeGreaterThanOrEqual(troop.length - 1);
+    // I J K L (with the troop picked) send them off that way: three tiles a tap.
+    const steer = { me: { ...noInput("troop"), act: "right" as const }, s: noInput() };
+    stepBattle(b, 0.05, steer, seeded(4));
+    stepBattle(b, 0.05, { me: { ...noInput("troop"), act: "right" as const }, s: noInput() }, seeded(4));
+    stepBattle(b, 0.05, { me: { ...noInput("troop"), act: "right" as const }, s: noInput() }, seeded(4));
+    expect(ape.hero.troop).toEqual({ x: TROOP.step * 3, y: 0 });
+    stepBattle(b, 6, quiet, seeded(4));
+    const there = { x: c.x + TROOP.step * 3, y: c.y };
+    expect(near(troop.filter((u) => !u.dead), there)).toBeGreaterThan(near(troop.filter((u) => !u.dead), c) - 1);
+    // Back the other way.
+    for (let i = 0; i < 3; i++) stepBattle(b, 0.05, { me: { ...noInput("troop"), act: "left" as const }, s: noInput() }, seeded(4));
+    expect(ape.hero.troop).toEqual({ x: 0, y: 0 });
+  });
+
+  it("takes much less from enemy heroes", () => {
+    expect(APE_VS_HEROES).toBeLessThan(0.7);
+    expect(UNITS.orangutan.hp).toBeGreaterThanOrEqual(1000);
+    const b = duel("orangutan", "wolf");
+    const ape = heroOf(b)!;
+    const wolf = b.units.find((u) => u.hero?.pilot === "s")!;
+    const at = openSpot(b);
+    put(ape, at.x, at.y);
+    put(wolf, at.x + 2, at.y);
+    ape.ready = wolf.ready = 1e9;
+    wolf.hero!.force = ape.id;
+    wolf.hero!.forceUntil = b.t + 9;
+    wolf.nextAttack = 0;
+    const hp = ape.hp;
+    stepBattle(b, 0.05, quiet, seeded(1));
+    const took = hp - ape.hp;
+    expect(took).toBeGreaterThan(0);
+    expect(took).toBeLessThan(UNITS.wolf.dmg * (1 - 0.15) * 0.6);
+  });
+
+  it("drops free vine posts (50 at most): their vines sting and slow the other side, and only orangutans drop them", () => {
+    const b = duel("orangutan", "wolf");
+    const ape = heroOf(b)!;
+    const wolf = b.units.find((u) => u.hero?.pilot === "s")!;
+    const at = openSpot(b, 2, 1);
+    put(ape, at.x, at.y);
+    expect(buildAt(b, ape, "up", "vine")).toBe(true);
+    put(ape, at.x + 5, at.y);
+    expect(buildAt(b, ape, "up", "vine")).toBe(true);
+    expect(vinePairs(b)).toHaveLength(1);
+    expect(BUILDS.vine.cost).toBe(0);
+    expect(whyNotBuildHere(b, ape, "down", "hay")).toMatch(/orangutan/);
+    // The wolf crosses the vine (between the two posts).
+    put(ape, at.x - 8, at.y + 6);
+    const hp = wolf.hp;
+    put(wolf, at.x + 2, at.y - 2);
+    stepBattle(b, 0.05, quiet, seeded(1));
+    expect(wolf.hp).toBeLessThan(hp);
+    expect(wolf.slowUntil).toBeGreaterThan(b.t + 1);
+    expect(WALL_MAX).toBe(50);
+  });
+
+  it("swings over a fence on Space, and swings again at once crossing its own vine", () => {
+    const b = duel("orangutan", "sheep");
+    const ape = heroOf(b)!;
+    const at = openSpot(b, 2, 2);
+    put(ape, at.x, at.y);
+    ape.fx = 1;
+    ape.fy = 0;
+    const x0 = ape.x;
+    expect(swing(b, ape)).toBe(true);
+    expect(ape.x - x0).toBe(SWING.dist);
+    expect(ape.hero.moveReady).toBeGreaterThan(b.t + 5);
+    expect(swing(b, ape)).toBe(false);
+    // Its own vine across the way: one Swing carries it on again.
+    const c = openSpot(b, 2, 3);
+    put(ape, c.x, c.y + 3);
+    expect(buildAt(b, ape, "up", "vine")).toBe(true);
+    put(ape, c.x, c.y - 3);
+    expect(buildAt(b, ape, "down", "vine")).toBe(true);
+    expect(vinePairs(b).length).toBeGreaterThanOrEqual(1);
+    put(ape, c.x - 4, c.y - 1);
+    ape.fx = 1;
+    ape.fy = 0;
+    ape.hero.moveReady = 0;
+    const start = ape.x;
+    expect(swing(b, ape)).toBe(true);
+    expect(ape.x - start).toBeGreaterThan(SWING.dist);
+  });
+
+  it("powers its monkeys up in a money oasis, for its gold", () => {
+    const b = duel("orangutan");
+    const ape = heroOf(b)!;
+    const at = openSpot(b, 2, 4);
+    put(ape, at.x, at.y);
+    ape.hero.gold = 1000;
+    expect(buildAt(b, ape, "up", "oasis")).toBe(true);
+    expect(ape.hero.gold).toBe(1000 - BUILDS.oasis.cost);
+    const oasis = [...b.buildings.values()].find((s) => s.kind === "oasis")!;
+    // The troop steered to gather in it.
+    ape.hero.troop = { x: oasis.x + 0.5 - (ape.x + 1), y: oasis.y + 0.5 - (ape.y + 1) };
+    // Two monkeys and a banana monkey of its troop walk in.
+    const made: BUnit[] = [];
+    for (const kind of ["monkey", "monkey", "bananamonkey"] as const) {
+      stepBattle(b, 0.6, quiet, seeded(1));
+      const m = b.units.find((u) => u.kind === "decoy") ?? null;
+      expect(m).toBeNull();
+      const unit = { ...b.units[0], id: 90000 + made.length, kind, team: SUN, size: 1 as const, x: oasis.x, y: oasis.y + 1, px: oasis.x, py: oasis.y + 1, owner: ape.id, hero: null, hp: 100, maxHp: 100, dead: false, expires: b.t + 60, target: -1 } as BUnit;
+      b.units.push(unit);
+      b.byId.set(unit.id, unit);
+      made.push(unit);
+      stepBattle(b, 0.6, quiet, seeded(1));
+    }
+    expect(made.map((m) => m.kind).sort()).toEqual(["ape", "firemonkey", "goldmonkey"]);
+    expect(ape.hero.gold).toBeLessThan(1000 - BUILDS.oasis.cost - 2 * OASIS.cost);
   });
 
   it("makes everything a sheep holds hit harder than its listed numbers", () => {

@@ -19,6 +19,7 @@ import {
   paintTarget,
   roleOf,
   shockPairs,
+  vinePairs,
   stepTime,
   upgradeOf,
   vulnerable,
@@ -712,6 +713,9 @@ const facingOf = (u: { fx: number; fy: number }): Dir => (Math.abs(u.fx) > Math.
 function fighterPicture(u: BUnit): HTMLCanvasElement {
   const dir = facingOf(u);
   if (u.kind === "cub") return turned("cub", ART.wolf, { ...COLOURS.wolf, g: "#9aa0a6", d: "#6c7279" }, dir);
+  if (u.kind === "bananamonkey") return turned("bananamonkey", MINI_ART.monkey, { ...MINI_COLOURS.monkey, b: "#a8743a", m: "#e8c23a" }, dir);
+  if (u.kind === "goldmonkey") return turned("goldmonkey", MINI_ART.monkey, { ...MINI_COLOURS.monkey, b: "#e8b31f", f: "#fff0b0" }, dir);
+  if (u.kind === "firemonkey") return turned("firemonkey", MINI_ART.monkey, { ...MINI_COLOURS.monkey, b: "#c8341f", f: "#ffb02e" }, dir);
   // A tree stands upright whichever way.
   if (u.kind === "tree") return turned("tree", MINI_ART.tree, MINI_COLOURS.tree, "down");
   const k = (u.kind in MINI_ART ? u.kind : "ram") as MiniKind;
@@ -1476,6 +1480,39 @@ function drawBuilt(ctx: CanvasRenderingContext2D, b: Battle, s: BBuilding, mine:
       ctx.fillStyle = "#9a9a9a";
       ctx.fillRect(x + 9, y - 1, 3, 2);
       break;
+    case "vine": {
+      // A stake wound with vine and leaves.
+      ctx.fillStyle = "#5a3a1b";
+      ctx.fillRect(x + 6, y + 3, 4, 12);
+      ctx.fillStyle = "#3f8f3a";
+      for (let i = 0; i < 5; i++) ctx.fillRect(x + (i % 2 ? 5 : 8), y + 3 + i * 2, 3, 2);
+      ctx.fillStyle = "#6cc24a";
+      ctx.fillRect(x + 3, y + 1, 4, 3);
+      ctx.fillRect(x + 9, y + 2, 4, 3);
+      ctx.fillStyle = s.team === SUN ? TEAM_COLOUR[SUN] : TEAM_COLOUR[MOON];
+      ctx.fillRect(x + 7, y + 14, 2, 2);
+      break;
+    }
+    case "oasis": {
+      // A pool under a palm, gold glinting in it.
+      ctx.fillStyle = "#c9b27a";
+      ctx.fillRect(x, y + 6, 16, 10);
+      ctx.fillStyle = "#3f8fd8";
+      ctx.fillRect(x + 2, y + 8, 12, 6);
+      ctx.fillStyle = "#9fd3ff";
+      ctx.fillRect(x + 4, y + 9, 4, 1);
+      ctx.fillStyle = Math.floor(b.t * 3 + s.id) % 2 ? "#ffd23f" : "#e8b31f";
+      ctx.fillRect(x + 9, y + 11, 2, 2);
+      ctx.fillStyle = "#7a5a2a";
+      ctx.fillRect(x + 12, y - 2, 2, 10);
+      ctx.fillStyle = "#3f8f3a";
+      ctx.fillRect(x + 8, y - 4, 10, 2);
+      ctx.fillRect(x + 10, y - 6, 6, 2);
+      ctx.fillStyle = "#6cc24a";
+      ctx.fillRect(x + 7, y - 2, 3, 2);
+      ctx.fillRect(x + 15, y - 2, 3, 2);
+      break;
+    }
     case "post": {
       ctx.fillStyle = "#4a3a2a";
       ctx.fillRect(x + 6, y + 3, 4, 12);
@@ -2178,6 +2215,50 @@ export function drawBattle(ctx: CanvasRenderingContext2D, b: Battle, ground: HTM
   if (b.switches.length) drawGates(ctx, b, seen);
   // The bases, then the sheep's buildings.
   for (const s of b.buildings.values()) if (!isSheepBuilt(s) && seen(s.x, s.y, 5)) drawStruct(ctx, b, s, mineTeam);
+  // Vines between an orangutan's posts, leaves along them.
+  for (const [p, q] of vinePairs(b)) {
+    if (!seen(p.x, p.y, 10) && !seen(q.x, q.y, 10)) continue;
+    const a = centre(p);
+    const z = centre(q);
+    ctx.strokeStyle = p.team === SUN ? "rgba(90,170,70,0.85)" : "rgba(120,150,50,0.85)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    const n = Math.max(2, Math.round(Math.hypot(z.x - a.x, z.y - a.y) * 2));
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const sag = Math.sin(t * Math.PI) * 3;
+      const px = (a.x + (z.x - a.x) * t) * T;
+      const py = (a.y + (z.y - a.y) * t) * T - 4 + sag;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+    ctx.fillStyle = "#6cc24a";
+    for (let i = 1; i < n; i += 2) {
+      const t = i / n;
+      ctx.fillRect(Math.round((a.x + (z.x - a.x) * t) * T) - 1, Math.round((a.y + (z.y - a.y) * t) * T - 4 + Math.sin(t * Math.PI) * 3) - 1, 3, 2);
+    }
+    ctx.fillStyle = p.team === SUN ? TEAM_COLOUR[SUN] : TEAM_COLOUR[MOON];
+    ctx.fillRect(Math.round(((a.x + z.x) / 2) * T) - 1, Math.round(((a.y + z.y) / 2) * T) - 2, 2, 2);
+  }
+  // Your orangutan's troop: where it gathers (a little flag), while it's steered off from you.
+  if (me && me.kind === "orangutan" && me.hero && !me.dead && (me.hero.troop.x || me.hero.troop.y)) {
+    const c = centre(me);
+    const rx = (c.x + me.hero.troop.x) * T;
+    const ry = (c.y + me.hero.troop.y) * T;
+    ctx.strokeStyle = "rgba(255,210,63,0.5)";
+    ctx.setLineDash([3, 4]);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(c.x * T, c.y * T);
+    ctx.lineTo(rx, ry);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#3a2a1a";
+    ctx.fillRect(rx - 1, ry - 12, 2, 13);
+    ctx.fillStyle = "#ffd23f";
+    ctx.fillRect(rx + 1, ry - 12, 7, 5);
+  }
   // Electric fences between shock posts, crackling now and then.
   for (const [p, q] of shockPairs(b)) {
     if (!seen(p.x, p.y, 10) && !seen(q.x, q.y, 10)) continue;
@@ -2232,7 +2313,7 @@ export function drawBattle(ctx: CanvasRenderingContext2D, b: Battle, ground: HTM
     }
   }
   // Picking where a money farm goes: the five zones, gold-tinted, deeper toward their base.
-  if (me && !me.dead && me.kind === "sheep" && view.build !== "upgrade" && BUILDS[view.build].role === "money") {
+  if (me && !me.dead && me.kind === "sheep" && view.build !== "upgrade" && view.build !== "troop" && BUILDS[view.build].role === "money") {
     const x0 = Math.max(0, Math.floor(cam.x / T));
     const y0 = Math.max(0, Math.floor(cam.y / T));
     const x1 = Math.min(b.w - 1, Math.ceil((cam.x + vw) / T));
@@ -2269,8 +2350,8 @@ export function drawBattle(ctx: CanvasRenderingContext2D, b: Battle, ground: HTM
       ctx.fillText("🎨", pt.x * T + T - 4, pt.y * T - 1);
     }
   }
-  // Where your sheep would build (or upgrade), for each of I J K L.
-  if (me && !me.dead && me.kind === "sheep") {
+  // Where your sheep would build (or upgrade), for each of I J K L (and your orangutan drop a vine post or make an oasis).
+  if (me && !me.dead && (me.kind === "sheep" || (me.kind === "orangutan" && (view.build === "vine" || view.build === "oasis")))) {
     ctx.font = "bold 9px monospace";
     ctx.lineWidth = 1;
     for (const dir of ["up", "left", "down", "right"] as Dir[]) {

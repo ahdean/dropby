@@ -32,8 +32,14 @@ export type MinionKind = "ram" | "slinger" | "bull" | "dog" | "llama" | "cub" | 
 export type WildKind = "fox" | "badger" | "stag" | "silverback" | "rhino" | "croc" | "mammoth";
 /** A sheep's copy (from a mirror flock): it runs off and goes at a touch. */
 export type DecoyKind = "decoy";
-/** An orangutan's: the trees it plants (they stand still and call out creatures) and the monkeys and apes they call. */
-export type GroveKind = "tree" | "monkey" | "ape";
+/**
+ * An orangutan's: the trees it plants (they stand still and call out
+ * creatures), the monkeys they call (fighters and banana throwers) and what
+ * its money oasis powers them up into (golden monkeys, apes, fire monkeys).
+ */
+export type GroveKind = "tree" | "monkey" | "bananamonkey" | "ape" | "goldmonkey" | "firemonkey";
+/** An orangutan's troop: monkeys, banana monkeys and what they've been powered up into. */
+export const TROOP_KINDS: GroveKind[] = ["monkey", "bananamonkey", "ape", "goldmonkey", "firemonkey"];
 export type UnitKind = HeroKind | MinionKind | WildKind | DecoyKind | GroveKind;
 
 /** What a strike or a move looks like on screen. */
@@ -153,10 +159,13 @@ export const UNITS: Record<UnitKind, UnitDef> = {
   bear: { name: "Bear", emoji: "🐻", hp: 980, dmg: 48, range: 0.5, cd: 1.1, step: 0.22, size: 2, bounty: 0, armor: 0.15, vsBuild: 2, shot: "claw", blurb: "Slow, tough and hard on buildings. Skills: maul, charge, roar, earthquakes, thrown boulders and rampage." },
   dragon: { name: "Dragon", emoji: "🐉", hp: 760, dmg: 34, range: 2, cd: 1, step: 0.18, size: 2, bounty: 0, armor: 0.05, vsBuild: 1.5, shot: "fire", flies: true, splash: 1, blurb: "Flies over rocks, water, lava and open sky; its fire reaches two tiles and splashes. Skills: fire breath, soaring, chain flames, meteors and firestorms." },
   cheetah: { name: "Cheetah", emoji: "🐆", hp: 610, dmg: 50, range: 0.5, cd: 0.75, step: 0.125, size: 2, bounty: 0, armor: 0.03, vsBuild: 1.3, shot: "claw", blurb: "The fastest hero, with the hardest bite, but less health than any other hunter. Skills: sprints, lunges, a flurry of claws, killing bites and a blitz through everything in its way." },
-  orangutan: { name: "Orangutan", emoji: "🦧", hp: 820, dmg: 18, range: 3, cd: 1.1, step: 0.17, size: 2, bounty: 0, armor: 0.08, vsBuild: 0.6, shot: "fruit", blurb: "Swings over fences, farms, walls, rocks, trees and cliffs (not water, lava or open sky). It hardly fights itself (it throws fruit): it plants trees that call out monkeys and apes, wraps heroes in vines that slow them, and mends and raises its side's towers." },
+  orangutan: { name: "Orangutan", emoji: "🦧", hp: 1050, dmg: 18, range: 3, cd: 1.1, step: 0.17, size: 2, bounty: 0, armor: 0.15, vsBuild: 0.6, shot: "fruit", blurb: "Swings over fences, farms, walls, rocks, trees and cliffs (not water, lava or open sky), and Swings (Space) further. Tough against heroes (it takes 45% less from them). It hardly fights itself (it throws fruit): its trees call out a troop of monkeys that it steers with I J K L, it drops vine posts whose vines hurt and slow the other side, and a money oasis powers its monkeys up." },
   tree: { name: "Calling tree", emoji: "🌳", hp: 400, dmg: 0, range: 0, cd: 99, step: 99, size: 2, bounty: 3, armor: 0.2, vsBuild: 0, shot: "leaf", blurb: "Planted by an orangutan: it stands where it was planted and calls out monkeys (or apes) for its side every few seconds till it wilts." },
-  monkey: { name: "Monkey", emoji: "🐒", hp: 220, dmg: 16, range: 0.5, cd: 0.7, step: 0.18, size: 1, bounty: 2, armor: 0, vsBuild: 1, shot: "bite", blurb: "Called out by an orangutan's tree: quick, and off down the nearest lane." },
-  ape: { name: "Ape", emoji: "🦍", hp: 900, dmg: 42, range: 0.5, cd: 1.2, step: 0.26, size: 2, bounty: 6, armor: 0.2, vsBuild: 2, shot: "claw", blurb: "Called out by an orangutan's ancient tree: big, tough and hard on buildings." },
+  monkey: { name: "Monkey", emoji: "🐒", hp: 200, dmg: 14, range: 0.5, cd: 0.7, step: 0.17, size: 1, bounty: 2, armor: 0, vsBuild: 1, shot: "bite", blurb: "Called out by an orangutan's tree: it runs to its orangutan's troop and fights whatever it meets." },
+  bananamonkey: { name: "Banana monkey", emoji: "🍌", hp: 170, dmg: 16, range: 4, cd: 1.2, step: 0.18, size: 1, bounty: 2, armor: 0, vsBuild: 1, shot: "fruit", blurb: "Called out by an orangutan's tree: throws bananas four tiles." },
+  ape: { name: "Ape", emoji: "🦍", hp: 900, dmg: 42, range: 0.5, cd: 1.2, step: 0.26, size: 2, bounty: 6, armor: 0.2, vsBuild: 2, shot: "claw", blurb: "Called out by an orangutan's ancient tree, or a monkey powered up at its money oasis: big, tough and hard on buildings." },
+  goldmonkey: { name: "Golden monkey", emoji: "✨", hp: 480, dmg: 36, range: 0.5, cd: 0.55, step: 0.13, size: 1, bounty: 4, armor: 0.1, vsBuild: 1, shot: "claw", blurb: "A monkey powered up at a money oasis: very quick, and it hits hard." },
+  firemonkey: { name: "Fire monkey", emoji: "🔥", hp: 360, dmg: 34, range: 4.5, cd: 1.4, step: 0.18, size: 1, bounty: 4, armor: 0.05, vsBuild: 1.5, shot: "fire", splash: 1.2, blurb: "A banana monkey powered up at a money oasis: flaming fruit that splashes everything round what it hits." },
   dog: { name: "Sheepdog", emoji: "🐕", hp: 240, dmg: 13, range: 0.5, cd: 0.7, step: 0.17, size: 1, bounty: 2, armor: 0, vsBuild: 1, shot: "bite", blurb: "Team Sun's sheepdogs: quick, and first into a fight." },
   llama: { name: "Llama", emoji: "🦙", hp: 420, dmg: 22, range: 3, cd: 1.8, step: 0.26, size: 1, bounty: 3, armor: 0.05, vsBuild: 1, shot: "spit", splash: 1, blurb: "Spits three tiles; the spit splashes everything round what it hits." },
   bat: { name: "Bat", emoji: "🦇", hp: 200, dmg: 12, range: 0.5, cd: 0.7, step: 0.17, size: 1, bounty: 2, armor: 0, vsBuild: 1, shot: "bite", flies: true, blurb: "Team Moon's bats: quick, and they fly." },
@@ -572,7 +581,7 @@ export const POWERUP_IDS = Object.keys(POWERUPS) as PowerupId[];
 
 // --- Buildings (bought with gold) ----------------------------------------------------------------
 
-export type BuildId = "hay" | "bramble" | "stone" | "post" | "clover" | "goldmine" | "gemmine" | "crystalmine" | "crownmine" | "slingtower" | "icetower" | "zapper" | "catapult" | "wizard";
+export type BuildId = "hay" | "bramble" | "stone" | "post" | "clover" | "goldmine" | "gemmine" | "crystalmine" | "crownmine" | "slingtower" | "icetower" | "zapper" | "catapult" | "wizard" | "vine" | "oasis";
 export type StructKind = "core" | "pen" | "tower";
 /**
  * Neutral strongholds out on the map: knock one down to take it; it then
@@ -648,6 +657,10 @@ export interface BuildDef {
   upgrade?: { to: BuildId; cost: number; needs?: TechId; level?: number };
   /** An electric fence post: shocks what passes between two of them. */
   shock?: { dmg: number; reach: number; stun: number; cd: number };
+  /** A vine post: what passes over a vine between two of them is stung and slowed (seconds). */
+  vine?: { dmg: number; reach: number; slow: number; cd: number };
+  /** Built by an orangutan (sheep don't build these, nor it a sheep's). */
+  orangutan?: boolean;
   /** Gold for whoever knocks it down (money farms). */
   bounty?: number;
   blurb: string;
@@ -668,11 +681,25 @@ export const BUILDS: Record<BuildId, BuildDef> = {
   zapper: { name: "Zap tower", emoji: "⚡", cost: 160, hp: 600, role: "tower", needs: "tesla", tower: { dmg: 65, range: 4.5, cd: 2, shot: "zap", chain: 2, stun: 0.5 }, blurb: "A bolt that jumps to two more enemies and stuns them." },
   catapult: { name: "Catapult", emoji: "🪨", cost: 220, hp: 650, role: "tower", needs: "siege", tower: { dmg: 60, range: 9, cd: 2.5, shot: "rock", vsBuild: 3, splash: 1.2 }, blurb: "Hurls rocks 9 tiles, three times as hard on buildings: put it up by their towers." },
   wizard: { name: "Wizard tower", emoji: "🧙", cost: 260, hp: 850, role: "tower", upgradeOnly: true, tower: { dmg: 72, range: 7, cd: 1.5, shot: "magic", chain: 2 }, blurb: "Magic bolts that reach 7 tiles and jump to two more enemies." },
+  // An orangutan's.
+  vine: { name: "Vine post", emoji: "🌿", cost: 0, hp: 280, role: "wall", orangutan: true, vine: { dmg: 32, reach: 7, slow: 2.5, cd: 1 }, blurb: "Free: vines run between your posts up to 7 tiles apart; anything of theirs that crosses one is stung (32) and slowed. You swing across your own vines: crossing one gives you another Swing at once. 50 posts at most, the oldest goes." },
+  oasis: { name: "Money oasis", emoji: "🌴", cost: 120, hp: 800, role: "money", orangutan: true, earns: 0.3, bounty: 60, blurb: "A pool under palms that earns a little gold. Steer your monkeys into it and, for 20 gold each, it powers them up: a monkey into a ✨ golden monkey or a 🦍 ape (turn about), a banana monkey into a 🔥 fire monkey. Two at most." },
 };
+/** What an orangutan can pick for I J K L: steer its troop, drop a vine post, or make a money oasis. */
+export type ApeChoice = "troop" | "vine" | "oasis";
+export const APE_CHOICES: ApeChoice[] = ["troop", "vine", "oasis"];
+/** The orangutan's own move (Space): swing on a vine over anything in the way, landing up to `dist` tiles off; crossing your own vines gives you another at once. */
+export const SWING = { name: "Swing", emoji: "🌿", cd: 7, dist: 6, blurb: "Swing on a vine up to 6 tiles the way you face, over fences, buildings, rocks and cliffs, taking half damage meanwhile. Cross one of your own vines and you swing again straight away." };
+/** An orangutan's troop: each I J K L tap moves where it gathers this many tiles that way from the orangutan (no further than `max`); most monkeys it can have; how long a monkey lasts. */
+export const TROOP = { step: 3, max: 15, cap: 10, life: 60 };
+/** A money oasis: how near a monkey must come, and what powering one up costs its orangutan. */
+export const OASIS = { r: 4.5, cost: 20, max: 2 };
+/** An orangutan takes this share of the damage enemy heroes do it. */
+export const APE_VS_HEROES = 0.55;
 export const BUILD_IDS = Object.keys(BUILDS) as BuildId[];
-/** What a sheep can pick to build, or ⬆ upgrade what's there. */
-export type BuildChoice = BuildId | "upgrade";
-export const BUILD_CHOICES: BuildChoice[] = ["hay", "clover", "slingtower", "post", "upgrade", "bramble", "stone", "icetower", "zapper", "catapult"];
+/** What a sheep can pick to build, or ⬆ upgrade what's there (and an orangutan's: steer its troop). */
+export type BuildChoice = BuildId | "upgrade" | "troop";
+export const BUILD_CHOICES: (BuildId | "upgrade")[] = ["hay", "clover", "slingtower", "post", "upgrade", "bramble", "stone", "icetower", "zapper", "catapult"];
 /** Most of each a sheep can have up: regular farms (fences, walls and posts; the oldest goes for a new one), money farms (more with land deeds), towers. */
 export const WALL_MAX = 50;
 export const MONEY_MAX = 12;
@@ -733,8 +760,7 @@ export type Effect =
   | { type: "vines"; range: number; dmg: number[]; root: number[]; slow: number[] }
   /** Mend your side's towers and buildings round you, this share of their health. */
   | { type: "mend"; r: number; pct: number[] }
-  /** Raise your side's towers round you a level (this many, the nearest first). */
-  | { type: "graft"; r: number; n: number[] }
+
   | { type: "passive"; hp?: number; dmg?: number; armor?: number; lifesteal?: number; vsBuild?: number; cleave?: number; splash?: number; burn?: number; regen?: number; speed?: number; crit?: number };
 
 export interface SkillDef {
@@ -813,7 +839,7 @@ export type SkillId =
   | "banana"
   | "longarms"
   | "mend"
-  | "graft"
+  | "junglecall"
   | "grove"
   | "canopy"
   | "strangle"
@@ -881,12 +907,12 @@ export const SKILLS: Record<SkillId, SkillDef> = {
   apex: { name: "Apex hunter", emoji: "👑", kind: "cheetah", tier: 3, max: 3, effect: { type: "passive", dmg: 0.09 }, blurb: "9% harder bites a rank." },
   stamina: { name: "Stamina", emoji: "🫀", kind: "cheetah", tier: 3, max: 3, effect: { type: "passive", hp: 0.06, lifesteal: 0.05 }, blurb: "6% more health, and heal by 5% of the damage you do, a rank." },
   // Orangutan: trees, vines and towers, hardly a fighter itself.
-  seedtree: { name: "Calling tree", emoji: "🌳", kind: "orangutan", tier: 1, max: 3, cd: [16, 14, 12], effect: { type: "plant", trees: 1, hp: [350, 450, 550], every: 6, n: [1, 2, 3], dur: [18, 20, 22] }, blurb: "Plant a tree ahead that calls out 1/2/3 monkeys every 6 s for 18–22 s; they go down the nearest lane." },
+  seedtree: { name: "Calling tree", emoji: "🌳", kind: "orangutan", tier: 1, max: 3, cd: [16, 14, 12], effect: { type: "plant", trees: 1, hp: [350, 450, 550], every: 6, n: [1, 2, 3], dur: [18, 20, 22] }, blurb: "Plant a tree ahead that calls out 1/2/3 monkeys every 6 s for 18–22 s (every third a banana monkey); they run to your troop." },
   vinewrap: { name: "Vine wrap", emoji: "🌿", kind: "orangutan", tier: 1, max: 3, cd: [10, 9, 8], effect: { type: "vines", range: 7, dmg: [40, 60, 80], root: [0.6, 0.8, 1], slow: [3, 3.5, 4] }, blurb: "Wrap the nearest enemy hero within 7 tiles in vines: 40/60/80, held fast for ½–1 s, then slowed for 3–4 s." },
   banana: { name: "Banana", emoji: "🍌", kind: "orangutan", tier: 1, max: 3, cd: [18, 16, 14], effect: { type: "heal", pct: [0.25, 0.35, 0.45] }, blurb: "Eat a banana: heal 25/35/45% of your health over 3 s." },
   longarms: { name: "Long arms", emoji: "🦾", kind: "orangutan", tier: 1, max: 3, effect: { type: "passive", hp: 0.07, speed: 0.04 }, blurb: "7% more health and 4% quicker a rank." },
   mend: { name: "Mend", emoji: "🔧", kind: "orangutan", tier: 2, max: 3, cd: [18, 16, 14], effect: { type: "mend", r: 6, pct: [0.2, 0.27, 0.34] }, blurb: "Mend every tower and building of your side within 6 tiles by 20/27/34% of its health." },
-  graft: { name: "Graft", emoji: "⬆️", kind: "orangutan", tier: 2, max: 3, cd: [40, 35, 30], effect: { type: "graft", r: 6, n: [1, 2, 3] }, blurb: "Raise the 1/2/3 towers of your side nearest you (within 6 tiles) a level: a sheep's up to its top, a base tower once (to level 2: a quarter harder, a fifth tougher)." },
+  junglecall: { name: "Jungle call", emoji: "📯", kind: "orangutan", tier: 2, max: 3, cd: [20, 18, 16], effect: { type: "team", r: 10, dur: 6, dmg: [0.3, 0.45, 0.6] }, blurb: "Everything of your side within 10 tiles (your troop too) hits 30/45/60% harder for 6 s." },
   grove: { name: "Grove keeper", emoji: "🌲", kind: "orangutan", tier: 2, max: 3, effect: { type: "passive", regen: 2 }, blurb: "Your trees stand 25% longer with 25% more health, and you heal 2 more a second, a rank." },
   canopy: { name: "Canopy", emoji: "🍃", kind: "orangutan", tier: 2, max: 3, effect: { type: "passive", armor: 0.06, regen: 2 }, blurb: "Shrug off 6% more of every hit and heal 2 more a second, a rank." },
   strangle: { name: "Strangling vines", emoji: "🪢", kind: "orangutan", tier: 3, max: 3, cd: [20, 18, 16], effect: { type: "nova", r: [3.5, 4, 4.5], dmg: [80, 120, 160], stun: [0.8, 1, 1.2], slow: 3 }, blurb: "Vines burst up all round you: 80/120/160 to everything within 3½–4½ tiles, held fast ¾–1 s, then slowed." },

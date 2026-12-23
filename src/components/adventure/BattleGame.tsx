@@ -5,6 +5,11 @@ import { Button } from "@/components/ui/Button";
 import { useSession } from "@/lib/data/session";
 import { useMe } from "@/lib/data/profiles";
 import {
+  APE_CHOICES,
+  SWING,
+  SWING_SLOT,
+  TROOP,
+  TROOP_KINDS,
   BATTLE_LEVELS,
   BATTLE_MAPS,
   BATTLE_MAP_IDS,
@@ -244,6 +249,8 @@ interface Hud {
   slots: { id: SkillId; wait: number }[];
   /** A sheep's Scatter: seconds till it's ready. */
   scatter: number;
+  /** An orangutan's: its troop (how many, and where it gathers from it), its vine posts and oases. */
+  ape: { monkeys: number; troop: { x: number; y: number }; vines: number; oases: number } | null;
   /** A sheep's defences it has, with their waits (seconds). */
   defences: { id: (typeof DEFENCES)[number]; wait: number }[];
   /** Hidden (ghost veil) or in its shell: seconds left. */
@@ -312,6 +319,15 @@ function hudOf(b: Battle, me: string, pick = -1): Hud | null {
     skills: { ...h.skills },
     slots: h.slots.map((id) => ({ id, wait: Math.max(0, Math.ceil((h.ready[id] ?? 0) - b.t)) })),
     scatter: Math.max(0, Math.ceil(h.moveReady - b.t)),
+    ape:
+      u.kind === "orangutan"
+        ? {
+            monkeys: b.units.filter((m) => !m.dead && m.owner === u.id && TROOP_KINDS.includes(m.kind as (typeof TROOP_KINDS)[number])).length,
+            troop: { ...h.troop },
+            vines: [...b.buildings.values()].filter((s) => !s.dead && s.owner === u.id && s.kind === "vine").length,
+            oases: [...b.buildings.values()].filter((s) => !s.dead && s.owner === u.id && s.kind === "oasis").length,
+          }
+        : null,
     defences: DEFENCES.filter((id) => h.items[id]).map((id) => ({ id, wait: Math.max(0, Math.ceil((h.itemReady[id] ?? 0) - b.t)) })),
     hidden: Math.max(0, Math.ceil(h.vanishUntil - b.t)),
     learn,
@@ -487,7 +503,7 @@ function HowItWorks() {
   return (
     <div className="space-y-2 text-[15px] text-ink-dim">
       <p>
-        <b className="text-ink">Keys:</b> WASD (or arrows; two at once go slantwise) to move · <b className="text-ink">tap or click</b> on an enemy, a wild animal (Old Tusk too) or their building to go for it: your hero walks over and keeps at it (red corners show what you&apos;re after) · I J K L: a sheep builds that way, a hunter goes for whatever&apos;s that way · <b className="text-ink">right hand</b>: a hunter&apos;s skills on U O Y H N M (T picks them as you level up; Space is the first too); a sheep picks what to build with U O Y H N M , . ; / (⬆ upgrade is N; tap twice at your own building to take it down, half back) and paints with 6 7 8 9 0 (🟥 🟦 🟩 🟨 🟪: tap one of your towers first, or stand by one; E repeats the last colour); a sheep&apos;s defences on Z X C V (👻 vanish, 👥 copies, 🐢 shell, 🌠 blink) · <b className="text-ink">numbers</b>: 1 meat, 2 bomb, 3 fire jar, 4 stampede, 5 thunder drum · Q home · B shop · Tab who&apos;s who · F full screen · tap an item in your item bar to sell it, anywhere. <b className="text-ink">Phone:</b> hold the arrows to move; the buttons do the rest.
+        <b className="text-ink">Keys:</b> WASD (or arrows; two at once go slantwise) to move · <b className="text-ink">tap or click</b> on an enemy, a wild animal (Old Tusk too) or their building to go for it: your hero walks over and keeps at it (red corners show what you&apos;re after) · I J K L: a sheep builds that way, a hunter goes for whatever&apos;s that way · <b className="text-ink">right hand</b>: a hunter&apos;s skills on U O Y H N M (T picks them as you level up; Space is the first too); a sheep picks what to build with U O Y H N M , . ; / (⬆ upgrade is N; tap twice at your own building to take it down, half back) and paints with 6 7 8 9 0 (🟥 🟦 🟩 🟨 🟪: tap one of your towers first, or stand by one; E repeats the last colour); a sheep&apos;s defences on Z X C V (👻 vanish, 👥 copies, 🐢 shell, 🌠 blink) · <b className="text-ink">an orangutan</b>: Z X C pick what I J K L do (🐒 steer its troop of monkeys 3 tiles that way from it each tap, 🌿 drop a free vine post, 🌴 make a money oasis), Space swings · <b className="text-ink">numbers</b>: 1 meat, 2 bomb, 3 fire jar, 4 stampede, 5 thunder drum · Q home · B shop · Tab who&apos;s who · F full screen · tap an item in your item bar to sell it, anywhere. <b className="text-ink">Phone:</b> hold the arrows to move; the buttons do the rest.
       </p>
       <p>
         <b className="text-ink">How it goes:</b> both sides have sheep and hunters. Each side&apos;s folds send a wave down the main lanes every half minute ({SIDE_NAME[SUN]}: {UNITS[WAVE[0].melee].emoji} rams, {UNITS[WAVE[0].ranged].emoji} slingers, {UNITS[WAVE[0].fast].emoji} sheepdogs, {UNITS[WAVE[0].spit].emoji} spitting llamas and {UNITS[WAVE[0].siege].emoji} bulls; {SIDE_NAME[MOON]}: {UNITS[WAVE[1].melee].emoji} cubs, {UNITS[WAVE[1].ranged].emoji} crows, {UNITS[WAVE[1].fast].emoji} bats, {UNITS[WAVE[1].spit].emoji} adders and {UNITS[WAVE[1].siege].emoji} boars), with squads down the side trails, and every fifth wave is a 🌊 great wave, twice the size. Towers get tougher the nearer they are to the base: each lane&apos;s outer tower falls first, then the middle and inner ones, then its fold; then the base towers, then the core, which shoots back. Buildings shrug off heroes who come without their fighters. Knock down the other side&apos;s core to win; if time runs out, whoever has more of their base standing wins.
@@ -585,7 +601,10 @@ export function BattleGame({
     net.current = netInfo;
     ground.current = drawBattleGround(b);
     mini.current = drawMiniGround(b);
-    input.current = noInput(build);
+    const mine = o.heroes.find((x) => x.pilot === (netInfo ? userId : "me"));
+    const firstBuild = mine?.kind === "orangutan" ? "troop" : build === "troop" || build === "vine" || build === "oasis" ? "hay" : build;
+    setBuild(firstBuild);
+    input.current = noInput(firstBuild);
     held.current = [];
     reported.current = false;
     setOnline(netInfo);
@@ -693,9 +712,9 @@ export function BattleGame({
     }
   };
 
-  const latest = useRef({ onDone, toggleFull, leaveFull, sheep: true, shop: false, skills: false, paint: "red" as PaintId });
+  const latest = useRef({ onDone, toggleFull, leaveFull, sheep: true, ape: false, shop: false, skills: false, paint: "red" as PaintId });
   useEffect(() => {
-    latest.current = { onDone, toggleFull, leaveFull, sheep: hud?.kind === "sheep", shop: Boolean(hud && (shopPick ?? hud.home)), skills: skillsOpen, paint };
+    latest.current = { onDone, toggleFull, leaveFull, sheep: hud?.kind === "sheep", ape: hud?.kind === "orangutan", shop: Boolean(hud && (shopPick ?? hud.home)), skills: skillsOpen, paint };
   });
 
   useEffect(() => {
@@ -853,7 +872,7 @@ export function BattleGame({
       if (under(corner)) corner = { right: hx < cw / 2, bottom: hy < ch / 2 };
       const miniAt = { x: corner.right ? cw - b.w * scale - 4 : 4, y: corner.bottom ? ch - b.h * scale - 4 : 4, scale };
       miniRef.current = { ...miniAt, w: b.w * scale, h: b.h * scale };
-      drawMiniMap(ctx, b, m, cam, miniAt, meNow, input.current.build !== "upgrade" && BUILDS[input.current.build].role === "money");
+      drawMiniMap(ctx, b, m, cam, miniAt, meNow, input.current.build !== "upgrade" && input.current.build !== "troop" && BUILDS[input.current.build].role === "money");
       if (lookRef.current) {
         ctx.font = "bold 14px monospace";
         ctx.textAlign = "center";
@@ -946,13 +965,17 @@ export function BattleGame({
         if (sheep) {
           if (n < BUILD_CHOICES.length) pickBuild(BUILD_CHOICES[n]);
         } else if (n < SLOTS) press({ ability: n + 1 });
+      } else if (latest.current.ape && ["z", "x", "c"].includes(key)) {
+        // Z X C: an orangutan's choice for I J K L (steer its troop, drop a vine post, make a money oasis).
+        e.preventDefault();
+        if (!e.repeat) pickBuild(APE_CHOICES[["z", "x", "c"].indexOf(key)]);
       } else if (sheep && DEFENCE_KEYS.includes(key)) {
         // Z X C V: a sheep's defences (ghost veil, mirror flock, tortoise shell, blink charm).
         e.preventDefault();
         if (!e.repeat) press({ ability: 2 + DEFENCE_KEYS.indexOf(key) });
       } else if (key === " ") {
         e.preventDefault();
-        if (!e.repeat) press({ ability: 1 });
+        if (!e.repeat) press({ ability: latest.current.ape ? SWING_SLOT : 1 });
       } else if (key === "e" && !sheep) {
         e.preventDefault();
         if (!e.repeat) press({ ability: 2 });
@@ -1205,7 +1228,10 @@ export function BattleGame({
         moveButton("scatter", SCATTER.emoji, SCATTER.name, hud.scatter, SCATTER.blurb, 1, "Space"),
         ...hud.defences.map((d) => moveButton(d.id, ITEMS[d.id].emoji, ITEMS[d.id].name, d.wait, ITEMS[d.id].levels[(hud.items[d.id] ?? 1) - 1], 2 + DEFENCES.indexOf(d.id), DEFENCE_KEY[d.id].toUpperCase())),
       ]
-    : hud.slots.map((s, i) => moveButton(s.id, SKILLS[s.id].emoji, SKILLS[s.id].name, s.wait, SKILLS[s.id].blurb, i + 1, RIGHT_KEYS[i].toUpperCase()));
+    : [
+        ...(hud.ape ? [moveButton("swing", SWING.emoji, SWING.name, hud.scatter, SWING.blurb, SWING_SLOT, "Space")] : []),
+        ...hud.slots.map((s, i) => moveButton(s.id, SKILLS[s.id].emoji, SKILLS[s.id].name, s.wait, SKILLS[s.id].blurb, i + 1, RIGHT_KEYS[i].toUpperCase())),
+      ];
   const powerButtons = POWERUP_IDS.filter((id) => (hud.pouch[id] ?? 0) > 0 && (!sheep || !POWERUPS[id].hunters)).map((id) => (
     <button
       key={id}
@@ -1247,7 +1273,7 @@ export function BattleGame({
     </div>
   );
 
-  const buildLabel = build === "upgrade" ? "⬆ Upgrade" : `Build ${BUILDS[build].emoji}`;
+  const buildLabel = build === "upgrade" ? "⬆ Upgrade" : build === "troop" ? "Steer 🐒" : `${hud.ape ? "Drop" : "Build"} ${BUILDS[build].emoji}`;
   const pads = touch && (
     <div className={full ? "pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-2 select-none" : "flex items-start justify-between gap-3 px-1 select-none"}>
       <div className={`grid grid-cols-3 gap-1 ${full ? "pointer-events-auto opacity-80" : ""}`} aria-label="Move">
@@ -1487,6 +1513,24 @@ export function BattleGame({
         </div>
       )}
 
+      {hud.ape && (
+        <div className="flex shrink-0 flex-wrap items-center gap-1 pb-1" role="radiogroup" aria-label="What I J K L do">
+          {APE_CHOICES.map((id, i) => {
+            const label =
+              id === "troop" ? `🐒 Troop (${hud.ape!.monkeys}/${TROOP.cap})` : id === "vine" ? `🌿 Vine post free (${hud.ape!.vines}/${WALL_MAX})` : `🌴 Money oasis ${BUILDS.oasis.cost}💰 (${hud.ape!.oases}/2)`;
+            const title = id === "troop" ? `I J K L steer your troop ${TROOP.step} tiles that way from you each tap (up to ${TROOP.max}); they fight whatever they meet and go round and round where they gather.` : BUILDS[id].blurb;
+            return (
+              <button key={id} type="button" role="radio" aria-checked={build === id} onClick={() => pickBuild(id)} title={title} className={`tile shrink-0 px-2 py-1 text-[14px] ${build === id ? "tile-locked" : "tile-dark"}`}>
+                {!coarse && <span className="hidden text-ink-faint sm:inline">{["Z", "X", "C"][i]} </span>}
+                {label}
+              </button>
+            );
+          })}
+          <span className="text-[13px] text-ink-dim">
+            {build === "troop" ? `Troop ${Math.round(Math.hypot(hud.ape.troop.x, hud.ape.troop.y))} tiles off` : ""}
+          </span>
+        </div>
+      )}
       {sheep && (
         <div className="flex shrink-0 gap-1 overflow-x-auto pb-1 sm:flex-wrap sm:pb-0" role="radiogroup" aria-label="What to build">
           {BUILD_CHOICES.map((id, i) => {
@@ -1663,7 +1707,7 @@ export function BattleGame({
       {!full && pads}
       {!coarse && !narrow && !hud.over && !full && (
         <p className="text-center text-[14px] text-ink-faint">
-          WASD move · {sheep ? `click to target · IJKL build · U O Y H N M , . ; / what · E paint · Space ${SCATTER.name.toLowerCase()} · 1 meat` : "click to target · IJKL go for · U O Y H N M (or Space) skills · T learn · 1 meat · 2 3 4 5 powerups"} · Q home · B shop · Tab who&apos;s who · F full screen{online ? "" : " · P pause"}
+          WASD move · {sheep ? `click to target · IJKL build · U O Y H N M , . ; / what · E paint · Space ${SCATTER.name.toLowerCase()} · 1 meat` : hud.ape ? "click to target · IJKL steer the troop or drop · Z troop · X vine post · C oasis · Space swing · U O Y H N M skills · T learn · 1 meat" : "click to target · IJKL go for · U O Y H N M (or Space) skills · T learn · 1 meat · 2 3 4 5 powerups"} · Q home · B shop · Tab who&apos;s who · F full screen{online ? "" : " · P pause"}
         </p>
       )}
     </div>
