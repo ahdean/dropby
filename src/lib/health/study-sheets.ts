@@ -367,13 +367,16 @@ f: hero's rate = base(age, sex) × Π {RR_i // E[RR_i]} × place left + job
 - Studies give relative risks against a reference (never smokers, BMI 22.5); the base rate is everyone's average, smokers included
 f: E[RR] = Σ share × RR | smoking: 1 + current share × (2.76 − 1) + former share × (1.45 − 1)
 - So someone with the population's usual mix comes out at ×1, and a never smoker below it
-f: E[e^{βx}] = e^{βμ + β²σ²/2} | for a smooth factor (blood pressure) spread normally with mean μ and SD σ
+f: E[RR] = {1 // 9} Σ RR(x_i) | for a smooth factor (blood pressure), over nine equal slices of US adults (NHANES 2017–2020)
+- The shares and slices are from survey records (NHIS 2019, NHANES 2017–2020) and NCI's published intake percentiles, not guesses
+- Family history is set against none (how common each kind is isn't known well enough here), so it runs a little high
 ## Multiplying
 - Factors are multiplied as if each acted alone, as the well-known risk calculators assume
 - In people they overlap (heavier people exercise less; smokers drink more), so the total can overstate
 ## Not counting twice
 - Blood pressure, cholesterol, family history and processed meat were studied for heart disease and stroke: they move dying of any cause only through those deaths
 - Weight, exercise, smoking and food already carry what they do through diabetes; getting diabetes is set against someone like the hero
+- Weight's heart disease and stroke risk leaves out its part through blood pressure (Lu 2014: 1.19 and 1.06 per 5 kg/m², against 1.27 and 1.18), as blood pressure is counted on its own
 - Salt moves only blood pressure (from trials), since the blood pressure entered already includes the salt eaten
 - Drugs' death ratios count deaths, not years with illness
 - A state's rates already carry how its people live: only what their habits don't explain is added (below)
@@ -388,12 +391,12 @@ f: left = {the state's rate // the country's} ÷ explained | kept between 1 and 
 ## Where the numbers come from
 | Factor | Study
 | Smoking | Thun 2013 (US cohorts, NEJM)
-| Weight | Global BMI Mortality Collaboration 2016; PSC 2009
+| Weight | Global BMI Mortality Collaboration 2016; PSC 2009; Lu 2014 (apart from its part through blood pressure)
 | Blood pressure | Lewington 2002 (61 studies, a million adults)
 | Cholesterol | PSC 2007
 | Diabetes | ERFC 2010, 2011
 | Exercise | Arem 2015
-| Alcohol | Wood 2018; Hamajima 2002; Llamosas-Falcón 2023
+| Alcohol | Zhao 2023 (any cause); Wood 2018 (stroke); Hamajima 2002; Llamosas-Falcón 2023
 | Food | Aune 2016, 2017; Micha 2010; Chan 2011; Imamura 2015; Schwingshackl 2017
 | Salt → blood pressure | He 2013 (34 trials) 🧪
 | Drugs | Larney 2020; Peacock 2021; Stockings 2019
@@ -583,8 +586,8 @@ f: PAF in a state = 1 − {E[RR at the healthiest level] // E[RR as the state's 
 ## Surveys
 | Source | What | Used for
 | BRFSS | ~400,000 adults phoned each year | states' long-term conditions and risk factors (smoking, weight, exercise, blood pressure, cholesterol, drinking, fruit and vegetables)
-| NHIS | a household survey | how many smoke
-| NHANES | a sample examined and asked about diet | weight, blood pressure, cholesterol, diet
+| NHIS | a household survey (2019 records) | how many smoke, and used to, by sex and age
+| NHANES | a sample examined (2017–2020 records) | how weight, blood pressure, cholesterol, exercise and drinking are spread
 | NSDUH | drug use (SAMHSA) | how many have a drug use disorder
 | NCI usual intakes | NHANES diet, modelled | what Americans eat
 ## Models and estimates

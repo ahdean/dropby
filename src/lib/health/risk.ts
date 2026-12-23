@@ -1,4 +1,5 @@
 import { normalQuantile } from "./trials";
+import { BMI_BANDS_US, CHOLESTEROL_US, DIET_US, DRINKS_US, EXERCISE_US, SMOKING as SMOKING_US, SYSTOLIC_US } from "./survey-data";
 
 /**
  * The hero's risks: a made-up health profile (age, sex, weight, smoking, drink, exercise, blood pressure, cholesterol,
@@ -217,6 +218,8 @@ const S = {
   ndsr: { label: "CDC National Diabetes Statistics Report (how many have diabetes, by age)", url: "https://www.cdc.gov/diabetes/php/data-research/index.html" },
   arem: { label: "Arem et al., JAMA Intern Med 2015 (exercise, 661,000 adults)", url: "https://pubmed.ncbi.nlm.nih.gov/25844730/" },
   wood: { label: "Wood et al., Lancet 2018 (alcohol, 599,912 drinkers)", url: "https://pubmed.ncbi.nlm.nih.gov/29676281/" },
+  zhao23: { label: "Zhao et al., JAMA Network Open 2023 (alcohol and dying of any cause, against lifetime non-drinkers)", url: "https://jamanetwork.com/journals/jamanetworkopen/fullarticle/2802963" },
+  lu14: { label: "Lu et al., Lancet 2014 (BMI, its mediators and heart disease and stroke, 97 cohorts)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC3959199/" },
   hamajima: { label: "Hamajima et al., Br J Cancer 2002 (alcohol and breast cancer, 53 studies)", url: "https://pubmed.ncbi.nlm.nih.gov/12439712/" },
   llamosas: { label: "Llamosas-Falcón et al., Hepatol Int 2023 (alcohol and cirrhosis deaths)", url: "https://link.springer.com/article/10.1007/s12072-023-10584-z" },
   lloydjones: { label: "Lloyd-Jones et al., JAMA 2004 (parents' early heart disease, Framingham)", url: "https://pubmed.ncbi.nlm.nih.gov/15138242/" },
@@ -250,12 +253,10 @@ const S = {
 } satisfies Record<string, Source>;
 export const SOURCES = S;
 
-/** The share of US adults of an age who smoke now, and who used to (NHIS 2019; men a little more, women a little less). */
+/** The share of US adults of an age and sex who smoke now (every day or some days), and who used to (NHIS 2019 microdata, weighted). */
 function smokers(age: number, sex: Sex, pop: Population = US_POPULATION): { current: number; former: number } {
-  const current = age < 25 ? 0.08 : age < 45 ? 0.167 : age < 65 ? 0.17 : 0.082;
-  const former = age < 25 ? 0.03 : age < 45 ? 0.12 : age < 65 ? 0.24 : 0.38;
-  const k = sex === "M" ? 1.1 : 0.9;
-  return { current: Math.min(0.9, current * k * pop.smoking.current), former: Math.min(0.9, former * k * pop.smoking.former) };
+  const [current, former] = SMOKING_US[sex][age < 25 ? 0 : age < 45 ? 1 : age < 65 ? 2 : 3];
+  return { current: Math.min(0.9, current * pop.smoking.current), former: Math.min(0.9, former * pop.smoking.former) };
 }
 
 /** Thun 2013: current and former smokers against never smokers (multivariable-adjusted, 2000–2010 cohorts). */
@@ -279,22 +280,26 @@ const BMI_BANDS: [number, number][] = [
   [40, 1.94],
   [Infinity, 2.76],
 ];
-/** The spread of US adults across those bands (NHANES 2017–2020, approximately), and a typical BMI in each. */
-const BMI_SPREAD: [number, number][] = [
-  [17.5, 0.016],
-  [19.2, 0.03],
-  [21.2, 0.09],
-  [23.8, 0.12],
-  [26.2, 0.17],
-  [28.7, 0.15],
-  [32.3, 0.22],
-  [37.3, 0.11],
-  [43, 0.094],
-];
+/** How US adults of a sex and age are spread across those bands: [mean BMI in the band, share] (NHANES 2017–March 2020,
+ * measured, weighted; scripts/health_surveys.py). */
+const bmiSpread = (sex: Sex, age: number): [number, number][] => BMI_BANDS_US[sex][age < 40 ? 0 : age < 60 ? 1 : 2];
+/** The kind of each band (for a state's people, below): under 18.5, 18.5–25, 25–30, 30 and over. */
+const BMI_BAND_KIND = ["under", "healthy", "healthy", "healthy", "over", "over", "obese", "obese", "obese"] as const;
+/** Lu 2014 (97 cohorts, 1.8 million people, BMI 20 and over): hazard ratios per 5 kg/m² higher BMI, as reported. "total":
+ * adjusted for confounders (age, sex, smoking); "bp": also for blood pressure, which carries 31% of weight's excess heart
+ * disease risk and 65% of its stroke risk. The hero's own blood pressure is counted on its own, so their weight counts with
+ * the "bp" figure (not counting the same risk twice); the burden each factor causes uses "total", as GBD does. */
+const LU: Record<string, { total: number; bp: number }> = { ihd: { total: 1.27, bp: 1.19 }, stroke: { total: 1.18, bp: 1.06 } };
+/** Weight's relative risk for heart disease or stroke at a BMI (log-linear from 20, as Lu 2014 modelled it; flat below 20,
+ * where it had no data; held at 50). */
+const luRR = (id: string, bmi: number, mode: "total" | "bp") => LU[id][mode] ** ((Math.min(Math.max(bmi, 20), 50) - 20) / 5);
+/** The same, against the average person of the hero's sex and age. */
+function weightCentred(id: string, h: HeroHealth, age: number, mode: "total" | "bp"): number {
+  const spread = bmiSpread(h.sex, age);
+  return luRR(id, bmiOf(h), mode) / spread.reduce((s, [b, p]) => s + p * luRR(id, b, mode), 0);
+}
 /** PSC 2009: each 5 kg/m² higher BMI, above 25 and below it (diabetes deaths are left to getting diabetes: below). */
 const BMI_PER5: Record<string, [number, number]> = {
-  ihd: [1.39, 1.22],
-  stroke: [1.39, 0.92],
   kidney: [1.59, 1.14],
   liver: [1.82, 0.69],
   copd: [1.2, 0.31],
@@ -307,14 +312,21 @@ const BMI_PER5: Record<string, [number, number]> = {
 
 /** Lewington 2002: the hazard ratio for 20 mmHg lower systolic pressure, by age (40s, 50s, 60s, 70s, 80s). */
 const BP_HR20: Record<string, number[]> = { ihd: [0.49, 0.5, 0.54, 0.6, 0.67], stroke: [0.36, 0.38, 0.43, 0.5, 0.67] };
-/** US adults' average systolic pressure by age decade (20s … 80s), and its spread. */
-const BP_MEAN = [115, 117, 121, 127, 131, 135, 137];
-export const BP_SD = 16;
+/** US adults' systolic pressure: nine equal slices of each sex and age decade (20s … 80+), NHANES 2017–March 2020 (the
+ * mean of up to three oscillometric readings, weighted; scripts/health_surveys.py). A relative risk is averaged over them. */
+const bpSlices = (sex: Sex, age: number) => SYSTOLIC_US[sex][decade(age)];
 
 /** PSC 2007: the hazard ratio for 1 mmol/L lower total cholesterol, for heart disease deaths, at 40–49, 50–69 and 70–89. */
 const CHOL_HR = (age: number) => (age < 50 ? 0.44 : age < 70 ? 0.66 : 0.83);
-const CHOL_MEAN = [175, 190, 200, 205, 200, 190, 185];
-export const CHOL_SD = 38;
+/** US adults' total cholesterol (mg/dL), the same way. */
+const cholSlices = (sex: Sex, age: number) => CHOLESTEROL_US[sex][decade(age)];
+/** The standard deviation of all adults' slices (for a state's people, below): worked out from the slices. */
+const sdOf = (xs: number[]) => {
+  const m = xs.reduce((a, b) => a + b, 0) / xs.length;
+  return Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / xs.length);
+};
+export const BP_SD = sdOf(Object.values(SYSTOLIC_US).flat(2));
+export const CHOL_SD = sdOf(Object.values(CHOLESTEROL_US).flat(2));
 const MG_PER_MMOL = 38.67;
 
 /** Share with diabetes (diagnosed or not; CDC NDSR): 18–44, 45–64, 65 and over. */
@@ -324,18 +336,34 @@ export const diabetesShare = (age: number) => (age < 45 ? 0.048 : age < 65 ? 0.1
 const MET_EDGES = [0, 0.1, 7.5, 15, 22.5, 40, 75];
 const MET_ALL = [1, 0.8, 0.69, 0.63, 0.61, 0.61, 0.69];
 const MET_CVD = [1, 0.8, 0.67, 0.59, 0.58, 0.61, 0.71];
-const MET_SPREAD = [0.25, 0.25, 0.2, 0.12, 0.12, 0.05, 0.01];
+/** How US adults of a sex and age are spread across those bands: [mean MET-hours, share], leisure-time exercise counted as
+ * Arem counts it (moderate 3 METs, vigorous 6), NHANES 2017–March 2020, weighted (scripts/health_surveys.py). */
+const exerciseSpread = (sex: Sex, age: number): [number, number][] => EXERCISE_US[sex][age < 40 ? 0 : age < 60 ? 1 : 2];
 
-/** Alcohol: grams a week from drinks (14 g each); all-cause from Wood 2018's years of life lost (>100, >200, >350 g a week:
- * ½, 1½ and 4½ years at 40), turned into the death-rate ratios that lose those years on 2019 US death rates. */
-const ALCOHOL_ALL = (g: number) => (g > 350 ? 1.5 : g > 200 ? 1.15 : g > 100 ? 1.05 : 1);
-/** US adults by drinks a week (approximately): up to 7, 7–14, 14–25, over 25; and a typical amount in each. */
-const DRINK_SPREAD: [number, number][] = [
-  [2, 0.85],
-  [10, 0.08],
-  [19, 0.05],
-  [35, 0.02],
-];
+/** Alcohol and dying of any cause: Zhao 2023's relative risks against lifetime non-drinkers, as reported, by grams a day
+ * (fully adjusted): by sex for 1.3–25, 25–45, 45–65 and 65+ g (its table 4); for all drinkers for former and occasional
+ * drinkers (its table 2: it gives no figure by sex for those). Drinks are 14 g each (a US standard drink). */
+const ZHAO: Record<Sex, Record<string, number>> = {
+  M: { never: 1, former: 1.26, occasional: 0.96, low: 0.94, medium: 1.01, high: 1.15, higher: 1.34 },
+  F: { never: 1, former: 1.26, occasional: 0.96, low: 0.99, medium: 1.21, high: 1.34, higher: 1.61 },
+};
+const ZHAO_GROUP: Record<string, string> = {
+  never: "a non-drinker",
+  occasional: "under 1.3 g a day",
+  low: "1.3–25 g a day",
+  medium: "25–45 g a day",
+  high: "45–65 g a day",
+  higher: "65 g a day or more",
+};
+const zhaoGroup = (drinksPerWeek: number) => {
+  const g = (drinksPerWeek * 14) / 7;
+  return g <= 0 ? "never" : g < 1.3 ? "occasional" : g < 25 ? "low" : g < 45 ? "medium" : g < 65 ? "high" : "higher";
+};
+/** US adults' drinking, by sex (NHANES 2017–March 2020, weighted): shares in Zhao's groups, and twenty equal slices of
+ * drinks a week, to average a relative risk over people. */
+const drinkSlices = (sex: Sex, pop: Population) => reweighted(DRINKS_US[sex].slices, () => 1, DRINKS_US[sex].slices.map((d) => pop.drinks[drinkBand(d)]));
+const DRINK_BANDS = [7, 14, 25];
+const drinkBand = (d: number) => DRINK_BANDS.filter((b) => d > b).length;
 /** Llamosas-Falcón 2023: cirrhosis deaths at 25, 50 and 100 g a day. */
 function cirrhosis(gPerDay: number): number {
   const pts: [number, number][] = [
@@ -393,11 +421,6 @@ const US_SUGARY: Record<Sex, [number, number][]> = {
   ],
 };
 const SUGARY_BY_AGE: Record<Sex, number[]> = { F: [1.42, 0.98, 0.49], M: [1.39, 0.96, 0.46] };
-/** NCI usual intakes (as above): red meat in ounce-equivalents of cooked lean meat (28 g), nuts and seeds in
- * ounce-equivalents (half an ounce, 14 g, each); by age (19–30, 31–50, 51–70, 71+), and their spread. */
-const US_RED_MEAT: Record<Sex, number[]> = { F: [1.2, 1.3, 1.2, 1.1], M: [2.2, 2.4, 2.0, 1.6] };
-const RED_MEAT_SD: Record<Sex, number> = { F: 0.55, M: 1.1 };
-const US_NUTS: Record<Sex, number[]> = { F: [0.4, 0.6, 0.7, 0.5], M: [0.5, 0.8, 0.9, 0.7] };
 
 // --- Getting diabetes -------------------------------------------------------------------------------------------------
 
@@ -421,8 +444,8 @@ const SMITH: [number, number][] = [
   [22.5, 0.64],
   [60, 0.47],
 ];
-/** A typical MET-hours a week in each of Arem's bands (MET_SPREAD), for the US average, in Smith's MET-hours. */
-const MET_TYPICAL = [0, 3.75, 11.25, 18.75, 31.25, 57.5, 90].map((x) => x * 1.5);
+/** Smith's MET-hours count a minute of moderate exercise as 4.5 METs where Arem counts 3: ×1.5 between them. */
+const SMITH_PER_AREM = 4.5 / 3;
 /** Pan 2015: current and former smokers against never. */
 const PAN: [number, number] = [1.37, 1.14];
 /** Schwingshackl 2017, non-linear: type 2 diabetes at 0, 1, 2, 3 … servings a day (whole grains 30 g; fruit and vegetables
@@ -465,16 +488,32 @@ export function withSodium(h: HeroHealth, sodium: number, slope = saltSlope(h.sy
   return { ...h, sodium, systolic: Math.round((h.systolic - slope * (h.sodium - sodium)) * 10) / 10 };
 }
 export const SALT_SOURCES = [S.he13, S.nchsSodium];
-/** What US adults eat (NCI usual intakes, NHANES 2007–2010), by age (19–30, 31–50, 51–70, 71+): fruit and vegetables in
- * cup-equivalents (about two servings each), whole grains in ounce-equivalents (about a serving each), cured (processed)
- * meat in ounce-equivalents (28 g each); and the spread across people. */
-const US_FRUIT_VEG: Record<Sex, number[]> = { F: [2.2, 2.4, 2.9, 2.8], M: [2.4, 2.7, 3.0, 3.0] };
-const US_WHOLE_GRAIN: Record<Sex, number[]> = { F: [0.6, 0.8, 0.9, 0.9], M: [0.7, 0.9, 1.1, 1.1] };
-const US_CURED_MEAT: Record<Sex, number[]> = { F: [0.9, 0.8, 0.7, 0.7], M: [1.2, 1.4, 1.3, 1.1] };
+/** What US adults eat, as NCI published it (Usual Dietary Intakes, NHANES 2007–2010; scripts/health_surveys.py): the mean
+ * and the 5th, 10th, 25th, 50th, 75th, 90th and 95th percentiles of usual intake, by sex and age (19–30, 31–50, 51–70,
+ * 71+). Fruit and vegetables in cup-equivalents (two servings each); whole grains in ounce-equivalents (a serving each);
+ * meat (not cured) and cured meat in ounce-equivalents (28.35 g each); nuts and seeds in ounce-equivalents (14.2 g each). */
 const nciBand = (age: number) => (age < 31 ? 0 : age < 51 ? 1 : age < 71 ? 2 : 3);
-/** The middles of nine equal slices of a normal distribution: to average a relative risk over people. */
-const Z9 = [-1.593, -0.967, -0.589, -0.282, 0, 0.282, 0.589, 0.967, 1.593];
-const averageOver = (mean: number, sd: number, f: (x: number) => number) => Z9.reduce((s, z) => s + f(Math.max(0, mean + sd * z)), 0) / Z9.length;
+const PCT = [0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95];
+/** A published distribution's value at a share p (straight lines between its percentiles; held at the 5th and 95th beyond). */
+function quantileAt(row: number[], p: number): number {
+  const q = row.slice(1);
+  if (p <= PCT[0]) return q[0];
+  if (p >= PCT[6]) return q[6];
+  const i = PCT.findIndex((x, j) => p >= x && p <= PCT[j + 1]);
+  return q[i] + ((q[i + 1] - q[i]) * (p - PCT[i])) / (PCT[i + 1] - PCT[i]);
+}
+/** A relative risk averaged over people, from their published percentiles: two hundred equal slices. `scale` turns the
+ * table's unit into the model's; with `plus`, two distributions added slice by slice (fruit and vegetables). */
+function averageOverDiet(food: string, sex: Sex, age: number, scale: number, f: (x: number) => number, plus?: string, times = 1): number {
+  const row = DIET_US[food][sex][nciBand(age)];
+  const extra = plus ? DIET_US[plus][sex][nciBand(age)] : null;
+  let sum = 0;
+  for (let i = 0; i < 200; i++) {
+    const p = (i + 0.5) / 200;
+    sum += f(scale * times * (quantileAt(row, p) + (extra ? quantileAt(extra, p) : 0)));
+  }
+  return sum / 200;
+}
 
 // --- Drugs -------------------------------------------------------------------------------------------------------------
 
@@ -548,7 +587,7 @@ const decade = (age: number) => Math.min(6, Math.max(0, Math.floor((age - 20) / 
 const ageBand5 = (age: number) => Math.min(4, Math.max(0, Math.floor((age - 40) / 10)));
 const fmt = (x: number) => (x >= 10 ? x.toFixed(0) : x.toFixed(1));
 
-/** The expected value of exp(b·X) for X normal(μ, σ): to average a log-linear relative risk over people. */
+/** The expected value of exp(b·X) for X normal(μ, σ): to average a log-linear relative risk over people (air pollution). */
 const logNormalMean = (b: number, mu: number, sd: number) => Math.exp(b * mu + (b * b * sd * sd) / 2);
 
 // --- A population other than the whole country ---------------------------------------------------------------------------
@@ -558,16 +597,16 @@ const logNormalMean = (b: number, mu: number, sd: number) => Math.exp(b * mu + (
  * multipliers on the US shares and spreads, or shifts in a mean. */
 export interface Population {
   smoking: { current: number; former: number };
-  /** On BMI_SPREAD's nine bands. */
+  /** On the nine BMI bands. */
   bmi: number[];
-  /** On MET_SPREAD's seven bands. */
+  /** On Arem's seven exercise bands. */
   met: number[];
   /** Added to the mean systolic pressure (mmHg) and total cholesterol (mg/dL). */
   systolic: number;
   cholesterol: number;
   /** On the share with diabetes. */
   diabetes: number;
-  /** On DRINK_SPREAD's four bands. */
+  /** On four bands of drinks a week (up to 7, 7–14, 14–25, over 25). */
   drinks: number[];
   /** On the mean servings of fruit and vegetables. */
   fruitVeg: number;
@@ -578,12 +617,12 @@ export interface Population {
 }
 export const US_POPULATION: Population = {
   smoking: { current: 1, former: 1 },
-  bmi: BMI_SPREAD.map(() => 1),
-  met: MET_SPREAD.map(() => 1),
+  bmi: BMI_BAND_KIND.map(() => 1),
+  met: [1, 1, 1, 1, 1, 1, 1],
   systolic: 0,
   cholesterol: 0,
   diabetes: 1,
-  drinks: DRINK_SPREAD.map(() => 1),
+  drinks: [1, 1, 1, 1],
   fruitVeg: 1,
   pm25: AIR_US,
   drugs: 1,
@@ -594,10 +633,8 @@ function reweighted<T>(spread: readonly T[], share: (x: T) => number, by: readon
   const total = w.reduce((a, b) => a + b, 0);
   return w.map((x) => x / total);
 }
-const bmiShares = (pop: Population) => reweighted(BMI_SPREAD, ([, p]) => p, pop.bmi);
-const metShares = (pop: Population) => reweighted(MET_SPREAD, (p) => p, pop.met);
-const drinkShares = (pop: Population) => reweighted(DRINK_SPREAD, ([, p]) => p, pop.drinks);
-const DRINKS_TYPICAL = DRINK_SPREAD.map(([d]) => d);
+const bmiShares = (sex: Sex, age: number, pop: Population) => reweighted(bmiSpread(sex, age), ([, p]) => p, pop.bmi);
+const metShares = (sex: Sex, age: number, pop: Population) => reweighted(exerciseSpread(sex, age), ([, p]) => p, pop.met);
 
 /** A state's people (public/health/states.json, and baseline.json's places.people): the country's shares (BRFSS, as
  * "exposure:" keys in %, and PM2.5), each state's shares against them (age-standardised; pm25 in µg/m³), how many have
@@ -629,18 +666,19 @@ export function populationFrom(d: PlacePeople, state: string): Population {
     const p = us(key);
     return p > 0 ? sd * (normalQuantile(Math.min(0.95, p * x(key))) - normalQuantile(p)) : 0;
   };
-  // BRFSS's heavy drinking (over 14 drinks a week for men, 7 for women) is about the model's top two bands.
-  const heavyNow = DRINK_SPREAD[2][1] + DRINK_SPREAD[3][1];
+  // BRFSS's heavy drinking (over 14 drinks a week for men, 7 for women) is about the top two bands of drinks a week.
+  const bandShares = [0, 1, 2, 3].map((k) => (["F", "M"] as Sex[]).reduce((a, sx) => a + DRINKS_US[sx].slices.filter((dw) => drinkBand(dw) === k).length / 40, 0));
+  const heavyNow = bandShares[2] + bandShares[3];
   const heavy = x("heavydrink");
   const eatsDaily = (k: string, r: number) => 1 - us(k) * r;
   return {
     smoking: { current: x("smoking"), former: x("former") },
-    bmi: BMI_SPREAD.map(([b]) => (b < 18.5 ? under : b < 25 ? healthy : b < 30 ? over : obese)),
+    bmi: BMI_BAND_KIND.map((k) => (k === "under" ? under : k === "healthy" ? healthy : k === "over" ? over : obese)),
     met: [inactive, some, active, active, active, active, active],
     systolic: shift("highbp", BP_SD),
     cholesterol: shift("highchol", CHOL_SD),
     diabetes: d.diabetes?.[state] ?? 1,
-    drinks: DRINK_SPREAD.map((_, i) => (i === 0 ? Math.max(0.05, 1 - DRINK_SPREAD[1][1] - heavyNow * heavy) / DRINK_SPREAD[0][1] : i === 1 ? 1 : heavy)),
+    drinks: [0, 1, 2, 3].map((i) => (i === 0 ? Math.max(0.05, 1 - bandShares[1] - heavyNow * heavy) / Math.max(1e-9, bandShares[0]) : i === 1 ? 1 : heavy)),
     fruitVeg: (eatsDaily("lowfruit", x("lowfruit")) + eatsDaily("lowveg", x("lowveg"))) / (eatsDaily("lowfruit", 1) + eatsDaily("lowveg", 1)),
     pm25: d.exposures?.pm25?.[state] ?? d.us["exposure:pm25"] ?? AIR_US,
     drugs: d.overdose?.[state] ?? 1,
@@ -708,7 +746,7 @@ export interface DiabetesState {
 
 /** Each factor's effect on an outcome for this hero, against the average person of the same age and sex; `state`, the
  * chance they have diabetes by then (by default, as they are now). */
-export function effects(o: Outcome, h: HeroHealth, age = h.age, given?: DiabetesState, pop: Population = US_POPULATION): Effect[] {
+export function effects(o: Outcome, h: HeroHealth, age = h.age, given?: DiabetesState, pop: Population = US_POPULATION, weight: "bp" | "total" = "bp"): Effect[] {
   const out: Effect[] = [];
   const add = (factor: string, value: string, rr: number, source: Source) => {
     if (Number.isFinite(rr) && Math.abs(Math.log(rr)) > 0.005) out.push({ factor, value, rr, source });
@@ -725,25 +763,31 @@ export function effects(o: Outcome, h: HeroHealth, age = h.age, given?: Diabetes
   }
   // Weight.
   const bmi = bmiOf(h);
+  const spread = bmiSpread(sex, age);
+  const shares = bmiShares(sex, age, pop);
+  const overBmi = (rr: (b: number) => number) => shares.reduce((s, p, i) => s + p * rr(spread[i][0]), 0);
   if (o.id === "all") {
     const band = (b: number) => BMI_BANDS.find(([top]) => b < top)![1];
-    const avg = bmiShares(pop).reduce((s, p, i) => s + p * band(BMI_SPREAD[i][0]), 0);
-    add("Weight", `BMI ${fmt(bmi)}`, band(bmi) / avg, S.gbmc);
+    add("Weight", `BMI ${fmt(bmi)}`, band(bmi) / overBmi(band), S.gbmc);
+  } else if (LU[o.id]) {
+    const rr = (b: number) => luRR(o.id, b, weight);
+    add("Weight", `BMI ${fmt(bmi)}${weight === "bp" ? " (apart from its effect through blood pressure, counted with blood pressure)" : ""}`, rr(bmi) / overBmi(rr), S.lu14);
   } else if (BMI_PER5[o.id] && !(o.id === "breast" && age < 50)) {
     const [up, down] = BMI_PER5[o.id];
     const rr = (b: number) => (b >= 25 ? up ** ((Math.min(b, 50) - 25) / 5) : down ** ((Math.max(b, 15) - 25) / 5));
-    const avg = bmiShares(pop).reduce((s, p, i) => s + p * rr(BMI_SPREAD[i][0]), 0);
-    add("Weight", `BMI ${fmt(bmi)}`, rr(bmi) / avg, S.psc09);
+    add("Weight", `BMI ${fmt(bmi)}`, rr(bmi) / overBmi(rr), S.psc09);
   }
   // Blood pressure and cholesterol (heart disease and stroke; their effect is strongest in middle age).
   if (BP_HR20[o.id]) {
     const beta = -Math.log(BP_HR20[o.id][ageBand5(age)]) / 20;
     const mine = Math.exp(beta * h.systolic);
-    add("Blood pressure", `${Math.round(h.systolic)} mmHg`, mine / logNormalMean(beta, BP_MEAN[decade(age)] + pop.systolic, BP_SD), S.lewington);
+    const avg = bpSlices(sex, age).reduce((a, x) => a + Math.exp(beta * (x + pop.systolic)), 0) / 9;
+    add("Blood pressure", `${Math.round(h.systolic)} mmHg`, mine / avg, S.lewington);
   }
   if (o.id === "ihd") {
     const beta = -Math.log(CHOL_HR(age)) / MG_PER_MMOL;
-    add("Cholesterol", `${Math.round(h.cholesterol)} mg/dL`, Math.exp(beta * h.cholesterol) / logNormalMean(beta, CHOL_MEAN[decade(age)] + pop.cholesterol, CHOL_SD), S.psc07);
+    const avg = cholSlices(sex, age).reduce((a, x) => a + Math.exp(beta * (x + pop.cholesterol)), 0) / 9;
+    add("Cholesterol", `${Math.round(h.cholesterol)} mg/dL`, Math.exp(beta * h.cholesterol) / avg, S.psc07);
   }
   // Diabetes: against someone like them (their weight, habits and food's own relative risks already carry the diabetes
   // those bring), so what counts is whether they have it, and any more chance of getting it (sugary drinks) than that.
@@ -754,59 +798,68 @@ export function effects(o: Outcome, h: HeroHealth, age = h.age, given?: Diabetes
   if (o.id === "ihd") dm(2.0, S.erfc10);
   if (o.id === "stroke") dm(2.0, S.erfc10);
   if (o.id === "all") dm(1.8, S.erfc11);
-  // Deaths from diabetes are nearly all in people who have it (here: 95%).
-  if (o.id === "diabetes") add("Diabetes", label, state.hero * (0.95 / p) + (1 - state.hero) * (0.05 / (1 - p)), S.ndsr);
+  // Deaths from diabetes happen only in people who have it (diagnosed or not): the rate among them is everyone's ÷ the share
+  // with it, and the hero's is that times their chance of having it by then.
+  if (o.id === "diabetes") add("Diabetes", `${label} (deaths from diabetes happen only in people who have it)`, state.hero / p, S.ndsr);
   if (o.id === "getdiabetes") onsetEffects(h, age, add, pop);
   // Exercise.
   const met = (h.exercise / 60) * 3;
   const metBand = (m: number) => MET_EDGES.reduce((k, edge, i) => (m >= edge ? i : k), 0);
   const metRR = o.id === "all" ? MET_ALL : o.id === "ihd" || o.id === "stroke" ? MET_CVD : null;
   if (metRR) {
-    const avg = metShares(pop).reduce((s, share, i) => s + share * metRR[i], 0);
+    const avg = metShares(sex, age, pop).reduce((s, share, i) => s + share * metRR[i], 0);
     add("Exercise", `${Math.round(h.exercise)} min a week`, metRR[metBand(met)] / avg, S.arem);
   }
   // Alcohol.
   const g = h.drinks * 14;
-  if (o.id === "all") add("Alcohol", `${h.drinks} drinks a week`, ALCOHOL_ALL(g) / drinkShares(pop).reduce((s, p2, i) => s + p2 * ALCOHOL_ALL(DRINKS_TYPICAL[i] * 14), 0), S.wood);
-  if (o.id === "stroke") add("Alcohol", `${h.drinks} drinks a week`, 1.14 ** (g / 100) / drinkShares(pop).reduce((s, p2, i) => s + p2 * 1.14 ** ((DRINKS_TYPICAL[i] * 14) / 100), 0), S.wood);
-  if (o.id === "breast") add("Alcohol", `${h.drinks} drinks a week`, 1.071 ** (g / 7 / 10) / drinkShares(pop).reduce((s, p2, i) => s + p2 * 1.071 ** ((DRINKS_TYPICAL[i] * 14) / 7 / 10), 0), S.hamajima);
-  if (o.id === "liver") add("Alcohol", `${h.drinks} drinks a week`, cirrhosis(g / 7) / drinkShares(pop).reduce((s, p2, i) => s + p2 * cirrhosis((DRINKS_TYPICAL[i] * 14) / 7), 0), S.llamosas);
+  const overDrinks = (f: (drinksPerWeek: number) => number) => {
+    const w = drinkSlices(sex, pop);
+    return DRINKS_US[sex].slices.reduce((s, d, i) => s + w[i] * f(d), 0);
+  };
+  if (o.id === "all") {
+    const zhao = ZHAO[sex];
+    const avg = Object.entries(DRINKS_US[sex].zhao).reduce((s, [group, share]) => s + share * zhao[group], 0);
+    const group = zhaoGroup(h.drinks);
+    add("Alcohol", `${h.drinks} drinks a week (${group === "never" ? "counted as never having drunk" : `${ZHAO_GROUP[group]}`})`, zhao[group] / avg, S.zhao23);
+  }
+  if (o.id === "stroke") add("Alcohol", `${h.drinks} drinks a week`, 1.14 ** (g / 100) / overDrinks((d) => 1.14 ** ((d * 14) / 100)), S.wood);
+  if (o.id === "breast") add("Alcohol", `${h.drinks} drinks a week`, 1.071 ** (g / 7 / 10) / overDrinks((d) => 1.071 ** ((d * 14) / 7 / 10)), S.hamajima);
+  if (o.id === "liver") add("Alcohol", `${h.drinks} drinks a week`, cirrhosis(g / 7) / overDrinks((d) => cirrhosis((d * 14) / 7)), S.llamosas);
   // Family history.
   if (o.id === "ihd") {
     const rr = sex === "M" ? 2.0 : 1.7;
-    add("Family", h.family.heart ? "A parent with early heart disease" : "No early heart disease in parents", (h.family.heart ? rr : 1) / (1 + 0.15 * (rr - 1)), S.lloydjones);
+    add("Family", h.family.heart ? "A parent with early heart disease (against none)" : "No early heart disease in parents", h.family.heart ? rr : 1, S.lloydjones);
   }
   if (o.id === "breast" && !h.genes.brca1 && !h.genes.brca2) {
     const rr = [1, 1.8, 2.93, 3.9][Math.min(3, h.family.breast)];
-    add("Family", h.family.breast ? `${h.family.breast} close ${h.family.breast === 1 ? "relative" : "relatives"} with breast cancer` : "No close relatives with breast cancer", rr / (1 + 0.08 * 0.8 + 0.01 * 1.93 + 0.001 * 2.9), S.cghfbc);
+    add("Family", h.family.breast ? `${h.family.breast} close ${h.family.breast === 1 ? "relative" : "relatives"} with breast cancer (against none)` : "No close relatives with breast cancer", rr, S.cghfbc);
   }
-  if (o.id === "colorectal") add("Family", h.family.colorectal ? "A parent or sibling with bowel cancer" : "No close relatives with bowel cancer", (h.family.colorectal ? 2.24 : 1) / (1 + 0.08 * 1.24), S.butterworth);
+  if (o.id === "colorectal") add("Family", h.family.colorectal ? "A parent or sibling with bowel cancer (against none)" : "No close relatives with bowel cancer", h.family.colorectal ? 2.24 : 1, S.butterworth);
   if (o.id === "prostate") {
     const rr = [1, 2.48, 4.39][Math.min(2, h.family.prostate)];
-    add("Family", h.family.prostate ? `${h.family.prostate === 1 ? "Father or brother" : "Two or more close relatives"} with prostate cancer` : "No close relatives with prostate cancer", rr / (1 + 0.08 * 1.48 + 0.01 * 3.39), S.kicinski);
+    add("Family", h.family.prostate ? `${h.family.prostate === 1 ? "Father or brother" : "Two or more close relatives"} with prostate cancer (against none)` : "No close relatives with prostate cancer", rr, S.kicinski);
   }
   // Food.
-  const nb = nciBand(age);
   if (FRUIT_VEG[o.id]) {
-    const avg = averageOver(2 * US_FRUIT_VEG[sex][nb] * pop.fruitVeg, 2.1, (x) => fruitVegRR(o.id, x));
+    const avg = averageOverDiet("fruit", sex, age, 2, (x) => fruitVegRR(o.id, x), "vegetables", pop.fruitVeg);
     add("Fruit and vegetables", `${fmtServings(h.fruitVeg)} a day`, fruitVegRR(o.id, h.fruitVeg) / avg, S.aune17);
   }
   if (WHOLE_GRAIN_90[o.id]) {
     const rr = (x: number) => WHOLE_GRAIN_90[o.id] ** (Math.min(x, 7) / 3);
-    add("Whole grains", `${fmtServings(h.wholeGrains)} a day`, rr(h.wholeGrains) / averageOver(US_WHOLE_GRAIN[sex][nb], 0.78, rr), S.aune16);
+    add("Whole grains", `${fmtServings(h.wholeGrains)} a day`, rr(h.wholeGrains) / averageOverDiet("wholeGrains", sex, age, 1, rr), S.aune16);
   }
   if (MEAT_50[o.id]) {
     const [per50, source] = MEAT_50[o.id];
     const rr = (gPerDay: number) => per50 ** (Math.min(gPerDay, 100) / 50);
-    add("Processed meat", `${fmtServings(h.processedMeat)} a week`, rr((h.processedMeat * 50) / 7) / averageOver(28.35 * US_CURED_MEAT[sex][nb], 22, rr), source);
+    add("Processed meat", `${fmtServings(h.processedMeat)} a week`, rr((h.processedMeat * 50) / 7) / averageOverDiet("curedMeat", sex, age, 28.35, rr), source);
   }
   if (RED_MEAT_100[o.id]) {
     const rr = (gPerDay: number) => RED_MEAT_100[o.id] ** (Math.min(gPerDay, 200) / 100);
-    add("Red meat", `${fmtServings(h.redMeat)} a week`, rr((h.redMeat * 100) / 7) / averageOver(28.35 * US_RED_MEAT[sex][nb], 28.35 * RED_MEAT_SD[sex], rr), S.chan);
+    add("Red meat", `${fmtServings(h.redMeat)} a week`, rr((h.redMeat * 100) / 7) / averageOverDiet("meat", sex, age, 28.35, rr), S.chan);
   }
   if (NUTS_28[o.id]) {
     const rr = (gPerDay: number) => NUTS_28[o.id] ** (Math.min(gPerDay, 20) / 28);
-    add("Nuts", `${h.nuts} ${h.nuts === 1 ? "handful" : "handfuls"} a week`, rr((h.nuts * 28) / 7) / averageOver(14.2 * US_NUTS[sex][nb], 8.5, rr), S.aune16nuts);
+    add("Nuts", `${h.nuts} ${h.nuts === 1 ? "handful" : "handfuls"} a week`, rr((h.nuts * 28) / 7) / averageOverDiet("nuts", sex, age, 14.2, rr), S.aune16nuts);
   }
   // Drugs (regular or problematic use).
   const smrs = DRUGS.map((d) => [d, drugSMR(d, o.id, sex, age)] as const).filter((x): x is readonly [Drug, number] => x[1] !== null);
@@ -832,22 +885,23 @@ const fmtServings = (x: number) => `${Number.isInteger(x) ? x : x.toFixed(1)} ${
 /** What raises or lowers the yearly chance of getting diabetes, each against the average person of the same age and sex. */
 function onsetEffects(h: HeroHealth, age: number, add: (factor: string, value: string, rr: number, source: Source) => void, pop: Population = US_POPULATION) {
   const sex = h.sex;
-  const nb = nciBand(age);
   const bmi = bmiOf(h);
-  add("Weight", `BMI ${fmt(bmi)}`, weightOnsetRR(sex, bmi) / bmiShares(pop).reduce((s, p, i) => s + p * weightOnsetRR(sex, BMI_SPREAD[i][0]), 0), S.guh);
-  add("Exercise", `${Math.round(h.exercise)} min a week`, logLinear(SMITH, (h.exercise / 60) * 4.5) / metShares(pop).reduce((s, share, i) => s + share * logLinear(SMITH, MET_TYPICAL[i]), 0), S.smith16);
+  const spread = bmiSpread(sex, age);
+  add("Weight", `BMI ${fmt(bmi)}`, weightOnsetRR(sex, bmi) / bmiShares(sex, age, pop).reduce((s, p, i) => s + p * weightOnsetRR(sex, spread[i][0]), 0), S.guh);
+  const bands = exerciseSpread(sex, age);
+  add("Exercise", `${Math.round(h.exercise)} min a week`, logLinear(SMITH, (h.exercise / 60) * 4.5) / metShares(sex, age, pop).reduce((s, share, i) => s + share * logLinear(SMITH, bands[i][0] * SMITH_PER_AREM), 0), S.smith16);
   const sm = smokers(age, sex, pop);
   add("Smoking", h.smoking === "current" ? "Smokes" : h.smoking === "former" ? "Used to smoke" : "Never smoked", (h.smoking === "current" ? PAN[0] : h.smoking === "former" ? PAN[1] : 1) / (1 + sm.current * (PAN[0] - 1) + sm.former * (PAN[1] - 1)), S.pan15);
   const k = SUGARY_BY_AGE[sex][age < 40 ? 0 : age < 60 ? 1 : 2];
   add("Sugary drinks", `${h.sugaryDrinks} a day`, SUGARY_DRINK ** Math.min(h.sugaryDrinks, 10) / US_SUGARY[sex].reduce((s, [n, p]) => s + p * SUGARY_DRINK ** (n * k), 0), S.imamura);
   const fv = (x: number) => curve(SCHW.fruit, x / 2) * curve(SCHW.veg, x / 2);
-  add("Fruit and vegetables", `${fmtServings(h.fruitVeg)} a day`, fv(h.fruitVeg) / averageOver(2 * US_FRUIT_VEG[sex][nb] * pop.fruitVeg, 2.1, fv), S.schwingshackl);
+  add("Fruit and vegetables", `${fmtServings(h.fruitVeg)} a day`, fv(h.fruitVeg) / averageOverDiet("fruit", sex, age, 2, fv, "vegetables", pop.fruitVeg), S.schwingshackl);
   const wg = (x: number) => curve(SCHW.wholeGrains, x);
-  add("Whole grains", `${fmtServings(h.wholeGrains)} a day`, wg(h.wholeGrains) / averageOver(US_WHOLE_GRAIN[sex][nb], 0.78, wg), S.schwingshackl);
+  add("Whole grains", `${fmtServings(h.wholeGrains)} a day`, wg(h.wholeGrains) / averageOverDiet("wholeGrains", sex, age, 1, wg), S.schwingshackl);
   const pm = (g: number) => curve(SCHW.processedMeat, g / 35);
-  add("Processed meat", `${fmtServings(h.processedMeat)} a week`, pm((h.processedMeat * 50) / 7) / averageOver(28.35 * US_CURED_MEAT[sex][nb], 22, pm), S.schwingshackl);
+  add("Processed meat", `${fmtServings(h.processedMeat)} a week`, pm((h.processedMeat * 50) / 7) / averageOverDiet("curedMeat", sex, age, 28.35, pm), S.schwingshackl);
   const rm = (g: number) => curve(SCHW.redMeat, g / 85);
-  add("Red meat", `${fmtServings(h.redMeat)} a week`, rm((h.redMeat * 100) / 7) / averageOver(28.35 * US_RED_MEAT[sex][nb], 28.35 * RED_MEAT_SD[sex], rm), S.schwingshackl);
+  add("Red meat", `${fmtServings(h.redMeat)} a week`, rm((h.redMeat * 100) / 7) / averageOverDiet("meat", sex, age, 28.35, rm), S.schwingshackl);
 }
 
 export const ONSET_OUTCOME = () => OUTCOMES.find((o) => o.id === "getdiabetes")!;
@@ -1027,15 +1081,25 @@ export function allCause(b: Baseline, h: HeroHealth, age: number): { rate: numbe
     const own = baseRate(b, o, h.sex, age);
     const fx = effects(o, h, age, state);
     const total = fx.reduce((x, e) => x * e.rr, 1);
+    const via = o.id === "ihd" ? "heart disease" : "stroke";
     for (const e of fx) {
       if (!THROUGH.has(e.factor)) continue;
       const had = extra.get(e.factor);
       const add = own * total * (1 - 1 / e.rr);
-      extra.set(e.factor, { add: (had?.add ?? 0) + add, value: e.value, source: e.source, via: [...(had?.via ?? []), o.id === "ihd" ? "heart disease" : "stroke"] });
+      extra.set(e.factor, { add: (had?.add ?? 0) + add, value: e.value, source: e.source, via: [...(had?.via ?? []), via] });
     }
+    // Weight: dying of any cause (GBMC 2016) counts all of weight's heart disease and stroke deaths, those through blood
+    // pressure among them; the hero's own blood pressure is counted on its own (above), so weight's part through blood
+    // pressure is taken off: the deaths its total hazard ratio adds beyond its blood-pressure-adjusted one (Lu 2014).
+    const wTot = weightCentred(o.id, h, age, "total");
+    const wBp = weightCentred(o.id, h, age, "bp");
+    const had = extra.get("Weight, through blood pressure");
+    const add = -own * total * (wTot / wBp - 1);
+    extra.set("Weight, through blood pressure", { add: (had?.add ?? 0) + add, value: `BMI ${fmt(bmiOf(h))}: its part through blood pressure, counted with blood pressure instead`, source: S.lu14, via: [...(had?.via ?? []), via] });
   }
   const added = [...extra.values()].reduce((x, v) => x + v.add, 0);
-  const final = Math.max(0.3 * rate, rate + added) + jobExtra(h, age);
+  // Kept above 0 (a rate can't be less); it doesn't bind for any hero in the tests' sweep.
+  const final = Math.max(0, rate + added) + jobExtra(h, age);
   const through = [...extra].map(([factor, v]) => ({ factor, value: `${v.value} (through ${v.via.join(" and ")})`, rr: final / Math.max(1e-12, final - v.add), source: v.source }));
   return { rate: final, rr: base > 0 ? final / base : 1, through: through.filter((e) => Math.abs(Math.log(e.rr)) > 0.005) };
 }

@@ -212,7 +212,8 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
           A serving of fruit or veg is a piece or half a cup (80 g); of whole grains, a slice of wholemeal bread or half a cup of oats or brown rice (30 g); a handful of nuts or peanuts, 28 g; a sugary drink, a glass or small can
           of soda, sweet tea or an energy drink (250 mL); processed meat, two slices of ham, a hot dog or three rashers of bacon (50 g); red meat, a burger, a pork chop or a small steak (100 g). Sodium: a teaspoon of salt has 2.3
           g; US adults eat {US_SODIUM.F} (women) to {US_SODIUM.M} (men), WHO&apos;s limit is {SODIUM_GUIDELINE}. Changing it moves their blood pressure by what 34 randomised trials found (about {saltSlope(hero.systolic).toFixed(1)}{" "}
-          mmHg a gram for them), and that&apos;s how it changes their risks.
+          mmHg a gram for them), and that&apos;s how it changes their risks. Drinks: 0 counts as never having drunk (Zhao 2023&apos;s comparison group); people who used to drink have their own, higher figure in
+          that study, which the form can&apos;t take yet.
         </p>
         <Group title={SHOW_STATE_ESTIMATES ? "📍 Where they live and work" : "📍 Their air and work"}>
           {SHOW_STATE_ESTIMATES && (
@@ -508,7 +509,11 @@ function RiskDetail({ risk: r, hero, baseline }: { risk: Risk; hero: Hero; basel
           </ul>
           <p className="mt-1 text-[12px] text-ink-faint">
             Each factor is set against the average person of the same age and sex (so a habit most people share counts for little), and they&apos;re multiplied together as if each acted on its own. In real people they overlap
-            (smokers drink more, heavier people exercise less), so the total can overstate it.
+            (smokers drink more, heavier people exercise less), so the total can overstate it. How US adults are spread across each factor is from survey data: NHIS 2019 (smoking), NHANES 2017–2020 (weight, blood
+            pressure, cholesterol, exercise, drinking) and NCI&apos;s published usual intakes (food). Weight&apos;s heart disease and stroke risk leaves out its part through blood pressure (Lu 2014), as the hero&apos;s
+            blood pressure is counted on its own; its smaller part through cholesterol is still counted twice. Assumptions where no figure exists: family history is set against no family history (how common each kind is
+            isn&apos;t known well enough here to set it against the average person, so these risks run a little high for everyone); fruit and vegetables&apos; spread across people adds NCI&apos;s two spreads slice by
+            slice (as if people who eat more of one eat more of the other).
           </p>
         </div>
       )}

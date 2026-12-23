@@ -76,7 +76,9 @@ describe("the hero's healthy years", () => {
   it("says what each habit costs, in healthy years", () => {
     const costs = habitCosts(base, b, unhealthy);
     const smoking = costs.find((c) => c.factor === "Smoking")!;
-    expect(smoking.healthy).toBeGreaterThan(5);
+    // Healthy years: only relative risks for getting a disease change years lived with it, so quitting gains fewer healthy
+    // years than years of life.
+    expect(smoking.healthy).toBeGreaterThan(3);
     expect(smoking.years).toBeGreaterThan(5);
     expect(costs.find((c) => c.factor === "Blood pressure")!.years).toBeGreaterThan(0.5);
     for (let i = 1; i < costs.length; i++) expect(costs[i - 1].healthy).toBeGreaterThanOrEqual(costs[i].healthy);

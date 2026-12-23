@@ -8,6 +8,7 @@ import { conditionBurden, loadBurden, type Burden } from "@/lib/health/burden";
 import {
   FAMILIES,
   countedRows,
+  isTimeToEvent,
   mantelHaenszel,
   measuredRows,
   pool,
@@ -247,9 +248,15 @@ function TrialDetail({ row }: { row: PlotRow }) {
       {c ? (
         <p className="text-ink-dim">
           {c[0].toLocaleString()} of {c[1].toLocaleString()} ({pct(c[0], c[1])}) had it on the treatment, against {c[2].toLocaleString()} of {c[3].toLocaleString()} ({pct(c[2], c[3])}) on {COMPARED[e.cmp]}
-          {e.np ? " (counts worked out here from the percentages the trial posted)" : row.arms > 1 ? " (as posted, the treatment groups added together here)" : " (as posted)"}. Worked out here from those: odds ratio{" "}
-          <b className="text-ink">{ratioText(row.est.est)}</b> (95% CI {ratioText(row.est.lo)}–{ratioText(row.est.hi)})
-          {rr && Number.isFinite(rr.rr) ? `; risk ratio ${ratioText(rr.rr)}; a difference of ${rr.rd >= 0 ? "+" : ""}${rr.rd.toFixed(1)} percentage points` : ""}
+          {e.np ? " (counts worked out here from the percentages the trial posted)" : row.arms > 1 ? " (as posted, the treatment groups added together here)" : " (as posted)"}. Worked out here from those:{" "}
+          {row.measure === "RR" ? "risk ratio" : "odds ratio"} <b className="text-ink">{ratioText(row.est.est)}</b> (95% CI {ratioText(row.est.lo)}–{ratioText(row.est.hi)})
+          {row.measure === "RR"
+            ? rr
+              ? `; a difference of ${rr.rd >= 0 ? "+" : ""}${rr.rd.toFixed(1)} percentage points`
+              : ""
+            : rr && Number.isFinite(rr.rr)
+              ? `; risk ratio ${ratioText(rr.rr)}; a difference of ${rr.rd >= 0 ? "+" : ""}${rr.rd.toFixed(1)} percentage points`
+              : ""}
           {nnt ? `: one ${rr!.rd > 0 ? "more" : "fewer"} person had it for every ${nnt.toLocaleString()} treated.` : "."}
         </p>
       ) : (
@@ -337,7 +344,9 @@ export function TrialsExplorer() {
       const mine = (e: { dr: string }) => e.dr === theDrug;
       const active = against === "active";
       const vs = (r: PlotRow) => (active ? ` · vs ${r.trial.gn[r.effect.g[1]] ?? "another treatment"}` : "");
-      const main = countedRows(trials, (e) => mine(e) && e.k === "p", true, against);
+      // Main outcomes counting people: risk ratios (common outcomes make odds ratios look bigger than they are); outcomes timed
+      // to an event are left to the trial's own hazard ratio.
+      const main = countedRows(trials, (e) => mine(e) && e.k === "p" && !isTimeToEvent(e.o), true, against, undefined, "RR");
       const have = new Set(main.map((r) => `${r.trial.id}|${r.effect.o}`));
       const rep = reportedRows(trials, (e) => mine(e) && e.k === "p", against).filter((r) => !have.has(`${r.trial.id}|${r.effect.o}`));
       // Serious side effects and deaths: pooled against placebo and against no treatment separately (not against other
@@ -353,8 +362,8 @@ export function TrialsExplorer() {
       return [
         {
           title: "Main results: people counted",
-          note: `Each trial's main (primary) outcomes that count people, newest trials first. They differ from trial to trial, so they aren't pooled. When the outcome is common (over about 1 in 10), an odds ratio is further from 1 than the risk ratio: tap a trial for its risk ratio and difference. For outcomes timed to an event ("time to first…"), the counts leave out how long people were followed, so the trial's own hazard ratio (below, if it posted one) is the better measure. ${countedFrom}`,
-          measure: "Odds ratio",
+          note: `Each trial's main (primary) outcomes that count people, newest trials first: how many times as likely the outcome was on the treatment (the risk ratio). They differ from trial to trial, so they aren't pooled. Outcomes timed to an event ("time to first…") aren't here: counts leave out how long people were followed, so the trial's own hazard ratio (below, where it posted one) is shown instead. Posted by the trials: the counts (≈ where worked out here from a posted percentage). Worked out here: each risk ratio and its 95% interval (Katz's; ½ added when a group had none).`,
+          measure: "Risk ratio",
           ...plotted(
             main,
             (r) => cap(r.effect.o),
@@ -455,7 +464,11 @@ export function TrialsExplorer() {
 
   const pickedRow = useMemo(() => {
     if (!picked || !trials) return null;
-    const rows = (["inactive", "active"] as const).flatMap((a) => [...countedRows(trials, () => true, true, a), ...reportedRows(trials, () => true, a)]);
+    const rows = (["inactive", "active"] as const).flatMap((a) => [
+      ...countedRows(trials, (e) => e.k === "p", true, a, undefined, "RR"),
+      ...countedRows(trials, (e) => e.k !== "p", true, a),
+      ...reportedRows(trials, () => true, a),
+    ]);
     return rows.find((r) => r.key === picked) ?? null;
   }, [picked, trials]);
 

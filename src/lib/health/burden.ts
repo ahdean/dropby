@@ -24,6 +24,7 @@ import {
   US_SODIUM,
   baseRate,
   diabetesShare,
+  diabetesState,
   effects,
   heroRate,
   populationFrom,
@@ -429,9 +430,13 @@ export function heroBurden(base: Baseline, b: Burden, h: HeroHealth, age = h.age
   return { total: byCause.reduce((t, r) => t + r.hero, 0), average: byCause.reduce((t, r) => t + r.average, 0), byCause };
 }
 
-/** The hero's relative risk for a cause's years lived with illness: their relative risk for dying of it (or getting it), less
- * drugs', whose studies counted deaths (overdoses and their kin), not injuries or illness lived with. */
+/** The hero's relative risk for a cause's years lived with illness. Only relative risks for getting a disease (new cancers)
+ * or having it (diabetes) say anything about living with it; those for dying of one don't, so for heart disease, stroke,
+ * COPD and the rest those years stay at the average person's. Drugs' figures are left out: their studies counted deaths. */
 function yldRR(base: Baseline, o: (typeof OUTCOMES)[number], h: HeroHealth, age: number, rr = heroRate(base, o, h, age).rr): number {
+  // Diabetes: years lived with it go with the chance of having it (the hero's against everyone's).
+  if (o.id === "diabetes") return effects(o, h, age, diabetesState(base, h, age)).find((e) => e.factor === "Diabetes")?.rr ?? 1;
+  if (o.kind !== "cancer") return 1;
   const drugs = effects(o, h, age).find((e) => e.factor === "Drugs")?.rr ?? 1;
   return rr / drugs;
 }
@@ -665,10 +670,13 @@ export function burdenByFactor(b: Burden, who: Who = "all", place?: { data: Stat
           const code = OUTCOME_CAUSE[o.id];
           if (!code || (o.sex && o.sex !== sex) || f.leaveOut?.includes(o.id)) continue;
           const factor = f.via ?? f.factor;
-          const e = effects(o, healthiest, age + 0.5, population(healthiest, pop), pop).find((x) => x.factor === factor);
+          // Weight's burden counts all it does, through blood pressure too (Lu 2014's total hazard ratio), as GBD counts each
+          // factor's; a hero's own risks count its part through blood pressure with blood pressure instead.
+          const mode = f.factor === "Weight" ? "total" : "bp";
+          const e = effects(o, healthiest, age + 0.5, population(healthiest, pop), pop, mode).find((x) => x.factor === factor);
           if (!e) continue;
           // Against the average person (1), or, for a factor acting through another, against the typical hero's own.
-          const now = f.via ? (effects(o, typical, age + 0.5, population(typical, pop), pop).find((x) => x.factor === factor)?.rr ?? 1) : 1;
+          const now = f.via ? (effects(o, typical, age + 0.5, population(typical, pop), pop, mode).find((x) => x.factor === factor)?.rr ?? 1) : 1;
           if (e.rr >= now) continue;
           const paf = 1 - e.rr / now;
           const daly = paf * dalyOf(byCode.get(code), sex, band);

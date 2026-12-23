@@ -174,6 +174,26 @@ export function oddsRatio([a, n1, c, n2]: readonly [number, number, number, numb
   return { est: Math.exp(log), lo: Math.exp(log - Z95 * se), hi: Math.exp(log + Z95 * se), log, variance };
 }
 
+/**
+ * The risk ratio from two groups' counts (the share who had it on the treatment over the share on the comparison), with its
+ * 95% interval (Katz: the log risk ratio's standard error is √(1/a − 1/n1 + 1/c − 1/n2)). A zero in either group adds ½ to
+ * both groups' counts with it and 1 to their totals. Null when nobody, or everybody, had it in both groups.
+ */
+export function riskRatioEstimate([a, n1, c, n2]: readonly [number, number, number, number]): Estimate | null {
+  if (n1 <= 0 || n2 <= 0 || a < 0 || c < 0 || a > n1 || c > n2) return null;
+  if ((a === 0 && c === 0) || (a === n1 && c === n2)) return null;
+  let [x, m, z, k] = [a, n1, c, n2];
+  if (x === 0 || z === 0) [x, m, z, k] = [x + 0.5, m + 1, z + 0.5, k + 1];
+  const log = Math.log(x / m / (z / k));
+  const variance = 1 / x - 1 / m + 1 / z - 1 / k;
+  const se = Math.sqrt(variance);
+  return { est: Math.exp(log), lo: Math.exp(log - Z95 * se), hi: Math.exp(log + Z95 * se), log, variance };
+}
+
+/** An outcome timed to an event ("time to first…"): counts of people who had it leave out how long each was followed, so
+ * only the trial's own hazard ratio describes it. */
+export const isTimeToEvent = (title: string) => /\btime (to|from|until)\b|\btime-to-|\bfirst occurrence\b|\buntil (the )?first\b/i.test(title);
+
 /** The risk ratio (the share who had it on the treatment over the share on the comparison) and the risk difference (in percentage points). */
 export function riskRatio([a, n1, c, n2]: readonly [number, number, number, number]): { rr: number; rd: number } | null {
   if (n1 <= 0 || n2 <= 0) return null;
@@ -455,6 +475,8 @@ export interface PlotRow {
   /** How many treatment groups were combined (1 usually; more for several doses against one placebo). */
   arms: number;
   est: Estimate;
+  /** Which ratio `est` is: worked out from the counts as an odds ratio or a risk ratio, or as the trial reported it. */
+  measure?: "OR" | "RR";
 }
 
 /**
@@ -467,8 +489,10 @@ export function countedRows(
   match: (e: TrialEffect, t: Trial) => boolean,
   each = false,
   against: Against = "inactive",
-  /** Filled with the comparisons that can't give an odds ratio (nobody, or everybody, had it in both groups). */
+  /** Filled with the comparisons that can't give a ratio (nobody, or everybody, had it in both groups). */
   dropped?: PlotRow[],
+  /** Odds ratios (deaths and serious side effects, rare enough that they're close to risk ratios), or risk ratios. */
+  measure: "OR" | "RR" = "OR",
 ): PlotRow[] {
   const rows: PlotRow[] = [];
   for (const t of trials) {
@@ -485,8 +509,8 @@ export function countedRows(
     }
     const found = [...byControl.values()];
     for (const f of each ? found : found.slice(0, 1)) {
-      const est = oddsRatio(f.counts);
-      const row = { key: `${t.id}|${f.effect.o}|${f.effect.g[1]}`, trial: t, effect: f.effect, counts: f.counts, arms: f.arms };
+      const est = measure === "RR" ? riskRatioEstimate(f.counts) : oddsRatio(f.counts);
+      const row = { key: `${t.id}|${f.effect.o}|${f.effect.g[1]}`, trial: t, effect: f.effect, counts: f.counts, arms: f.arms, measure };
       if (est) rows.push({ ...row, est });
       else dropped?.push({ ...row, est: { est: 1, lo: 1, hi: 1, log: 0 } });
     }

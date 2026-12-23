@@ -21,6 +21,8 @@ import {
   reported,
   reportedRows,
   riskRatio,
+  riskRatioEstimate,
+  isTimeToEvent,
   tQuantile,
   treatments,
   valueText,
@@ -291,5 +293,23 @@ describe("pooling methods, checked against independent implementations (scipy, s
     expect(mh.k).toBe(4);
     expect(mh.none).toBe(1);
     expect(mantelHaenszel([[0, 100, 0, 100]])).toBeNull();
+  });
+});
+
+describe("risk ratios for counted main results, and timed outcomes left to hazard ratios", () => {
+  it("works out a risk ratio and Katz's interval from the counts", () => {
+    const r = riskRatioEstimate([10, 100, 20, 100])!;
+    expect(r.est).toBeCloseTo(0.5, 12);
+    const se = Math.sqrt(1 / 10 - 1 / 100 + 1 / 20 - 1 / 100);
+    expect(r.lo).toBeCloseTo(0.5 * Math.exp(-1.959964 * se), 9);
+    expect(r.hi).toBeCloseTo(0.5 * Math.exp(1.959964 * se), 9);
+    expect(riskRatioEstimate([0, 50, 0, 50])).toBeNull();
+    expect(riskRatioEstimate([0, 50, 3, 50])!.est).toBeCloseTo(0.5 / 51 / (3.5 / 51), 12);
+  });
+
+  it("knows an outcome timed to an event", () => {
+    expect(isTimeToEvent("Time to First Occurrence of a MACE")).toBe(true);
+    expect(isTimeToEvent("Number of Participants From Randomization to First Occurrence of a Kidney Event")).toBe(true);
+    expect(isTimeToEvent("Number of Participants With HbA1c < 7%")).toBe(false);
   });
 });
