@@ -308,6 +308,93 @@ export function levelOptions(i: number): FlockOptions {
   return { side: "sheep", sheep: l.sheep, wolves: l.wolves, bears: l.bears ?? 0, sharks: l.sharks ?? 0, dragons: l.dragons ?? 0, minutes: l.minutes, terrain: l.terrain, level: i };
 }
 
+// --- Quests: levels with goals ------------------------------------------------------------------
+
+/** Things to carry in the quests: where each goes, and whether it slows you. */
+export type QuestItemId = "bell" | "churn" | "letter" | "lantern" | "egg";
+export const QUEST_ITEMS: Record<QuestItemId, { name: string; emoji: string; drop: string; dropName: string; heavy?: boolean }> = {
+  bell: { name: "the lost bell", emoji: "🔔", drop: "🏠", dropName: "the barn" },
+  churn: { name: "a milk churn", emoji: "🥛", drop: "🏠", dropName: "the barn" },
+  letter: { name: "a letter", emoji: "✉️", drop: "📮", dropName: "its mailbox" },
+  lantern: { name: "a lantern", emoji: "🏮", drop: "⛺", dropName: "the camp" },
+  egg: { name: "a golden egg", emoji: "🥚", drop: "🪺", dropName: "the nest", heavy: true },
+};
+/** A heavy thing carried makes each step this much slower. */
+export const HEAVY_PACE = 1.35;
+/** In a quest, your sheep slips out of a pen by itself after this long (if nobody frees it first). */
+export const QUEST_ESCAPE = 10;
+
+/**
+ * One part of a quest. Flags: walk to each (in any order, or numbered in
+ * order). Fetch: pick things up (one at a time) and carry each where it
+ * goes: back to where the flock started, to one place out on the map, or
+ * each to its own place.
+ */
+export type QuestGoal = { kind: "flags"; n: number; ordered?: boolean } | { kind: "fetch"; n: number; item: QuestItemId; to: "start" | "one" | "own" };
+
+/** A quest level: played as a sheep, with goals to finish before time runs out. */
+export interface FlockQuest {
+  name: string;
+  emoji: string;
+  terrain: Terrain;
+  sheep: number;
+  wolves: number;
+  bears?: number;
+  sharks?: number;
+  dragons?: number;
+  minutes: number;
+  /** Done one after another (everything in one goal before the next opens). */
+  goals: QuestGoal[];
+  blurb: string;
+}
+
+/** The ten quests, each harder than the last: more hunters, more to do, further to go. */
+export const FLOCK_QUESTS: readonly FlockQuest[] = [
+  { name: "First Flag", emoji: "🚩", terrain: "meadow", sheep: 6, wolves: 1, minutes: 2, goals: [{ kind: "flags", n: 1 }], blurb: "Run to the flag across the meadow before the wolf gets you." },
+  { name: "Over the River", emoji: "🏞️", terrain: "river", sheep: 6, wolves: 2, minutes: 2, goals: [{ kind: "flags", n: 2 }], blurb: "Two flags across the rivers. Plank bridges are for sheep only; wolves need a ford." },
+  { name: "The Lost Bell", emoji: "🔔", terrain: "forest", sheep: 6, wolves: 2, minutes: 3, goals: [{ kind: "fetch", n: 1, item: "bell", to: "start" }], blurb: "The flock's bell is lost in the pines: find it and bring it back to the barn." },
+  { name: "Flag Trail", emoji: "❄️", terrain: "snow", sheep: 7, wolves: 2, minutes: 3, goals: [{ kind: "flags", n: 4, ordered: true }], blurb: "Four flags in order, 1 to 4, through deep snow that slows everyone." },
+  { name: "Milk Run", emoji: "🥛", terrain: "volcano", sheep: 7, wolves: 2, minutes: 3, goals: [{ kind: "fetch", n: 2, item: "churn", to: "one" }], blurb: "Carry two milk churns, one at a time, to the barn across the badlands." },
+  { name: "Lanterns on the Shore", emoji: "🏮", terrain: "coast", sheep: 7, wolves: 2, sharks: 1, minutes: 3, goals: [{ kind: "flags", n: 3 }, { kind: "fetch", n: 1, item: "lantern", to: "one" }], blurb: "Reach three flags on the shore, then carry a lantern to the camp. Sharks snap at the water's edge." },
+  { name: "Five Flags", emoji: "🌾", terrain: "plains", sheep: 8, wolves: 4, minutes: 4, goals: [{ kind: "flags", n: 5 }], blurb: "Five flags spread over the biggest map. Run!" },
+  { name: "Island Post", emoji: "✉️", terrain: "islands", sheep: 8, wolves: 2, sharks: 2, minutes: 4, goals: [{ kind: "fetch", n: 3, item: "letter", to: "own" }], blurb: "Three letters, each to its own mailbox (the same number), across islands in a shark sea." },
+  { name: "Summit Relay", emoji: "🏔️", terrain: "summit", sheep: 8, wolves: 3, bears: 1, minutes: 4, goals: [{ kind: "flags", n: 3, ordered: true }, { kind: "fetch", n: 2, item: "bell", to: "start" }], blurb: "Three flags in order over the mountain top, then two bells back to the barn." },
+  { name: "Dragon's Hoard", emoji: "🐉", terrain: "lair", sheep: 8, wolves: 2, bears: 1, dragons: 1, minutes: 4, goals: [{ kind: "fetch", n: 3, item: "egg", to: "start" }], blurb: "Bring three golden eggs back to the nest in the hoard. They're heavy (you walk slower with one), and a dragon flies over the lava." },
+];
+
+/** The options for playing a quest. */
+export function questOptions(i: number): FlockOptions {
+  const q = FLOCK_QUESTS[i];
+  return { side: "sheep", sheep: q.sheep, wolves: q.wolves, bears: q.bears ?? 0, sharks: q.sharks ?? 0, dragons: q.dragons ?? 0, minutes: q.minutes, terrain: q.terrain, level: null, quest: i };
+}
+
+/** A place in a quest: a flag, something to pick up, or where to take it. */
+export interface QuestSpot {
+  x: number;
+  y: number;
+  kind: "flag" | "item" | "drop";
+  /** Open once every spot of an earlier stage is done. */
+  stage: number;
+  /** A flag's number (in order) or which pair an item and its drop are (a drop for every item: -1). */
+  n: number;
+  item?: QuestItemId;
+  done: boolean;
+  /** An item being carried (it goes where its carrier goes). */
+  held?: boolean;
+  /** A drop: how many it takes, and how many it has. */
+  need?: number;
+  got?: number;
+}
+
+export interface QuestState {
+  index: number;
+  spots: QuestSpot[];
+  /** Flags in order show their numbers. */
+  ordered: boolean;
+  /** The item your sheep carries (its spot), or -1. */
+  carrying: number;
+}
+
 /** What the ground is, tile by tile. Water, lava and obstacles (rocks, pines, boulders) block the way on land. */
 export const GROUND = { grass: 0, water: 1, lava: 2, slow: 3, bridge: 4, dirt: 5, obstacle: 6, sand: 7, void: 8, gold: 9 } as const;
 const blocks = (g: number) => g === GROUND.water || g === GROUND.lava || g === GROUND.obstacle || g === GROUND.void;
@@ -397,6 +484,8 @@ export interface FlockOptions {
   terrain?: Terrain;
   /** Which level this is (none: free play). */
   level?: number | null;
+  /** Which quest this is (none: not a quest). */
+  quest?: number | null;
   /** Everyone played by the computer (for testing the balance). */
   watch?: boolean;
   /** Online: who plays which animal ("s0" the first sheep, "h2" the third hunter), by their id. Everyone else is the computer. */
@@ -442,6 +531,8 @@ export interface Flock {
   events: FlockEvent[];
   /** Each person's last tap at one of their own farms (a second tap soon after clears it). */
   taps: Record<string, { dir: Dir; farm: number; t: number }>;
+  /** A quest's goals (null: not a quest). */
+  quest: QuestState | null;
   /** The computer's maps (redone a few times a second). */
   reach: Int16Array;
   chase: Partial<Record<HunterKind, Float64Array>>;
@@ -1104,6 +1195,7 @@ export function createFlock(opts: FlockOptions, random: () => number): Flock {
     won: null,
     events: [],
     taps: {},
+    quest: null,
     reach: new Int16Array(w * h).fill(FAR),
     chase: {},
     thinkAt: 0,
@@ -1220,6 +1312,7 @@ export function createFlock(opts: FlockOptions, random: () => number): Flock {
       camp: { x: sx, y: sy, since: 0 },
     });
   }
+  if (typeof opts.quest === "number" && FLOCK_QUESTS[opts.quest]) f.quest = setupQuest(f, opts.quest, mx, my, random);
   return f;
 }
 
@@ -1245,6 +1338,7 @@ export function whyNotBuild(f: Flock, s: Sheep, dir: Dir, kind: FarmId): string 
       if (!open(f, x, y)) return "No room";
       if (f.sheep.some((o) => o.x === x && o.y === y)) return "A sheep's there";
       if (f.wolves.some((o) => covers(o, x, y))) return "A hunter's there";
+      if (f.quest?.spots.some((sp) => !sp.done && Math.abs(sp.x - x) <= 1 && Math.abs(sp.y - y) <= 1)) return "Keep the quest spot clear";
     }
   return null;
 }
@@ -1382,7 +1476,7 @@ function sheepStep(f: Flock, s: Sheep, dir: Dir): boolean {
   const nx = s.x + dx;
   const ny = s.y + dy;
   if (!open(f, nx, ny)) return false;
-  stepTo(f, s, nx, ny, SHEEP_STEP * (slow(f, nx, ny) ? SLOW_PACE : 1));
+  stepTo(f, s, nx, ny, SHEEP_STEP * (slow(f, nx, ny) ? SLOW_PACE : 1) * (carriesHeavy(f, s) ? HEAVY_PACE : 1));
   // A gold nugget: picked up on the way.
   const k = idx(f, nx, ny);
   if (f.ground[k] === GROUND.gold) {
@@ -1448,6 +1542,7 @@ function catches(f: Flock) {
     if (!s.alive || f.t < s.safeUntil) continue;
     const wolf = f.wolves.find((w) => gap(w, s.x, s.y) <= HUNTERS[w.kind].reach);
     if (!wolf) continue;
+    dropCarried(f, s);
     s.alive = false;
     s.caughtAt = f.t;
     s.rescuing = -1;
@@ -2088,10 +2183,15 @@ export function stepFlock(f: Flock, dt: number, input: FlockInput | Record<strin
     for (const wolf of f.wolves) if (!wolf.player) thinkWolf(f, wolf, random);
     // A sheep that stood still can be caught too (a hunter came up beside it).
     catches(f);
+    if (f.quest) questStep(f);
+    if (f.over) break;
     // The end.
     const free = f.sheep.filter((s) => s.alive).length;
     if (free === 0) finish(f, "hunters", "Every sheep penned: the hunters win.");
-    else if (f.t >= f.length) finish(f, "sheep", `Time's up: ${free} sheep still free. The flock wins.`);
+    else if (f.t >= f.length) {
+      if (f.quest) finish(f, "hunters", "Time's up: the quest isn't done.");
+      else finish(f, "sheep", `Time's up: ${free} sheep still free. The flock wins.`);
+    }
   }
   return f;
 }
@@ -2101,6 +2201,232 @@ function finish(f: Flock, winner: "sheep" | "hunters", text: string) {
   f.winner = winner;
   f.won = (winner === "sheep") === (f.side === "sheep");
   say(f, text, winner);
+}
+
+// --- Quests: the rules -----------------------------------------------------------------------
+
+/** The sheep doing the quest: yours (on your own, the first). */
+const questSheep = (f: Flock): Sheep | undefined => f.sheep.find((s) => s.player) ?? f.sheep[0];
+
+function carriesHeavy(f: Flock, s: Sheep): boolean {
+  const q = f.quest;
+  if (!q || q.carrying < 0 || questSheep(f) !== s) return false;
+  const item = q.spots[q.carrying].item;
+  return Boolean(item && QUEST_ITEMS[item].heavy);
+}
+
+/** Caught: what it carried falls where it was caught (to be picked up again). */
+function dropCarried(f: Flock, s: Sheep) {
+  const q = f.quest;
+  if (!q || q.carrying < 0 || questSheep(f) !== s) return;
+  const sp = q.spots[q.carrying];
+  sp.held = false;
+  sp.x = s.x;
+  sp.y = s.y;
+  q.carrying = -1;
+  say(f, `You dropped ${QUEST_ITEMS[sp.item ?? "bell"].name}: go back for it once you're free.`, "hunters");
+}
+
+/** The stage open now (the earliest with anything left to do). */
+export function questStage(q: QuestState): number {
+  let stage = Infinity;
+  for (const sp of q.spots) if (!sp.done) stage = Math.min(stage, sp.stage);
+  return stage;
+}
+
+/** Is this spot one to go to now? (A drop only once you carry something for it; an item only with your hands free.) */
+export function questLive(q: QuestState, i: number): boolean {
+  const sp = q.spots[i];
+  if (sp.done || sp.held || sp.stage !== questStage(q)) return false;
+  if (sp.kind === "drop") return q.carrying >= 0 && (sp.n < 0 || q.spots[q.carrying].n === sp.n);
+  if (sp.kind === "item") return q.carrying < 0;
+  return true;
+}
+
+/** How much of the quest is done: [done, all] (a flag is one, each thing delivered one). */
+export function questProgress(q: QuestState): [number, number] {
+  const parts = q.spots.filter((sp) => sp.kind !== "drop");
+  return [parts.filter((sp) => sp.done).length, parts.length];
+}
+
+/** What to do next, in a few words. */
+export function questNext(q: QuestState): string {
+  if (q.carrying >= 0) {
+    const sp = q.spots[q.carrying];
+    const def = QUEST_ITEMS[sp.item ?? "bell"];
+    return `Carry ${def.emoji} to ${def.drop}${sp.n >= 0 && q.spots.some((d) => d.kind === "drop" && d.n === sp.n) ? ` ${sp.n + 1}` : ""}`;
+  }
+  const live = q.spots.filter((_, i) => questLive(q, i));
+  if (!live.length) return "";
+  const first = live[0];
+  if (first.kind === "flag") return q.ordered && live.length === 1 && first.n >= 0 ? `Run to flag ${first.n + 1}` : `Reach the flags (${live.length} left)`;
+  const def = QUEST_ITEMS[first.item ?? "bell"];
+  return `Pick up ${def.emoji} ${def.name}`;
+}
+
+/** Each moment of a quest: your sheep reaches flags, picks things up and delivers them; all done, the quest's won. */
+function questStep(f: Flock) {
+  const q = f.quest!;
+  const s = questSheep(f);
+  if (!s) return;
+  if (q.carrying >= 0) {
+    const held = q.spots[q.carrying];
+    held.x = s.x;
+    held.y = s.y;
+  }
+  if (!s.alive) {
+    if (s.caughtAt !== null && f.t - s.caughtAt >= QUEST_ESCAPE) {
+      s.alive = true;
+      s.camp = { x: s.x, y: s.y, since: f.t };
+      s.safeUntil = f.t + FREED_SAFE + 1;
+      s.ready = f.t + 0.2;
+      say(f, "You slipped out of the pen! Run for it.", "good", pilotOf(s));
+    }
+    return;
+  }
+  for (let i = 0; i < q.spots.length; i++) {
+    if (!questLive(q, i)) continue;
+    const sp = q.spots[i];
+    if (Math.abs(sp.x - s.x) > 1 || Math.abs(sp.y - s.y) > 1) continue;
+    if (sp.kind === "flag") {
+      sp.done = true;
+      const [done, all] = questProgress(q);
+      say(f, `🚩 ${q.ordered && sp.n >= 0 ? `Flag ${sp.n + 1}` : "A flag"} reached (${done} of ${all}).`, "sheep");
+    } else if (sp.kind === "item") {
+      sp.held = true;
+      q.carrying = i;
+      const def = QUEST_ITEMS[sp.item ?? "bell"];
+      say(f, `${def.emoji} Got ${def.name}: take it to ${def.dropName}${def.heavy ? " (it's heavy: you walk slower)" : ""}.`, "sheep");
+    } else {
+      const carried = q.spots[q.carrying];
+      carried.held = false;
+      carried.done = true;
+      carried.x = sp.x;
+      carried.y = sp.y;
+      q.carrying = -1;
+      sp.got = (sp.got ?? 0) + 1;
+      if (sp.got >= (sp.need ?? 1)) sp.done = true;
+      const [done, all] = questProgress(q);
+      say(f, `${QUEST_ITEMS[carried.item ?? "bell"].emoji} Delivered (${done} of ${all}).`, "sheep");
+    }
+    break;
+  }
+  if (q.spots.every((sp) => sp.done)) finish(f, "sheep", `${FLOCK_QUESTS[q.index].emoji} Quest done with ${clockOf(timeLeft(f))} to spare!`);
+}
+
+const clockOf = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+/** A quest's score: for what's done, more for finishing (and for time to spare), times the odds. */
+function questScore(f: Flock): number {
+  const q = f.quest!;
+  const [done, all] = questProgress(q);
+  const odds = flockOdds("sheep", f.sheep.length, hunterStrength(f));
+  const won = f.over && f.won === true;
+  return Math.round((2 + (8 * done) / Math.max(1, all) + (won ? 4 + timeLeft(f) / 15 : 0)) * odds);
+}
+
+/**
+ * Lay out a quest's spots: on ground your sheep can walk to from the start,
+ * away from the dens, spread out and well away (further the more there are
+ * to find), each stage after the last.
+ */
+function setupQuest(f: Flock, index: number, sx: number, sy: number, random: () => number): QuestState {
+  const def = FLOCK_QUESTS[index];
+  const { w, h } = f;
+  // Steps from the start to everywhere a sheep can walk.
+  const dist = new Int32Array(w * h).fill(-1);
+  const queue = [idx(f, sx, sy)];
+  dist[queue[0]] = 0;
+  for (let qi = 0; qi < queue.length; qi++) {
+    const k = queue[qi];
+    const x = k % w;
+    const y = (k - x) / w;
+    for (const [dx, dy] of Object.values(DV)) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (!open(f, nx, ny)) continue;
+      const n = idx(f, nx, ny);
+      if (dist[n] >= 0) continue;
+      dist[n] = dist[k] + 1;
+      queue.push(n);
+    }
+  }
+  const dens = f.wolves.map((wf) => wf.pen);
+  const ok = (k: number) => {
+    const x = k % w;
+    const y = (k - x) / w;
+    if (x < 3 || y < 3 || x >= w - 3 || y >= h - 3 || dist[k] < 0) return false;
+    const g = f.ground[k];
+    if (g === GROUND.bridge || g === GROUND.dirt) return false;
+    if (dens.some((p) => x >= p.x - 3 && x <= p.x + 6 && y >= p.y - 3 && y <= p.y + 6)) return false;
+    // Room round it (not squeezed against rocks or water).
+    let room = 0;
+    for (const [dx, dy] of Object.values(DV)) if (open(f, x + dx, y + dy)) room++;
+    return room >= 3;
+  };
+  const cands = queue.filter(ok);
+  const most = Math.max(1, ...cands.map((k) => dist[k]));
+  const placed: { x: number; y: number }[] = [{ x: sx, y: sy }];
+  /** A spot at least `far` of the furthest walk from the start, and `gap` tiles from the others (asking less if there's none). */
+  const pick = (far: number, gap: number, from?: { x: number; y: number }, fromGap = 0): { x: number; y: number } => {
+    for (let relax = 0; relax < 8; relax++) {
+      const f2 = far * 0.85 ** relax;
+      const g2 = gap * 0.85 ** relax;
+      const fg = fromGap * 0.85 ** relax;
+      const fits = cands.filter((k) => {
+        if (dist[k] < f2 * most) return false;
+        const x = k % w;
+        const y = (k - x) / w;
+        if (placed.some((p) => Math.hypot(p.x - x, p.y - y) < g2)) return false;
+        return !from || Math.hypot(from.x - x, from.y - y) >= fg;
+      });
+      if (fits.length) {
+        const k = fits[Math.floor(random() * fits.length)];
+        const at = { x: k % w, y: Math.floor(k / w) };
+        placed.push(at);
+        return at;
+      }
+    }
+    const k = cands[Math.floor(random() * cands.length)] ?? idx(f, sx, sy);
+    const at = { x: k % w, y: Math.floor(k / w) };
+    placed.push(at);
+    return at;
+  };
+  const span = Math.hypot(w, h);
+  const spots: QuestSpot[] = [];
+  let stage = 0;
+  let ordered = false;
+  for (const goal of def.goals) {
+    if (goal.kind === "flags") {
+      ordered ||= goal.ordered === true;
+      let last = { x: sx, y: sy };
+      for (let i = 0; i < goal.n; i++) {
+        const at = pick(goal.n === 1 ? 0.7 : 0.4, span * (goal.n > 3 ? 0.16 : 0.22), goal.ordered ? last : undefined, goal.ordered ? span * 0.2 : 0);
+        spots.push({ ...at, kind: "flag", stage: goal.ordered ? stage + i : stage, n: goal.ordered ? i : -1, done: false });
+        last = at;
+      }
+      stage += goal.ordered ? goal.n : 1;
+    } else {
+      const items: { x: number; y: number }[] = [];
+      for (let i = 0; i < goal.n; i++) {
+        const at = pick(0.5, span * 0.18);
+        items.push(at);
+        spots.push({ ...at, kind: "item", stage, n: goal.to === "own" ? i : -1, item: goal.item, done: false });
+      }
+      if (goal.to === "start") spots.push({ x: sx, y: sy, kind: "drop", stage, n: -1, item: goal.item, done: false, need: goal.n, got: 0 });
+      else if (goal.to === "one") {
+        // Well away from the things to carry.
+        const at = pick(0.45, span * 0.25);
+        spots.push({ ...at, kind: "drop", stage, n: -1, item: goal.item, done: false, need: goal.n, got: 0 });
+      } else
+        items.forEach((it, i) => {
+          const at = pick(0.3, span * 0.12, it, span * 0.3);
+          spots.push({ ...at, kind: "drop", stage, n: i, item: goal.item, done: false, need: 1, got: 0 });
+        });
+      stage++;
+    }
+  }
+  return { index, spots, ordered, carrying: -1 };
 }
 
 /** How strong a round's hunters are, counted in wolves (a bear is more, a shark a little less). */
@@ -2128,6 +2454,7 @@ export function pilotsAnimal(f: Flock, pilot = "me"): { sheep: Sheep } | { hunte
 
 /** A player's score: about 10 for a decent round (times the odds). */
 export function flockScore(f: Flock, pilot = "me"): number {
+  if (f.quest) return questScore(f);
   const free = f.sheep.filter((s) => s.alive).length;
   const mine = pilotsAnimal(f, pilot);
   const side = mine ? ("sheep" in mine ? "sheep" : "wolf") : f.side;

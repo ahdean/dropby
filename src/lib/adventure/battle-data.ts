@@ -559,8 +559,13 @@ export const POWERUP_IDS = Object.keys(POWERUPS) as PowerupId[];
 
 export type BuildId = "hay" | "bramble" | "stone" | "post" | "clover" | "goldmine" | "gemmine" | "crystalmine" | "crownmine" | "slingtower" | "icetower" | "zapper" | "catapult" | "wizard";
 export type StructKind = "core" | "pen" | "tower";
-/** Neutral strongholds out on the map: knock one down to take it; it then fights (and recruits) for you, till it's taken back. */
-export type CastleKind = "keep" | "range" | "forge" | "shrine";
+/**
+ * Neutral strongholds out on the map: knock one down to take it; it then
+ * fights (and recruits) for you, till it's taken back. The last five are
+ * objectives: holding one opens its gates (bridges, causeways, stairs,
+ * tunnels or drawbridges) for your side only.
+ */
+export type CastleKind = "keep" | "range" | "forge" | "shrine" | "prism" | "gong" | "beacon" | "heart" | "winch";
 export type BuildingKind = StructKind | CastleKind | BuildId;
 
 export interface CastleDef {
@@ -570,13 +575,23 @@ export interface CastleDef {
   recruit?: MinionKind;
   n?: number;
   blurb: string;
+  /** An objective: what holding it opens for your side, said when it's taken ("…: {opens}"). */
+  opens?: string;
 }
 export const CASTLES: Record<CastleKind, CastleDef> = {
   keep: { name: "Knights' keep", emoji: "🏰", recruit: "knight", n: 2, blurb: "Take it and it sends two armoured knights down the nearest lane every 25 seconds." },
   range: { name: "Archery range", emoji: "🎯", recruit: "archer", n: 3, blurb: "Take it and it sends three archers down the nearest lane every 25 seconds." },
   forge: { name: "Giants' forge", emoji: "⚒️", recruit: "golem", n: 1, blurb: "Take it and it sends a stone golem, four times as hard on buildings, every 25 seconds." },
   shrine: { name: "Sun-and-moon shrine", emoji: "⛩️", blurb: "Hold it and every hero of your side hits 20% harder, heals 5 more a second and earns 1 more gold a second." },
+  prism: { name: "Sky prism", emoji: "🔮", blurb: "Take it and its rainbow bridges light up in your colour: short cuts over the sky that only your side can walk.", opens: "its rainbow bridges light up for them, and only them" },
+  gong: { name: "Dragon's gong", emoji: "🐲", blurb: "Ring it (knock it down) and the lava channels from the hoard cool into causeways straight to both bases, for your side only.", opens: "the lava cools into causeways for them, straight to both bases" },
+  beacon: { name: "Summit beacon", emoji: "🔥", blurb: "Light it and the goat stairs open: straight down two faces of the mountain, for your side only.", opens: "the goat stairs open for them, straight down the mountain" },
+  heart: { name: "Crystal heart", emoji: "💎", blurb: "Take it and the crystals open tunnels through the rock to both bases' flanks, for your side only.", opens: "tunnels open for them through the rock to both bases" },
+  winch: { name: "Drawbridge winch", emoji: "⚙️", blurb: "Take it and its drawbridges come down across the lake, for your side only.", opens: "its drawbridges come down for them across the lake" },
 };
+/** The objectives (castles that open gates). */
+export const SWITCH_KINDS: CastleKind[] = ["prism", "gong", "beacon", "heart", "winch"];
+export const isSwitch = (k: string) => (SWITCH_KINDS as string[]).includes(k);
 export const CASTLE_KINDS = Object.keys(CASTLES) as CastleKind[];
 /** Once a castle (or shrine) changes hands, nobody can attack or take it for this long (seconds). */
 export const CASTLE_LOCK = 30;
@@ -810,7 +825,10 @@ export const isActive = (s: SkillId) => SKILLS[s].effect.type !== "passive";
 
 // --- Maps ----------------------------------------------------------------------------------------
 
-export type BattleMapId = "valley" | "bridges" | "pass" | "rift" | "sky" | "crater" | "serpent" | "crossroads" | "highlands" | "archipelago";
+export type BattleMapId = "valley" | "bridges" | "pass" | "rift" | "sky" | "crater" | "serpent" | "crossroads" | "highlands" | "archipelago" | "rainbow" | "lair" | "spiral" | "caverns" | "moat";
+
+/** What an objective's gates look like, open: rainbow bridges, cooled lava, stone stairs, crystal tunnels or drawbridges. */
+export type GateLook = "rainbow" | "crust" | "stairs" | "tunnel" | "planks";
 
 export interface BattleMapDef {
   name: string;
@@ -832,6 +850,37 @@ export interface BattleMapDef {
   shrine: boolean;
   /** How hilly (0 flat … 1 very). */
   hills: number;
+  /** Objectives: where each stands (its top-left tile; a pair mirror each other, one alone stands in the middle). */
+  switches?: { kind: CastleKind; at: [number, number] }[];
+  /** Each objective's gates: lines (tile centres) three tiles wide, on Team Sun's half's objective; each is copied, turned round the middle, for the objective there. */
+  gates?: { from: [number, number]; to: [number, number]; sw: number }[];
+  gateLook?: GateLook;
+  /** A hand-made shape over the usual ground: the mountain's spiral, the lair's moat and channels, the caverns' rock, the lake. */
+  shape?: "rainbow" | "lair" | "spiral" | "caverns" | "moat";
+}
+
+/** The spiral mountain: the middle of Spiral Peak, its terraces (outer edge of each, from the summit out) and how high each stands. */
+export const SPIRAL = { cx: 90.5, cy: 90.5, edges: [6, 15, 24, 33, 42] };
+
+/** The high road up Spiral Peak: from Team Sun's core round the mountain, a terrace higher each quarter turn, to the summit, and down the same way turned round to Team Moon's. */
+function spiralLane(): [number, number][] {
+  const { cx, cy, edges } = SPIRAL;
+  const at = (r: number, deg: number): [number, number] => [Math.round((cx + r * Math.cos((deg * Math.PI) / 180)) * 10) / 10, Math.round((cy + r * Math.sin((deg * Math.PI) / 180)) * 10) / 10];
+  const half: [number, number][] = [[22, 159], at(edges[4] + 4, 135)];
+  // Terrace by terrace (outermost first), a quarter turn each, then in to the next.
+  let deg = 135;
+  for (let ring = 4; ring >= 1; ring--) {
+    const r = (edges[ring] + edges[ring - 1]) / 2;
+    for (let k = 0; k <= 9; k++) half.push(at(r, deg - k * 10));
+    deg -= 90;
+  }
+  half.push(at(3, deg));
+  half.push([cx, cy]);
+  const back = half
+    .slice(0, -1)
+    .reverse()
+    .map(([x, y]) => [Math.round((181 - x) * 10) / 10, Math.round((181 - y) * 10) / 10] as [number, number]);
+  return [...half, ...back];
 }
 
 /** Three main lanes for a square map with the cores in opposite corners: round two edges and straight across. */
@@ -1124,8 +1173,234 @@ export const BATTLE_MAPS: Record<BattleMapId, BattleMapDef> = {
     shrine: true,
     hills: 0.8,
   },
+  rainbow: {
+    name: "Rainbow Road",
+    emoji: "🌈",
+    terrain: "rainbow",
+    w: 200,
+    h: 140,
+    blurb: "Rainbow lanes arch over open sky between cloud islands. Take a 🔮 sky prism (north or south) and its rainbow bridges light up in your colour: short cuts that land behind both sides' middle towers, for your side only (the other side can't set foot on them).",
+    lanes: [
+      [
+        [22, 70],
+        [46, 24],
+        [154, 24],
+        [178, 70],
+      ],
+      [
+        [22, 70],
+        [178, 70],
+      ],
+      [
+        [22, 70],
+        [46, 116],
+        [154, 116],
+        [178, 70],
+      ],
+    ],
+    laneNames: ["north arc", "middle", "south arc"],
+    laneWide: 7,
+    sides: [-18, 18].map((bow) => bowed([22, 70], [178, 70], bow, 3)),
+    wild: "sky",
+    castles: [],
+    shrine: false,
+    hills: 0,
+    switches: [
+      { kind: "prism", at: [99, 39] },
+      { kind: "prism", at: [98, 98] },
+    ],
+    gates: [
+      { from: [100.5, 40.5], to: [44, 70], sw: 0 },
+      { from: [100.5, 40.5], to: [156, 70], sw: 0 },
+    ],
+    gateLook: "rainbow",
+    shape: "rainbow",
+  },
+  lair: {
+    name: "Dragon's Lair",
+    emoji: "🐉",
+    terrain: "lair",
+    w: 171,
+    h: 171,
+    blurb: "Two lanes round the edges of a dragon's den, and a hoard of gold in the middle ringed by a lava moat. Ring the 🐲 dragon's gong on the hoard and the lava channels cool into causeways straight to both bases, for your side only.",
+    lanes: [
+      [
+        [20, 151],
+        [20, 30],
+        [30, 20],
+        [151, 20],
+      ],
+      [
+        [20, 151],
+        [141, 151],
+        [151, 141],
+        [151, 20],
+      ],
+    ],
+    laneNames: ["north-west", "south-east"],
+    laneWide: 7,
+    sides: [-62, -34, 34, 62].map((bow) => bowed([20, 151], [151, 20], bow, 4)),
+    wild: "lava",
+    castles: ["forge"],
+    shrine: false,
+    hills: 0.3,
+    switches: [{ kind: "gong", at: [84, 84] }],
+    gates: [{ from: [77, 94], to: [31, 140], sw: 0 }],
+    gateLook: "crust",
+    shape: "lair",
+  },
+  spiral: {
+    name: "Spiral Peak",
+    emoji: "🏔️",
+    terrain: "summit",
+    w: 181,
+    h: 181,
+    blurb: "A mountain in the middle, five terraces high: the high road curls round it, a terrace up every quarter turn, over the summit and down the other side; two lanes go round the foot. Light the 🔥 summit beacon and the goat stairs open straight down two faces, for your side only. From up high you shoot further.",
+    lanes: [
+      [
+        [22, 159],
+        [22, 32],
+        [32, 22],
+        [159, 22],
+      ],
+      spiralLane(),
+      [
+        [22, 159],
+        [149, 159],
+        [159, 149],
+        [159, 22],
+      ],
+    ],
+    laneNames: ["north-west", "the high road", "south-east"],
+    laneWide: 7,
+    sides: [-52, 52].map((bow) => bowed([22, 159], [159, 22], bow, 3)),
+    wild: "woods",
+    castles: ["keep"],
+    shrine: false,
+    hills: 0,
+    switches: [{ kind: "beacon", at: [89, 89] }],
+    gates: [{ from: [90.5, 95.5], to: [90.5, 134], sw: 0 }],
+    gateLook: "stairs",
+    shape: "spiral",
+  },
+  caverns: {
+    name: "Crystal Caverns",
+    emoji: "💎",
+    terrain: "crystal",
+    w: 200,
+    h: 150,
+    blurb: "Three lanes through dark caves lit by crystals. Take a 💎 crystal heart (north or south) and tunnels open through the rock to both bases' flanks, behind their towers, for your side only.",
+    lanes: [
+      [
+        [22, 75],
+        [48, 26],
+        [152, 26],
+        [178, 75],
+      ],
+      [
+        [22, 75],
+        [178, 75],
+      ],
+      [
+        [22, 75],
+        [48, 124],
+        [152, 124],
+        [178, 75],
+      ],
+    ],
+    laneNames: ["north", "middle", "south"],
+    laneWide: 7,
+    sides: [-24, 24].map((bow) => bowed([22, 75], [178, 75], bow, 5)),
+    wild: "woods",
+    castles: ["range"],
+    shrine: false,
+    hills: 0.3,
+    switches: [
+      { kind: "heart", at: [98, 36] },
+      { kind: "heart", at: [99, 111] },
+    ],
+    gates: [
+      { from: [99.5, 37.5], to: [36.7, 64.7], sw: 0 },
+      { from: [99.5, 37.5], to: [163.3, 64.7], sw: 0 },
+    ],
+    gateLook: "tunnel",
+    shape: "caverns",
+  },
+  moat: {
+    name: "Drawbridge Lake",
+    emoji: "🏰",
+    terrain: "river",
+    w: 200,
+    h: 150,
+    blurb: "A wide lake down the middle, crossed by the three lanes' bridges and the side trails, with an island in the north and one in the south. Take an island's ⚙️ drawbridge winch and its drawbridges come down to both shores, for your side only.",
+    lanes: [
+      [
+        [22, 75],
+        [48, 26],
+        [152, 26],
+        [178, 75],
+      ],
+      [
+        [22, 75],
+        [178, 75],
+      ],
+      [
+        [22, 75],
+        [48, 124],
+        [152, 124],
+        [178, 75],
+      ],
+    ],
+    laneNames: ["north", "middle", "south"],
+    laneWide: 7,
+    sides: [-26, 26].map((bow) => bowed([22, 75], [178, 75], bow, 3)),
+    wild: "woods",
+    river: { path: [[100, 2], [100, 148]], wide: 26, fords: [], planks: [] },
+    castles: ["keep", "range"],
+    shrine: false,
+    hills: 0.3,
+    switches: [
+      { kind: "winch", at: [98, 58] },
+      { kind: "winch", at: [99, 89] },
+    ],
+    gates: [
+      { from: [99.5, 59.5], to: [85, 59.5], sw: 0 },
+      { from: [99.5, 59.5], to: [115, 59.5], sw: 0 },
+    ],
+    gateLook: "planks",
+    shape: "moat",
+  },
 };
 export const BATTLE_MAP_IDS = Object.keys(BATTLE_MAPS) as BattleMapId[];
+
+/**
+ * Battle levels, played on your own for ☀️ Team Sun, each harder than the
+ * last: more heroes against you and fewer with you. Winning one opens the
+ * next.
+ */
+export interface BattleLevel {
+  name: string;
+  map: BattleMapId;
+  /** Heroes on your side (you among them) and on theirs. */
+  friends: number;
+  foes: number;
+  minutes: number;
+  blurb: string;
+}
+export const BATTLE_LEVELS: readonly BattleLevel[] = [
+  { name: "First Blood", map: "valley", friends: 5, foes: 2, minutes: 15, blurb: "Four friends with you against two: learn the lanes, the towers and the shop." },
+  { name: "Bridge Battle", map: "bridges", friends: 5, foes: 3, minutes: 15, blurb: "Two lanes over a river, three heroes against your five." },
+  { name: "Holding the Pass", map: "pass", friends: 4, foes: 3, minutes: 15, blurb: "One wide lane through the snow: four of you, three of them." },
+  { name: "Over the Rainbow", map: "rainbow", friends: 4, foes: 4, minutes: 18, blurb: "Even sides on Rainbow Road. Take a 🔮 sky prism and its rainbow bridges carry your side past their towers." },
+  { name: "Ember Rift", map: "rift", friends: 4, foes: 5, minutes: 18, blurb: "Lava between the lanes, and one more hero against you." },
+  { name: "The Hoard", map: "lair", friends: 3, foes: 4, minutes: 18, blurb: "Three against four in the Dragon's Lair. Ring the 🐲 gong on the hoard and the lava cools into causeways to their base." },
+  { name: "Sky Fortress", map: "sky", friends: 3, foes: 5, minutes: 20, blurb: "Cloud lanes over open sky: three of you against five." },
+  { name: "Crystal Dark", map: "caverns", friends: 3, foes: 5, minutes: 20, blurb: "Three against five in the Crystal Caverns. A 💎 crystal heart opens tunnels to their flanks." },
+  { name: "Crater Lake", map: "crater", friends: 3, foes: 6, minutes: 20, blurb: "Round the lake and over the bridge: three against six." },
+  { name: "The Long Climb", map: "spiral", friends: 2, foes: 6, minutes: 20, blurb: "Two against six on Spiral Peak: the high road curls up the mountain and down. Light the 🔥 summit beacon to open the goat stairs." },
+  { name: "Drawbridges", map: "moat", friends: 2, foes: 6, minutes: 20, blurb: "Two against six on Drawbridge Lake. Hold a ⚙️ winch and its drawbridges are yours." },
+  { name: "Last Stand", map: "serpent", friends: 2, foes: 7, minutes: 20, blurb: "You and one friend against seven." },
+];
 /** High ground: from a hill you shoot further (per level up); shooting up a hill misses more often (per level). */
 export const HILL_REACH = 1.5;
 export const HILL_MISS = 0.25;

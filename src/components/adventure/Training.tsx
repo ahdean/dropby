@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Po
 import { DefenseGame } from "./DefenseGame";
 import { MAPS as TD_MAPS } from "@/lib/adventure/defense";
 import { ANT_LEVELS } from "@/lib/adventure/ants";
-import { FLOCK_LEVELS } from "@/lib/adventure/flock";
+import { FLOCK_LEVELS, FLOCK_QUESTS } from "@/lib/adventure/flock";
+import { BATTLE_LEVELS } from "@/lib/adventure/battle-data";
 import { WisdomCards } from "./WisdomCards";
 import { CrunchGame } from "./CrunchGame";
 import { WildGame } from "./WildGame";
@@ -40,7 +41,7 @@ import {
 } from "@/lib/adventure/minigames";
 import type { PlayerState } from "@/lib/adventure/state";
 
-type Extra = { level?: number; deck?: DeckId; right?: number; map?: number; won?: boolean };
+type Extra = { level?: number; deck?: DeckId; right?: number; map?: number; won?: boolean; track?: "quest" | "battle" };
 
 /** The games that can be played so far (the rest of GAMES are on the way). */
 const PLAYABLE: GameId[] = ["snake", "nback", "td", "cards", "crunch", "lake", "trail", "siege", "ants", "flock"];
@@ -92,7 +93,18 @@ export function Training({
   if (game === "trail") return <TrailGame onDone={(score) => void finish("trail", score)} onBack={back} note={note} busy={busy} />;
   if (game === "siege") return <SiegeGame onDone={(score) => void finish("siege", score)} onBack={back} note={note} busy={busy} />;
   if (game === "ants") return <AntGame opened={player.antLevels ?? 0} onDone={(score, level, won) => void finish("ants", score, { map: level, won })} onBack={back} note={note} busy={busy} />;
-  if (game === "flock") return <FlockGame opened={player.flockLevels ?? 0} onDone={(score, level, won) => void finish("flock", score, level === null ? undefined : { map: level, won })} onBack={back} note={note} busy={busy} />;
+  if (game === "flock")
+    return (
+      <FlockGame
+        opened={player.flockLevels ?? 0}
+        quests={player.flockQuests ?? 0}
+        battles={player.battleLevels ?? 0}
+        onDone={(score, level, won, track) => void finish("flock", score, level === null ? undefined : { map: level, won, track })}
+        onBack={back}
+        note={note}
+        busy={busy}
+      />
+    );
   if (game === "cards")
     return (
       <WisdomCards
@@ -122,7 +134,7 @@ export function Training({
                 return `${a.emoji} ${a.name}`;
               });
               const best = player.best[g.id];
-              const extra = g.id === "nback" ? ` · ${player.nbackOpen ?? player.nback} of ${NBACK_MAX} levels open` : g.id === "cards" ? ` · ${Object.values(player.decks).filter((n) => (n ?? 0) >= 8).length} decks mastered` : g.id === "td" ? ` · ${(player.tdMaps ?? 0) + 1} of ${TD_MAPS.length} maps open` : g.id === "ants" ? ` · ${(player.antLevels ?? 0) + 1} of ${ANT_LEVELS.length} levels open` : g.id === "flock" ? ` · ${(player.flockLevels ?? 0) + 1} of ${FLOCK_LEVELS.length} levels open` : "";
+              const extra = g.id === "nback" ? ` · ${player.nbackOpen ?? player.nback} of ${NBACK_MAX} levels open` : g.id === "cards" ? ` · ${Object.values(player.decks).filter((n) => (n ?? 0) >= 8).length} decks mastered` : g.id === "td" ? ` · ${(player.tdMaps ?? 0) + 1} of ${TD_MAPS.length} maps open` : g.id === "ants" ? ` · ${(player.antLevels ?? 0) + 1} of ${ANT_LEVELS.length} levels open` : g.id === "flock" ? ` · Survivor ${(player.flockLevels ?? 0) + 1}/${FLOCK_LEVELS.length} · quests ${(player.flockQuests ?? 0) + 1}/${FLOCK_QUESTS.length} · battles ${(player.battleLevels ?? 0) + 1}/${BATTLE_LEVELS.length}` : "";
               return (
                 <li key={g.id}>
                   <button

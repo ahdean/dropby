@@ -6,9 +6,11 @@ import {
   NEUTRAL,
   PAINTS,
   SUN,
+  BATTLE_MAPS,
   TIER,
   UNITS,
   buildSpot,
+  isSwitch,
   centre,
   farmBonus,
   farmZone,
@@ -83,8 +85,42 @@ export function drawBattleGround(b: Battle): HTMLCanvasElement {
       ctx.fillRect(Math.round(cx + Math.cos(a) * 1.55 * T) - 2, Math.round(cy + Math.sin(a) * 1.55 * T) - 2, 4, 4);
     }
   }
+  if (b.map === "lair") drawHoard(ctx, b);
   drawHills(ctx, b);
   return c;
+}
+
+/** The Dragon's Lair's hoard: gold coins heaped on the island in the middle, with a few chests and gems. */
+function drawHoard(ctx: CanvasRenderingContext2D, b: Battle) {
+  const cx = b.w / 2;
+  const cy = b.h / 2;
+  for (let y = Math.floor(cy - 13); y <= cy + 13; y++)
+    for (let x = Math.floor(cx - 13); x <= cx + 13; x++) {
+      const r = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
+      if (r >= 12.5 || b.land[y * b.w + x]) continue;
+      const hash = ((x * 73856093) ^ (y * 19349663)) >>> 0;
+      const px = x * T;
+      const py = y * T;
+      ctx.fillStyle = (x + y) % 2 ? "#b8862b" : "#c4922f";
+      ctx.fillRect(px, py, T, T);
+      ctx.fillStyle = "#e8b84a";
+      for (let i = 0; i < 4; i++) ctx.fillRect(px + ((hash >> (i * 3)) % 12) + 1, py + ((hash >> (i * 3 + 5)) % 12) + 1, 3, 2);
+      ctx.fillStyle = "#ffe08a";
+      if (hash % 3 === 0) ctx.fillRect(px + ((hash >> 7) % 12) + 2, py + ((hash >> 11) % 12) + 2, 1, 1);
+      if (hash % 37 === 0) {
+        // A chest.
+        ctx.fillStyle = "#5a3a1b";
+        ctx.fillRect(px + 2, py + 5, 12, 8);
+        ctx.fillStyle = "#e8b84a";
+        ctx.fillRect(px + 2, py + 8, 12, 1);
+        ctx.fillRect(px + 7, py + 7, 2, 3);
+      } else if (hash % 29 === 0) {
+        ctx.fillStyle = hash % 2 ? "#e2453c" : "#3f8fe0";
+        ctx.fillRect(px + 6, py + 6, 4, 4);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(px + 6, py + 6, 1, 1);
+      }
+    }
 }
 
 /** High ground: a lighter wash the higher it is, a dark cliff edge (and shadow below) where it drops, and steps on the ramps. */
@@ -97,7 +133,7 @@ function drawHills(ctx: CanvasRenderingContext2D, b: Battle) {
       if (!ht) continue;
       const px = x * T;
       const py = y * T;
-      ctx.fillStyle = `rgba(255,244,214,${0.09 * ht})`;
+      ctx.fillStyle = `rgba(255,244,214,${Math.min(0.4, ht <= 2 ? 0.09 * ht : 0.18 + 0.055 * (ht - 2))})`;
       ctx.fillRect(px, py, T, T);
       for (const [dx, dy] of [
         [1, 0],
@@ -152,7 +188,7 @@ export function drawMiniGround(b: Battle): HTMLCanvasElement {
                 : g === GROUND.sand
                   ? [190, 175, 130]
                   : [80, 120, 70];
-    const lift = 1 + 0.16 * b.height[k];
+    const lift = 1 + 0.13 * Math.min(5, b.height[k]);
     img.data.set([Math.min(255, r * lift), Math.min(255, gg * lift), Math.min(255, bb * lift), 255], k * 4);
   }
   ctx.putImageData(img, 0, 0);
@@ -801,7 +837,9 @@ function drawCastle(ctx: CanvasRenderingContext2D, b: Battle, s: BBuilding, mine
   const flag = s.team === NEUTRAL ? "#e8e8e8" : TEAM_COLOUR[s.team as Team];
   ctx.fillStyle = "rgba(0,0,0,0.3)";
   ctx.fillRect(x + 3, y + size - 4, size - 2, 6);
-  if (kind === "shrine") {
+  if (isSwitch(kind)) {
+    drawObjective(ctx, b, s, x, y, size);
+  } else if (kind === "shrine") {
     // A torii gate over a glowing stone.
     ctx.fillStyle = "#6a6058";
     ctx.fillRect(x + 6, y + 14, size - 12, size - 18);
@@ -881,6 +919,182 @@ function drawCastle(ctx: CanvasRenderingContext2D, b: Battle, s: BBuilding, mine
   if (b.t - s.struckAt < 0.12) {
     ctx.fillStyle = "rgba(255,255,255,0.25)";
     ctx.fillRect(x, y, size, size);
+  }
+}
+
+/** Rainbow Road's stripes, red to violet. */
+const RAINBOW = ["#e8453c", "#f08a2c", "#f2cf3c", "#5cbf4a", "#3f8fe0", "#5a55c8", "#9a4fc4"];
+
+/** An objective: a prism, the dragon's gong, the summit beacon, a crystal heart or a drawbridge winch, on a stone base (glowing in its holder's colour). */
+function drawObjective(ctx: CanvasRenderingContext2D, b: Battle, s: BBuilding, x: number, y: number, size: number) {
+  const held = s.team === NEUTRAL ? null : TEAM_COLOUR[s.team as Team];
+  const glow = 0.55 + 0.35 * Math.sin(b.t * 3 + s.id);
+  const cx = x + size / 2;
+  // The base: a round stone platform.
+  ctx.fillStyle = "#57524c";
+  ctx.fillRect(x + 4, y + size - 14, size - 8, 10);
+  ctx.fillStyle = "#7d776f";
+  ctx.fillRect(x + 6, y + size - 16, size - 12, 6);
+  if (held) {
+    ctx.globalAlpha = glow * 0.6;
+    ctx.fillStyle = held;
+    ctx.fillRect(x + 2, y + size - 6, size - 4, 3);
+    ctx.globalAlpha = 1;
+  }
+  const kind = s.kind as CastleKind;
+  if (kind === "prism") {
+    // A tall crystal, rainbow light inside.
+    for (let i = 0; i < 18; i++) {
+      const wd = Math.max(2, Math.round((18 - i) * 0.9));
+      ctx.fillStyle = i % 3 === 0 ? "#ffffff" : "#d8e6ff";
+      ctx.fillRect(cx - wd / 2, y + 12 + i, wd, 1);
+    }
+    for (let i = 0; i < 6; i++) {
+      ctx.fillStyle = RAINBOW[(i + Math.floor(b.t * 4)) % RAINBOW.length];
+      ctx.fillRect(cx - 2, y + 16 + i * 2, 4, 2);
+    }
+  } else if (kind === "gong") {
+    // A bronze gong hung in a dark frame.
+    ctx.fillStyle = "#3a2a1a";
+    ctx.fillRect(x + 7, y + 6, 3, size - 18);
+    ctx.fillRect(x + size - 10, y + 6, 3, size - 18);
+    ctx.fillRect(x + 5, y + 5, size - 10, 3);
+    ctx.fillStyle = "#b8862b";
+    ctx.beginPath();
+    ctx.arc(cx, y + 20, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#e8b84a";
+    ctx.beginPath();
+    ctx.arc(cx - 2, y + 18, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = `rgba(226,83,29,${glow})`;
+    ctx.fillRect(cx - 1, y + 19, 2, 2);
+  } else if (kind === "beacon") {
+    // A stone brazier, burning in its holder's colour (orange while no one holds it).
+    ctx.fillStyle = "#6f6a63";
+    ctx.fillRect(cx - 8, y + 20, 16, 8);
+    ctx.fillStyle = "#4a4640";
+    ctx.fillRect(cx - 10, y + 18, 20, 3);
+    const flame = held ?? "#ff8a2a";
+    for (let i = 0; i < 5; i++) {
+      const hgt = 6 + ((i * 7 + Math.floor(b.t * 10)) % 6);
+      ctx.fillStyle = i % 2 ? "#ffd166" : flame;
+      ctx.fillRect(cx - 7 + i * 3, y + 18 - hgt, 3, hgt);
+    }
+  } else if (kind === "heart") {
+    // A great crystal, pulsing.
+    const c = held ?? "#7ff0e0";
+    ctx.fillStyle = "#c48cff";
+    for (let i = 0; i < 9; i++) ctx.fillRect(cx - i, y + 10 + i, i * 2, 1);
+    for (let i = 0; i < 11; i++) ctx.fillRect(cx - (10 - i), y + 19 + i, (10 - i) * 2, 1);
+    ctx.globalAlpha = glow;
+    ctx.fillStyle = c;
+    ctx.fillRect(cx - 3, y + 15, 6, 10);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(cx - 4, y + 14, 2, 2);
+  } else {
+    // A wooden winch wheel with its chain.
+    ctx.fillStyle = "#5a3a1b";
+    ctx.fillRect(cx - 12, y + 26, 24, 3);
+    const turn = b.t * (s.team === NEUTRAL ? 0.3 : 2);
+    ctx.strokeStyle = "#8a5a2b";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(cx, y + 18, 9, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 4; i++) {
+      const a = turn + (i * Math.PI) / 4;
+      ctx.beginPath();
+      ctx.moveTo(cx - Math.cos(a) * 9, y + 18 - Math.sin(a) * 9);
+      ctx.lineTo(cx + Math.cos(a) * 9, y + 18 + Math.sin(a) * 9);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#a8a8a8";
+    for (let i = 0; i < 4; i++) ctx.fillRect(cx + 10, y + 12 + i * 4, 2, 3);
+  }
+}
+
+/** Each battle's gate tiles (found once). */
+const gateTiles = new WeakMap<Battle, number[]>();
+
+/**
+ * An objective's gates: faint dots where they'd be while no one holds it;
+ * once someone does, rainbow bridges, cooled lava, stone stairs, crystal
+ * tunnels or drawbridges, edged in the holder's colour (only they can walk
+ * them).
+ */
+function drawGates(ctx: CanvasRenderingContext2D, b: Battle, seen: (x: number, y: number, pad?: number) => boolean) {
+  let tiles = gateTiles.get(b);
+  if (!tiles) {
+    tiles = [];
+    for (let k = 0; k < b.gate.length; k++) if (b.gate[k] >= 0) tiles.push(k);
+    gateTiles.set(b, tiles);
+  }
+  const look = BATTLE_MAPS[b.map].gateLook ?? "planks";
+  const isGate = (x: number, y: number, sw: number) => x >= 0 && y >= 0 && x < b.w && y < b.h && b.gate[y * b.w + x] === sw;
+  for (const k of tiles) {
+    const x = k % b.w;
+    const y = (k - x) / b.w;
+    if (!seen(x, y, 1)) continue;
+    const sw = b.gate[k];
+    const owner = b.gateOwner[sw];
+    const px = x * T;
+    const py = y * T;
+    if (owner < 0) {
+      // Shut: a faint trail of dots where it will be.
+      if ((x + y) % 2 === 0) {
+        ctx.fillStyle = "rgba(255,255,255,0.22)";
+        ctx.fillRect(px + 6, py + 6, 4, 4);
+      }
+      continue;
+    }
+    const team = TEAM_COLOUR[owner as Team];
+    if (look === "rainbow") {
+      ctx.fillStyle = RAINBOW[(((Math.floor((x - y) / 2) % 7) + 7) % 7) as number];
+      ctx.fillRect(px, py, T, T);
+      ctx.fillStyle = "rgba(255,255,255,0.25)";
+      if ((x + y) % 2) ctx.fillRect(px, py, T, 2);
+    } else if (look === "crust") {
+      ctx.fillStyle = (x + y) % 2 ? "#3d3536" : "#433a3b";
+      ctx.fillRect(px, py, T, T);
+      ctx.fillStyle = `rgba(245,154,35,${0.35 + 0.25 * Math.sin(b.t * 2 + k)})`;
+      ctx.fillRect(px + ((k * 7) % 11) + 1, py + ((k * 3) % 9) + 3, 4, 1);
+      ctx.fillRect(px + ((k * 5) % 9) + 3, py + ((k * 11) % 10) + 2, 1, 4);
+    } else if (look === "stairs") {
+      ctx.fillStyle = "#a7afb6";
+      ctx.fillRect(px, py, T, T);
+      ctx.fillStyle = "#7b848c";
+      for (let i = 3; i < T; i += 5) ctx.fillRect(px, py + i, T, 2);
+      ctx.fillStyle = "#d6dce1";
+      for (let i = 1; i < T; i += 5) ctx.fillRect(px, py + i, T, 1);
+    } else if (look === "tunnel") {
+      ctx.fillStyle = (x + y) % 2 ? "#2a2436" : "#2e2840";
+      ctx.fillRect(px, py, T, T);
+      if (k % 5 === 0) {
+        ctx.fillStyle = team;
+        ctx.globalAlpha = 0.5 + 0.4 * Math.sin(b.t * 3 + k);
+        ctx.fillRect(px + ((k * 7) % 10) + 2, py + ((k * 3) % 10) + 2, 3, 3);
+        ctx.globalAlpha = 1;
+      }
+    } else {
+      // Planks across the water.
+      ctx.fillStyle = "#6e4a2a";
+      ctx.fillRect(px, py + 1, T, T - 2);
+      ctx.fillStyle = "#a8774a";
+      for (let i = 0; i < 4; i++) ctx.fillRect(px + i * 4 + 1, py + 2, 3, T - 4);
+    }
+    // Edged in the holder's colour where the gate meets anything else.
+    ctx.fillStyle = team;
+    ctx.globalAlpha = 0.85;
+    if (!isGate(x, y - 1, sw)) ctx.fillRect(px, py, T, 2);
+    if (!isGate(x, y + 1, sw)) ctx.fillRect(px, py + T - 2, T, 2);
+    if (!isGate(x - 1, y, sw)) ctx.fillRect(px, py, 2, T);
+    if (!isGate(x + 1, y, sw)) ctx.fillRect(px + T - 2, py, 2, T);
+    ctx.globalAlpha = 0.16;
+    ctx.fillRect(px, py, T, T);
+    ctx.globalAlpha = 1;
   }
 }
 
@@ -1771,6 +1985,7 @@ export function drawBattle(ctx: CanvasRenderingContext2D, b: Battle, ground: HTM
       ctx.fillRect(x * T + ((k + beat) % 10) + 3, y * T + ((k * 3 + beat) % 10) + 3, 2, 2);
     }
   }
+  if (b.switches.length) drawGates(ctx, b, seen);
   // The bases, then the sheep's buildings.
   for (const s of b.buildings.values()) if (!isSheepBuilt(s) && seen(s.x, s.y, 5)) drawStruct(ctx, b, s, mineTeam);
   // Electric fences between shock posts, crackling now and then.
@@ -2001,6 +2216,16 @@ export function drawMiniMap(ctx: CanvasRenderingContext2D, b: Battle, mini: HTML
   ctx.globalAlpha = 1;
   const mine = zones ? b.units.find((u) => u.hero && u.hero.pilot === me) : undefined;
   if (mine) ctx.drawImage(zoneMap(b, mine.team as Team), x, y, w, h);
+  // Open gates, in their holder's colour.
+  if (b.switches.length) {
+    const tiles = gateTiles.get(b) ?? [];
+    for (const k of tiles) {
+      const owner = b.gateOwner[b.gate[k]];
+      if (owner < 0) continue;
+      ctx.fillStyle = TEAM_COLOUR[owner as Team];
+      ctx.fillRect(x + (k % b.w) * scale, y + Math.floor(k / b.w) * scale, Math.max(1, scale), Math.max(1, scale));
+    }
+  }
   for (const s of b.buildings.values()) {
     if (s.dead) continue;
     // Castles no one holds: white.

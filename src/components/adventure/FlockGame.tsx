@@ -10,6 +10,7 @@ import {
   FARMS,
   FARM_IDS,
   FLOCK_LEVELS,
+  FLOCK_QUESTS,
   HUNTERS,
   HUNTER_KINDS,
   MAX_HUNTERS,
@@ -32,6 +33,9 @@ import {
   levelOptions,
   levelRound,
   pilotsAnimal,
+  questNext,
+  questOptions,
+  questProgress,
   snapshotOf,
   stepFlock,
   timeLeft,
@@ -65,6 +69,11 @@ interface Hud {
   w: number;
   h: number;
   level: number | null;
+  /** A quest: which, what to do next, and how much is done. */
+  quest: number | null;
+  goal: string;
+  goalDone: number;
+  goalAll: number;
   terrain: Terrain;
   /** Sheep in the hunters' pens. */
   penned: number;
@@ -100,6 +109,10 @@ function hudOf(f: Flock, me: string): Hud {
     w: f.w,
     h: f.h,
     level: f.level,
+    quest: f.quest?.index ?? null,
+    goal: f.quest ? questNext(f.quest) : "",
+    goalDone: f.quest ? questProgress(f.quest)[0] : 0,
+    goalAll: f.quest ? questProgress(f.quest)[1] : 0,
     terrain: f.terrain,
     penned: f.sheep.filter((s) => !s.alive).length,
     rescues: sheep?.rescues ?? 0,
@@ -215,15 +228,20 @@ const freeOptions = (o: FreeSetup): FlockOptions => ({
  */
 export function FlockGame({
   opened,
+  quests,
+  battles,
   onDone,
   onBack,
   note,
   busy,
 }: {
-  /** How many levels past the first are open. */
+  /** How many Survivor levels past the first are open. */
   opened: number;
-  /** The score, the level played (null: free play or online) and whether the player's side won. */
-  onDone: (score: number, level: number | null, won: boolean) => void;
+  /** How many quests, and Battle levels, past the first are open. */
+  quests: number;
+  battles: number;
+  /** The score, the level played (null: free play or online), whether the player's side won, and which levels it was one of (Survivor if not given). */
+  onDone: (score: number, level: number | null, won: boolean, track?: "quest" | "battle") => void;
   onBack: () => void;
   note: string | null;
   busy: boolean;
@@ -246,7 +264,7 @@ export function FlockGame({
   const [opts, setOpts] = useState<FlockOptions>({ side: "sheep", sheep: 10, wolves: 4, minutes: 3, terrain: "meadow" });
   /** Free play's own settings (kept while levels are played). */
   const [free, setFree] = useState<FreeSetup>({ role: "sheep", sheep: 10, wolves: 4, bears: 0, sharks: 0, dragons: 0, minutes: 3, terrain: "meadow" });
-  const [mode, setMode] = useState<"levels" | "free" | "online" | "battle">("levels");
+  const [mode, setMode] = useState<"levels" | "quests" | "free" | "online" | "battle">("levels");
   const [round, setRound] = useState(0);
   const [hud, setHud] = useState<Hud | null>(null);
   const [farm, setFarm] = useState<BuildId>("medium");
@@ -464,7 +482,7 @@ export function FlockGame({
             sendSnap(final);
             setTimeout(() => sendSnap(final), 500);
           }
-          latest.current.onDone(flockScore(f, meNow), nt ? null : f.level, f.won === true);
+          latest.current.onDone(flockScore(f, meNow), nt ? null : (f.quest?.index ?? f.level), f.won === true, !nt && f.quest ? "quest" : undefined);
         }
         return;
       }
@@ -585,7 +603,8 @@ export function FlockGame({
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="How to play">
         {(
           [
-            ["levels", "🏆 Levels"],
+            ["levels", "🏆 Survivor"],
+            ["quests", "🚩 Quests"],
             ["free", "🎲 Free play"],
             ["online", "🌐 With friends"],
             ["battle", "⚔️ Battle"],
@@ -598,7 +617,7 @@ export function FlockGame({
       </div>
     );
     // Battle: two bases and lanes, its own screen.
-    if (mode === "battle") return <BattleGame tabs={tabs} onDone={(score, won) => onDone(score, null, won)} onBack={onBack} note={note} busy={busy} />;
+    if (mode === "battle") return <BattleGame tabs={tabs} opened={battles} onDone={(score, won, level) => onDone(score, level, won, level === null ? undefined : "battle")} onBack={onBack} note={note} busy={busy} />;
     const keysHelp = (role: FlockRole) => (
       <div className="text-[15px] text-ink-dim">
         {role === "sheep" ? (
@@ -634,7 +653,7 @@ export function FlockGame({
           {mode === "levels" && (
             <>
               <p className="text-[15px] text-ink-dim">
-                Play as a sheep. Each level is harder than the last: more hunters, worse ones, fewer sheep, or a bigger map. Keep the flock free till time&apos;s up to open the next. Finish all nine and they come round again, harder: round 2 has a wolf more and a sheep fewer, round 3 two more hunters and two sheep fewer, and round 4 takes you to seven new worlds (the clouds, a mountain top, a rainbow, a gold mountain, crystal caves, the Moon and a dragon&apos;s lair) with dragons.
+                <b className="text-ink">Survivor:</b> play as a sheep and keep the flock free till time&apos;s up. Each level is harder than the last: more hunters, worse ones, fewer sheep, or a bigger map. Survive one to open the next. Finish all nine and they come round again, harder: round 2 has a wolf more and a sheep fewer, round 3 two more hunters and two sheep fewer, and round 4 takes you to seven new worlds (the clouds, a mountain top, a rainbow, a gold mountain, crystal caves, the Moon and a dragon&apos;s lair) with dragons.
               </p>
               {FLOCK_ROUNDS.map((round) => {
                 const first = FLOCK_LEVELS.findIndex((l) => l.round === round);
@@ -687,6 +706,38 @@ export function FlockGame({
                   </section>
                 );
               })}
+              {keysHelp("sheep")}
+            </>
+          )}
+          {mode === "quests" && (
+            <>
+              <p className="text-[15px] text-ink-dim">
+                <b className="text-ink">Quests:</b> play as a sheep with a job to do before time runs out: run to a flag, reach several (some in order, 1, 2, 3…), or find something and carry it where it goes. Hunters are about. If one catches you, you drop what you carry and wait in its pen till a friend frees you, or you slip out after a few seconds. Finish a quest to open the next.
+              </p>
+              <ul className="grid gap-2" aria-label="Quests">
+                {FLOCK_QUESTS.map((q, i) => {
+                  const locked = i > quests;
+                  const t = TERRAINS[q.terrain];
+                  return (
+                    <li key={i}>
+                      <button type="button" disabled={locked} onClick={() => begin(questOptions(i))} className={`slot flex w-full items-center gap-3 px-3 py-2 text-left ${locked ? "opacity-55" : "hover:bg-panel-3"}`}>
+                        <span className="text-[28px]" aria-hidden="true">
+                          {locked ? "🔒" : q.emoji}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-ink">
+                            {i + 1}. {q.name}
+                          </span>
+                          <span className="block text-[14px] text-ink-dim">
+                            {lineUp({ ...q, bears: q.bears ?? 0, sharks: q.sharks ?? 0, dragons: q.dragons ?? 0 })} · {q.minutes} min · {t.emoji} {t.name}
+                          </span>
+                          <span className="block text-[14px] text-ink-faint">{locked ? `Finish ${FLOCK_QUESTS[i - 1].name} to open it.` : q.blurb}</span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
               {keysHelp("sheep")}
             </>
           )}
@@ -765,6 +816,8 @@ export function FlockGame({
         ? [Math.min(hud.w, NARROW_W), Math.min(hud.h, NARROW_H)]
         : [Math.min(hud.w, DESK_W), Math.min(hud.h, DESK_H)];
   const nextLevel = hud.level !== null && hud.won && hud.level + 1 < FLOCK_LEVELS.length && hud.level + 1 <= opened ? hud.level + 1 : null;
+  // Finishing a quest opens the next (it's saved as the round ends).
+  const nextQuest = hud.quest !== null && hud.won && hud.quest + 1 < FLOCK_QUESTS.length ? hud.quest + 1 : null;
   const touch = !hud.over && (coarse || narrow);
   const canBite = kind ? kind.damage > 0 : true;
   const canSprint = kind ? kind.sprints : false;
@@ -846,7 +899,9 @@ export function FlockGame({
           </span>
         ))
       ) : !hud.meAlive && sheepSide && !hud.over ? (
-        <span className="truncate text-[14px] text-ink-dim">{online ? "In a pen: wait for a friend" : "In a pen: wait for a friend, or ⏩"}</span>
+        <span className="truncate text-[14px] text-ink-dim">{online ? "In a pen: wait for a friend" : hud.quest !== null ? "In a pen: you'll slip out in a moment" : "In a pen: wait for a friend, or ⏩"}</span>
+      ) : hud.goal && !hud.over ? (
+        <span className="truncate bg-[#16181d] px-2 py-0.5 text-[15px] text-[#ffe14a]">🎯 {hud.goal}</span>
       ) : null}
     </div>
   );
@@ -854,6 +909,10 @@ export function FlockGame({
   const endTitle =
     hud.won === null
       ? "The host left."
+      : hud.quest !== null
+        ? hud.won
+          ? `${FLOCK_QUESTS[hud.quest].emoji} ${FLOCK_QUESTS[hud.quest].name}: done!`
+          : `${FLOCK_QUESTS[hud.quest].name}: not done this time.`
       : hud.level !== null && hud.won
         ? `${levelName(hud.level)} passed!`
         : hud.won
@@ -879,8 +938,19 @@ export function FlockGame({
             <span className="hidden sm:inline">. {levelName(hud.level)}</span>
           </span>
         )}
+        {hud.quest !== null && (
+          <span className="text-ink-dim" title={`Quest ${hud.quest + 1}: ${FLOCK_QUESTS[hud.quest].name}`}>
+            {FLOCK_QUESTS[hud.quest].emoji} {hud.quest + 1}
+            <span className="hidden sm:inline">. {FLOCK_QUESTS[hud.quest].name}</span>
+          </span>
+        )}
         {online && <span title="Playing online">🌐</span>}
         <span>⏱ {clock(hud.left)}</span>
+        {hud.quest !== null && (
+          <span title="Quest done so far" className="text-[#ffe14a]">
+            ✔ {hud.goalDone}/{hud.goalAll}
+          </span>
+        )}
         <span title="Sheep still free">
           🐑 {hud.free}/{hud.total}
         </span>
@@ -976,11 +1046,18 @@ export function FlockGame({
         {hud.over && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 overflow-auto bg-black/65 p-4 text-center text-white">
             <p className="font-display text-[12px]">{endTitle}</p>
+            {hud.quest !== null ? (
+              <p className="text-[16px]">
+                {hud.goalDone} of {hud.goalAll} done · score {hud.score}
+                {hud.odds !== 1 ? ` (×${hud.odds.toFixed(1)} for the odds)` : ""}
+              </p>
+            ) : (
             <p className="text-[16px]">
               {hud.free} of {hud.total} sheep free ·{" "}
               {sheepSide ? `${hud.meAlive ? "you made it" : "you were penned"} · ${hud.built} farms built${hud.rescues ? ` · ${hud.rescues} set free` : ""}` : `you caught ${hud.caught} · broke ${hud.broken} farms`} · score {hud.score}
               {hud.odds !== 1 ? ` (×${hud.odds.toFixed(1)} for the odds)` : ""}
             </p>
+            )}
             <p className="text-[16px]">{busy ? "Saving…" : (note ?? "")}</p>
             <div className="flex flex-wrap justify-center gap-2">
               {online ? (
@@ -1009,16 +1086,21 @@ export function FlockGame({
                 )
               ) : (
                 <>
+                  {nextQuest !== null && (
+                    <Button variant="join" icon="right" onClick={() => begin(questOptions(nextQuest))}>
+                      {FLOCK_QUESTS[nextQuest].emoji} Quest {nextQuest + 1}: {FLOCK_QUESTS[nextQuest].name}
+                    </Button>
+                  )}
                   {nextLevel !== null && (
                     <Button variant="join" icon="right" onClick={() => begin(levelOptions(nextLevel))}>
                       {levelEmoji(nextLevel)} {levelRound(nextLevel) !== levelRound(nextLevel - 1) ? `Round ${levelRound(nextLevel)}! ` : ""}Level {levelNumber(nextLevel)}: {levelName(nextLevel)}
                     </Button>
                   )}
-                  <Button variant={nextLevel !== null ? "dark" : "join"} onClick={() => begin(opts)}>
+                  <Button variant={nextLevel !== null || nextQuest !== null ? "dark" : "join"} onClick={() => begin(opts)}>
                     {hud.won ? "Play again" : "Try again"}
                   </Button>
                   <Button variant="dark" onClick={toSetup}>
-                    {hud.level !== null ? "Levels" : "Change setup"}
+                    {hud.quest !== null ? "Quests" : hud.level !== null ? "Survivor" : "Change setup"}
                   </Button>
                 </>
               )}

@@ -141,7 +141,9 @@ import {
   WALL_MAX,
   WAND,
   WAVE,
+  SPIRAL,
   isActive,
+  isSwitch,
   isHunterKind,
   towerUpCost,
   xpToNext,
@@ -513,6 +515,14 @@ export interface Battle {
   grid: number[][];
   gridW: number;
   byId: Map<number, BUnit>;
+  /** Objectives' gates: which objective each tile's gate belongs to (-1: none). A gate is shut ground (sky, lava, rock, water) its objective's holder can walk. */
+  gate: Int8Array;
+  /** Which side holds each objective (-1: no one, its gates shut to all). */
+  gateOwner: number[];
+  /** The objectives (building ids), in the map's order. */
+  switches: number[];
+  /** Goes up whenever a gate opens or changes sides. */
+  gateVersion: number;
 }
 
 export interface BattleOptions {
@@ -614,6 +624,10 @@ const CELL = 8;
 const idx = (b: Pick<Battle, "w">, x: number, y: number) => y * b.w + x;
 const inside = (b: Pick<Battle, "w" | "h">, x: number, y: number) => x >= 0 && y >= 0 && x < b.w && y < b.h;
 const blocksFoot = (g: number) => g === GROUND.water || g === GROUND.lava || g === GROUND.obstacle || g === GROUND.void;
+/** Is the way shut here for this side? Sky, lava, rock and water shut everyone out, but an objective's gate lets the side holding it through. */
+export const shutFor = (b: Pick<Battle, "land" | "gate" | "gateOwner">, k: number, team: Side) => b.land[k] === 1 && !(b.gate[k] >= 0 && b.gateOwner[b.gate[k]] === team);
+/** How much high ground counts (the mountain's terraces go up to 5; more than 2 up counts as 2). */
+const hillLift = (h: number) => Math.min(2, h);
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 export const isUnit = (e: BUnit | BBuilding): e is BUnit => "hero" in e;
@@ -1137,6 +1151,212 @@ function fillPockets(b: Battle) {
     }
 }
 
+// --- Objective maps -----------------------------------------------------------------------------
+
+/** Tiles within `r` of the line from a to z (tile centres). */
+function nearLine(b: Pick<Battle, "w" | "h">, ax: number, ay: number, zx: number, zy: number, r: number, fn: (k: number, x: number, y: number) => void) {
+  const dx = zx - ax;
+  const dy = zy - ay;
+  const l2 = dx * dx + dy * dy || 1;
+  const x0 = Math.max(0, Math.floor(Math.min(ax, zx) - r - 1));
+  const x1 = Math.min(b.w - 1, Math.ceil(Math.max(ax, zx) + r + 1));
+  const y0 = Math.max(0, Math.floor(Math.min(ay, zy) - r - 1));
+  const y1 = Math.min(b.h - 1, Math.ceil(Math.max(ay, zy) + r + 1));
+  for (let y = y0; y <= y1; y++)
+    for (let x = x0; x <= x1; x++) {
+      const t = clamp(((x + 0.5 - ax) * dx + (y + 0.5 - ay) * dy) / l2, 0, 1);
+      if (Math.hypot(x + 0.5 - ax - t * dx, y + 0.5 - ay - t * dy) <= r) fn(y * b.w + x, x, y);
+    }
+}
+
+/** The mirror image of a point, turned round the middle of the map (Team Moon's half is Team Sun's turned round). */
+const mirrorPt = (b: Pick<Battle, "w" | "h">, p: [number, number]): [number, number] => [b.w - p[0], b.h - p[1]];
+
+/** Which objective stands where this one's mirror image would (itself, for one in the middle). */
+function mirrorSwitch(def: BattleMapDef, i: number): number {
+  const sw = def.switches ?? [];
+  const [x, y] = sw[i].at;
+  const j = sw.findIndex((o) => o.at[0] === def.w - 3 - x && o.at[1] === def.h - 3 - y);
+  return j >= 0 ? j : i;
+}
+
+/**
+ * The objective maps' own ground, over the usual: Rainbow Road's lanes in
+ * rainbow colours and cloud islands for its prisms; the Dragon's Lair's
+ * hoard, lava moat (with two crossings) and lava channels to both bases;
+ * Spiral Peak's mountain, five terraces with ramps where the high road
+ * climbs, and the goat stairs' rock; Drawbridge Lake's islands.
+ */
+function shapeMap(b: Battle, def: BattleMapDef, random: () => number) {
+  const { w, h } = b;
+  const g = b.ground;
+  const onLane = (k: number) => b.laneDist[k] <= 0;
+  const inBase = (x: number, y: number) => b.cores.some((c) => Math.hypot(x + 0.5 - c.x, y + 0.5 - c.y) <= BASE_R + 1);
+  const centres = (def.switches ?? []).map((sw) => ({ x: sw.at[0] + 1.5, y: sw.at[1] + 1.5 }));
+  if (def.shape === "rainbow") {
+    for (let k = 0; k < w * h; k++) if (b.laneOf[k] >= 0 && b.laneOf[k] < b.mains && g[k] === GROUND.sand) g[k] = GROUND.grass;
+    for (const c of centres) blob(b, c.x, c.y, 6, random, (k) => g[k] === GROUND.void && (g[k] = GROUND.sand));
+  } else if (def.shape === "moat") {
+    for (const c of centres) blob(b, c.x, c.y, 6, random, (k) => (g[k] === GROUND.water || g[k] === GROUND.obstacle) && (g[k] = GROUND.grass));
+  } else if (def.shape === "lair") {
+    const cx = w / 2;
+    const cy = h / 2;
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const k = idx(b, x, y);
+        if (onLane(k)) continue;
+        const r = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
+        if (r < 13) g[k] = GROUND.sand;
+        else if (r < 20) g[k] = GROUND.lava;
+      }
+    // Two crossings over the moat, out to the side trails (across the way between the bases).
+    for (const deg of [45, 225]) {
+      const a = (deg * Math.PI) / 180;
+      nearLine(b, cx + Math.cos(a) * 10, cy + Math.sin(a) * 10, cx + Math.cos(a) * 37, cy + Math.sin(a) * 37, 1.6, (k) => {
+        if (g[k] === GROUND.lava || g[k] === GROUND.obstacle || g[k] === GROUND.water) g[k] = GROUND.dirt;
+      });
+    }
+    // Lava channels from the hoard toward each base (the gong's causeways cross them).
+    for (const gt of def.gates ?? []) {
+      for (const [from, to] of [
+        [gt.from, gt.to],
+        [mirrorPt(b, gt.from), mirrorPt(b, gt.to)],
+      ]) {
+        nearLine(b, from[0], from[1], to[0], to[1], 2.6, (k, x, y) => {
+          if (!onLane(k) && !inBase(x, y) && Math.hypot(x + 0.5 - cx, y + 0.5 - cy) >= 12) g[k] = GROUND.lava;
+        });
+      }
+    }
+  } else if (def.shape === "spiral") {
+    const { cx, cy, edges } = SPIRAL;
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const r = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
+        const k = idx(b, x, y);
+        b.height[k] = r < edges[0] ? 5 : r < edges[1] ? 4 : r < edges[2] ? 3 : r < edges[3] ? 2 : r < edges[4] ? 1 : 0;
+        b.ramp[k] = 0;
+      }
+    // Ramps where the high road climbs: onto the mountain, then a terrace up each quarter turn (Team Sun's way, and Team Moon's turned round).
+    const climbs: [number, number][] = [
+      [135, edges[4]],
+      [45, edges[3]],
+      [-45, edges[2]],
+      [-135, edges[1]],
+      [-225, edges[0]],
+    ];
+    for (const [deg, rb] of [...climbs, ...climbs.map(([d, r]) => [d + 180, r] as [number, number])]) {
+      const a = (deg * Math.PI) / 180;
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) {
+          const dx = x + 0.5 - cx;
+          const dy = y + 0.5 - cy;
+          const r = Math.hypot(dx, dy);
+          if (Math.abs(r - rb) > 2.5) continue;
+          const off = Math.atan2(Math.sin(Math.atan2(dy, dx) - a), Math.cos(Math.atan2(dy, dx) - a));
+          if (Math.abs(off) * r > 4.5) continue;
+          const k = idx(b, x, y);
+          b.ramp[k] = 1;
+          if (blocksFoot(g[k])) g[k] = GROUND.grass;
+        }
+    }
+    // The goat stairs: rock till the beacon's holder walks them (lanes they cross stay as they are); a way on from the foot.
+    for (const gt of def.gates ?? []) {
+      for (const [from, to] of [
+        [gt.from, gt.to],
+        [mirrorPt(b, gt.from), mirrorPt(b, gt.to)],
+      ]) {
+        nearLine(b, from[0], from[1], to[0], to[1], 1.6, (k) => {
+          if (onLane(k)) return;
+          g[k] = GROUND.obstacle;
+          b.ramp[k] = 1;
+        });
+        // From the foot of the stairs to the nearest lane or trail, open to everyone.
+        let q: Pt = { x: to[0], y: to[1] };
+        let qd = Infinity;
+        for (const p of b.lanes)
+          for (let i = 0; i < p.pts.length; i += 2) {
+            const d = Math.hypot(p.pts[i].x - to[0], p.pts[i].y - to[1]);
+            if (d < qd && Math.hypot(p.pts[i].x - cx, p.pts[i].y - cy) > edges[4] + 2) {
+              qd = d;
+              q = p.pts[i];
+            }
+          }
+        carvePath(b, to[0], to[1], q.x, q.y, 3, random, (k) => {
+          if (b.height[k] === 0 && blocksFoot(g[k])) g[k] = GROUND.grass;
+        });
+      }
+    }
+  }
+}
+
+/** Open a way three tiles wide from each objective straight to the nearest lane (over water a bridge, over sky a cloud path), the same on both halves. */
+function joinObjectives(b: Battle, def: BattleMapDef) {
+  const g = b.ground;
+  for (const sw of def.switches ?? []) {
+    const c = { x: sw.at[0] + 1.5, y: sw.at[1] + 1.5 };
+    let q: Pt = c;
+    let qd = Infinity;
+    for (const p of b.lanes)
+      for (const pt of p.pts) {
+        const d = Math.hypot(pt.x - c.x, pt.y - c.y);
+        if (d < qd) {
+          qd = d;
+          q = pt;
+        }
+      }
+    nearLine(b, c.x, c.y, q.x, q.y, 1.6, (k) => {
+      if (g[k] === GROUND.water) g[k] = GROUND.bridge;
+      else if (g[k] === GROUND.void) g[k] = GROUND.sand;
+      else if (g[k] === GROUND.lava) g[k] = GROUND.dirt;
+      else if (g[k] === GROUND.obstacle) g[k] = GROUND.grass;
+    });
+  }
+}
+
+/** Mark each objective's gates: shut ground along its lines (and their mirror images, for the objective there). */
+function carveGates(b: Battle, def: BattleMapDef) {
+  for (const gt of def.gates ?? []) {
+    const pairs: [[number, number], [number, number], number][] = [
+      [gt.from, gt.to, gt.sw],
+      [mirrorPt(b, gt.from), mirrorPt(b, gt.to), mirrorSwitch(def, gt.sw)],
+    ];
+    for (const [from, to, sw] of pairs)
+      nearLine(b, from[0], from[1], to[0], to[1], 1.6, (k) => {
+        if (b.land[k] && b.bAt[k] < 0) b.gate[k] = sw;
+      });
+  }
+}
+
+/** Gates follow their objectives: open for the side holding each (shut while no one does). True if any changed. */
+export function syncGates(b: Battle): boolean {
+  let changed = false;
+  b.switches.forEach((id, i) => {
+    const s = b.buildings.get(id);
+    const owner = s && s.team !== NEUTRAL ? s.team : -1;
+    if (b.gateOwner[i] !== owner) {
+      b.gateOwner[i] = owner;
+      changed = true;
+    }
+  });
+  if (changed) b.gateVersion++;
+  return changed;
+}
+
+/** Anyone left standing on a gate that's just shut to them is put on the nearest ground they can stand on. */
+function unstick(b: Battle) {
+  for (const u of b.units) {
+    if (u.dead || flies(u) || fits(b, u, u.x, u.y)) continue;
+    let best: { x: number; y: number } | null = null;
+    for (let r = 1; r <= 30 && !best; r++)
+      for (let y = u.y - r; y <= u.y + r && !best; y++)
+        for (let x = u.x - r; x <= u.x + r && !best; x++) if (Math.max(Math.abs(x - u.x), Math.abs(y - u.y)) === r && fits(b, u, x, y)) best = { x, y };
+    if (!best) continue;
+    u.x = u.px = best.x;
+    u.y = u.py = best.y;
+    u.movedAt = b.t;
+  }
+}
+
 function addBuilding(b: Battle, kind: BuildingKind, team: Side, x: number, y: number, size: number, hp: number, lane: number, tier: number, owner: number, spent = 0): BBuilding {
   const s: BBuilding = { id: b.nextId++, kind, team, x, y, size, hp, maxHp: hp, lane, tier, owner, spent, level: 1, recruitAt: 0, lockedUntil: 0, paint: null, born: b.t, nextAttack: 0, target: -1, struckAt: -9, dead: false };
   b.buildings.set(s.id, s);
@@ -1171,6 +1391,7 @@ function placeStruct(b: Battle, size: number, middles: { x: number; y: number; b
       if (b.land[k]) {
         b.ground[k] = GROUND.grass;
         b.land[k] = 0;
+        b.gate[k] = -1;
       }
     }
   return { x: best.x, y: best.y };
@@ -1366,6 +1587,10 @@ export function createBattle(opts: BattleOptions, random: () => number): Battle 
     grid: [],
     gridW: Math.ceil(w / CELL),
     byId: new Map(),
+    gate: new Int8Array(w * h).fill(-1),
+    gateOwner: (def.switches ?? []).map(() => -1),
+    switches: [],
+    gateVersion: 0,
   };
   for (const team of [SUN, MOON] as Team[]) {
     const c = b.cores[team];
@@ -1375,6 +1600,11 @@ export function createBattle(opts: BattleOptions, random: () => number): Battle 
     b.fountains[team] = { x: clamp(c.x - (mx / l) * 8, 6, w - 6), y: clamp(c.y - (my / l) * 8, 6, h - 6) };
   }
   genMap(b, def, random);
+  if (def.shape) {
+    shapeMap(b, def, random);
+    joinObjectives(b, def);
+    for (let k = 0; k < w * h; k++) b.land[k] = blocksFoot(b.ground[k]) ? 1 : 0;
+  }
   fillPockets(b);
   // The same high ground on both halves: where one half's hill lost a piece (no way up), the other's goes too.
   if (evenHills(b)) {
@@ -1401,6 +1631,7 @@ export function createBattle(opts: BattleOptions, random: () => number): Battle 
     u.hp = u.maxHp;
   });
   placeCamps(b, random);
+  carveGates(b, def);
   refreshFields(b);
   say(b, `🛒 ${WAVE_FIRST} seconds to shop before the first waves set out.`, "info");
   if (b.boss.spot) b.boss.nextAt = BOSS_FIRST + Math.floor(random() * 120);
@@ -1443,8 +1674,10 @@ function placeCamps(b: Battle, random: () => number) {
     for (let yy = y - 1; yy <= y + 2; yy++) for (let xx = x - 1; xx <= x + 2; xx++) if (!inside(b, xx, yy) || b.land[idx(b, xx, yy)]) return false;
     return true;
   };
+  const objectives = (BATTLE_MAPS[b.map].switches ?? []).map((sw) => ({ x: sw.at[0], y: sw.at[1] }));
   const good = (x: number, y: number, far: number) => {
     if (!inside(b, x, y) || !reach[idx(b, x, y)] || b.laneDist[idx(b, x, y)] < far || !fits3(x, y)) return false;
+    if (objectives.some((o) => Math.hypot(o.x - x, o.y - y) < 12)) return false;
     return Math.min(Math.hypot(x - sun.x, y - sun.y), Math.hypot(x - moon.x, y - moon.y)) >= BASE_R + 8;
   };
   // The spot for Old Tusk: the nearest good one to the middle.
@@ -1524,6 +1757,7 @@ function placeCamps(b: Battle, random: () => number) {
       else if (g === GROUND.lava) b.ground[k] = GROUND.dirt;
       if (b.height[k] > 0) b.ramp[k] = 1;
       b.land[k] = blocksFoot(b.ground[k]) ? 1 : 0;
+      b.gate[k] = -1;
     };
     for (let yy = y - 2; yy <= y + 4; yy++) for (let xx = x - 2; xx <= x + 4; xx++) open(idx(b, xx, yy));
     let q: Pt = { x: x + 1.5, y: y + 1.5 };
@@ -1557,6 +1791,15 @@ function placeCamps(b: Battle, random: () => number) {
     b.castles.push(s.id);
     taken.push({ x, y });
   };
+  // The objectives, where the map puts them (each with a way to the nearest lane).
+  (def.switches ?? []).forEach((sw, i) => {
+    const [x, y] = sw.at;
+    clearSite(x, y);
+    const s = addBuilding(b, sw.kind, NEUTRAL, x, y, 3, Math.round(STRUCT_STATS[TIER.castle].hp * 0.8), nearestMain(x + 1.5, y + 1.5), TIER.castle, -1);
+    b.castles.push(s.id);
+    b.switches[i] = s.id;
+    taken.push({ x, y });
+  });
   const spots: Pt[] = [];
   for (let y = 4; y < h - 6; y += 2)
     for (let x = 4; x < w - 6; x += 2) {
@@ -1630,6 +1873,13 @@ function takeCastle(b: Battle, s: BBuilding, from: BUnit | BBuilding | null) {
   const at = centre(s);
   for (const hu of heroesNear(b, side, at, SHARE_R * 1.3)) reward(b, hu, at, CASTLE_TROPHIES, CASTLE_GOLD);
   const def = CASTLES[s.kind as CastleKind];
+  if (isSwitch(s.kind)) {
+    syncGates(b);
+    refreshFields(b);
+    unstick(b);
+    say(b, `${def.emoji} ${SIDE_NAME[side]} took the ${def.name.toLowerCase()} (safe for ${CASTLE_LOCK} s): ${def.opens}.`, side);
+    return;
+  }
   say(b, `${def.emoji} ${SIDE_NAME[side]} took the ${def.name.toLowerCase()} (safe for ${CASTLE_LOCK} s)${def.recruit ? `: ${UNITS[def.recruit].emoji} ${UNITS[def.recruit].name.toLowerCase()}s will march for them` : `: their heroes hit harder, heal faster and earn more`}.`, side);
 }
 
@@ -1721,7 +1971,7 @@ function spawnSpot(b: Battle, u: BUnit, p: Pt, nth = 0): { x: number; y: number 
 function tileOk(b: Battle, u: BUnit, x: number, y: number): boolean {
   if (!inside(b, x, y)) return false;
   const k = idx(b, x, y);
-  if (b.land[k] && !flies(u)) return false;
+  if (!flies(u) && shutFor(b, k, u.team)) return false;
   const id = b.bAt[k];
   if (id >= 0) {
     const s = b.buildings.get(id);
@@ -1790,7 +2040,7 @@ function refreshFields(b: Battle) {
       const heap = new Heap();
       for (let y = core.y - 1; y <= core.y + core.size; y++)
         for (let x = core.x - 1; x <= core.x + core.size; x++) {
-          if (!inside(b, x, y) || b.land[idx(b, x, y)]) continue;
+          if (!inside(b, x, y) || shutFor(b, idx(b, x, y), team)) continue;
           if (x >= core.x && y >= core.y && x < core.x + core.size && y < core.y + core.size) continue;
           out[idx(b, x, y)] = 0;
           heap.push(idx(b, x, y), 0);
@@ -1805,8 +2055,8 @@ function refreshFields(b: Battle) {
           const ny = y + dy;
           if (!inside(b, nx, ny)) continue;
           const n = idx(b, nx, ny);
-          if (b.land[n]) continue;
-          if (dx && dy && (b.land[idx(b, x + dx, y)] || b.land[idx(b, x, y + dy)])) continue;
+          if (shutFor(b, n, team)) continue;
+          if (dx && dy && (shutFor(b, idx(b, x + dx, y), team) || shutFor(b, idx(b, x, y + dy), team))) continue;
           if (!climbOk(b, k, n)) continue;
           const id = b.bAt[n];
           if (id >= 0 && !b.buildings.get(id)!.dead) continue;
@@ -1850,7 +2100,7 @@ function flankFields(b: Battle, team: Team, core: BBuilding): Float64Array[] {
     const ring: number[] = [];
     for (let y = core.y - 2; y <= core.y + core.size + 1; y++)
       for (let x = core.x - 2; x <= core.x + core.size + 1; x++) {
-        if (!inside(b, x, y) || b.land[idx(b, x, y)] || burns(x, y)) continue;
+        if (!inside(b, x, y) || shutFor(b, idx(b, x, y), team) || burns(x, y)) continue;
         if (x >= core.x && y >= core.y && x < core.x + core.size && y < core.y + core.size) continue;
         const a = Math.atan2(y + 0.5 - cy, x + 0.5 - cx);
         if (Math.abs(Math.atan2(Math.sin(a - want), Math.cos(a - want))) <= (40 * Math.PI) / 180) ring.push(idx(b, x, y));
@@ -1869,8 +2119,8 @@ function flankFields(b: Battle, team: Team, core: BBuilding): Float64Array[] {
         const ny = y + dy;
         if (!inside(b, nx, ny)) continue;
         const n = idx(b, nx, ny);
-        if (b.land[n] || burns(nx, ny)) continue;
-        if (dx && dy && (b.land[idx(b, x + dx, y)] || b.land[idx(b, x, y + dy)])) continue;
+        if (shutFor(b, n, team) || burns(nx, ny)) continue;
+        if (dx && dy && (shutFor(b, idx(b, x + dx, y), team) || shutFor(b, idx(b, x, y + dy), team))) continue;
         if (!climbOk(b, k, n)) continue;
         const id = b.bAt[n];
         if (id >= 0 && !b.buildings.get(id)!.dead) continue;
@@ -1889,14 +2139,14 @@ function flankFields(b: Battle, team: Team, core: BBuilding): Float64Array[] {
 
 /** What it costs a unit to stand with its corner here (Infinity: it can't), for a unit of this size, side and flight. */
 function makeSpotCost(b: Battle, size: number, team: Team, fly: boolean) {
-  const { land, bAt, ground, w, h, buildings } = b;
+  const { land, bAt, ground, w, h, buildings, gate, gateOwner } = b;
   return (x: number, y: number): number => {
     let c = 1;
     for (let yy = y; yy < y + size; yy++)
       for (let xx = x; xx < x + size; xx++) {
         if (xx < 0 || yy < 0 || xx >= w || yy >= h) return Infinity;
         const k = yy * w + xx;
-        if (land[k] && !fly) return Infinity;
+        if (land[k] && !fly && !(gate[k] >= 0 && gateOwner[gate[k]] === team)) return Infinity;
         const id = bAt[k];
         if (id >= 0) {
           const s = buildings.get(id)!;
@@ -2331,7 +2581,7 @@ function hurt(b: Battle, target: BUnit | BBuilding, amount: number, from: BUnit 
   }
   // Shooting up a hill: a miss now and then (more, the higher it is).
   if (from && !melee && !casting && !areaHit) {
-    const up = heightOf(b, target) - heightOf(b, from);
+    const up = Math.min(2, heightOf(b, target) - heightOf(b, from));
     if (up > 0 && ((Math.floor(b.t * 1013) + from.id * 7 + target.id * 13) % 100) / 100 < HILL_MISS * up) {
       shot(b, "miss", from.team, centre(from), centre(target));
       return;
@@ -3580,7 +3830,7 @@ function heroStrikes(b: Battle, u: BUnit) {
   if (b.t < u.nextAttack) return;
   let target: BUnit | BBuilding | null = null;
   const forced = h.force >= 0 && b.t < h.forceUntil ? entity(b, h.force) : undefined;
-  const reach = def.range + (def.range >= 1.5 ? HILL_REACH * heightOf(b, u) : 0);
+  const reach = def.range + (def.range >= 1.5 ? HILL_REACH * hillLift(heightOf(b, u)) : 0);
   if (forced && forced.team !== u.team && targetable(b, forced) && gapOf(u, forced) <= reach) target = forced;
   if (!target) target = pickTarget(b, u, reach, "heroes");
   // The computer's heroes: all on the weakest hero in reach (before a building, unless that's nearly down).
@@ -3865,7 +4115,7 @@ function fighterStep(b: Battle, u: BUnit, random: () => number) {
     if (near && (!target || gapOf(u, near) + 0.5 < gapOf(u, target))) target = near;
   }
   u.target = target ? target.id : -1;
-  if (target && gapOf(u, target) <= def.range + (def.range >= 1.5 ? HILL_REACH * heightOf(b, u) : 0)) {
+  if (target && gapOf(u, target) <= def.range + (def.range >= 1.5 ? HILL_REACH * hillLift(heightOf(b, u)) : 0)) {
     if (b.t >= u.nextAttack) strike(b, u, target);
     return;
   }
@@ -3954,7 +4204,7 @@ function buildingStrikes(b: Battle) {
     if (s.dead || b.t < s.nextAttack) continue;
     if (!isSheepBuilt(s)) {
       if (s.kind === "pen" || s.kind === "shrine") continue;
-      const st = { ...STRUCT_STATS[s.tier], range: STRUCT_STATS[s.tier].range + HILL_REACH * heightOf(b, s) };
+      const st = { ...STRUCT_STATS[s.tier], range: STRUCT_STATS[s.tier].range + HILL_REACH * hillLift(heightOf(b, s)) };
       // A castle no one holds: it shoots at heroes who come near.
       if (s.team === NEUTRAL) {
         let hero: BUnit | null = null;
@@ -4009,7 +4259,7 @@ function buildingStrikes(b: Battle) {
     if (!tw) continue;
     const paint = s.paint;
     const boost = towerBoost(b, s.owner) * (1 + TOWER_LEVEL_DMG * (s.level - 1)) * (paint === "red" ? 1.35 : 1);
-    const range = tw.range + (paint === "blue" ? 2 : 0) + HILL_REACH * heightOf(b, s);
+    const range = tw.range + (paint === "blue" ? 2 : 0) + HILL_REACH * hillLift(heightOf(b, s));
     // Whatever its sheep has picked out (tapped), if it's in reach; else its own pick.
     const sheep = b.byId.get(s.owner)?.hero;
     const focus = sheep && sheep.force >= 0 && b.t < sheep.forceUntil ? entity(b, sheep.force) : undefined;
@@ -4654,7 +4904,7 @@ function thinkHero(b: Battle, u: BUnit, random: () => number): BattleInput {
       if (hpr < 0.7 && b.t >= h.moveReady && !inp.ability) inp.ability = 1;
       const tc = centre(threat);
       const away = idx(b, clamp(Math.round(c.x + Math.sign(c.x - tc.x) * 5), 1, b.w - 2), clamp(Math.round(c.y + Math.sign(c.y - tc.y) * 5), 1, b.h - 2));
-      goTo(b, u, ai, b.land[away] ? backFrom(b, tm(u), h.lane, idx(b, u.x, u.y), 5) : away);
+      goTo(b, u, ai, shutFor(b, away, u.team) ? backFrom(b, tm(u), h.lane, idx(b, u.x, u.y), 5) : away);
       inp.move = ai.field ? nextStep(b, u, ai.field) : null;
       return inp;
     }
@@ -5068,7 +5318,7 @@ function aiCastle(b: Battle, u: BUnit, ai: HeroAI, inp: BattleInput, hpr: number
   for (const id of b.castles) {
     const s = b.buildings.get(id);
     if (!s || s.dead || s.team === team || b.t < s.lockedUntil) continue;
-    const g = gapOf(u, s) - (s.team === NEUTRAL ? 8 : 0);
+    const g = gapOf(u, s) - (s.team === NEUTRAL ? 8 : 0) - (isSwitch(s.kind) ? 14 : 0);
     if (g >= bd) continue;
     const busy = b.units.filter((o) => o !== u && o.hero && !o.dead && o.team === team && o.hero.force === s.id).length;
     if (busy >= 3) continue;
@@ -5671,6 +5921,7 @@ export function applySnapshot(b: Battle, snap: BattleSnapshot) {
     }
     b.wallVersion = snap.wallVersion;
     b.castles = [...b.buildings.values()].filter((s) => s.tier === TIER.castle).map((s) => s.id);
+    syncGates(b);
   }
   for (let i = 0; i + 4 < snap.bhp.length; i += 5) {
     const s = b.buildings.get(snap.bhp[i]);

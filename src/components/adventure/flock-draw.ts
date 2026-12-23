@@ -3,12 +3,14 @@ import {
   FARMS,
   GROUND,
   HUNTERS,
+  QUEST_ITEMS,
   RELEASE,
   SHEEP_STEP,
   SPRINT_PACE,
   farmBeside,
   farmSpot,
   isUpgrade,
+  questLive,
   whyNotBuild,
   whyNotUpgrade,
   type BuildId,
@@ -16,6 +18,7 @@ import {
   type Farm,
   type Flock,
   type HunterKind,
+  type QuestItemId,
   type Sheep,
   type Terrain,
   type Wolf,
@@ -995,10 +998,246 @@ export function drawFlock(ctx: CanvasRenderingContext2D, f: Flock, ground: HTMLC
       }
     }
   }
+  if (f.quest) drawQuestSpots(ctx, f);
   for (const s of f.sheep) if (!s.alive) drawSheep(ctx, s, f.t, mine(s), nameOf(s));
   for (const s of f.sheep) if (s.alive) drawSheep(ctx, s, f.t, mine(s), nameOf(s));
+  if (f.quest) drawCarried(ctx, f);
   // Sharks under everything on land; then the rest.
   for (const w of f.wolves) if (w.kind === "shark") drawHunter(ctx, w, f, mine(w), nameOf(w));
   for (const w of f.wolves) if (w.kind !== "shark") drawHunter(ctx, w, f, mine(w), nameOf(w));
   ctx.restore();
+  if (f.quest) drawQuestPointers(ctx, f, cam);
+}
+
+/** A quest's flag colours (by number), and its items' and drops' pairs. */
+const QUEST_COLOURS = ["#e8453c", "#3f8fe0", "#f2cf3c", "#5cbf4a", "#9a4fc4", "#f08a2c"];
+
+/** A quest's spots on the map: flags on poles (numbered in order), things to pick up, and where they go. Ones to go to now pulse; later ones are faint. */
+function drawQuestSpots(ctx: CanvasRenderingContext2D, f: Flock) {
+  const q = f.quest!;
+  const pulse = 0.5 + 0.5 * Math.sin(f.t * 5);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  q.spots.forEach((sp, i) => {
+    if (sp.held || (sp.kind === "item" && sp.done)) return;
+    const live = questLive(q, i);
+    const cx = sp.x * T + T / 2;
+    const cy = sp.y * T + T / 2;
+    ctx.globalAlpha = sp.done ? 0.55 : live ? 1 : 0.4;
+    if (live) {
+      // A ring on the ground round it (the 3 × 3 tiles that count as there).
+      ctx.strokeStyle = `rgba(255,225,74,${0.45 + 0.45 * pulse})`;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(sp.x * T - T + 1, sp.y * T - T + 1, 3 * T - 2, 3 * T - 2);
+    }
+    if (sp.kind === "flag") {
+      const colour = sp.done ? "#ffd166" : QUEST_COLOURS[(sp.n < 0 ? i : sp.n) % QUEST_COLOURS.length];
+      // Pole and pennant.
+      ctx.fillStyle = "#3a2a1a";
+      ctx.fillRect(cx - 5, cy - 14, 2, 20);
+      ctx.fillStyle = "#6b5a44";
+      ctx.fillRect(cx - 7, cy + 5, 6, 2);
+      const wave = Math.round(Math.sin(f.t * 6 + i) * 1.5);
+      ctx.fillStyle = colour;
+      ctx.beginPath();
+      ctx.moveTo(cx - 3, cy - 14);
+      ctx.lineTo(cx + 9 + wave, cy - 10);
+      ctx.lineTo(cx - 3, cy - 6);
+      ctx.closePath();
+      ctx.fill();
+      if (sp.n >= 0 && q.ordered) {
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 8px monospace";
+        ctx.fillText(String(sp.n + 1), cx + 2, cy - 10);
+      }
+      if (sp.done) {
+        ctx.fillStyle = "#2e7d32";
+        ctx.font = "bold 10px monospace";
+        ctx.fillText("✓", cx + 6, cy + 2);
+      }
+    } else {
+      const pair = sp.n >= 0 ? QUEST_COLOURS[sp.n % QUEST_COLOURS.length] : null;
+      if (sp.kind === "drop") {
+        ctx.fillStyle = "rgba(0,0,0,0.28)";
+        ctx.fillRect(cx - 9, cy + 4, 18, 4);
+      } else {
+        ctx.fillStyle = "rgba(0,0,0,0.25)";
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + 6, 6, 2.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (sp.kind === "drop") drawDropArt(ctx, sp.item ?? "bell", cx, cy);
+      else drawItemArt(ctx, sp.item ?? "bell", cx, cy - (live ? Math.round(pulse * 2) : 0));
+      if (pair || (sp.kind === "drop" && (sp.need ?? 1) > 1)) {
+        // Which item goes where (the same number and colour), or how many it still wants.
+        const label = pair ? String(sp.n + 1) : `${sp.got ?? 0}/${sp.need}`;
+        ctx.font = "bold 8px monospace";
+        const wd = ctx.measureText(label).width + 4;
+        ctx.fillStyle = pair ?? "rgba(0,0,0,0.7)";
+        ctx.fillRect(cx + 5, cy - 14, wd, 9);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(label, cx + 5 + wd / 2, cy - 9.5);
+      }
+    }
+  });
+  ctx.globalAlpha = 1;
+  ctx.textAlign = "start";
+  ctx.textBaseline = "alphabetic";
+}
+
+/** Something to carry in a quest, a little pixel picture centred on (cx, cy). */
+function drawItemArt(ctx: CanvasRenderingContext2D, item: QuestItemId, cx: number, cy: number) {
+  const x = Math.round(cx) - 6;
+  const y = Math.round(cy) - 6;
+  const px = (c: string, dx: number, dy: number, w = 1, h = 1) => {
+    ctx.fillStyle = c;
+    ctx.fillRect(x + dx, y + dy, w, h);
+  };
+  if (item === "bell") {
+    px("#7a5a12", 5, 1, 2, 1);
+    px("#e8b31f", 3, 2, 6, 2);
+    px("#e8b31f", 2, 4, 8, 4);
+    px("#ffe26a", 3, 3, 2, 3);
+    px("#7a5a12", 1, 8, 10, 2);
+    px("#5a3a10", 5, 10, 2, 2);
+  } else if (item === "churn") {
+    px("#6b737b", 3, 0, 6, 2);
+    px("#a7afb6", 2, 2, 8, 9);
+    px("#d6dce1", 3, 3, 2, 7);
+    px("#6b737b", 2, 6, 8, 1);
+    px("#6b737b", 1, 3, 1, 3);
+    px("#6b737b", 10, 3, 1, 3);
+  } else if (item === "letter") {
+    px("#8a8f96", 0, 2, 12, 9);
+    px("#f4f1ea", 1, 3, 10, 7);
+    px("#b8bec4", 1, 3, 5, 1);
+    px("#b8bec4", 6, 3, 5, 1);
+    px("#b8bec4", 3, 4, 2, 1);
+    px("#b8bec4", 7, 4, 2, 1);
+    px("#b8bec4", 5, 5, 2, 1);
+    px("#e2453c", 5, 6, 2, 2);
+  } else if (item === "lantern") {
+    px("#3a2a1a", 5, 0, 2, 2);
+    px("#3a2a1a", 3, 2, 6, 1);
+    px("#e2453c", 2, 3, 8, 7);
+    px("#ffd166", 4, 4, 4, 5);
+    px("#3a2a1a", 3, 10, 6, 1);
+  } else {
+    // A golden egg.
+    px("#8a6410", 4, 0, 4, 1);
+    px("#e8b31f", 3, 1, 6, 2);
+    px("#e8b31f", 2, 3, 8, 6);
+    px("#e8b31f", 3, 9, 6, 2);
+    px("#ffe26a", 4, 2, 2, 4);
+    px("#ffffff", 4, 2, 1, 1);
+    px("#b8862b", 7, 7, 2, 2);
+  }
+}
+
+/** Where a quest's things go: the barn, a mailbox, the camp's tent, or the nest. */
+function drawDropArt(ctx: CanvasRenderingContext2D, item: QuestItemId, cx: number, cy: number) {
+  const x = Math.round(cx) - 8;
+  const y = Math.round(cy) - 10;
+  const px = (c: string, dx: number, dy: number, w = 1, h = 1) => {
+    ctx.fillStyle = c;
+    ctx.fillRect(x + dx, y + dy, w, h);
+  };
+  const drop = QUEST_ITEMS[item].drop;
+  if (drop === "🏠") {
+    // A red barn.
+    for (let i = 0; i < 5; i++) px("#7a2a1a", 8 - i * 2, 2 + i, 1 + i * 4, 1);
+    px("#c8342a", 1, 7, 14, 9);
+    px("#f4f1ea", 1, 7, 14, 1);
+    px("#5a1a10", 6, 10, 4, 6);
+    px("#f4f1ea", 6, 10, 4, 1);
+    px("#f4f1ea", 7, 11, 1, 5);
+  } else if (drop === "📮") {
+    // A mailbox on a post.
+    px("#5a3a1b", 7, 9, 2, 9);
+    px("#3f6fb0", 2, 3, 12, 7);
+    px("#5a8fd8", 3, 4, 10, 2);
+    px("#1d3f70", 3, 7, 10, 1);
+    px("#e2453c", 13, 1, 1, 4);
+    px("#e2453c", 13, 1, 3, 2);
+  } else if (drop === "⛺") {
+    // A tent with a fire beside it.
+    for (let i = 0; i < 8; i++) px("#3f8f4a", 7 - i, 4 + i, 2 + i * 2, 1);
+    px("#2a5a30", 7, 7, 2, 5);
+    px("#ff8a2a", 14, 13, 2, 3);
+    px("#ffd166", 14, 14, 1, 1);
+  } else {
+    // A twig nest.
+    px("#6b4a2a", 1, 11, 14, 4);
+    px("#8a6440", 2, 10, 12, 2);
+    px("#4a3018", 3, 12, 10, 1);
+    px("#8a6440", 0, 12, 2, 1);
+    px("#8a6440", 14, 12, 2, 1);
+  }
+}
+
+/** What your sheep carries, held up over its head. */
+function drawCarried(ctx: CanvasRenderingContext2D, f: Flock) {
+  const q = f.quest!;
+  if (q.carrying < 0) return;
+  const sp = q.spots[q.carrying];
+  const carrier = f.sheep.find((s) => s.player) ?? f.sheep[0];
+  const [x, y] = placeOf(carrier, f.t, SHEEP_STEP);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  drawItemArt(ctx, sp.item ?? "bell", x + T / 2, y - 15);
+  if (sp.n >= 0) {
+    ctx.fillStyle = QUEST_COLOURS[sp.n % QUEST_COLOURS.length];
+    ctx.fillRect(x + T / 2 + 6, y - 22, 7, 8);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 7px monospace";
+    ctx.fillText(String(sp.n + 1), x + T / 2 + 9.5, y - 17.5);
+  }
+  ctx.textAlign = "start";
+  ctx.textBaseline = "alphabetic";
+}
+
+/** Arrows at the edge of the view pointing to the quest spots to go to now that are off screen. */
+function drawQuestPointers(ctx: CanvasRenderingContext2D, f: Flock, cam: { x: number; y: number }) {
+  const q = f.quest!;
+  const vw = ctx.canvas.width;
+  const vh = ctx.canvas.height;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  q.spots.forEach((sp, i) => {
+    if (!questLive(q, i)) return;
+    const sx = sp.x * T + T / 2 - cam.x;
+    const sy = sp.y * T + T / 2 - cam.y;
+    if (sx >= 0 && sy >= 0 && sx <= vw && sy <= vh) return;
+    const cx = vw / 2;
+    const cy = vh / 2;
+    const dx = sx - cx;
+    const dy = sy - cy;
+    const scale = Math.min((vw / 2 - 14) / Math.max(1e-6, Math.abs(dx)), (vh / 2 - 14) / Math.max(1e-6, Math.abs(dy)));
+    const ax = cx + dx * scale;
+    const ay = cy + dy * scale;
+    const a = Math.atan2(dy, dx);
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(a);
+    ctx.fillStyle = "rgba(0,0,0,0.55)";
+    ctx.beginPath();
+    ctx.moveTo(12, 0);
+    ctx.lineTo(-7, -8);
+    ctx.lineTo(-7, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "#ffe14a";
+    ctx.beginPath();
+    ctx.moveTo(10, 0);
+    ctx.lineTo(-5, -6);
+    ctx.lineTo(-5, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    ctx.font = "11px serif";
+    const icon = sp.kind === "flag" ? "🚩" : sp.kind === "item" ? QUEST_ITEMS[sp.item ?? "bell"].emoji : QUEST_ITEMS[sp.item ?? "bell"].drop;
+    ctx.fillText(icon, ax - Math.cos(a) * 16, ay - Math.sin(a) * 16);
+  });
+  ctx.textAlign = "start";
+  ctx.textBaseline = "alphabetic";
 }

@@ -5,8 +5,10 @@ import { Button } from "@/components/ui/Button";
 import { useSession } from "@/lib/data/session";
 import { useMe } from "@/lib/data/profiles";
 import {
+  BATTLE_LEVELS,
   BATTLE_MAPS,
   BATTLE_MAP_IDS,
+  CASTLES,
   BUILDS,
   BOSS_NEAR_TROPHIES,
   BUILD_CHOICES,
@@ -189,6 +191,18 @@ interface SoloSetup {
   sunPicks: (HeroKind | null)[];
   moonPicks: (HeroKind | null)[];
   minutes: number;
+}
+
+/** A new game's seed (on your own). */
+const freshSeed = () => 1 + Math.floor(Math.random() * 2147483640);
+
+/** A Battle level: you for Team Sun, the computer's heroes with you and against you. */
+function levelOptions(i: number, kind: HeroKind, name: string): BattleOptions {
+  const l = BATTLE_LEVELS[i];
+  const heroes: BattleOptions["heroes"] = [{ kind, team: SUN, pilot: "me", name }];
+  for (const k of computerHeroes([kind], l.friends)) heroes.push({ kind: k, team: SUN, pilot: null });
+  for (const k of computerHeroes([], l.foes)) heroes.push({ kind: k, team: MOON, pilot: null });
+  return { map: l.map, minutes: l.minutes, heroes };
 }
 
 /** The heroes for a game on your own: you, then the computer's (sheep and hunters on both sides). */
@@ -482,7 +496,7 @@ function HowItWorks() {
         <b className="text-ink">New in this version:</b> 🛒 {WAVE_FIRST} seconds to shop before the first waves set out. Four in five fighters reaching a base go round to the core&apos;s flanks and back instead of coming at it head on, so guard it from every side. A base&apos;s towers hit more enemies at once the nearer the core: one at the outer towers, two in the middle, three at the inner ones, four by the core and five from the core itself. 🏠 Stay {COOPED_AFTER} seconds in your own base and you&apos;re cooped up: the fighters you knock out there earn you nothing, so go out and meet them. Tap or drag on the little map to look somewhere else; moving takes you back to your hero.
       </p>
       <p>
-        <b className="text-ink">The wild:</b> camps of 🦊 foxes, 🦡 badgers and 🦌 stags off the lanes, and great beasts in their lairs (🦍 Silverback, 🦏 Ironhide, 🐊 Old Snapper) back every 2½ minutes after they fall; heroes and a sheep&apos;s towers go for them by themselves like any enemy, and once hurt they only mend when they&apos;ve been left alone a while (tap one, and your towers in reach shoot it too). Every 4 minutes or so 🦣 Old Tusk, a great mammoth, wakes in the middle of the map: {BOSS_NEAR_TROPHIES} 🏆 for each hero who helps bring it down. Paths cross the wild between the lanes: the wide ones for anyone, the one-tile ones for sheep only. Knock down one of their folds and your fighters grow stronger everywhere (a gold mark on them). <b className="text-ink">Castles</b> stand out on the map, flying a white flag: knock one down (a sheep&apos;s towers can too) and it&apos;s yours: it shoots for you, and nobody can attack it or take it back for 30 seconds (a golden ring and 🔒 show how long). A 🏰 knights&apos; keep sends knights down the nearest lane, a 🎯 archery range archers, a ⚒️ giants&apos; forge stone golems that wreck buildings; hold the ⛩️ shrine and all your heroes hit harder, heal faster and earn more. <b className="text-ink">Hills</b>: lighter ground with dark cliff edges, climbed by the striped ramps (wolves hop straight down). From high ground you shoot further; shooting up a hill misses now and then.
+        <b className="text-ink">The wild:</b> camps of 🦊 foxes, 🦡 badgers and 🦌 stags off the lanes, and great beasts in their lairs (🦍 Silverback, 🦏 Ironhide, 🐊 Old Snapper) back every 2½ minutes after they fall; heroes and a sheep&apos;s towers go for them by themselves like any enemy, and once hurt they only mend when they&apos;ve been left alone a while (tap one, and your towers in reach shoot it too). Every 4 minutes or so 🦣 Old Tusk, a great mammoth, wakes in the middle of the map: {BOSS_NEAR_TROPHIES} 🏆 for each hero who helps bring it down. Paths cross the wild between the lanes: the wide ones for anyone, the one-tile ones for sheep only. Knock down one of their folds and your fighters grow stronger everywhere (a gold mark on them). <b className="text-ink">Castles</b> stand out on the map, flying a white flag: knock one down (a sheep&apos;s towers can too) and it&apos;s yours: it shoots for you, and nobody can attack it or take it back for 30 seconds (a golden ring and 🔒 show how long). A 🏰 knights&apos; keep sends knights down the nearest lane, a 🎯 archery range archers, a ⚒️ giants&apos; forge stone golems that wreck buildings; hold the ⛩️ shrine and all your heroes hit harder, heal faster and earn more. <b className="text-ink">Objectives</b> (on Rainbow Road, the Dragon&apos;s Lair, Spiral Peak, the Crystal Caverns and Drawbridge Lake): a 🔮 prism, 🐲 gong, 🔥 beacon, 💎 crystal heart or ⚙️ winch, taken the same way; while your side holds one, its gates (rainbow bridges, cooled lava, stairs down the mountain, tunnels, drawbridges; faint dots till then) are ground only your side can walk. <b className="text-ink">Hills</b>: lighter ground with dark cliff edges, climbed by the striped ramps (wolves hop straight down). From high ground you shoot further; shooting up a hill misses now and then.
       </p>
       <p>
         <b className="text-ink">Two kinds of money:</b> 🏆 trophies, for knocking out fighters, wild animals, heroes and buildings, buy items: six slots each, and above the everyday ones treasures, legends and, strongest of all, mythic items (tap an item in your item bar to sell it, anywhere). Every hero heals a little by itself, hunters more each level. 💰 Gold comes in by itself, from money farms, from gold lying about the map, and from knocking down the other side&apos;s money farms (50 for a clover farm, up to 520 for a crown mine) and buildings; it buys buildings, know-how, paint and powerups.
@@ -500,7 +514,23 @@ function HowItWorks() {
  * corner, the numbers along the top, building or skills, powerups, and the
  * shop at home.
  */
-export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNode; onDone: (score: number, won: boolean) => void; onBack: () => void; note: string | null; busy: boolean }) {
+export function BattleGame({
+  tabs,
+  opened,
+  onDone,
+  onBack,
+  note,
+  busy,
+}: {
+  tabs: ReactNode;
+  /** Battle levels past the first that are open. */
+  opened: number;
+  /** The score, whether your side won, and the level played (null: free play or online). */
+  onDone: (score: number, won: boolean, level: number | null) => void;
+  onBack: () => void;
+  note: string | null;
+  busy: boolean;
+}) {
   const { userId } = useSession();
   const { me: profile } = useMe();
   const myName = profile?.name?.split(" ")[0] || "Player";
@@ -522,7 +552,10 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
   /** Room beside the map for the shop. */
   const wide = useSyncExternalStore(subscribeWide, wideNow, () => false);
   const [solo, setSolo] = useState<SoloSetup>({ team: SUN, kind: "sheep", map: "valley", sun: 5, moon: 5, sunPicks: [], moonPicks: [], minutes: 20 });
-  const [mode, setMode] = useState<"alone" | "online">("alone");
+  const [mode, setMode] = useState<"levels" | "alone" | "online">("levels");
+  /** The Battle level being played (null: free play or online). */
+  const [level, setLevel] = useState<number | null>(null);
+  const levelRef = useRef<number | null>(null);
   const [opts, setOpts] = useState<BattleOptions | null>(null);
   const [round, setRound] = useState(0);
   const [hud, setHud] = useState<Hud | null>(null);
@@ -544,8 +577,10 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [scores, setScores] = useState(false);
 
-  const begin = (o: BattleOptions, netInfo: { hosting: boolean; names: Record<string, string> } | null = null, seed?: number) => {
-    const b = createBattle(o, seed === undefined ? seeded(1 + Math.floor(Math.random() * 2147483640)) : seeded(seed));
+  const begin = (o: BattleOptions, netInfo: { hosting: boolean; names: Record<string, string> } | null = null, seed?: number, lvl: number | null = null) => {
+    setLevel(lvl);
+    levelRef.current = lvl;
+    const b = createBattle(o, seeded(seed ?? freshSeed()));
     battle.current = b;
     net.current = netInfo;
     ground.current = drawBattleGround(b);
@@ -844,7 +879,7 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
           }
           const u = heroOf(b, meNow);
           playSound(u && b.winner === u.team ? "win" : "lose");
-          latest.current.onDone(battleScore(b, meNow), Boolean(u && b.winner === u.team));
+          latest.current.onDone(battleScore(b, meNow), Boolean(u && b.winner === u.team), nt ? null : levelRef.current);
         }
         return;
       }
@@ -1053,7 +1088,8 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
           <div className="flex flex-wrap gap-2" role="tablist" aria-label="Who with">
             {(
               [
-                ["alone", "🎯 On your own"],
+                ["levels", "🏆 Levels"],
+                ["alone", "🎲 Free play"],
                 ["online", "🌐 With friends"],
               ] as const
             ).map(([id, label]) => (
@@ -1062,7 +1098,39 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
               </button>
             ))}
           </div>
-          {mode === "alone" ? (
+          {mode === "levels" ? (
+            <>
+              <p className="text-[15px] text-ink-dim">
+                Play for {SIDE_EMOJI[SUN]} {SIDE_NAME[SUN]}, with the computer&apos;s heroes beside you and against you. Each level is harder than the last: more heroes against you and fewer with you, and the later ones on maps with objectives to take that change the map for your side. Win one to open the next.
+              </p>
+              <HeroChoice value={solo.kind} onChange={(kind) => setSolo((s) => ({ ...s, kind }))} />
+              <ul className="grid gap-2" aria-label="Battle levels">
+                {BATTLE_LEVELS.map((l, i) => {
+                  const locked = i > opened;
+                  const m = BATTLE_MAPS[l.map];
+                  return (
+                    <li key={i}>
+                      <button type="button" disabled={locked} onClick={() => begin(levelOptions(i, solo.kind, myName), null, undefined, i)} className={`slot flex w-full items-center gap-3 px-3 py-2 text-left ${locked ? "opacity-55" : "hover:bg-panel-3"}`}>
+                        <span className="text-[28px]" aria-hidden="true">
+                          {locked ? "🔒" : m.emoji}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-ink">
+                            {i + 1}. {l.name}
+                          </span>
+                          <span className="block text-[14px] text-ink-dim">
+                            {SIDE_EMOJI[SUN]} {l.friends} (you and {l.friends - 1}) against {SIDE_EMOJI[MOON]} {l.foes} · {m.name}
+                            {m.switches?.length ? ` · ${m.switches.map((sw) => CASTLES[sw.kind].emoji).join("")} objective` : ""} · up to {l.minutes} min
+                          </span>
+                          <span className="block text-[14px] text-ink-faint">{locked ? `Win ${BATTLE_LEVELS[i - 1].name} to open it.` : l.blurb}</span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          ) : mode === "alone" ? (
             <>
               <SideChoice value={solo.team} onChange={(team) => setSolo((s) => ({ ...s, team }))} />
               <HeroChoice value={solo.kind} onChange={(kind) => setSolo((s) => ({ ...s, kind }))} />
@@ -1277,9 +1345,10 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
             Training
           </Button>
         )}
-        <span className="text-ink-dim" title={BATTLE_MAPS[hud.map].name}>
+        <span className="text-ink-dim" title={level !== null ? `Level ${level + 1}: ${BATTLE_LEVELS[level].name}` : BATTLE_MAPS[hud.map].name}>
           {BATTLE_MAPS[hud.map].emoji}
-          <span className="hidden sm:inline"> {BATTLE_MAPS[hud.map].name}</span>
+          {level !== null && ` ${level + 1}`}
+          <span className="hidden sm:inline"> {level !== null ? BATTLE_LEVELS[level].name : BATTLE_MAPS[hud.map].name}</span>
         </span>
         {online && <span title="Playing online">🌐</span>}
         <span>⏱ {clock(hud.left)}</span>
@@ -1336,7 +1405,7 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
             </Button>
           )}
           {!hud.over && !guest && (
-            <Button size="sm" variant="dark" onClick={() => (hosting ? room.start() : begin(opts))} aria-label="Restart" title="Start this game again">
+            <Button size="sm" variant="dark" onClick={() => (hosting ? room.start() : begin(opts, null, undefined, level))} aria-label="Restart" title="Start this game again">
               ↺
             </Button>
           )}
@@ -1567,11 +1636,16 @@ export function BattleGame({ tabs, onDone, onBack, note, busy }: { tabs: ReactNo
                   )
                 ) : (
                   <>
-                    <Button variant="join" onClick={() => begin(opts)}>
+                    {level !== null && won && level + 1 < BATTLE_LEVELS.length && (
+                      <Button variant="join" icon="right" onClick={() => begin(levelOptions(level + 1, solo.kind, myName), null, undefined, level + 1)}>
+                        {BATTLE_MAPS[BATTLE_LEVELS[level + 1].map].emoji} Level {level + 1 + 1}: {BATTLE_LEVELS[level + 1].name}
+                      </Button>
+                    )}
+                    <Button variant={level !== null && won && level + 1 < BATTLE_LEVELS.length ? "dark" : "join"} onClick={() => begin(opts, null, undefined, level)}>
                       {won ? "Play again" : "Try again"}
                     </Button>
                     <Button variant="dark" onClick={toSetup}>
-                      Change setup
+                      {level !== null ? "Levels" : "Change setup"}
                     </Button>
                   </>
                 )}

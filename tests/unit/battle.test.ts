@@ -150,7 +150,7 @@ function put(b: Battle, sheep: BUnit, x: number, y: number, id: Parameters<typeo
 
 describe("Flock & Fangs: Battle", () => {
   it("makes five big maps, each with main lanes, side trails and two bases: a core, its two towers, and a fold and three towers down each main lane", () => {
-    expect(BATTLE_MAP_IDS).toHaveLength(10);
+    expect(BATTLE_MAP_IDS).toHaveLength(15);
     for (const id of BATTLE_MAP_IDS) {
       const def = BATTLE_MAPS[id];
       expect(Math.max(def.w, def.h), id).toBeGreaterThanOrEqual(144);
