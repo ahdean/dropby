@@ -138,7 +138,7 @@ const NUMBER_PAINT: Record<string, PaintId> = { "6": "red", "7": "blue", "8": "g
 /** A sheep's defences: Z X C V. */
 const DEFENCE_KEYS = DEFENCES.map((id) => DEFENCE_KEY[id]);
 
-const HERO_LABEL: Record<HeroKind, string> = { sheep: "🐑 Sheep", wolf: "🐺 Wolf", bear: "🐻 Bear", dragon: "🐉 Dragon" };
+const HERO_LABEL: Record<HeroKind, string> = { sheep: "🐑 Sheep", wolf: "🐺 Wolf", bear: "🐻 Bear", dragon: "🐉 Dragon", cheetah: "🐆 Cheetah", orangutan: "🦧 Orangutan" };
 const TIER_NAME: Record<1 | 2 | 3, string> = { 1: "I", 2: "II", 3: "III" };
 
 /** What a sheep and a hunter can buy. */
@@ -439,7 +439,7 @@ function HeroChoice({ value, onChange, label = "Play as" }: { value: HeroKind; o
       <div className="flex flex-wrap gap-2">
         {HERO_KINDS.map((k) => (
           <button key={k} type="button" aria-pressed={value === k} title={UNITS[k].blurb} onClick={() => onChange(k)} className={`tile px-3 py-2 ${value === k ? "tile-locked" : "tile-dark"}`}>
-            {HERO_LABEL[k]} <span className="text-[13px] opacity-75">({k === "sheep" ? "builds" : "hunts"})</span>
+            {HERO_LABEL[k]} <span className="text-[13px] opacity-75">({k === "sheep" ? "builds" : k === "orangutan" ? "supports" : k === "cheetah" ? "fast, fierce" : "hunts"})</span>
           </button>
         ))}
       </div>

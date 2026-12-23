@@ -13,7 +13,9 @@
  * (slows), shock (a chance to stun), fire (burns for a while), cannon (splash
  * damage), gust (pushes monsters back along their way), and barracks
  * (soldiers who stand in the way and fight, holding monsters up). Each can be
- * raised twice, and sold for most of what it cost.
+ * raised to level 3, then turned into one of two kinds of its own (level 4)
+ * and raised to level 6, and once turned it can learn three special
+ * abilities (TOWER_PATHS); sold for most of what went into it.
  *
  * Game logic only (the screen is components/adventure/DefenseGame.tsx).
  * Positions are in cells (0.5 = the middle of the first cell).
@@ -331,14 +333,14 @@ function makeMap(m: Omit<TDMap, "start" | "goal" | "waypoints" | "legs" | "round
 
 /** The maps, each opened by winning the one before: round 1's five, then round 2's ten (with their own towers). */
 export const MAPS: TDMap[] = [
-  makeMap({ id: "meadow", name: "Meadow", emoji: "🌼", blurb: "Twenty waves across open grass.", grid: MAP, waves: 20, tough: 1, gold: 80, worth: 1, extras: [], flyersFrom: 99 }),
-  makeMap({ id: "river", name: "River Crossing", emoji: "🌊", blurb: "Twenty-five waves crossing and recrossing a river by two fords. Flyers come too: they fly straight over your maze.", grid: RIVER, waves: 25, tough: 1.5, gold: 100, worth: 1.5, extras: ["flyer"], flyersFrom: 6 }),
-  makeMap({ id: "pass", name: "Mountain Pass", emoji: "⛰️", blurb: "Thirty waves through narrow gaps in rocky ridges, four waypoints, flyers and armoured ironclads.", grid: PASS, waves: 30, tough: 2.1, gold: 120, worth: 2, extras: ["flyer", "ironclad"], flyersFrom: 5 }),
-  makeMap({ id: "marsh", name: "Haunted Marsh", emoji: "🕯️", blurb: "Thirty waves among pools and dead trees, with healers that mend the monsters round them and splitters that burst into swarms.", grid: MARSH, waves: 30, tough: 2.4, gold: 140, worth: 2.5, extras: ["flyer", "healer", "splitter"], flyersFrom: 5 }),
-  makeMap({ id: "keep", name: "Dragon's Keep", emoji: "🐉", blurb: "Thirty-five waves of everything, into the heart of a walled keep and out again.", grid: KEEP, waves: 35, tough: 2.6, gold: 170, worth: 3, extras: ["flyer", "healer", "splitter", "ironclad"], flyersFrom: 4 }),
-  makeMap({ id: "frost", name: "Frost Lake", emoji: "❄️", blurb: "Round 2 begins: thirty-five waves round a frozen lake, with flyers.", grid: FROST_LAKE, waves: 35, tough: 2.8, gold: 160, worth: 3.2, extras: ["flyer"], flyersFrom: 5, round: 2 }),
-  makeMap({ id: "ruins", name: "Desert Ruins", emoji: "🏜️", blurb: "Thirty-five waves through broken walls, with splitters that burst into swarms.", grid: RUINS, waves: 35, tough: 3.0, gold: 170, worth: 3.4, extras: ["flyer", "splitter"], flyersFrom: 4, round: 2 }),
-  makeMap({ id: "twin", name: "Twin Rivers", emoji: "🌉", blurb: "Thirty-six waves back and forth over two rivers, with healers.", grid: TWIN, waves: 36, tough: 3.2, gold: 180, worth: 3.6, extras: ["flyer", "healer"], flyersFrom: 4, round: 2 }),
+  makeMap({ id: "meadow", name: "Meadow", emoji: "🌼", blurb: "Sixteen waves across open grass.", grid: MAP, waves: 16, tough: 1, gold: 80, worth: 1, extras: [], flyersFrom: 99 }),
+  makeMap({ id: "river", name: "River Crossing", emoji: "🌊", blurb: "Twenty-one waves crossing and recrossing a river by two fords. Flyers come too: they fly straight over your maze.", grid: RIVER, waves: 21, tough: 1.5, gold: 100, worth: 1.5, extras: ["flyer"], flyersFrom: 6 }),
+  makeMap({ id: "pass", name: "Mountain Pass", emoji: "⛰️", blurb: "Twenty-five waves through narrow gaps in rocky ridges, four waypoints, flyers and armoured ironclads.", grid: PASS, waves: 25, tough: 2.1, gold: 120, worth: 2, extras: ["flyer", "ironclad"], flyersFrom: 5 }),
+  makeMap({ id: "marsh", name: "Haunted Marsh", emoji: "🕯️", blurb: "Twenty-five waves among pools and dead trees, with healers that mend the monsters round them and splitters that burst into swarms.", grid: MARSH, waves: 25, tough: 2.4, gold: 140, worth: 2.5, extras: ["flyer", "healer", "splitter"], flyersFrom: 5 }),
+  makeMap({ id: "keep", name: "Dragon's Keep", emoji: "🐉", blurb: "Thirty waves of everything, into the heart of a walled keep and out again.", grid: KEEP, waves: 30, tough: 2.6, gold: 170, worth: 3, extras: ["flyer", "healer", "splitter", "ironclad"], flyersFrom: 4 }),
+  makeMap({ id: "frost", name: "Frost Lake", emoji: "❄️", blurb: "Round 2 begins: thirty waves round a frozen lake, with flyers.", grid: FROST_LAKE, waves: 30, tough: 2.8, gold: 160, worth: 3.2, extras: ["flyer"], flyersFrom: 5, round: 2 }),
+  makeMap({ id: "ruins", name: "Desert Ruins", emoji: "🏜️", blurb: "Thirty-one waves through broken walls, with splitters that burst into swarms.", grid: RUINS, waves: 31, tough: 3.0, gold: 170, worth: 3.4, extras: ["flyer", "splitter"], flyersFrom: 4, round: 2 }),
+  makeMap({ id: "twin", name: "Twin Rivers", emoji: "🌉", blurb: "Thirty-four waves back and forth over two rivers, with healers.", grid: TWIN, waves: 34, tough: 3.2, gold: 180, worth: 3.6, extras: ["flyer", "healer"], flyersFrom: 4, round: 2 }),
   makeMap({ id: "spider", name: "Spider Woods", emoji: "🕸️", blurb: "Thirty-six waves weaving through thick woods: splitters and healers, no flyers.", grid: SPIDER, waves: 36, tough: 3.4, gold: 180, worth: 3.8, extras: ["splitter", "healer"], flyersFrom: 99, round: 2 }),
   makeMap({ id: "volcano", name: "Volcano Rim", emoji: "🌋", blurb: "Thirty-eight waves round a ring of lava and into the crater, with ironclads.", grid: VOLCANO, waves: 38, tough: 3.6, gold: 190, worth: 4, extras: ["flyer", "ironclad"], flyersFrom: 4, round: 2 }),
   makeMap({ id: "sky", name: "Sky Bridges", emoji: "☁️", blurb: "Thirty-eight waves over narrow bridges in the clouds: little room to build.", grid: SKY, waves: 38, tough: 3.8, gold: 200, worth: 4.2, extras: ["flyer", "healer", "splitter"], flyersFrom: 3, round: 2 }),
@@ -407,6 +409,29 @@ export interface TowerDef {
   boost?: number;
   /** Monsters beaten within its reach drop this much more gold. */
   bounty?: number;
+  // From its kind's path and abilities (levels 4 to 6):
+  /** Shoots this many different monsters at once. */
+  targets?: number;
+  /** A chance of a hit this many times as hard. */
+  crit?: { chance: number; mult: number };
+  /** Takes this much off a monster's armour for 3 seconds. */
+  shred?: number;
+  /** Finishes off any monster (not a boss) left below this share of its health. */
+  execute?: number;
+  /** Times as hard on flyers, and on bosses and ironclads. */
+  vsFlyers?: number;
+  vsBig?: number;
+  /** A splash that hits flyers too. */
+  antiAir?: boolean;
+  /** An aura that also hurts everything in it, this much a second (through armour). */
+  auraDamage?: number;
+  /** A totem's boost reaches this many cells round it, and makes them shoot this much quicker. */
+  boostReach?: number;
+  haste?: number;
+  /** Gold each time a wave is cleared. */
+  goldPerWave?: number;
+  /** How much its level multiplies damage (so a kind that starts shooting or hurting at level 4 grows with its levels too). */
+  grow?: number;
 }
 
 export const TOWERS: Record<TowerKind, TowerDef> = {
@@ -437,10 +462,286 @@ export const ROUND_TOWERS: Record<1 | 2, TowerKind[]> = {
   1: ["pebble", "arrow", "frost", "shock", "fire", "cannon", "gust", "barracks", "ballista"],
   2: ["dart", "harpoon", "sunbeam", "storm", "vortex", "venom", "mortar", "lodge", "totem", "goldmine"],
 };
-export const MAX_TOWER_LEVEL = 3;
+/** The highest level: 3 as built and raised, then 4 (turned into one of its two kinds), 5 and 6. */
+export const MAX_TOWER_LEVEL = 6;
+/** The level at which a tower turns into one of its two kinds. */
+export const PATH_LEVEL = 4;
 
-/** What raising a tower to `level` costs. */
-export const upgradeCost = (kind: TowerKind, level: number) => Math.round(TOWERS[kind].cost * (level === 2 ? 0.8 : 1.4));
+/** What raising a tower to `level` costs (level 4 is turning it into one of its kinds). */
+export const upgradeCost = (kind: TowerKind, level: number) => Math.round(TOWERS[kind].cost * ([0, 0, 0.8, 1.4, 2.5, 3.5, 5][level] ?? 5));
+/** What each of a kind's three abilities costs (times the tower's own price). */
+const PERK_PRICE = [1.6, 2.4, 3.2];
+export const perkCost = (kind: TowerKind, i: number) => Math.round(TOWERS[kind].cost * PERK_PRICE[i]);
+
+/** One of the two kinds a tower can turn into, or one of a kind's abilities: what it does to the tower's numbers. */
+export interface TowerMod {
+  name: string;
+  emoji: string;
+  blurb: string;
+  apply: (s: TowerDef) => TowerDef;
+}
+export interface TowerPath extends TowerMod {
+  perks: [TowerMod, TowerMod, TowerMod];
+}
+const mod = (name: string, emoji: string, blurb: string, apply: (s: TowerDef) => TowerDef): TowerMod => ({ name, emoji, blurb, apply });
+const path = (name: string, emoji: string, blurb: string, apply: (s: TowerDef) => TowerDef, perks: [TowerMod, TowerMod, TowerMod]): TowerPath => ({ name, emoji, blurb, apply, perks });
+const addCrit = (s: TowerDef, chance: number, mult: number): TowerDef => ({ ...s, crit: { chance: Math.min(0.6, (s.crit?.chance ?? 0) + chance), mult: Math.max(s.crit?.mult ?? 0, mult) } });
+const addBurn = (s: TowerDef, perSecond: number, seconds: number): TowerDef => ({ ...s, burn: { perSecond: (s.burn?.perSecond ?? 0) + perSecond, seconds: Math.max(s.burn?.seconds ?? 0, seconds) } });
+const addStun = (s: TowerDef, chance: number, seconds: number): TowerDef => ({ ...s, stun: { chance: Math.min(0.7, (s.stun?.chance ?? 0) + chance), seconds: Math.max(s.stun?.seconds ?? 0, seconds) } });
+const addSlow = (s: TowerDef, amount: number, seconds = 2): TowerDef => ({ ...s, slow: { amount: Math.min(0.85, (s.slow?.amount ?? 0) + amount), seconds: Math.max(s.slow?.seconds ?? 0, seconds) } });
+const addChain = (s: TowerDef, hops: number, reach = 1.7, falloff = 0.8): TowerDef => ({ ...s, chain: { hops: (s.chain?.hops ?? 0) + hops, reach: Math.max(s.chain?.reach ?? 0, reach), falloff: Math.max(s.chain?.falloff ?? 0, falloff) } });
+
+/**
+ * Each tower's two kinds (it turns into one at level 4) and each kind's
+ * three abilities (bought once each, after it's turned). They change the
+ * tower's numbers on top of its level.
+ */
+export const TOWER_PATHS: Record<TowerKind, [TowerPath, TowerPath]> = {
+  pebble: [
+    path("Slingshot", "🪃", "Hard stones, further.", (s) => ({ ...s, damage: s.damage * 2.5, range: s.range + 0.6 }), [
+      mod("Double shot", "✌️", "Two monsters at once.", (s) => ({ ...s, targets: 2 })),
+      mod("Sharp stones", "🔪", "Chips 2 off a monster's armour.", (s) => ({ ...s, shred: (s.shred ?? 0) + 2 })),
+      mod("Lucky throw", "🍀", "One stone in five hits three times as hard.", (s) => addCrit(s, 0.2, 3)),
+    ]),
+    path("Rockfall", "🏔️", "Rocks that splash (not flyers), a little slower.", (s) => ({ ...s, damage: s.damage * 2, splash: 0.8, every: s.every * 1.2 }), [
+      mod("Boulders", "🪨", "A wider splash.", (s) => ({ ...s, splash: (s.splash ?? 0) + 0.5 })),
+      mod("Stunning rocks", "💫", "A chance to stun everything hit.", (s) => addStun(s, 0.15, 0.6)),
+      mod("Landslide", "⛰️", "Knocks everything hit back a cell.", (s) => ({ ...s, push: (s.push ?? 0) + 1 })),
+    ]),
+  ],
+  arrow: [
+    path("Longbow", "🏹", "Much further, harder arrows.", (s) => ({ ...s, range: s.range + 1.2, damage: s.damage * 1.8 }), [
+      mod("Eagle eye", "🦅", "Twice as hard on flyers.", (s) => ({ ...s, vsFlyers: 2 })),
+      mod("Bodkin points", "📌", "Straight through armour.", (s) => ({ ...s, pierce: true })),
+      mod("Headshot", "🎯", "One arrow in four hits three times as hard.", (s) => addCrit(s, 0.25, 3)),
+    ]),
+    path("Rapid bow", "🏹", "Shoots twice as quick.", (s) => ({ ...s, every: s.every * 0.5 }), [
+      mod("Volley", "🎆", "Three monsters at once.", (s) => ({ ...s, targets: 3 })),
+      mod("Barbed arrows", "🪝", "Chips 2 off a monster's armour.", (s) => ({ ...s, shred: (s.shred ?? 0) + 2 })),
+      mod("Fire arrows", "🔥", "Sets what it hits burning.", (s) => addBurn(s, 6, 2)),
+    ]),
+  ],
+  frost: [
+    path("Glacier", "🧊", "Slows harder and hits harder.", (s) => addSlow({ ...s, damage: s.damage * 2 }, 0.15), [
+      mod("Deep freeze", "🥶", "A chance to freeze a monster solid.", (s) => addStun(s, 0.2, 1)),
+      mod("Brittle", "💔", "Frozen armour cracks: 3 off.", (s) => ({ ...s, shred: (s.shred ?? 0) + 3 })),
+      mod("Frost nova", "❄️", "Slows everything round what it hits (and flyers).", (s) => ({ ...s, splash: (s.splash ?? 0) + 1, antiAir: true })),
+    ]),
+    path("Blizzard", "🌨️", "No shots: slows and nips everything within reach, all the time.", (s) => ({ ...s, aura: 0.4, auraDamage: 2 * (s.grow ?? 1), damage: 0, every: 99 }), [
+      mod("Whiteout", "🌫️", "Reaches further.", (s) => ({ ...s, range: s.range + 0.8 })),
+      mod("Frostbite", "🩸", "Nips two and a half times as hard.", (s) => ({ ...s, auraDamage: (s.auraDamage ?? 0) * 2.5 })),
+      mod("Ice age", "🧊", "Slows even more.", (s) => ({ ...s, aura: Math.min(0.75, (s.aura ?? 0) + 0.15) })),
+    ]),
+  ],
+  shock: [
+    path("Tesla coil", "⚡", "Lightning that jumps on to two more.", (s) => addChain({ ...s, damage: s.damage * 1.6 }, 2, 1.6, 0.75), [
+      mod("Overload", "🔋", "Jumps to two more again.", (s) => addChain(s, 2)),
+      mod("Static", "⚡", "More stuns.", (s) => addStun(s, 0.15, 0.9)),
+      mod("Arc burn", "🔥", "Sets what it hits burning.", (s) => addBurn(s, 8, 2)),
+    ]),
+    path("Thunder", "🌩️", "Big, slow bolts that stun longer.", (s) => addStun({ ...s, damage: s.damage * 2.5, every: s.every * 1.3 }, 0, 1.5), [
+      mod("Thunderclap", "💥", "Splashes everything round what it hits.", (s) => ({ ...s, splash: (s.splash ?? 0) + 1, antiAir: true })),
+      mod("Paralyse", "😵", "Stuns more often.", (s) => addStun(s, 0.2, 1.5)),
+      mod("Lightning rod", "📍", "Straight through armour.", (s) => ({ ...s, pierce: true })),
+    ]),
+  ],
+  fire: [
+    path("Inferno", "🔥", "Burns twice as hard and two seconds longer.", (s) => ({ ...s, burn: { perSecond: (s.burn?.perSecond ?? 0) * 2.2, seconds: (s.burn?.seconds ?? 0) + 2 } }), [
+      mod("Wildfire", "🌋", "Sets everything round what it hits burning.", (s) => ({ ...s, splash: (s.splash ?? 0) + 0.9, antiAir: true })),
+      mod("White heat", "⚪", "Its flames go straight through armour.", (s) => ({ ...s, pierce: true })),
+      mod("Melt armour", "🫠", "Melts 3 off a monster's armour.", (s) => ({ ...s, shred: (s.shred ?? 0) + 3 })),
+    ]),
+    path("Flamethrower", "🐲", "A jet of flame: everything in a line burns.", (s) => ({ ...s, beam: 0.4, damage: s.damage * 2, every: s.every * 0.7, range: s.range - 0.4 }), [
+      mod("Long flame", "📏", "A longer jet.", (s) => ({ ...s, range: s.range + 1 })),
+      mod("Scorch", "♨️", "Burns half as hard again.", (s) => ({ ...s, burn: s.burn && { ...s.burn, perSecond: s.burn.perSecond * 1.5 } })),
+      mod("Hellfire", "😈", "Hits harder.", (s) => ({ ...s, damage: s.damage * 1.6 })),
+    ]),
+  ],
+  cannon: [
+    path("Big Bertha", "💣", "Huge shells, a wide splash, a little slower.", (s) => ({ ...s, damage: s.damage * 2.2, splash: (s.splash ?? 0) + 0.6, every: s.every * 1.25 }), [
+      mod("Shrapnel", "🔩", "Strips 3 off the armour of everything hit.", (s) => ({ ...s, shred: (s.shred ?? 0) + 3 })),
+      mod("Concussion", "💫", "A chance to stun everything hit.", (s) => addStun(s, 0.2, 0.6)),
+      mod("Cluster bombs", "🎇", "A wider splash still.", (s) => ({ ...s, splash: (s.splash ?? 0) + 0.6 })),
+    ]),
+    path("Flak gun", "🎆", "Quick bursts that hit flyers too.", (s) => ({ ...s, antiAir: true, every: s.every * 0.6 }), [
+      mod("Air burst", "✈️", "Twice as hard on flyers.", (s) => ({ ...s, vsFlyers: 2 })),
+      mod("Rapid fire", "⏩", "Quicker still.", (s) => ({ ...s, every: s.every * 0.75 })),
+      mod("Incendiary", "🔥", "Sets everything hit burning.", (s) => addBurn(s, 8, 2)),
+    ]),
+  ],
+  gust: [
+    path("Hurricane", "🌪️", "Blows everything round what it hits further back.", (s) => ({ ...s, push: (s.push ?? 0) + 1.5, splash: 1, antiAir: true }), [
+      mod("Gale", "💨", "Blows more often.", (s) => ({ ...s, every: s.every * 0.7 })),
+      mod("Uplift", "🌀", "A chance to toss what it hits off its feet.", (s) => addStun(s, 0.25, 0.5)),
+      mod("Tempest", "⛈️", "A wider blast.", (s) => ({ ...s, splash: (s.splash ?? 0) + 0.6 })),
+    ]),
+    path("Wind chimes", "🎐", "No shots: slows and nicks everything within reach, all the time.", (s) => ({ ...s, aura: 0.3, auraDamage: 1 * (s.grow ?? 1), damage: 0, every: 99, push: undefined }), [
+      mod("Crosswind", "🧭", "Reaches further.", (s) => ({ ...s, range: s.range + 0.8 })),
+      mod("Downdraft", "⬇️", "Slows even more.", (s) => ({ ...s, aura: Math.min(0.75, (s.aura ?? 0) + 0.15) })),
+      mod("Razor wind", "🗡️", "Cuts three times as hard.", (s) => ({ ...s, auraDamage: (s.auraDamage ?? 0) * 3 })),
+    ]),
+  ],
+  barracks: [
+    path("Knights", "🛡️", "Armoured soldiers: twice the health, harder blows.", (s) => ({ ...s, soldiers: s.soldiers && { ...s.soldiers, hp: s.soldiers.hp * 2.2, perSecond: s.soldiers.perSecond * 1.5 } }), [
+      mod("Shield wall", "🧱", "One more knight.", (s) => ({ ...s, soldiers: s.soldiers && { ...s.soldiers, count: s.soldiers.count + 1 } })),
+      mod("Heavy armour", "🦺", "Half as much health again.", (s) => ({ ...s, soldiers: s.soldiers && { ...s.soldiers, hp: s.soldiers.hp * 1.5 } })),
+      mod("Rally", "📯", "Back on their feet twice as quick.", (s) => ({ ...s, soldiers: s.soldiers && { ...s.soldiers, respawn: s.soldiers.respawn * 0.5 } })),
+    ]),
+    path("Rangers", "🏹", "Its soldiers stay, and archers on the roof shoot too.", (s) => ({ ...s, damage: 7 * (s.grow ?? 1), every: 0.8, range: 3 }), [
+      mod("Volley", "🎆", "Two monsters at once.", (s) => ({ ...s, targets: 2 })),
+      mod("Hunters", "🦅", "Twice as hard on flyers.", (s) => ({ ...s, vsFlyers: 2 })),
+      mod("Ambush", "🎯", "One arrow in four hits two and a half times as hard.", (s) => addCrit(s, 0.25, 2.5)),
+    ]),
+  ],
+  ballista: [
+    path("Siege bow", "🎯", "Bolts twice as hard that go through everything in a line.", (s) => ({ ...s, damage: s.damage * 2, beam: 0.25 }), [
+      mod("Impaler", "📌", "Finishes off any monster (not a boss) under an eighth of its health.", (s) => ({ ...s, execute: 0.12 })),
+      mod("Long reach", "📏", "Further.", (s) => ({ ...s, range: s.range + 1.2 })),
+      mod("Giant slayer", "🗡️", "Twice as hard on bosses and ironclads.", (s) => ({ ...s, vsBig: 2 })),
+    ]),
+    path("Repeater", "🔁", "Bolts more than twice as often, a little lighter.", (s) => ({ ...s, every: s.every * 0.45, damage: s.damage * 0.8 }), [
+      mod("Twin bolts", "✌️", "Two monsters at once.", (s) => ({ ...s, targets: 2 })),
+      mod("Barbed bolts", "🪝", "Chips 3 off a monster's armour.", (s) => ({ ...s, shred: (s.shred ?? 0) + 3 })),
+      mod("Sky hunter", "🦅", "Twice as hard on flyers.", (s) => ({ ...s, vsFlyers: 2 })),
+    ]),
+  ],
+  dart: [
+    path("Blowgun", "🎋", "Poison darts that eat away and slow a little.", (s) => addSlow(addBurn(s, 5, 3), 0.15), [
+      mod("Toxin", "☠️", "Poison twice as strong.", (s) => ({ ...s, burn: s.burn && { ...s.burn, perSecond: s.burn.perSecond * 2 } })),
+      mod("Numbing", "😶", "Slows more.", (s) => addSlow(s, 0.15)),
+      mod("Spread", "✌️", "Two monsters at once.", (s) => ({ ...s, targets: 2 })),
+    ]),
+    path("Needle storm", "🪡", "Three monsters at once, quicker.", (s) => ({ ...s, targets: 3, every: s.every * 0.8 }), [
+      mod("Fan of needles", "🪭", "Five monsters at once.", (s) => ({ ...s, targets: 5 })),
+      mod("Sharp tips", "📌", "Chips 2 off a monster's armour.", (s) => ({ ...s, shred: (s.shred ?? 0) + 2 })),
+      mod("Swift", "⏩", "Quicker still.", (s) => ({ ...s, every: s.every * 0.7 })),
+    ]),
+  ],
+  harpoon: [
+    path("Whaler", "🐋", "Twice as hard, and hauls what it hits back a cell.", (s) => ({ ...s, damage: s.damage * 2, push: (s.push ?? 0) + 1 }), [
+      mod("Reel in", "🎣", "Hauls it back further.", (s) => ({ ...s, push: (s.push ?? 0) + 1 })),
+      mod("Giant slayer", "🗡️", "Twice as hard on bosses and ironclads.", (s) => ({ ...s, vsBig: 2 })),
+      mod("Barbs", "🩸", "Leaves what it hits bleeding.", (s) => addBurn(s, 10, 3)),
+    ]),
+    path("Chain harpoon", "⛓️", "A chained harpoon that jumps on to two more.", (s) => addChain(s, 2, 1.6, 0.8), [
+      mod("Longer chain", "🔗", "Jumps to two more again.", (s) => addChain(s, 2)),
+      mod("Hook", "🪝", "A chance to stop what it hits.", (s) => addStun(s, 0.2, 0.6)),
+      mod("Rapid winch", "⏩", "Throws more often.", (s) => ({ ...s, every: s.every * 0.7 })),
+    ]),
+  ],
+  sunbeam: [
+    path("Solar lance", "🔆", "A beam twice as hot and wider.", (s) => ({ ...s, damage: s.damage * 2, beam: (s.beam ?? 0) + 0.2 }), [
+      mod("Sear", "♨️", "Sets everything in the beam burning.", (s) => addBurn(s, 8, 2)),
+      mod("Focus", "🔍", "One beam in five hits three times as hard.", (s) => addCrit(s, 0.2, 3)),
+      mod("Long ray", "📏", "Further.", (s) => ({ ...s, range: s.range + 1.2 })),
+    ]),
+    path("Moonbeam", "🌙", "A cold beam that slows everything in it.", (s) => addSlow({ ...s, damage: s.damage * 1.3 }, 0.35), [
+      mod("Moonlight", "🌕", "Slows more.", (s) => addSlow(s, 0.15)),
+      mod("Eclipse", "🌑", "A chance to stun everything in the beam.", (s) => addStun(s, 0.15, 0.6)),
+      mod("Lunar flare", "⏩", "Shines more often.", (s) => ({ ...s, every: s.every * 0.7 })),
+    ]),
+  ],
+  storm: [
+    path("Tempest", "🌩️", "Lightning that jumps to three more, and loses less each jump.", (s) => addChain(s, 3, 1.8, 0.9), [
+      mod("Supercell", "🌪️", "Jumps to three more again.", (s) => addChain(s, 3)),
+      mod("Shock", "⚡", "A chance to stun everything struck.", (s) => addStun(s, 0.15, 0.5)),
+      mod("Overcharge", "🔋", "Hits harder.", (s) => ({ ...s, damage: s.damage * 1.6 })),
+    ]),
+    path("Hailstorm", "🧊", "Hail that splashes (flyers too) and slows.", (s) => addSlow({ ...s, chain: undefined, splash: 1.2, antiAir: true }, 0.3), [
+      mod("Big hail", "🧊", "Hits harder.", (s) => ({ ...s, damage: s.damage * 1.8 })),
+      mod("Frozen", "🥶", "Slows more.", (s) => addSlow(s, 0.2)),
+      mod("Wide storm", "🌧️", "A wider splash.", (s) => ({ ...s, splash: (s.splash ?? 0) + 0.6 })),
+    ]),
+  ],
+  vortex: [
+    path("Black hole", "🕳️", "Slows harder and crushes everything within reach.", (s) => ({ ...s, aura: Math.min(0.75, (s.aura ?? 0) + 0.15), auraDamage: 3 * (s.grow ?? 1) }), [
+      mod("Event horizon", "⭕", "Reaches further.", (s) => ({ ...s, range: s.range + 0.8 })),
+      mod("Crush", "🗜️", "Crushes two and a half times as hard.", (s) => ({ ...s, auraDamage: (s.auraDamage ?? 0) * 2.5 })),
+      mod("Time warp", "⏳", "Slows even more.", (s) => ({ ...s, aura: Math.min(0.8, (s.aura ?? 0) + 0.1) })),
+    ]),
+    path("Sandstorm", "🏜️", "Sand that scours everything within reach and strips 3 armour.", (s) => ({ ...s, auraDamage: 1.5 * (s.grow ?? 1), shred: 3 }), [
+      mod("Grit", "🪨", "Scours two and a half times as hard.", (s) => ({ ...s, auraDamage: (s.auraDamage ?? 0) * 2.5 })),
+      mod("Engulf", "⭕", "Reaches further.", (s) => ({ ...s, range: s.range + 0.8 })),
+      mod("Strip", "🔩", "Strips 3 more armour.", (s) => ({ ...s, shred: (s.shred ?? 0) + 3 })),
+    ]),
+  ],
+  venom: [
+    path("Plague", "☣️", "Poison that splashes everything round what it hits (flyers too).", (s) => ({ ...s, splash: 1, antiAir: true }), [
+      mod("Epidemic", "🦠", "A wider splash.", (s) => ({ ...s, splash: (s.splash ?? 0) + 0.5 })),
+      mod("Virulent", "☠️", "Poison nearly twice as strong.", (s) => ({ ...s, burn: s.burn && { ...s.burn, perSecond: s.burn.perSecond * 1.8 } })),
+      mod("Weakness", "💔", "Eats 3 off a monster's armour.", (s) => ({ ...s, shred: (s.shred ?? 0) + 3 })),
+    ]),
+    path("Viper", "🐍", "Fangs four times as hard, and one bite in five three times that.", (s) => addCrit({ ...s, damage: s.damage * 4 }, 0.2, 3), [
+      mod("Neurotoxin", "😵", "A chance to stop what it bites.", (s) => addStun(s, 0.2, 0.8)),
+      mod("Deadly", "💀", "Finishes off any monster (not a boss) under a tenth of its health.", (s) => ({ ...s, execute: 0.1 })),
+      mod("Strike twice", "✌️", "Two monsters at once.", (s) => ({ ...s, targets: 2 })),
+    ]),
+  ],
+  mortar: [
+    path("Volcano", "🌋", "Lava shells: everything splashed burns.", (s) => addBurn({ ...s, damage: s.damage * 1.5 }, 12, 3), [
+      mod("Magma", "🔥", "Burns nearly twice as hard.", (s) => ({ ...s, burn: s.burn && { ...s.burn, perSecond: s.burn.perSecond * 1.8 } })),
+      mod("Eruption", "💥", "A wider splash.", (s) => ({ ...s, splash: (s.splash ?? 0) + 0.6 })),
+      mod("Quake", "🫨", "A chance to stun everything hit.", (s) => addStun(s, 0.2, 0.5)),
+    ]),
+    path("Howitzer", "🎇", "Much further and harder, a little slower.", (s) => ({ ...s, range: s.range + 2, damage: s.damage * 2.4, every: s.every * 1.3 }), [
+      mod("Shell shock", "💫", "A chance to stun everything hit.", (s) => addStun(s, 0.15, 0.8)),
+      mod("Armour piercing", "📌", "Straight through armour.", (s) => ({ ...s, pierce: true })),
+      mod("Giant slayer", "🗡️", "Twice as hard on bosses and ironclads.", (s) => ({ ...s, vsBig: 2 })),
+    ]),
+  ],
+  lodge: [
+    path("Bear lodge", "🐻", "Bears in place of woodcutters: three times the health, twice the bite.", (s) => ({ ...s, soldiers: s.soldiers && { ...s.soldiers, hp: s.soldiers.hp * 3, perSecond: s.soldiers.perSecond * 2 } }), [
+      mod("Den", "🕳️", "One more bear.", (s) => ({ ...s, soldiers: s.soldiers && { ...s.soldiers, count: s.soldiers.count + 1 } })),
+      mod("Thick fur", "🧥", "Half as much health again.", (s) => ({ ...s, soldiers: s.soldiers && { ...s.soldiers, hp: s.soldiers.hp * 1.5 } })),
+      mod("Maul", "🐾", "Bites harder.", (s) => ({ ...s, soldiers: s.soldiers && { ...s.soldiers, perSecond: s.soldiers.perSecond * 1.6 } })),
+    ]),
+    path("Axe throwers", "🪓", "Its woodcutters stay, and throw axes at two monsters at once.", (s) => ({ ...s, damage: 12 * (s.grow ?? 1), every: 1, range: 3, targets: 2 }), [
+      mod("Spinning axes", "🌀", "Three monsters at once.", (s) => ({ ...s, targets: 3 })),
+      mod("Cleave", "🪓", "Each axe splashes round what it hits.", (s) => ({ ...s, splash: (s.splash ?? 0) + 0.7 })),
+      mod("Woodsmen", "🧔", "One more woodcutter.", (s) => ({ ...s, soldiers: s.soldiers && { ...s.soldiers, count: s.soldiers.count + 1 } })),
+    ]),
+  ],
+  totem: [
+    path("War totem", "🗿", "The towers round it hit harder still.", (s) => ({ ...s, boost: (s.boost ?? 0) + 0.3 }), [
+      mod("Great totem", "⬛", "Its boost reaches two cells round it.", (s) => ({ ...s, boostReach: 2 })),
+      mod("Fury", "😤", "The towers round it shoot a fifth quicker.", (s) => ({ ...s, haste: (s.haste ?? 0) + 0.2 })),
+      mod("Spirit", "👻", "A bigger boost.", (s) => ({ ...s, boost: (s.boost ?? 0) + 0.2 })),
+    ]),
+    path("Thunder totem", "⚡", "Keeps its boost, and calls down lightning that jumps to two more.", (s) => addChain({ ...s, damage: 12 * (s.grow ?? 1), every: 1.1, range: 2.6 }, 2), [
+      mod("Storm call", "🌩️", "Jumps to two more again.", (s) => addChain(s, 2)),
+      mod("Spirit link", "🔗", "A bigger boost.", (s) => ({ ...s, boost: (s.boost ?? 0) + 0.2 })),
+      mod("Charged", "🔋", "Hits harder.", (s) => ({ ...s, damage: s.damage * 1.6 })),
+    ]),
+  ],
+  goldmine: [
+    path("Bank", "🏦", "Pays 15 gold every wave cleared, and a bigger bounty.", (s) => ({ ...s, goldPerWave: 15, bounty: (s.bounty ?? 0) + 0.25 }), [
+      mod("Interest", "📈", "15 more gold every wave.", (s) => ({ ...s, goldPerWave: (s.goldPerWave ?? 0) + 15 })),
+      mod("Vault", "🔐", "A bounty half as big again.", (s) => ({ ...s, bounty: (s.bounty ?? 0) + 0.5 })),
+      mod("Investors", "🤝", "25 more gold every wave.", (s) => ({ ...s, goldPerWave: (s.goldPerWave ?? 0) + 25 })),
+    ]),
+    path("Golden gun", "🔫", "Gold coins fired five times as hard, a little further.", (s) => ({ ...s, damage: s.damage * 5, range: s.range + 0.6 }), [
+      mod("Midas touch", "✨", "Finishes off any monster (not a boss) under a twelfth of its health.", (s) => ({ ...s, execute: 0.08 })),
+      mod("Jackpot", "🎰", "One coin in seven hits four times as hard.", (s) => addCrit(s, 0.15, 4)),
+      mod("Gold rush", "💰", "A bounty half as big again.", (s) => ({ ...s, bounty: (s.bounty ?? 0) + 0.5 })),
+    ]),
+  ],
+};
+
+/** Why this tower can't be raised (or turned, at level 3) now: null if it can. */
+export function whyNotUpgrade(d: Pick<Defense, "gold">, t: Pick<Tower, "kind" | "level" | "path">, pick?: 0 | 1): string | null {
+  if (t.level >= MAX_TOWER_LEVEL) return "At the top level";
+  if (t.level + 1 === PATH_LEVEL && pick === undefined) return "Pick one of its two kinds";
+  const cost = upgradeCost(t.kind, t.level + 1);
+  return d.gold < cost ? `Needs ${cost} gold` : null;
+}
+
+/** Why this ability can't be learnt now: null if it can. */
+export function whyNotPerk(d: Pick<Defense, "gold">, t: Pick<Tower, "kind" | "level" | "path" | "perks">, i: number): string | null {
+  if (t.path === null || t.level < PATH_LEVEL) return `Turn it into one of its kinds first (level ${PATH_LEVEL})`;
+  if (t.perks.includes(i)) return "Learnt";
+  const cost = perkCost(t.kind, i);
+  return d.gold < cost ? `Needs ${cost} gold` : null;
+}
 
 export interface Tower {
   id: number;
@@ -452,15 +753,32 @@ export interface Tower {
   wait: number;
   /** Gold spent on it (selling gives back 70%). */
   spent: number;
+  /** Which of its two kinds it turned into at level 4 (null: not yet). */
+  path: 0 | 1 | null;
+  /** The abilities it has learnt (0–2, of its kind's three). */
+  perks: number[];
 }
 
-/** A tower's numbers at its level: more damage and reach, quicker, stronger effects. */
-export function towerStats(t: Pick<Tower, "kind" | "level">): TowerDef {
+/** A tower's numbers at its level (more damage and reach, quicker, stronger effects), then its kind's and its abilities'. */
+export function towerStats(t: Pick<Tower, "kind" | "level"> & { path?: 0 | 1 | null; perks?: number[] }): TowerDef {
+  let s = levelStats(t);
+  if (t.path === 0 || t.path === 1) {
+    const p = TOWER_PATHS[t.kind][t.path];
+    s = p.apply(s);
+    for (const i of [...(t.perks ?? [])].sort()) if (p.perks[i]) s = p.perks[i].apply(s);
+  }
+  return s;
+}
+
+/** A tower's numbers at its level alone. Past level 3 each level adds a little less damage. */
+function levelStats(t: Pick<Tower, "kind" | "level">): TowerDef {
   const d = TOWERS[t.kind];
   const up = t.level - 1;
+  const grow = 1 + 0.5 * Math.min(2, up) + 0.4 * Math.max(0, up - 2);
   return {
     ...d,
-    damage: d.damage * (1 + 0.5 * up),
+    grow,
+    damage: d.damage * grow,
     range: d.range + 0.3 * up,
     every: d.every * 0.9 ** up,
     slow: d.slow && { amount: Math.min(0.75, d.slow.amount + 0.1 * up), seconds: d.slow.seconds },
@@ -514,6 +832,9 @@ export interface Monster {
   stunUntil: number;
   burnUntil: number;
   burnPerSecond: number;
+  /** Armour taken off it, till when. */
+  shredUntil: number;
+  shred: number;
   /** The soldier holding it up, if one is. */
   heldBy: number | null;
 }
@@ -677,7 +998,7 @@ function reroute(d: Defense) {
 
 export function build(d: Defense, kind: TowerKind, x: number, y: number): boolean {
   if (whyNotBuild(d, kind, x, y)) return false;
-  const tower: Tower = { id: d.nextId++, kind, x, y, level: 1, wait: 0, spent: TOWERS[kind].cost };
+  const tower: Tower = { id: d.nextId++, kind, x, y, level: 1, wait: 0, spent: TOWERS[kind].cost, path: null, perks: [] };
   d.gold -= TOWERS[kind].cost;
   d.towers.push(tower);
   const soldiers = TOWERS[kind].soldiers;
@@ -686,17 +1007,39 @@ export function build(d: Defense, kind: TowerKind, x: number, y: number): boolea
   return true;
 }
 
-export function upgrade(d: Defense, id: number): boolean {
+/** Raise a tower a level; at level 3, `pick` says which of its two kinds it turns into. */
+export function upgrade(d: Defense, id: number, pick?: 0 | 1): boolean {
   const t = d.towers.find((x) => x.id === id);
-  if (!t || t.level >= MAX_TOWER_LEVEL) return false;
+  if (!t || whyNotUpgrade(d, t, pick)) return false;
   const cost = upgradeCost(t.kind, t.level + 1);
-  if (d.gold < cost) return false;
   d.gold -= cost;
   t.spent += cost;
   t.level += 1;
-  const s = towerStats(t).soldiers;
-  if (s) for (const soldier of d.soldiers) if (soldier.tower === t.id && soldier.downUntil <= d.t) soldier.hp = s.hp;
+  if (t.level === PATH_LEVEL) t.path = pick ?? 0;
+  refitSoldiers(d, t);
   return true;
+}
+
+/** Learn one of a tower's kind's three abilities. */
+export function learnPerk(d: Defense, id: number, i: number): boolean {
+  const t = d.towers.find((x) => x.id === id);
+  if (!t || whyNotPerk(d, t, i)) return false;
+  const cost = perkCost(t.kind, i);
+  d.gold -= cost;
+  t.spent += cost;
+  t.perks.push(i);
+  refitSoldiers(d, t);
+  return true;
+}
+
+/** A barracks or lodge raised: its soldiers mended, and as many as it now has. */
+function refitSoldiers(d: Defense, t: Tower) {
+  const s = towerStats(t).soldiers;
+  if (!s) return;
+  for (const soldier of d.soldiers) if (soldier.tower === t.id && soldier.downUntil <= d.t) soldier.hp = s.hp;
+  const have = d.soldiers.filter((x) => x.tower === t.id).length;
+  for (let i = have; i < s.count; i++) d.soldiers.push({ id: d.nextId++, tower: t.id, x: t.x + 0.5, y: t.y + 0.5, hp: s.hp, downUntil: 0, fighting: null });
+  if (have < s.count) placeSoldiers(d);
 }
 
 /** Sell a tower for 70% of what was spent on it. */
@@ -726,7 +1069,7 @@ export function waveMonsters(wave: number, map: TDMap = MAPS[0]): MonsterKind[] 
     else if (wave >= 3 && i % 3 === 2) out.push("runner");
     else out.push("critter");
   }
-  if (wave % 5 === 0) out.push("boss");
+  if (wave % 5 === 0 || wave === map.waves) out.push("boss");
   return out;
 }
 
@@ -764,6 +1107,8 @@ function spawn(d: Defense, kind: MonsterKind, at?: Pick<Monster, "x" | "y" | "pa
     stunUntil: 0,
     burnUntil: 0,
     burnPerSecond: 0,
+    shredUntil: 0,
+    shred: 0,
     heldBy: null,
   });
 }
@@ -772,7 +1117,8 @@ function spawn(d: Defense, kind: MonsterKind, at?: Pick<Monster, "x" | "y" | "pa
 const progress = (m: Monster) => m.leg * 1000 - m.path.length;
 
 function hurt(d: Defense, m: Monster, amount: number, pierce = false) {
-  const dealt = pierce ? amount : Math.max(1, amount - MONSTERS[m.kind].armor);
+  const armor = Math.max(0, MONSTERS[m.kind].armor - (m.shredUntil > d.t ? m.shred : 0));
+  const dealt = pierce ? amount : Math.max(1, amount - armor);
   m.hp -= dealt;
 }
 
@@ -897,83 +1243,107 @@ export function step(d: Defense, dt: number): Defense {
       if (m.hp > 0 && Math.hypot(m.x - t.x - 0.5, m.y - t.y - 0.5) <= st.range) {
         m.slowUntil = Math.max(m.slowUntil, now + 0.2);
         m.slowAmount = Math.max(m.slowUntil > now ? m.slowAmount : 0, st.aura);
+        if (st.auraDamage) hurt(d, m, st.auraDamage * boostAt(d, t) * dt, true);
+        if (st.shred) {
+          m.shred = Math.max(m.shredUntil > now ? m.shred : 0, st.shred);
+          m.shredUntil = now + 0.3;
+        }
       }
     if (Math.floor(now * 1.5) !== Math.floor((now - dt) * 1.5)) d.effects.push({ kind: "vortex", from: { x: t.x + 0.5, y: t.y + 0.5 }, to: { x: t.x + 0.5, y: t.y + 0.5 }, until: now + 0.4, radius: st.range });
   }
 
-  // Towers shoot at the monster furthest along within reach.
+  // Towers shoot at the monster furthest along within reach (a tower that shoots several, at the furthest few).
   for (const t of d.towers) {
     const st = towerStats(t);
-    if (st.soldiers || st.aura || st.boost) continue;
+    if (!st.damage || st.every >= 99 || st.aura) continue;
     t.wait -= dt;
     if (t.wait > 0) continue;
     const cx = t.x + 0.5;
     const cy = t.y + 0.5;
-    const inReach = d.monsters.filter((m) => m.hp > 0 && Math.hypot(m.x - cx, m.y - cy) <= st.range && !(st.splash && flies(m)));
+    const groundOnly = st.splash && !st.antiAir;
+    const inReach = d.monsters.filter((m) => m.hp > 0 && Math.hypot(m.x - cx, m.y - cy) <= st.range && !(groundOnly && flies(m)));
     if (!inReach.length) continue;
-    const target = inReach.reduce((a, b) => (progress(b) > progress(a) ? b : a));
-    t.wait = st.every;
+    inReach.sort((a, b) => progress(b) - progress(a));
+    t.wait = st.every / hasteAt(d, t);
     const from = { x: cx, y: cy };
-    const to = { x: target.x, y: target.y };
     // Totems next to it: harder.
-    const damage = st.damage * boostAt(d, t);
-    if (st.beam) {
-      // Everything within the beam, from the tower out to its reach through the target.
-      const len = Math.hypot(target.x - cx, target.y - cy) || 1;
-      const ux = (target.x - cx) / len;
-      const uy = (target.y - cy) / len;
-      for (const m of d.monsters) {
-        const along = (m.x - cx) * ux + (m.y - cy) * uy;
-        const off = Math.abs((m.x - cx) * uy - (m.y - cy) * ux);
-        if (m.hp > 0 && along >= 0 && along <= st.range && off <= st.beam + MONSTERS[m.kind].size) hurt(d, m, damage);
-      }
-      d.effects.push({ kind: "beam", from, to: { x: cx + ux * st.range, y: cy + uy * st.range }, until: now + 0.2, radius: st.beam });
-    } else if (st.chain) {
-      // Lightning: the target, then on to the nearest not yet struck, again and again.
-      let at = target;
-      let hit = damage;
-      const struck = new Set<Monster>([target]);
-      hurt(d, target, hit);
-      d.effects.push({ kind: "chain", from, to, until: now + 0.2 });
-      for (let i = 0; i < st.chain.hops; i++) {
-        hit *= st.chain.falloff;
-        let next: Monster | null = null;
-        let nd = st.chain.reach;
+    const base = st.damage * boostAt(d, t);
+    const crit = st.crit && d.random() < st.crit.chance ? st.crit.mult : 1;
+    const strike = (m: Monster, amount: number, pierce = false) => {
+      let a = amount * crit;
+      if (st.vsFlyers && flies(m)) a *= st.vsFlyers;
+      if (st.vsBig && (m.kind === "boss" || m.kind === "ironclad")) a *= st.vsBig;
+      hurt(d, m, a, pierce);
+      hit.add(m);
+    };
+    const hit = new Set<Monster>();
+    for (const target of inReach.slice(0, Math.max(1, st.targets ?? 1))) {
+      const to = { x: target.x, y: target.y };
+      if (st.beam) {
+        // Everything within the beam, from the tower out to its reach through the target.
+        const len = Math.hypot(target.x - cx, target.y - cy) || 1;
+        const ux = (target.x - cx) / len;
+        const uy = (target.y - cy) / len;
         for (const m of d.monsters) {
-          const r = Math.hypot(m.x - at.x, m.y - at.y);
-          if (m.hp > 0 && !struck.has(m) && r <= nd) {
-            nd = r;
-            next = m;
-          }
+          const along = (m.x - cx) * ux + (m.y - cy) * uy;
+          const off = Math.abs((m.x - cx) * uy - (m.y - cy) * ux);
+          if (m.hp > 0 && along >= 0 && along <= st.range && off <= st.beam + MONSTERS[m.kind].size) strike(m, base, st.pierce);
         }
-        if (!next) break;
-        struck.add(next);
-        hurt(d, next, hit);
-        d.effects.push({ kind: "chain", from: { x: at.x, y: at.y }, to: { x: next.x, y: next.y }, until: now + 0.2 });
-        at = next;
+        d.effects.push({ kind: "beam", from, to: { x: cx + ux * st.range, y: cy + uy * st.range }, until: now + 0.2, radius: st.beam });
+      } else if (st.chain) {
+        // Lightning: the target, then on to the nearest not yet struck, again and again.
+        let at = target;
+        let amount = base;
+        const struck = new Set<Monster>([target]);
+        strike(target, amount, st.pierce);
+        d.effects.push({ kind: "chain", from, to, until: now + 0.2 });
+        for (let i = 0; i < st.chain.hops; i++) {
+          amount *= st.chain.falloff;
+          let next: Monster | null = null;
+          let nd = st.chain.reach;
+          for (const m of d.monsters) {
+            const r = Math.hypot(m.x - at.x, m.y - at.y);
+            if (m.hp > 0 && !struck.has(m) && r <= nd) {
+              nd = r;
+              next = m;
+            }
+          }
+          if (!next) break;
+          struck.add(next);
+          strike(next, amount, st.pierce);
+          d.effects.push({ kind: "chain", from: { x: at.x, y: at.y }, to: { x: next.x, y: next.y }, until: now + 0.2 });
+          at = next;
+        }
+      } else if (st.splash) {
+        for (const m of d.monsters) {
+          const r = Math.hypot(m.x - target.x, m.y - target.y);
+          if (m.hp > 0 && r <= st.splash && (st.antiAir || !flies(m))) strike(m, m === target ? base : base * 0.6, st.pierce);
+        }
+        d.effects.push({ kind: "boom", from, to, until: now + 0.25, radius: st.splash });
+      } else {
+        strike(target, base, st.pierce || Boolean(st.burn && st.slow));
+        const kind = st.pierce ? "bolt" : st.burn && st.slow ? "poison" : st.slow ? "frost" : st.stun ? "zap" : st.burn ? "fire" : st.push ? "gust" : "shot";
+        d.effects.push({ kind, from, to, until: now + 0.15 });
       }
-    } else if (st.splash) {
-      for (const m of d.monsters) {
-        const r = Math.hypot(m.x - target.x, m.y - target.y);
-        if (r <= st.splash && !flies(m)) hurt(d, m, m === target ? damage : damage * 0.6);
+    }
+    // What it does besides, to everything it hit.
+    for (const m of hit) {
+      if (m.hp <= 0) continue;
+      if (st.execute && m.kind !== "boss" && m.hp < m.maxHp * st.execute) m.hp = 0;
+      if (st.slow) {
+        m.slowAmount = Math.max(m.slowUntil > now ? m.slowAmount : 0, st.slow.amount);
+        m.slowUntil = Math.max(m.slowUntil, now + st.slow.seconds);
       }
-      d.effects.push({ kind: "boom", from, to, until: now + 0.25, radius: st.splash });
-    } else {
-      hurt(d, target, damage, st.pierce || Boolean(st.burn && st.slow));
-    }
-    if (st.slow) {
-      target.slowUntil = now + st.slow.seconds;
-      target.slowAmount = Math.max(target.slowUntil > now ? target.slowAmount : 0, st.slow.amount);
-    }
-    if (st.stun && d.random() < st.stun.chance) target.stunUntil = now + st.stun.seconds * (target.kind === "boss" ? 0.5 : 1);
-    if (st.burn) {
-      target.burnUntil = now + st.burn.seconds;
-      target.burnPerSecond = Math.max(target.burnPerSecond, st.burn.perSecond);
-    }
-    if (st.push && target.heldBy === null && !flies(target)) pushBack(d, target, target.kind === "boss" ? st.push / 2 : st.push);
-    if (!st.splash && !st.beam && !st.chain) {
-      const kind = st.pierce ? "bolt" : st.burn && st.slow ? "poison" : st.slow ? "frost" : st.stun ? "zap" : st.burn ? "fire" : st.push ? "gust" : "shot";
-      d.effects.push({ kind, from, to, until: now + 0.15 });
+      if (st.stun && d.random() < st.stun.chance) m.stunUntil = now + st.stun.seconds * (m.kind === "boss" ? 0.5 : 1);
+      if (st.burn) {
+        m.burnPerSecond = Math.max(m.burnUntil > now ? m.burnPerSecond : 0, st.burn.perSecond);
+        m.burnUntil = now + st.burn.seconds;
+      }
+      if (st.shred) {
+        m.shred = Math.max(m.shredUntil > now ? m.shred : 0, st.shred);
+        m.shredUntil = now + 3;
+      }
+      if (st.push && m.heldBy === null && !flies(m) && m.hp > 0) pushBack(d, m, m.kind === "boss" ? st.push / 2 : st.push);
     }
   }
 
@@ -1003,18 +1373,34 @@ export function step(d: Defense, dt: number): Defense {
     d.lives = 0;
     d.over = "lost";
   } else if (before > 0 && !waveGoing(d)) {
-    // A wave cleared: a bonus, and the end after the last.
+    // A wave cleared: a bonus (and what the banks pay), and the end after the last.
     d.gold += 5 + d.wave;
+    for (const t of d.towers) d.gold += towerStats(t).goldPerWave ?? 0;
     if (d.wave >= d.map.waves) d.over = "won";
   }
   return d;
 }
 
+/** The totems whose boost reaches this tower. */
+function totemsAt(d: Defense, t: Tower): TowerDef[] {
+  const out: TowerDef[] = [];
+  for (const o of d.towers) {
+    if (o === t || !TOWERS[o.kind].boost) continue;
+    const st = towerStats(o);
+    const r = st.boostReach ?? 1;
+    if (Math.abs(o.x - t.x) <= r && Math.abs(o.y - t.y) <= r) out.push(st);
+  }
+  return out;
+}
+
 /** How much harder a tower hits for the totems round it. */
 function boostAt(d: Defense, t: Tower): number {
-  let k = 1;
-  for (const o of d.towers) if (o !== t && Math.abs(o.x - t.x) <= 1 && Math.abs(o.y - t.y) <= 1 && TOWERS[o.kind].boost) k += towerStats(o).boost!;
-  return k;
+  return 1 + totemsAt(d, t).reduce((n, st) => n + (st.boost ?? 0), 0);
+}
+
+/** How much quicker a tower shoots for the totems round it. */
+function hasteAt(d: Defense, t: Tower): number {
+  return 1 + totemsAt(d, t).reduce((n, st) => n + (st.haste ?? 0), 0);
 }
 
 /** How much more gold a monster beaten here drops (the best gold mine within reach). */

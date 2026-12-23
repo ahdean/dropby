@@ -198,7 +198,7 @@ export function drawMiniGround(b: Battle): HTMLCanvasElement {
 // --- Fighters ------------------------------------------------------------------------------------
 
 /** Each fighter from above, facing down, one dot a pixel (16 across). The cubs are the wolf, drawn small. */
-type MiniKind = "ram" | "slinger" | "bull" | "crow" | "boar" | "dog" | "llama" | "bat" | "adder" | "fox" | "badger" | "stag" | "mammoth" | "silverback" | "rhino" | "croc" | "knight" | "archer" | "golem";
+type MiniKind = "ram" | "slinger" | "bull" | "crow" | "boar" | "dog" | "llama" | "bat" | "adder" | "fox" | "badger" | "stag" | "mammoth" | "silverback" | "rhino" | "croc" | "knight" | "archer" | "golem" | "tree" | "monkey" | "ape";
 const MINI_ART: Record<MiniKind, string[]> = {
   knight: [
     "................",
@@ -542,8 +542,66 @@ const MINI_ART: Record<MiniKind, string[]> = {
     ".....kkkkkk.....",
     "................",
   ],
+  // An orangutan's calling tree, its monkeys and its ancient tree's apes.
+  tree: [
+    "................",
+    "...gggg..gggg...",
+    "..gGGGggggGGGg..",
+    ".gGGgGGggGGgGGg.",
+    ".gGgggGggGgggGg.",
+    "gggGGggggggGGggg",
+    "gGgggGGggGGgggGg",
+    "gGGgggGggGgggGGg",
+    ".ggGGggggggGGgg.",
+    ".gggggGggGggggg.",
+    "..gggggggggggg..",
+    "....ggttttgg....",
+    "......tttt......",
+    "......tttt......",
+    ".....tttttt.....",
+    "....rr.rr.rr....",
+  ],
+  monkey: [
+    "................",
+    ".......bb.......",
+    "......b..b......",
+    "......bbbb......",
+    ".....bbbbbb.....",
+    "....bbbbbbbb....",
+    "...bbbbbbbbbb...",
+    "..bb.bbbbbb.bb..",
+    "..b..bbbbbb..b..",
+    ".....bffffb.....",
+    "....bffffffb....",
+    "...bbfeffefbb...",
+    "....bffffffb....",
+    ".....ffmmff.....",
+    "................",
+    "................",
+  ],
+  ape: [
+    "................",
+    "....oooooooo....",
+    "...oooooooooo...",
+    "..ooOOOOOOOOoo..",
+    "..oOOOOOOOOOOo..",
+    ".oooOOOOOOOOooo.",
+    "oooooOOOOOOooooo",
+    "oo.oooooooooo.oo",
+    "oo..oooooooo..oo",
+    "oo..oooooooo..oo",
+    "kk...gffffg...kk",
+    ".....ffffff.....",
+    ".....fekkef.....",
+    ".....ffffff.....",
+    "......fnnf......",
+    "................",
+  ],
 };
 const MINI_COLOURS: Record<MiniKind, Record<string, string>> = {
+  tree: { g: "#3f8f3a", G: "#6cc24a", t: "#6b4a2a", r: "#4a3018" },
+  monkey: { b: "#8a5a2a", f: "#d8b48a", e: "#111111", m: "#5a3a1a" },
+  ape: { o: "#a0502a", O: "#c46a3a", k: "#3a1a0a", g: "#5a3020", f: "#6a4a38", e: "#e8d8a0", n: "#222222" },
   knight: { p: "#e2453c", m: "#6f7680", s: "#c8ced6", h: "#9aa2ac", e: "#1a1a1a", l: "#8a6a3a", w: "#d8dde4" },
   archer: { g: "#3f6a32", q: "#5f8a4a", f: "#d8b48a", e: "#2a1a10", b: "#8a5a2a", a: "#e8e0cc", t: "#9a9a9a" },
   golem: { r: "#4f4a44", R: "#8a847c", g: "#7fe0ff" },
@@ -589,11 +647,73 @@ function turned(key: string, art: string[], colours: Record<string, string>, dir
   return c;
 }
 
+/** The cheetah's and the orangutan's own pictures, from above facing down (16 dots, drawn two pixels a dot). */
+const HERO_ART: Record<"cheetah" | "orangutan", string[]> = {
+  cheetah: [
+    "................",
+    ".......kk.......",
+    "......kyyk......",
+    "......kssk......",
+    "......kyyk......",
+    ".....kkyykk.....",
+    "....kysyysyk....",
+    "...kkyyyyyykk...",
+    "...kysyyyysyk...",
+    "....kyyssyyk....",
+    "...kkyyyyyykk...",
+    "..kyk.kyyk.kyk..",
+    "...kkyyyyyykk...",
+    "....kyeyyeyk....",
+    "....kwtyytwk....",
+    ".....kknnkk.....",
+  ],
+  orangutan: [
+    "................",
+    "....kkkkkkkk....",
+    "...kooooooook...",
+    "..koOOooooOOok..",
+    ".kooOooooooOook.",
+    "kkooooooooooookk",
+    "hokkooooooookkoh",
+    "hok.kooooook.koh",
+    "hok.kooooook.koh",
+    "kk..kooooook..kk",
+    "....kffffffk....",
+    "...kffffffffk...",
+    "...kfeffffefk...",
+    "...kffffffffk...",
+    "....kfmmmmfk....",
+    ".....kkkkkk.....",
+  ],
+};
+const HERO_COLOURS: Record<"cheetah" | "orangutan", Record<string, string>> = {
+  cheetah: { k: "#2a1a08", y: "#e0a83a", s: "#3a2410", e: "#f2c14e", w: "#f4ead0", t: "#1a1008", n: "#111111" },
+  orangutan: { k: "#2a1206", o: "#c4561f", O: "#e07a35", h: "#4a2a1a", f: "#8a5a3e", e: "#111111", m: "#5a2a1a" },
+};
+
+/** A 16-dot picture at two pixels a dot (32 across), turned to face a way (kept). */
+function bigTurned(key: string, art: string[], colours: Record<string, string>, dir: Dir): HTMLCanvasElement {
+  const id = `big${key}${dir}`;
+  const kept = cache.get(id);
+  if (kept) return kept;
+  const small = turned(key, art, colours, dir);
+  const c = document.createElement("canvas");
+  c.width = 32;
+  c.height = 32;
+  const ctx = c.getContext("2d")!;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(small, 0, 0, 32, 32);
+  cache.set(id, c);
+  return c;
+}
+
 const facingOf = (u: { fx: number; fy: number }): Dir => (Math.abs(u.fx) > Math.abs(u.fy) ? (u.fx > 0 ? "right" : "left") : u.fy < 0 ? "up" : "down");
 
 function fighterPicture(u: BUnit): HTMLCanvasElement {
   const dir = facingOf(u);
   if (u.kind === "cub") return turned("cub", ART.wolf, { ...COLOURS.wolf, g: "#9aa0a6", d: "#6c7279" }, dir);
+  // A tree stands upright whichever way.
+  if (u.kind === "tree") return turned("tree", MINI_ART.tree, MINI_COLOURS.tree, "down");
   const k = (u.kind in MINI_ART ? u.kind : "ram") as MiniKind;
   return turned(k, MINI_ART[k], MINI_COLOURS[k], dir);
 }
@@ -779,12 +899,40 @@ function drawHero(ctx: CanvasRenderingContext2D, b: Battle, u: BUnit, mine: bool
   }
   const hidden = b.t < h.vanishUntil;
   if (hidden) ctx.globalAlpha = 0.4;
+  // Wrapped in vines (slowed): green loops round it.
+  if (b.t < u.slowUntil) {
+    ctx.strokeStyle = "rgba(76,160,60,0.9)";
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.ellipse(x + size / 2, y + 8 + i * (size / 3), size / 2 + 1, 3, 0.2 * (i - 1), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
   if (b.t < u.buffUntil) {
     ctx.strokeStyle = "rgba(255,210,63,0.75)";
     ctx.strokeRect(x - 1.5, y - 1.5, size + 3, size + 3);
   }
   if (u.kind === "sheep") drawSheepHero(ctx, b, u, x, y);
-  else {
+  else if (u.kind === "cheetah" || u.kind === "orangutan") {
+    ctx.fillStyle = "rgba(0,0,0,0.18)";
+    ctx.fillRect(x + 6, y + 6, 22, 22);
+    // An orangutan swinging over something: lifted a little, on a vine.
+    const over = u.kind === "orangutan" && (b.bAt[u.y * b.w + u.x] >= 0 || b.ground[u.y * b.w + u.x] === GROUND.obstacle);
+    if (over) {
+      ctx.strokeStyle = "#3f8f3a";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x + size / 2, y - 14);
+      ctx.lineTo(x + size / 2, y + 4);
+      ctx.stroke();
+    }
+    ctx.drawImage(bigTurned(u.kind, HERO_ART[u.kind], HERO_COLOURS[u.kind], facingOf(u)), x, y - (over ? 4 : 0));
+    if (b.t < h.maulUntil) {
+      ctx.fillStyle = "#ffb02e";
+      ctx.fillRect(x + size - 6, y + 2, 4, 4);
+    }
+  } else {
     const kind = u.kind as HunterKind;
     const beat = kind === "dragon" ? Math.floor(b.t * 5 + u.id) % 2 : 0;
     if (kind === "dragon") ctx.drawImage(sprite(kind, facingOf(u), false, beat, true), x + 4, y + 6);
@@ -1703,6 +1851,48 @@ function drawShot(ctx: CanvasRenderingContext2D, b: Battle, s: Shot, meId: numbe
       ctx.fillRect(Math.round(x) - 3, Math.round(y) - 1, 7, 3);
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(Math.round(x), Math.round(y), 1, 1);
+      return;
+    }
+    case "fruit": {
+      // A mango lobbed in an arc.
+      const k = along(0.3);
+      if (k >= 1) return;
+      const x = x0 + (x1 - x0) * k;
+      const y = y0 + (y1 - y0) * k - Math.sin(k * Math.PI) * 10;
+      ctx.fillStyle = "#f0902a";
+      ctx.fillRect(Math.round(x) - 2, Math.round(y) - 2, 5, 4);
+      ctx.fillStyle = "#5cbf4a";
+      ctx.fillRect(Math.round(x), Math.round(y) - 3, 2, 1);
+      return;
+    }
+    case "vine": {
+      // A vine lashing out and wrapping round.
+      if (age > 0.6) return;
+      const k = along(0.2);
+      ctx.strokeStyle = `rgba(63,143,58,${1 - age})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let i = 0; i <= 12; i++) {
+        const t = (i / 12) * k;
+        const px = x0 + (x1 - x0) * t + Math.sin(t * 18) * 3 * -((y1 - y0) / (Math.hypot(x1 - x0, y1 - y0) || 1));
+        const py = y0 + (y1 - y0) * t + Math.sin(t * 18) * 3 * ((x1 - x0) / (Math.hypot(x1 - x0, y1 - y0) || 1));
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.fillStyle = "#6cc24a";
+      for (let i = 1; i < 4; i++) ctx.fillRect(Math.round(x0 + (x1 - x0) * k * (i / 4)) - 1, Math.round(y0 + (y1 - y0) * k * (i / 4)) - 1, 3, 2);
+      return;
+    }
+    case "leaf": {
+      // Leaves swirling up where a tree's planted or calls out its creatures.
+      if (age > 0.7) return;
+      const r = (s.r ?? 1) * T * (0.3 + age);
+      for (let i = 0; i < 8; i++) {
+        const a = i * 0.785 + age * 4;
+        ctx.fillStyle = i % 2 ? `rgba(108,194,74,${0.9 - age})` : `rgba(63,143,58,${0.9 - age})`;
+        ctx.fillRect(Math.round(x1 + Math.cos(a) * r) - 1, Math.round(y1 + Math.sin(a) * r - age * 12) - 1, 3, 2);
+      }
       return;
     }
     case "pebble":

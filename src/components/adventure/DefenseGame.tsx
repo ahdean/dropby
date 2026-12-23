@@ -19,6 +19,11 @@ import {
   towerStats,
   upgrade,
   upgradeCost,
+  learnPerk,
+  perkCost,
+  PATH_LEVEL,
+  TOWER_PATHS,
+  type TowerDef,
   waveGoing,
   whyNotBuild,
   type Cell,
@@ -84,7 +89,7 @@ type Hud = {
   over: Defense["over"];
   kills: number;
   held: number;
-  towers: Pick<Tower, "id" | "kind" | "level" | "spent">[];
+  towers: Pick<Tower, "id" | "kind" | "level" | "spent" | "path" | "perks">[];
 };
 const hudOf = (d: Defense): Hud => ({
   map: MAPS.indexOf(d.map),
@@ -96,7 +101,7 @@ const hudOf = (d: Defense): Hud => ({
   over: d.over,
   kills: d.kills,
   held: defenseScore(d).waves,
-  towers: d.towers.map(({ id, kind, level, spent }) => ({ id, kind, level, spent })),
+  towers: d.towers.map(({ id, kind, level, spent, path, perks }) => ({ id, kind, level, spent, path, perks: [...perks] })),
 });
 
 function draw(ctx: CanvasRenderingContext2D, d: Defense, hover: Cell | null, picked: TowerKind | null, selected: number | null) {
@@ -177,11 +182,21 @@ function draw(ctx: CanvasRenderingContext2D, d: Defense, hover: Cell | null, pic
     ctx.fillRect(px + 1, py + 1, CELL - 2, CELL - 2);
     ctx.fillStyle = TOWER_COLOR[t.kind];
     ctx.fillRect(px + 2, py + 2, CELL - 4, CELL - 4);
-    ctx.fillText(TOWERS[t.kind].emoji, px + CELL / 2, py + CELL / 2 + 4);
-    for (let i = 1; i < t.level; i++) {
-      ctx.fillStyle = "#ffd84d";
-      ctx.fillRect(px + 3 + (i - 1) * 4, py + 2, 3, 3);
+    if (t.path !== null) {
+      // Turned into one of its kinds: a gold rim.
+      ctx.strokeStyle = t.path === 0 ? "#ffd84d" : "#9fe8ff";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px + 2, py + 2, CELL - 4, CELL - 4);
     }
+    ctx.fillText(t.path !== null ? TOWER_PATHS[t.kind][t.path].emoji : TOWERS[t.kind].emoji, px + CELL / 2, py + CELL / 2 + 4);
+    for (let i = 1; i < t.level; i++) {
+      ctx.fillStyle = i >= PATH_LEVEL - 1 ? "#ff8a4d" : "#ffd84d";
+      ctx.fillRect(px + 2 + (i - 1) * 3, py + 2, 2, 3);
+    }
+    t.perks.forEach((p, i) => {
+      ctx.fillStyle = ["#e2453c", "#5cbf4a", "#3f8fe0"][p] ?? "#ffffff";
+      ctx.fillRect(px + CELL - 5, py + 4 + i * 4, 3, 3);
+    });
   }
   const sel = d.towers.find((t) => t.id === selected);
   if (sel) {
@@ -504,7 +519,7 @@ export function DefenseGame({
         </div>
         <p className="text-ink-dim">
           Monsters walk from the cave through the numbered flags, in order, to your gate, always the shortest way round your towers. Build a maze so they take the long way,
-          past your towers. Defeated monsters drop gold for more towers. Hold the gate to the last wave to open the next map.
+          past your towers. Defeated monsters drop gold for more towers. Tap a tower to raise it: at level 4 it turns into one of two kinds of its own, goes on to level 6, and can learn three abilities, so gold can go into a few strong towers. Hold the gate to the last wave to open the next map.
         </p>
         <ul className="grid gap-2" aria-label="Maps">
           {MAPS.map((m, i) => {
@@ -610,31 +625,17 @@ export function DefenseGame({
             {message ?? (picked ? `Tap the grass to build a ${TOWERS[picked].name.toLowerCase()} tower (${TOWERS[picked].cost} gold).` : sel ? "" : "Pick a tower below, or tap one of yours.")}
           </p>
           {sel && st && hud && (
-            <div className="slot flex flex-wrap items-center gap-2 px-3 py-2">
-              <span className="text-ink">
-                {TOWERS[sel.kind].emoji} {TOWERS[sel.kind].name} · level {sel.level}
-              </span>
-              <span className="text-[15px] text-ink-dim">
-                {st.soldiers ? `${st.soldiers.count} soldiers · ${Math.round(st.soldiers.hp)} hp` : `${Math.round(st.damage * 10) / 10} damage · reach ${st.range.toFixed(1)}`}
-              </span>
-              <span className="ml-auto flex gap-1">
-                {sel.level < MAX_TOWER_LEVEL && (
-                  <Button size="sm" variant="join" disabled={hud.gold < upgradeCost(sel.kind, sel.level + 1)} onClick={() => withGame((g) => upgrade(g, sel.id))}>
-                    Raise ({upgradeCost(sel.kind, sel.level + 1)})
-                  </Button>
-                )}
-                <Button
-                  size="sm"
-                  variant="dark"
-                  onClick={() => {
-                    withGame((g) => sell(g, sel.id));
-                    setSelected(null);
-                  }}
-                >
-                  Sell (+{Math.floor(sel.spent * 0.7)})
-                </Button>
-              </span>
-            </div>
+            <TowerPanel
+              tower={sel}
+              stats={st}
+              gold={hud.gold}
+              onUpgrade={(pick) => withGame((g) => upgrade(g, sel.id, pick))}
+              onPerk={(i) => withGame((g) => learnPerk(g, sel.id, i))}
+              onSell={() => {
+                withGame((g) => sell(g, sel.id));
+                setSelected(null);
+              }}
+            />
           )}
           <ul className={`grid grid-cols-5 gap-1 ${map.round === 2 ? "sm:grid-cols-10" : "sm:grid-cols-9"}`} aria-label="Towers">
             {ROUND_TOWERS[map.round].map((kind) => {
@@ -666,6 +667,82 @@ export function DefenseGame({
           </ul>
           {picked && <p className="text-center text-[15px] text-ink-faint">{TOWERS[picked].blurb}</p>}
         </>
+      )}
+    </div>
+  );
+}
+
+/** What a tower's numbers come to, in a few words. */
+function statLine(st: TowerDef): string {
+  const parts: string[] = [];
+  if (st.soldiers) parts.push(`${st.soldiers.count} soldiers · ${Math.round(st.soldiers.hp)} hp`);
+  if (st.aura) parts.push(`slows ${Math.round(st.aura * 100)}%${st.auraDamage ? ` · ${Math.round(st.auraDamage * 10) / 10}/s to all` : ""}`);
+  if (st.boost) parts.push(`+${Math.round(st.boost * 100)}% next door${st.haste ? `, ${Math.round(st.haste * 100)}% quicker` : ""}`);
+  if (st.damage && st.every < 99) parts.push(`${Math.round(st.damage * 10) / 10} damage${st.targets && st.targets > 1 ? ` ×${st.targets}` : ""} every ${st.every.toFixed(2)}s`);
+  if (!st.boost || st.damage) parts.push(`reach ${st.range.toFixed(1)}`);
+  if (st.goldPerWave) parts.push(`+${st.goldPerWave} gold a wave`);
+  return parts.join(" · ");
+}
+
+/**
+ * A tower picked: its level and numbers, raising it (at level 3, a choice
+ * of its two kinds, each with what it does), its kind's three abilities once
+ * it has turned, and selling it.
+ */
+function TowerPanel({ tower, stats, gold, onUpgrade, onPerk, onSell }: { tower: Pick<Tower, "kind" | "level" | "spent" | "path" | "perks">; stats: TowerDef; gold: number; onUpgrade: (pick?: 0 | 1) => void; onPerk: (i: number) => void; onSell: () => void }) {
+  const def = TOWERS[tower.kind];
+  const kinds = TOWER_PATHS[tower.kind];
+  const kind = tower.path !== null ? kinds[tower.path] : null;
+  const next = tower.level + 1;
+  return (
+    <div className="slot space-y-2 px-3 py-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-ink">
+          {kind ? `${kind.emoji} ${kind.name}` : `${def.emoji} ${def.name}`} · level {tower.level}/{MAX_TOWER_LEVEL}
+        </span>
+        <span className="text-[15px] text-ink-dim">{statLine(stats)}</span>
+        <span className="ml-auto flex gap-1">
+          {tower.level < MAX_TOWER_LEVEL && next !== PATH_LEVEL && (
+            <Button size="sm" variant="join" disabled={gold < upgradeCost(tower.kind, next)} onClick={() => onUpgrade()}>
+              Raise to {next} ({upgradeCost(tower.kind, next)})
+            </Button>
+          )}
+          <Button size="sm" variant="dark" onClick={onSell}>
+            Sell (+{Math.floor(tower.spent * 0.7)})
+          </Button>
+        </span>
+      </div>
+      {next === PATH_LEVEL && (
+        <div className="space-y-1">
+          <p className="text-[14px] text-ink-dim">Level {PATH_LEVEL}: turn it into one of two kinds ({upgradeCost(tower.kind, PATH_LEVEL)} gold). Each can go on to level {MAX_TOWER_LEVEL} and learn three abilities.</p>
+          <div className="grid gap-1 sm:grid-cols-2">
+            {kinds.map((k, i) => (
+              <button key={k.name} type="button" disabled={gold < upgradeCost(tower.kind, PATH_LEVEL)} onClick={() => onUpgrade(i as 0 | 1)} className="tile tile-dark px-2 py-1 text-left disabled:opacity-55">
+                <span className="block text-ink">
+                  {k.emoji} {k.name}
+                </span>
+                <span className="block text-[13px] text-ink-dim">{k.blurb}</span>
+                <span className="block text-[12px] text-ink-faint">Then: {k.perks.map((p) => `${p.emoji} ${p.name}`).join(" · ")}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {kind && (
+        <div className="grid gap-1 sm:grid-cols-3" aria-label="Abilities">
+          {kind.perks.map((p, i) => {
+            const have = tower.perks.includes(i);
+            const cost = perkCost(tower.kind, i);
+            return (
+              <button key={p.name} type="button" disabled={have || gold < cost} onClick={() => onPerk(i)} className={`tile px-2 py-1 text-left ${have ? "tile-locked" : "tile-dark"} disabled:opacity-80`}>
+                <span className="block text-[14px] text-ink">
+                  {p.emoji} {p.name} {have ? "✓" : <span className="text-ink-faint">({cost})</span>}
+                </span>
+                <span className="block text-[12px] text-ink-dim">{p.blurb}</span>
+              </button>
+            );
+          })}
+        </div>
       )}
     </div>
   );

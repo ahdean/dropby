@@ -249,7 +249,7 @@ describe("tower defense", () => {
     const d = createDefense(1, 2);
     d.wave = d.map.waves;
     d.over = "won";
-    expect(defenseScore(d)).toEqual({ waves: 30, score: Math.round((30 + Math.floor(START_LIVES / 4)) * 2) });
+    expect(defenseScore(d)).toEqual({ waves: 25, score: Math.round((25 + Math.floor(START_LIVES / 4)) * 2) });
   });
 
   /** A round 2 map with one monster of a kind walking in (and nothing else coming), and plenty of gold. */

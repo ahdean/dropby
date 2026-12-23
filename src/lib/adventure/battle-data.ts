@@ -19,11 +19,11 @@ export const NEUTRAL = 2 as const;
 export type Side = Team | typeof NEUTRAL;
 
 /** Any hero can play for either side. */
-export type HeroKind = "sheep" | "wolf" | "bear" | "dragon";
-export const HERO_KINDS: HeroKind[] = ["sheep", "wolf", "bear", "dragon"];
+export type HeroKind = "sheep" | "wolf" | "bear" | "dragon" | "cheetah" | "orangutan";
+export const HERO_KINDS: HeroKind[] = ["sheep", "wolf", "bear", "dragon", "cheetah", "orangutan"];
 export type HunterKind = Exclude<HeroKind, "sheep">;
-export const HUNTER_HEROES: HunterKind[] = ["wolf", "bear", "dragon"];
-export const isHunterKind = (k: string): k is HunterKind => k === "wolf" || k === "bear" || k === "dragon";
+export const HUNTER_HEROES: HunterKind[] = ["wolf", "bear", "dragon", "cheetah", "orangutan"];
+export const isHunterKind = (k: string): k is HunterKind => k === "wolf" || k === "bear" || k === "dragon" || k === "cheetah" || k === "orangutan";
 /** The most heroes on a side. */
 export const SIDE_MAX = 7;
 
@@ -32,7 +32,9 @@ export type MinionKind = "ram" | "slinger" | "bull" | "dog" | "llama" | "cub" | 
 export type WildKind = "fox" | "badger" | "stag" | "silverback" | "rhino" | "croc" | "mammoth";
 /** A sheep's copy (from a mirror flock): it runs off and goes at a touch. */
 export type DecoyKind = "decoy";
-export type UnitKind = HeroKind | MinionKind | WildKind | DecoyKind;
+/** An orangutan's: the trees it plants (they stand still and call out creatures) and the monkeys and apes they call. */
+export type GroveKind = "tree" | "monkey" | "ape";
+export type UnitKind = HeroKind | MinionKind | WildKind | DecoyKind | GroveKind;
 
 /** What a strike or a move looks like on screen. */
 export type ShotKind =
@@ -74,7 +76,10 @@ export type ShotKind =
   | "ice"
   | "miss"
   | "puff"
-  | "blink";
+  | "blink"
+  | "fruit"
+  | "vine"
+  | "leaf";
 export const SHOT_KINDS: ShotKind[] = [
   "bump",
   "bite",
@@ -115,6 +120,9 @@ export const SHOT_KINDS: ShotKind[] = [
   "miss",
   "puff",
   "blink",
+  "fruit",
+  "vine",
+  "leaf",
 ];
 
 export interface UnitDef {
@@ -140,10 +148,15 @@ export interface UnitDef {
 }
 
 export const UNITS: Record<UnitKind, UnitDef> = {
-  sheep: { name: "Sheep", emoji: "🐑", hp: 450, dmg: 16, range: 3.5, cd: 1, step: 0.15, size: 1, bounty: 0, armor: 0, vsBuild: 1, shot: "pebble", blurb: "Quick, one tile across (it fits gaps hunters can't), flicks a pebble at anything within 3½ tiles, and builds: free hay fences, money farms and towers. Gets its strength from what it holds." },
+  sheep: { name: "Sheep", emoji: "🐑", hp: 450, dmg: 26, range: 3.5, cd: 1, step: 0.15, size: 1, bounty: 0, armor: 0, vsBuild: 1, shot: "pebble", blurb: "Quick, one tile across (it fits gaps hunters can't), flicks a pebble at anything within 3½ tiles, and builds: free hay fences, money farms and towers. Gets its strength from what it holds." },
   wolf: { name: "Wolf", emoji: "🐺", hp: 700, dmg: 38, range: 0.5, cd: 0.85, step: 0.16, size: 2, bounty: 0, armor: 0.05, vsBuild: 1, shot: "bite", blurb: "Quick and fierce. Skills: pounce, bouncing bites, howls, a whirl that flattens fences, and calling the pack." },
   bear: { name: "Bear", emoji: "🐻", hp: 980, dmg: 48, range: 0.5, cd: 1.1, step: 0.22, size: 2, bounty: 0, armor: 0.15, vsBuild: 2, shot: "claw", blurb: "Slow, tough and hard on buildings. Skills: maul, charge, roar, earthquakes, thrown boulders and rampage." },
   dragon: { name: "Dragon", emoji: "🐉", hp: 760, dmg: 34, range: 2, cd: 1, step: 0.18, size: 2, bounty: 0, armor: 0.05, vsBuild: 1.5, shot: "fire", flies: true, splash: 1, blurb: "Flies over rocks, water, lava and open sky; its fire reaches two tiles and splashes. Skills: fire breath, soaring, chain flames, meteors and firestorms." },
+  cheetah: { name: "Cheetah", emoji: "🐆", hp: 610, dmg: 50, range: 0.5, cd: 0.75, step: 0.125, size: 2, bounty: 0, armor: 0.03, vsBuild: 1.3, shot: "claw", blurb: "The fastest hero, with the hardest bite, but less health than any other hunter. Skills: sprints, lunges, a flurry of claws, killing bites and a blitz through everything in its way." },
+  orangutan: { name: "Orangutan", emoji: "🦧", hp: 820, dmg: 18, range: 3, cd: 1.1, step: 0.17, size: 2, bounty: 0, armor: 0.08, vsBuild: 0.6, shot: "fruit", blurb: "Swings over fences, farms, walls, rocks, trees and cliffs (not water, lava or open sky). It hardly fights itself (it throws fruit): it plants trees that call out monkeys and apes, wraps heroes in vines that slow them, and mends and raises its side's towers." },
+  tree: { name: "Calling tree", emoji: "🌳", hp: 400, dmg: 0, range: 0, cd: 99, step: 99, size: 2, bounty: 3, armor: 0.2, vsBuild: 0, shot: "leaf", blurb: "Planted by an orangutan: it stands where it was planted and calls out monkeys (or apes) for its side every few seconds till it wilts." },
+  monkey: { name: "Monkey", emoji: "🐒", hp: 220, dmg: 16, range: 0.5, cd: 0.7, step: 0.18, size: 1, bounty: 2, armor: 0, vsBuild: 1, shot: "bite", blurb: "Called out by an orangutan's tree: quick, and off down the nearest lane." },
+  ape: { name: "Ape", emoji: "🦍", hp: 900, dmg: 42, range: 0.5, cd: 1.2, step: 0.26, size: 2, bounty: 6, armor: 0.2, vsBuild: 2, shot: "claw", blurb: "Called out by an orangutan's ancient tree: big, tough and hard on buildings." },
   dog: { name: "Sheepdog", emoji: "🐕", hp: 240, dmg: 13, range: 0.5, cd: 0.7, step: 0.17, size: 1, bounty: 2, armor: 0, vsBuild: 1, shot: "bite", blurb: "Team Sun's sheepdogs: quick, and first into a fight." },
   llama: { name: "Llama", emoji: "🦙", hp: 420, dmg: 22, range: 3, cd: 1.8, step: 0.26, size: 1, bounty: 3, armor: 0.05, vsBuild: 1, shot: "spit", splash: 1, blurb: "Spits three tiles; the spit splashes everything round what it hits." },
   bat: { name: "Bat", emoji: "🦇", hp: 200, dmg: 12, range: 0.5, cd: 0.7, step: 0.17, size: 1, bounty: 2, armor: 0, vsBuild: 1, shot: "bite", flies: true, blurb: "Team Moon's bats: quick, and they fly." },
@@ -357,6 +370,8 @@ export interface ItemStats {
 
 /** Every hero has six item slots: each different item takes one (levelling it up doesn't). */
 export const ITEM_SLOTS = 6;
+/** Everything a sheep holds that attacks (slings, bells, bees, lightning, fire, frost, crossbows, wands, boomerangs…) hits this many times as hard as its listed numbers. */
+export const SHEEP_SHOTS = 1.6;
 
 export const SLING = { dmg: [28, 45, 66, 90], range: [4, 4.5, 5, 5.5], cd: 1, targets: [1, 1, 2, 2] };
 export const BELL = { dmg: [22, 37, 55, 78], radius: [2.2, 2.6, 3, 3.4], cd: 1.8, slow: [0, 0, 1, 1] };
@@ -712,6 +727,14 @@ export type Effect =
   | { type: "summon"; n: number[]; dur: number }
   | { type: "quake"; r: number[]; dmgBuild: number[]; dmgUnit: number[] }
   | { type: "maul"; mult: number[]; stun: number }
+  /** Plant trees (one, or a ring of them) ahead that call out creatures every few seconds till they wilt. */
+  | { type: "plant"; trees: number; hp: number[]; every: number; n: number[]; dur: number[]; call?: "ape" }
+  /** Wrap the nearest enemy hero in reach in vines: held fast a moment, then slowed. */
+  | { type: "vines"; range: number; dmg: number[]; root: number[]; slow: number[] }
+  /** Mend your side's towers and buildings round you, this share of their health. */
+  | { type: "mend"; r: number; pct: number[] }
+  /** Raise your side's towers round you a level (this many, the nearest first). */
+  | { type: "graft"; r: number; n: number[] }
   | { type: "passive"; hp?: number; dmg?: number; armor?: number; lifesteal?: number; vsBuild?: number; cleave?: number; splash?: number; burn?: number; regen?: number; speed?: number; crit?: number };
 
 export interface SkillDef {
@@ -770,7 +793,33 @@ export type SkillId =
   | "scales"
   | "inferno"
   | "firestorm"
-  | "gust";
+  | "gust"
+  // Cheetah.
+  | "sprint"
+  | "lunge"
+  | "groom"
+  | "swiftpaws"
+  | "flurry"
+  | "killbite"
+  | "predator"
+  | "blur"
+  | "blitz"
+  | "rend"
+  | "apex"
+  | "stamina"
+  // Orangutan.
+  | "seedtree"
+  | "vinewrap"
+  | "banana"
+  | "longarms"
+  | "mend"
+  | "graft"
+  | "grove"
+  | "canopy"
+  | "strangle"
+  | "ancient"
+  | "jungle"
+  | "thicket";
 
 export const SKILLS: Record<SkillId, SkillDef> = {
   // Wolf: quick, many bites, the pack.
@@ -818,6 +867,32 @@ export const SKILLS: Record<SkillId, SkillDef> = {
   inferno: { name: "Inferno", emoji: "🌋", kind: "dragon", tier: 3, max: 3, effect: { type: "passive", splash: 0.5, burn: 12 }, blurb: "Your fire splashes half a tile wider and leaves the ground burning a rank." },
   firestorm: { name: "Firestorm", emoji: "🔥", kind: "dragon", tier: 3, max: 3, cd: [25, 23, 21], effect: { type: "zone", r: 4, dps: [50, 70, 95], dur: 5, vsBuild: 2 }, blurb: "Set the ground within 4 tiles ablaze for 5 s: 50/70/95 a second, double to buildings." },
   gust: { name: "Wing gust", emoji: "🌬️", kind: "dragon", tier: 3, max: 3, cd: [12, 11, 10], effect: { type: "nova", r: [3, 3.5, 4], dmg: [90, 130, 170], vsBuild: 4, stun: [0.5, 0.6, 0.7] }, blurb: "Beat your wings: 90/130/170 to everything within 3–4 tiles, four times as much to fences and farms, and a short stun." },
+  // Cheetah: speed and big bites, little to fall back on.
+  sprint: { name: "Sprint", emoji: "💨", kind: "cheetah", tier: 1, max: 3, cd: [11, 10, 9], effect: { type: "buff", dur: [3, 3.5, 4], speed: [1.9, 2.1, 2.3] }, blurb: "Run 90/110/130% faster for 3–4 s." },
+  lunge: { name: "Lunge", emoji: "🐆", kind: "cheetah", tier: 1, max: 3, cd: [8, 7, 6], effect: { type: "dash", dist: [5, 6, 7], bite: 1.9, stun: [0.3, 0.4, 0.5] }, blurb: "Spring up to 5–7 tiles and bite: 190% damage, and a short stun." },
+  groom: { name: "Groom", emoji: "👅", kind: "cheetah", tier: 1, max: 3, cd: [20, 18, 16], effect: { type: "heal", pct: [0.2, 0.28, 0.36] }, blurb: "Heal 20/28/36% of your health over 3 s." },
+  swiftpaws: { name: "Swift paws", emoji: "🐾", kind: "cheetah", tier: 1, max: 3, effect: { type: "passive", speed: 0.05, crit: 0.03 }, blurb: "5% quicker and a 3% better chance of a double bite a rank." },
+  flurry: { name: "Claw flurry", emoji: "🌀", kind: "cheetah", tier: 2, max: 3, cd: [15, 14, 13], effect: { type: "buff", dur: [4, 4.5, 5], haste: [1.6, 1.8, 2] }, blurb: "Strike 60/80/100% faster for 4–5 s." },
+  killbite: { name: "Killing bite", emoji: "🦷", kind: "cheetah", tier: 2, max: 3, cd: [9, 8, 7], effect: { type: "maul", mult: [2.6, 3, 3.4], stun: 0.6 }, blurb: "Your next bite does 2.6–3.4 times the damage and stuns." },
+  predator: { name: "Predator", emoji: "🎯", kind: "cheetah", tier: 2, max: 3, effect: { type: "passive", crit: 0.08 }, blurb: "An 8% better chance of a double bite a rank." },
+  blur: { name: "Blur", emoji: "👤", kind: "cheetah", tier: 2, max: 3, cd: [16, 15, 14], effect: { type: "buff", dur: [2, 2.5, 3], speed: [1.4, 1.5, 1.6], guard: [0.55, 0.5, 0.45] }, blurb: "Too quick to hit: take 45–55% less damage and run 40–60% faster for 2–3 s." },
+  blitz: { name: "Blitz", emoji: "⚡", kind: "cheetah", tier: 3, max: 3, cd: [14, 13, 12], effect: { type: "dash", dist: [9, 10, 11], dmg: [160, 220, 290] }, blurb: "Tear 9–11 tiles in a line, knocking everything in the way aside: 160/220/290." },
+  rend: { name: "Rend", emoji: "🩸", kind: "cheetah", tier: 3, max: 3, cd: [9, 8, 7], effect: { type: "bounce", hops: [2, 3, 4], dmg: [100, 140, 180], range: 3, shot: "claw" }, blurb: "A raking strike that leaps to 2/3/4 more enemies: 100/140/180 each." },
+  apex: { name: "Apex hunter", emoji: "👑", kind: "cheetah", tier: 3, max: 3, effect: { type: "passive", dmg: 0.09 }, blurb: "9% harder bites a rank." },
+  stamina: { name: "Stamina", emoji: "🫀", kind: "cheetah", tier: 3, max: 3, effect: { type: "passive", hp: 0.06, lifesteal: 0.05 }, blurb: "6% more health, and heal by 5% of the damage you do, a rank." },
+  // Orangutan: trees, vines and towers, hardly a fighter itself.
+  seedtree: { name: "Calling tree", emoji: "🌳", kind: "orangutan", tier: 1, max: 3, cd: [16, 14, 12], effect: { type: "plant", trees: 1, hp: [350, 450, 550], every: 6, n: [1, 2, 3], dur: [18, 20, 22] }, blurb: "Plant a tree ahead that calls out 1/2/3 monkeys every 6 s for 18–22 s; they go down the nearest lane." },
+  vinewrap: { name: "Vine wrap", emoji: "🌿", kind: "orangutan", tier: 1, max: 3, cd: [10, 9, 8], effect: { type: "vines", range: 7, dmg: [40, 60, 80], root: [0.6, 0.8, 1], slow: [3, 3.5, 4] }, blurb: "Wrap the nearest enemy hero within 7 tiles in vines: 40/60/80, held fast for ½–1 s, then slowed for 3–4 s." },
+  banana: { name: "Banana", emoji: "🍌", kind: "orangutan", tier: 1, max: 3, cd: [18, 16, 14], effect: { type: "heal", pct: [0.25, 0.35, 0.45] }, blurb: "Eat a banana: heal 25/35/45% of your health over 3 s." },
+  longarms: { name: "Long arms", emoji: "🦾", kind: "orangutan", tier: 1, max: 3, effect: { type: "passive", hp: 0.07, speed: 0.04 }, blurb: "7% more health and 4% quicker a rank." },
+  mend: { name: "Mend", emoji: "🔧", kind: "orangutan", tier: 2, max: 3, cd: [18, 16, 14], effect: { type: "mend", r: 6, pct: [0.2, 0.27, 0.34] }, blurb: "Mend every tower and building of your side within 6 tiles by 20/27/34% of its health." },
+  graft: { name: "Graft", emoji: "⬆️", kind: "orangutan", tier: 2, max: 3, cd: [40, 35, 30], effect: { type: "graft", r: 6, n: [1, 2, 3] }, blurb: "Raise the 1/2/3 towers of your side nearest you (within 6 tiles) a level: a sheep's up to its top, a base tower once (to level 2: a quarter harder, a fifth tougher)." },
+  grove: { name: "Grove keeper", emoji: "🌲", kind: "orangutan", tier: 2, max: 3, effect: { type: "passive", regen: 2 }, blurb: "Your trees stand 25% longer with 25% more health, and you heal 2 more a second, a rank." },
+  canopy: { name: "Canopy", emoji: "🍃", kind: "orangutan", tier: 2, max: 3, effect: { type: "passive", armor: 0.06, regen: 2 }, blurb: "Shrug off 6% more of every hit and heal 2 more a second, a rank." },
+  strangle: { name: "Strangling vines", emoji: "🪢", kind: "orangutan", tier: 3, max: 3, cd: [20, 18, 16], effect: { type: "nova", r: [3.5, 4, 4.5], dmg: [80, 120, 160], stun: [0.8, 1, 1.2], slow: 3 }, blurb: "Vines burst up all round you: 80/120/160 to everything within 3½–4½ tiles, held fast ¾–1 s, then slowed." },
+  ancient: { name: "Ancient tree", emoji: "🌴", kind: "orangutan", tier: 3, max: 3, cd: [34, 30, 26], effect: { type: "plant", trees: 1, hp: [900, 1200, 1500], every: 9, n: [1, 1, 2], dur: [24, 28, 32], call: "ape" }, blurb: "Plant an ancient tree that calls out an ape (two at rank 3) every 9 s for 24–32 s: big, tough and hard on buildings." },
+  jungle: { name: "Jungle", emoji: "🌴", kind: "orangutan", tier: 3, max: 3, cd: [28, 25, 22], effect: { type: "plant", trees: 3, hp: [300, 380, 460], every: 7, n: [1, 1, 2], dur: [16, 18, 20] }, blurb: "A ring of three calling trees round you, each calling 1/1/2 monkeys every 7 s for 16–20 s." },
+  thicket: { name: "Thicket", emoji: "🌾", kind: "orangutan", tier: 3, max: 3, effect: { type: "passive", hp: 0.08, armor: 0.04 }, blurb: "8% more health and shrug off 4% more of every hit a rank." },
 };
 export const SKILL_IDS = Object.keys(SKILLS) as SkillId[];
 export const skillsFor = (kind: HeroKind): SkillId[] => (kind === "sheep" ? [] : SKILL_IDS.filter((s) => SKILLS[s].kind === "any" || SKILLS[s].kind === kind).sort((p, q) => SKILLS[p].tier - SKILLS[q].tier));

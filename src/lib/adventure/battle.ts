@@ -68,6 +68,7 @@ import {
   HILL_REACH,
   RECRUIT_EVERY,
   SHRINE,
+  SHEEP_SHOTS,
   SPELL_VS_SHEEP,
   BEAST_FIRST,
   BEAST_GOLD,
@@ -155,6 +156,7 @@ import {
   type CastleKind,
   type Effect,
   type HeroKind,
+  type HunterKind,
   type ItemId,
   type ItemStats,
   type MinionKind,
@@ -329,6 +331,8 @@ export interface HeroState {
 export interface BUnit {
   id: number;
   kind: UnitKind;
+  /** A tree an orangutan planted: what it calls out, how many, how often, and how strong (its planter's level). */
+  grow?: { call: "monkey" | "ape"; n: number; every: number; level: number };
   /** Its side: a team's, or the wild's (NEUTRAL). */
   team: Side;
   size: 1 | 2;
@@ -1357,6 +1361,34 @@ function unstick(b: Battle) {
   }
 }
 
+/** The towers of a hero's side within reach that can go a level higher (a sheep's, up to its top; a base tower's, once, to level 2). */
+export function graftable(b: Battle, u: BUnit, r: number): BBuilding[] {
+  const c = centre(u);
+  const out: BBuilding[] = [];
+  for (const s of b.buildings.values()) {
+    if (s.dead || s.team !== u.team || distTo(s, c) > r) continue;
+    const mine = isSheepBuilt(s) && BUILDS[s.kind as BuildId].role === "tower" && s.level < TOWER_LEVELS;
+    const base = !isSheepBuilt(s) && s.kind === "tower" && s.level < 2;
+    if (mine || base) out.push(s);
+  }
+  return out.sort((p, q) => distTo(p, c) - distTo(q, c));
+}
+
+/** An orangutan's graft: the nearest towers of its side a level higher (tougher, and mended by as much). How many it raised. */
+function graftTowers(b: Battle, u: BUnit, r: number, n: number): number {
+  const list = graftable(b, u, r).slice(0, n);
+  for (const s of list) {
+    const before = isSheepBuilt(s) ? 1 + TOWER_LEVEL_HP * (s.level - 1) : 1 + 0.2 * (s.level - 1);
+    s.level++;
+    const after = isSheepBuilt(s) ? 1 + TOWER_LEVEL_HP * (s.level - 1) : 1 + 0.2 * (s.level - 1);
+    const k = after / before;
+    s.maxHp = Math.round(s.maxHp * k);
+    s.hp = Math.min(s.maxHp, Math.round(s.hp * k));
+  }
+  if (list.length) b.wallVersion++;
+  return list.length;
+}
+
 function addBuilding(b: Battle, kind: BuildingKind, team: Side, x: number, y: number, size: number, hp: number, lane: number, tier: number, owner: number, spent = 0): BBuilding {
   const s: BBuilding = { id: b.nextId++, kind, team, x, y, size, hp, maxHp: hp, lane, tier, owner, spent, level: 1, recruitAt: 0, lockedUntil: 0, paint: null, born: b.t, nextAttack: 0, target: -1, struckAt: -9, dead: false };
   b.buildings.set(s.id, s);
@@ -1465,6 +1497,8 @@ const NAMES: Record<HeroKind, string[]> = {
   wolf: ["Ash", "Shadow", "Flint", "Howl", "Grey", "Storm", "Fang", "Slate", "Frost", "Rook", "Dusk", "Vesper", "Hollow", "Rune"],
   bear: ["Bruno", "Thistle", "Boulder", "Moss", "Ursa", "Bramble", "Timber", "Burdock", "Granite", "Hazel", "Oakley", "Bramwell", "Clay", "Pinecone"],
   dragon: ["Ember", "Cinder", "Scorch", "Blaze", "Pyra", "Smoke", "Sear", "Flare", "Ignis", "Vulcan", "Kiln", "Soot", "Pyrrhus", "Tinder"],
+  cheetah: ["Dash", "Zephyr", "Streak", "Amber", "Swift", "Bolt", "Saffron", "Spot", "Gale", "Rush", "Flicker", "Tawny", "Arrow", "Sprite"],
+  orangutan: ["Mango", "Rusty", "Maple", "Kemiri", "Fig", "Bramble", "Tamarind", "Liana", "Copper", "Durian", "Sumatra", "Rambutan", "Kenari", "Ginger"],
 };
 
 /** Which main lane the nth hero of a side plays in: the middle first, then the sides. */
@@ -1968,12 +2002,16 @@ function spawnSpot(b: Battle, u: BUnit, p: Pt, nth = 0): { x: number; y: number 
 
 // --- Getting about -------------------------------------------------------------------------------
 
+/** An orangutan swings over fences, farms, buildings, rocks, trees and cliffs (not water, lava or open sky). */
+export const swings = (u: { kind: UnitKind }) => u.kind === "orangutan";
+
 function tileOk(b: Battle, u: BUnit, x: number, y: number): boolean {
   if (!inside(b, x, y)) return false;
   const k = idx(b, x, y);
-  if (!flies(u) && shutFor(b, k, u.team)) return false;
+  const swing = swings(u);
+  if (!flies(u) && shutFor(b, k, u.team) && !(swing && b.ground[k] === GROUND.obstacle)) return false;
   const id = b.bAt[k];
-  if (id >= 0) {
+  if (id >= 0 && !swing) {
     const s = b.buildings.get(id);
     if (s && !s.dead) return false;
   }
@@ -1990,7 +2028,7 @@ function canStep(b: Battle, u: BUnit, dx: number, dy: number): boolean {
   if (!fits(b, u, u.x + dx, u.y + dy)) return false;
   if (dx && dy && (!fits(b, u, u.x + dx, u.y) || !fits(b, u, u.x, u.y + dy))) return false;
   // Up and down only by ramps (a wolf hops down anywhere; fliers don't care).
-  if (!flies(u) && !climbFoot(b, u.x, u.y, dx, dy, u.size, u.kind === "wolf")) return false;
+  if (!flies(u) && !swings(u) && !climbFoot(b, u.x, u.y, dx, dy, u.size, u.kind === "wolf")) return false;
   return true;
 }
 
@@ -2138,7 +2176,7 @@ function flankFields(b: Battle, team: Team, core: BBuilding): Float64Array[] {
 }
 
 /** What it costs a unit to stand with its corner here (Infinity: it can't), for a unit of this size, side and flight. */
-function makeSpotCost(b: Battle, size: number, team: Team, fly: boolean) {
+function makeSpotCost(b: Battle, size: number, team: Team, fly: boolean, swing = false) {
   const { land, bAt, ground, w, h, buildings, gate, gateOwner } = b;
   return (x: number, y: number): number => {
     let c = 1;
@@ -2146,9 +2184,10 @@ function makeSpotCost(b: Battle, size: number, team: Team, fly: boolean) {
       for (let xx = x; xx < x + size; xx++) {
         if (xx < 0 || yy < 0 || xx >= w || yy >= h) return Infinity;
         const k = yy * w + xx;
-        if (land[k] && !fly && !(gate[k] >= 0 && gateOwner[gate[k]] === team)) return Infinity;
+        if (land[k] && !fly && !(gate[k] >= 0 && gateOwner[gate[k]] === team) && !(swing && ground[k] === GROUND.obstacle)) return Infinity;
         const id = bAt[k];
-        if (id >= 0) {
+        if (id >= 0 && swing) c += 0.5;
+        else if (id >= 0) {
           const s = buildings.get(id)!;
           // Your own side's buildings can't be got through; the other side's can be broken.
           if (!s.dead) {
@@ -2168,7 +2207,8 @@ function fieldTo(b: Battle, u: BUnit, goal: number, limit = 400, exact = false):
   const done = new Uint8Array(b.w * b.h);
   const heap = new Heap();
   const fly = flies(u);
-  const cost = makeSpotCost(b, u.size, tm(u), fly);
+  const swing = swings(u);
+  const cost = makeSpotCost(b, u.size, tm(u), fly, swing);
   const w = b.w;
   const gx = goal % w;
   const gy = (goal - gx) / w;
@@ -2205,7 +2245,7 @@ function fieldTo(b: Battle, u: BUnit, goal: number, limit = 400, exact = false):
       const c = cost(nx, ny);
       if (c === Infinity) continue;
       if (dx && dy && (cost(x + dx, y) === Infinity || cost(x, y + dy) === Infinity)) continue;
-      if (!fly && !climbFoot(b, x, y, dx, dy, u.size)) continue;
+      if (!fly && !swing && !climbFoot(b, x, y, dx, dy, u.size)) continue;
       const n = ny * w + nx;
       const nd = d + c * (dx && dy ? 1.41 : 1);
       if (nd < out[n]) {
@@ -2397,7 +2437,7 @@ export function refreshHero(b: Battle, u: BUnit) {
     const crook = lv(it.crook);
     st.dmg = (crown >= 0 ? 1 + CROWN.dmg[crown] : 1) * (crook >= 0 ? 1 + CROOK.dmg[crook] : 1);
     const pipes = lv(it.pipes);
-    st.heldDmg = st.dmg * (pipes >= 0 ? 1 + PIPES.dmg[pipes] : 1);
+    st.heldDmg = SHEEP_SHOTS * st.dmg * (pipes >= 0 ? 1 + PIPES.dmg[pipes] : 1);
     st.heldHaste = (crook >= 0 ? 1 + CROOK.haste[crook] : 1) * (pipes >= 0 ? 1 + PIPES.haste[pipes] : 1);
     st.haste = crook >= 0 ? 1 + CROOK.haste[crook] : 1;
     const aegis = lv(it.aegis);
@@ -3560,6 +3600,68 @@ function castSkillNow(b: Battle, u: BUnit, id: SkillId): boolean {
       h.maulUntil = b.t + 4;
       h.maulMult = e.mult[r];
       break;
+    case "plant": {
+      // One tree two tiles ahead, or a ring of them round you.
+      const lasting = 1 + 0.25 * (h.skills.grove ?? 0);
+      const fx = Math.sign(u.fx);
+      const fy = Math.sign(u.fy) || (fx ? 0 : 1);
+      const spots: Pt[] =
+        e.trees === 1
+          ? [{ x: c.x + fx * 2.5, y: c.y + fy * 2.5 }]
+          : Array.from({ length: e.trees }, (_, i) => {
+              const a = (i / e.trees) * Math.PI * 2 + Math.atan2(fy, fx);
+              return { x: c.x + Math.cos(a) * 3, y: c.y + Math.sin(a) * 3 };
+            });
+      for (const p of spots) {
+        const t = makeUnit(b, "tree", u.team, 0, 0, nearestMainLane(b, p));
+        const spot = spawnSpot(b, t, p, 0);
+        t.x = t.px = spot.x;
+        t.y = t.py = spot.y;
+        t.owner = u.id;
+        t.expires = b.t + e.dur[r] * lasting;
+        t.maxHp = t.hp = Math.round(e.hp[r] * lasting * (1 + 0.04 * h.level));
+        t.grow = { call: e.call ?? "monkey", n: e.n[r], every: e.every, level: h.level };
+        t.nextAttack = b.t + 1;
+        shot(b, "leaf", u.team, c, centre(t), 1);
+      }
+      break;
+    }
+    case "vines": {
+      let best: BUnit | null = null;
+      for (const o of b.units)
+        if (o.hero && !o.dead && o.team !== u.team && o.team !== NEUTRAL && targetable(b, o) && gapOf(u, o) <= e.range && (!best || gapOf(u, o) < gapOf(u, best))) best = o;
+      if (!best) {
+        h.ready[id] = 0;
+        if (h.pilot) say(b, "No enemy hero near enough to wrap.", "info", h.pilot);
+        return false;
+      }
+      hurt(b, best, e.dmg[r] * power, u);
+      best.stunUntil = Math.max(best.stunUntil, b.t + e.root[r]);
+      best.slowUntil = Math.max(best.slowUntil, b.t + e.root[r] + e.slow[r]);
+      shot(b, "vine", u.team, c, centre(best));
+      break;
+    }
+    case "mend": {
+      let mended = 0;
+      buildingsNear(b, c.x, c.y, e.r + 2, (s) => {
+        if (s.dead || s.team !== u.team || s.hp >= s.maxHp || distTo(s, c) > e.r) return;
+        s.hp = Math.min(s.maxHp, s.hp + s.maxHp * e.pct[r]);
+        mended++;
+      });
+      if (!mended && h.pilot) say(b, "Nothing of yours near needs mending.", "info", h.pilot);
+      shot(b, "heal", u.team, c, c, e.r);
+      break;
+    }
+    case "graft": {
+      const raised = graftTowers(b, u, e.r, e.n[r]);
+      if (!raised) {
+        h.ready[id] = 0;
+        if (h.pilot) say(b, "No tower of yours near that can go higher.", "info", h.pilot);
+        return false;
+      }
+      shot(b, "leaf", u.team, c, c, e.r);
+      break;
+    }
     case "nova": {
       const list = enemiesAround(b, u.team, c, e.r[r] + u.size / 2);
       hitAll(list, e.dmg[r] * power, e.vsBuild ?? 1);
@@ -4096,6 +4198,41 @@ function sheepHeld(b: Battle, u: BUnit) {
   }
 }
 
+/** A tree an orangutan planted calls out its creatures every so often; they go down the nearest lane (and wilt in time). */
+function treeCalls(b: Battle, t: BUnit) {
+  const g = t.grow!;
+  if (b.t < t.nextAttack || b.units.length > 540) return;
+  t.nextAttack = b.t + g.every;
+  const c = centre(t);
+  for (let n = 0; n < g.n; n++) {
+    const m = makeUnit(b, g.call, t.team, 0, 0, t.lane);
+    const spot = spawnSpot(b, m, c, n + 1);
+    m.x = m.px = spot.x;
+    m.y = m.py = spot.y;
+    m.expires = b.t + 35;
+    m.maxHp = m.hp = Math.round(UNITS[g.call].hp * (1 + 0.06 * g.level));
+    m.dmg = UNITS[g.call].dmg * (1 + 0.05 * g.level);
+    m.flank = (m.id % 5) as number;
+  }
+  shot(b, "leaf", t.team, c, c, 1.2);
+}
+
+/** The main lane nearest a spot. */
+function nearestMainLane(b: Battle, p: Pt): number {
+  let best = 0;
+  let bd = Infinity;
+  for (let i = 0; i < b.mains; i++)
+    for (let k = 0; k < b.lanes[i].pts.length; k += 4) {
+      const q = b.lanes[i].pts[k];
+      const d = Math.hypot(q.x - p.x, q.y - p.y);
+      if (d < bd) {
+        bd = d;
+        best = i;
+      }
+    }
+  return best;
+}
+
 /** How many times the usual wave a map's pens send (fewer lanes, bigger waves). */
 const waveSize = (b: Battle) => Math.min(2, 3 / b.mains);
 
@@ -4103,6 +4240,10 @@ function fighterStep(b: Battle, u: BUnit, random: () => number) {
   if (u.expires && b.t >= u.expires) {
     u.dead = true;
     b.byId.delete(u.id);
+    return;
+  }
+  if (u.grow) {
+    treeCalls(b, u);
     return;
   }
   if (b.t < u.stunUntil) return;
@@ -4205,6 +4346,8 @@ function buildingStrikes(b: Battle) {
     if (!isSheepBuilt(s)) {
       if (s.kind === "pen" || s.kind === "shrine") continue;
       const st = { ...STRUCT_STATS[s.tier], range: STRUCT_STATS[s.tier].range + HILL_REACH * hillLift(heightOf(b, s)) };
+      // Raised by an orangutan's graft: a quarter harder a level.
+      if (s.level > 1) st.dmg *= 1 + 0.25 * (s.level - 1);
       // A castle no one holds: it shoots at heroes who come near.
       if (s.team === NEUTRAL) {
         let hero: BUnit | null = null;
@@ -4725,13 +4868,15 @@ function aiDefend(b: Battle, u: BUnit, ai: HeroAI, inp: BattleInput, hpr: number
 }
 
 /** What the computer's heroes buy, item by item (six different ones at most: the slots). */
-const ITEM_PLANS: Record<"builder" | "fighter" | "siege" | "wolf" | "bear" | "dragon", ItemId[]> = {
+const ITEM_PLANS: Record<"builder" | "fighter" | "siege" | HunterKind, ItemId[]> = {
   builder: ["sling", "wool", "bees", "sling", "wool", "bees", "crossbow", "fleece", "wool", "sling", "crossbow", "bees", "blink", "fleece", "crossbow", "sling", "bees", "blink", "wool", "crossbow"],
   fighter: ["rod", "wool", "bell", "rod", "wool", "shell", "bell", "fleece", "rod", "shell", "crook", "bell", "rod", "fleece", "shell", "crook", "wool", "wool", "bell"],
   siege: ["wand", "wool", "flask", "wand", "boomerang", "flask", "crook", "wand", "boomerang", "wool", "vanish", "flask", "crook", "wand", "boomerang", "vanish", "wool"],
   wolf: ["fangs", "hide", "rage", "fangs", "claw", "hide", "rage", "fangs", "heart", "claw", "moon", "rage", "fangs", "heart", "hide", "moon", "fangs", "hide", "rage", "moon"],
   bear: ["hide", "wreck", "fangs", "hide", "heart", "wreck", "fangs", "claw", "hide", "heart", "wreck", "crown", "fangs", "claw", "hide", "wreck", "crown", "fangs"],
   dragon: ["fangs", "totem", "hide", "fangs", "crown", "totem", "hide", "heart", "fangs", "crown", "totem", "hide", "heart", "boots", "fangs", "hide", "boots"],
+  cheetah: ["fangs", "boots", "rage", "fangs", "claw", "rage", "heart", "fangs", "boots", "claw", "moon", "rage", "fangs", "heart", "boots", "moon", "fangs", "rage"],
+  orangutan: ["hide", "heart", "totem", "hide", "crown", "heart", "boots", "hide", "totem", "crown", "heart", "boots", "hide", "totem", "heart", "crown"],
 };
 const TECH_PLANS: Record<HeroAI["style"], TechId[]> = {
   builder: ["mining", "masonry", "deeds", "sharp", "mining", "frostlore", "deeds", "wizardry", "sharp", "mining", "deeds", "tesla", "siege", "mining", "sharp", "masonry"],
@@ -4746,10 +4891,12 @@ const PAINT_PLANS: Record<HeroAI["style"], PaintId[]> = {
   siege: ["purple", "red", "gold", "blue", "green"],
   hunter: [],
 };
-const SKILL_PLANS: Record<"wolf" | "bear" | "dragon", SkillId[]> = {
+const SKILL_PLANS: Record<HunterKind, SkillId[]> = {
   wolf: ["pounce", "bounce", "lope", "bounce", "pounce", "cleave", "howl", "cleave", "snarl", "bounce", "whirl", "pack", "whirl", "cleave", "bloodlust", "whirl", "pack", "keenfangs", "bloodlust", "lick"],
   bear: ["maul", "charge", "hibernate", "charge", "quake", "roar", "quake", "honeyfeast", "thickfat", "boulder", "quake", "rampage", "demolish", "boulder", "hibernate", "boulder", "rampage", "ironfur", "thickfat", "shockwave"],
   dragon: ["breath", "soar", "breath", "chain", "breath", "meteor", "chain", "tailsweep", "meteor", "firestorm", "chain", "inferno", "meteor", "gust", "firestorm", "inferno", "kindle", "gust", "firestorm", "searing"],
+  cheetah: ["lunge", "sprint", "lunge", "swiftpaws", "lunge", "killbite", "flurry", "killbite", "flurry", "blitz", "killbite", "rend", "blitz", "flurry", "apex", "blitz", "rend", "apex", "stamina", "rend"],
+  orangutan: ["seedtree", "vinewrap", "seedtree", "banana", "seedtree", "mend", "graft", "mend", "vinewrap", "ancient", "mend", "strangle", "ancient", "graft", "jungle", "ancient", "strangle", "jungle", "grove", "canopy"],
 }
 
 function aiOf(b: Battle, u: BUnit): HeroAI {
@@ -5137,6 +5284,23 @@ function aiSkills(b: Battle, u: BUnit, inp: BattleInput) {
         break;
       case "maul":
         go = Boolean(foe && gapOf(u, foe) < 1.5) || near(1.5).length >= 1;
+        break;
+      case "plant":
+        go = near(9).length >= 1 || Boolean(foe && gapOf(u, foe) < 9);
+        break;
+      case "vines":
+        go = b.units.some((o) => o.hero && !o.dead && o.team !== u.team && o.team !== NEUTRAL && seenFoe(b, u, o) && gapOf(u, o) <= e.range);
+        break;
+      case "mend": {
+        let hurtNear = 0;
+        buildingsNear(b, c.x, c.y, e.r + 2, (s) => {
+          if (!s.dead && s.team === u.team && s.hp < s.maxHp * 0.7 && distTo(s, c) <= e.r) hurtNear++;
+        });
+        go = hurtNear >= 1;
+        break;
+      }
+      case "graft":
+        go = graftable(b, u, e.r).length >= 1;
         break;
       case "nova": {
         const list = near(e.r[r]);
@@ -5832,7 +5996,7 @@ export interface BattleSnapshot {
   events: BattleEvent[];
 }
 
-const KINDS: UnitKind[] = ["sheep", "wolf", "bear", "dragon", "ram", "slinger", "bull", "cub", "crow", "boar", "dog", "llama", "bat", "adder", "fox", "badger", "stag", "mammoth", "silverback", "rhino", "croc", "knight", "archer", "golem", "decoy"];
+const KINDS: UnitKind[] = ["sheep", "wolf", "bear", "dragon", "ram", "slinger", "bull", "cub", "crow", "boar", "dog", "llama", "bat", "adder", "fox", "badger", "stag", "mammoth", "silverback", "rhino", "croc", "knight", "archer", "golem", "decoy", "cheetah", "orangutan", "tree", "monkey", "ape"];
 const sideIn = (n: number): Side => (n === 1 ? MOON : n === 2 ? NEUTRAL : SUN);
 const BKINDS: BuildingKind[] = ["core", "pen", "tower", ...BUILD_IDS, "keep", "range", "forge", "shrine"];
 const r2 = (n: number) => Math.round(n * 100) / 100;
