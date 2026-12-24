@@ -1,122 +1,153 @@
 /**
- * The heroes a player can choose: animals of wheet's world, each with a role.
- * A hero sets where a player's attributes start; everything after that comes
- * from playing. Their pixel pictures are in components/adventure/hero-art.ts.
+ * The people a player can be: ten townsfolk of the lake town, men and women,
+ * each just a person (a name, a line about them, what they like), with no
+ * class, role or special strengths: everyone starts the same, and everything
+ * after that comes from playing. Their pixel pictures are in
+ * components/adventure/hero-art.ts.
+ *
+ * (The code still calls them heroes, as the game around them does.)
  */
-import { flatAttributes, type AttributeId, type Attributes } from "./attributes";
+import { flatAttributes, type Attributes } from "./attributes";
 
-export type HeroId = "mara-ranger" | "bulldog-knight" | "alpaca-healer" | "owl-sage" | "fox-tinkerer" | "tortoise-guardian" | "rabbit-scout" | "raccoon-rogue";
+export type HeroId = "june" | "theo" | "priya" | "marcus" | "sofia" | "ezra" | "mei" | "hank" | "rosa" | "kai";
 
 export interface Hero {
   id: HeroId;
+  /** Their first name. */
   name: string;
-  animal: string;
-  role: string;
+  /** Their whole name. */
+  fullName: string;
+  pronoun: "she" | "he";
+  /** A line about them. */
   blurb: string;
-  /** Much stronger in these two (+4)… */
-  primary: [AttributeId, AttributeId];
-  /** …stronger in these (+2)… */
-  secondary: [AttributeId, AttributeId];
-  /** …and a little weaker in this one (−1). */
-  weakness: AttributeId;
+  likes: string;
+  /** Two words for the pair's team name ("The Sunny Oven"): the first one's adjective, the second one's noun. */
+  words: [string, string];
 }
 
 export const HEROES: readonly Hero[] = [
   {
-    id: "mara-ranger",
-    name: "Mara Ranger",
-    animal: "Mara",
-    role: "Ranger",
-    blurb: "A long-legged scout from the grasslands, first to spot anything.",
-    primary: ["fast", "clever"],
-    secondary: ["fearless", "honesty"],
-    weakness: "strong",
+    id: "june",
+    name: "June",
+    fullName: "June Alder",
+    pronoun: "she",
+    blurb: "Runs the community garden and hums while she weeds.",
+    likes: "Sunflowers, rainy mornings, saving seeds",
+    words: ["Green", "Garden"],
   },
   {
-    id: "bulldog-knight",
-    name: "Bulldog Knight",
-    animal: "Bulldog",
-    role: "Knight",
-    blurb: "Stubborn, loyal and very hard to knock over.",
-    primary: ["strong", "noble"],
-    secondary: ["fearless", "resilient"],
-    weakness: "fast",
+    id: "theo",
+    name: "Theo",
+    fullName: "Theo Marsh",
+    pronoun: "he",
+    blurb: "Fixes bikes and boats down by the dock, a wrench always in his pocket.",
+    likes: "Old engines, fishing at dawn, strong coffee",
+    words: ["Rusty", "Wrench"],
   },
   {
-    id: "alpaca-healer",
-    name: "Alpaca Healer",
-    animal: "Alpaca",
-    role: "Healer",
-    blurb: "Calm, warm and always carrying a spare blanket.",
-    primary: ["compassion", "selflessness"],
-    secondary: ["resilient", "honesty"],
-    weakness: "ambition",
+    id: "priya",
+    name: "Priya",
+    fullName: "Priya Raman",
+    pronoun: "she",
+    blurb: "Bakes before sunrise and knows everyone's order by heart.",
+    likes: "Cardamom buns, crosswords, early walks",
+    words: ["Warm", "Oven"],
   },
   {
-    id: "owl-sage",
-    name: "Owl Sage",
-    animal: "Owl",
-    role: "Sage",
-    blurb: "Has read every book in the valley, some twice.",
-    primary: ["clever", "honesty"],
-    secondary: ["noble", "inventive"],
-    weakness: "fast",
+    id: "marcus",
+    name: "Marcus",
+    fullName: "Marcus Bell",
+    pronoun: "he",
+    blurb: "Builds furniture and treehouses, and laughs loudest in any room.",
+    likes: "Cedar shavings, barbecues, terrible puns",
+    words: ["Sturdy", "Beam"],
   },
   {
-    id: "fox-tinkerer",
-    name: "Fox Tinkerer",
-    animal: "Fox",
-    role: "Tinkerer",
-    blurb: "Builds gadgets from whatever is lying around.",
-    primary: ["inventive", "ambition"],
-    secondary: ["clever", "fast"],
-    weakness: "honesty",
+    id: "sofia",
+    name: "Sofia",
+    fullName: "Sofia Reyes",
+    pronoun: "she",
+    blurb: "Plays guitar at the café on Fridays and writes songs about the lake.",
+    likes: "Late-night jams, thrift shops, mango",
+    words: ["Merry", "Song"],
   },
   {
-    id: "tortoise-guardian",
-    name: "Tortoise Guardian",
-    animal: "Tortoise",
-    role: "Guardian",
-    blurb: "Slow and steady, and never, ever gives up.",
-    primary: ["resilient", "hardWorking"],
-    secondary: ["strong", "selflessness"],
-    weakness: "fast",
+    id: "ezra",
+    name: "Ezra",
+    fullName: "Ezra Quinn",
+    pronoun: "he",
+    blurb: "Reads on the library steps and is terrible at hiding snacks.",
+    likes: "Mystery novels, star maps, apple pie",
+    words: ["Quiet", "Page"],
   },
   {
-    id: "rabbit-scout",
-    name: "Rabbit Scout",
-    animal: "Rabbit",
-    role: "Scout",
-    blurb: "Quick, kind and always looking out for the others.",
-    primary: ["fast", "selflessness"],
-    secondary: ["compassion", "fearless"],
-    weakness: "strong",
+    id: "mei",
+    name: "Mei",
+    fullName: "Mei Lin",
+    pronoun: "she",
+    blurb: "Delivers the mail by bike, the fastest in town, rain or shine.",
+    likes: "Shortcuts, dumplings, postcards from far away",
+    words: ["Swift", "Bell"],
   },
   {
-    id: "raccoon-rogue",
-    name: "Raccoon Rogue",
-    animal: "Raccoon",
-    role: "Rogue",
-    blurb: "Charming, daring and a little too good with locks.",
-    primary: ["ambition", "fearless"],
-    secondary: ["fast", "inventive"],
-    weakness: "honesty",
+    id: "hank",
+    name: "Hank",
+    fullName: "Hank Okafor",
+    pronoun: "he",
+    blurb: "A retired sailor with exactly three stories, told often and well.",
+    likes: "Knots, chess in the park, the first warm day",
+    words: ["Salty", "Anchor"],
+  },
+  {
+    id: "rosa",
+    name: "Rosa",
+    fullName: "Rosa Duarte",
+    pronoun: "she",
+    blurb: "Mechanic with grease on her nose, bringing old cars back to life.",
+    likes: "Loud music, road trips, a job done right",
+    words: ["Bright", "Spark"],
+  },
+  {
+    id: "kai",
+    name: "Kai",
+    fullName: "Kai Kealoha",
+    pronoun: "he",
+    blurb: "Lifeguard and swim teacher, sunburned nose every summer.",
+    likes: "Big waves, ukulele, shave ice",
+    words: ["Sunny", "Wave"],
   },
 ];
 
-export function hero(id: HeroId | null | undefined): Hero | undefined {
-  return HEROES.find((h) => h.id === id);
+/** Heroes from before they were people (animals): each became one of the townsfolk, so adventures carry on. */
+export const LEGACY_HEROES: Readonly<Record<string, HeroId>> = {
+  "mara-ranger": "june",
+  "bulldog-knight": "marcus",
+  "alpaca-healer": "priya",
+  "owl-sage": "ezra",
+  "fox-tinkerer": "rosa",
+  "tortoise-guardian": "hank",
+  "rabbit-scout": "mei",
+  "raccoon-rogue": "theo",
+};
+
+/** A stored hero id as one of today's people (an old animal id becomes its person). */
+export function personId(id: string | null | undefined): HeroId | null {
+  if (!id) return null;
+  if (HEROES.some((h) => h.id === id)) return id as HeroId;
+  return LEGACY_HEROES[id] ?? null;
 }
 
+export function hero(id: string | null | undefined): Hero | undefined {
+  const person = personId(id);
+  return person ? HEROES.find((h) => h.id === person) : undefined;
+}
+
+/** One of today's people (for choosing). */
 export function isHeroId(value: unknown): value is HeroId {
   return HEROES.some((h) => h.id === value);
 }
 
-/** Where a hero's attributes start: 3 in everything, +4, +2, −1. */
-export function heroAttributes(h: Hero): Attributes {
-  const attributes = flatAttributes(3);
-  for (const id of h.primary) attributes[id] += 4;
-  for (const id of h.secondary) attributes[id] += 2;
-  attributes[h.weakness] -= 1;
-  return attributes;
+/** Where everyone's attributes start: the same for all, 3 in everything. */
+export function heroAttributes(): Attributes {
+  return flatAttributes(3);
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 /**
  * A tiny film engine for the story: a scene is drawn once as SVG, and things
@@ -90,11 +90,34 @@ export function A({ id, camera, children }: { id: string; camera?: boolean; chil
   );
 }
 
+/** How big one 8-bit pixel is, in the view's units: 0.75 makes the picture 256 × 128 pixels. */
+export const PIXEL = 0.75;
+
+/**
+ * A filter that turns whatever it's on into big square pixels: it takes the
+ * colour at the middle of each PIXEL-sized square and fills the square with
+ * it (a dot in each square, the picture kept only at the dots, each dot then
+ * grown to fill its square).
+ */
+function Pixelate({ id }: { id: string }) {
+  const dot = PIXEL / 3;
+  return (
+    <filter id={id} x="0" y="0" width={VIEW_W} height={VIEW_H} filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
+      <feFlood x={dot} y={dot} width={dot} height={dot} floodColor="#000" />
+      <feComposite width={PIXEL} height={PIXEL} />
+      <feTile result="dots" />
+      <feComposite in="SourceGraphic" in2="dots" operator="in" />
+      <feMorphology operator="dilate" radius={dot} />
+    </filter>
+  );
+}
+
 /**
  * Plays a film: the picture, its captions along the bottom, and a bar with how
  * far it's got, Replay and Skip. With reduced motion it shows the last moment.
  */
 export function FilmPlayer({ film }: { film: Film }) {
+  const pixelId = `px${useId().replace(/[^A-Za-z0-9]/g, "")}`;
   const svg = useRef<SVGSVGElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const captions = useRef<(HTMLDivElement | null)[]>([]);
@@ -135,7 +158,17 @@ export function FilmPlayer({ film }: { film: Film }) {
       <div className="relative">
         <TracksContext.Provider value={film.tracks}>
           <svg key={take} ref={svg} viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} className="block w-full" shapeRendering="crispEdges" role="img" aria-label={film.title}>
-            {film.draw()}
+            <defs>
+              <Pixelate id={pixelId} />
+            </defs>
+            {/* the picture, in chunky 8-bit pixels (speech bubbles left out: they're drawn on top) */}
+            <g className="film-world" filter={`url(#${pixelId})`}>
+              {film.draw()}
+            </g>
+            {/* the same scene again with only the speech bubbles and sounds showing, sharp, so the words read */}
+            <g className="film-overlay" aria-hidden="true">
+              {film.draw()}
+            </g>
           </svg>
         </TracksContext.Provider>
         {film.captions.map((c, i) => (

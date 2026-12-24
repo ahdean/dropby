@@ -6,7 +6,7 @@ import { PixelArt } from "@/components/mara/PixelArt";
 import { sprite } from "@/components/mara/sprites";
 import { CRUNCH_COLS, CRUNCH_LIVES, CRUNCH_ROWS, createCrunch, gobble, goodLeft, move, tick, type Crunch } from "@/lib/adventure/crunch";
 import type { HeroId } from "@/lib/adventure/heroes";
-import { HERO_PALETTES, heroSprite } from "./hero-art";
+import { heroBust, heroPalette } from "./hero-art";
 
 /** A Grumble: a cross little purple blob with horns. */
 const GRUMBLE = sprite([
@@ -127,7 +127,7 @@ export function CrunchGame({ hero, onDone, onBack, note, busy }: { hero: HeroId 
                 <span className={cell?.eaten ? "opacity-0" : ""}>{cell?.label ?? ""}</span>
                 {here && hero && (
                   <span className={`absolute inset-0 flex items-end justify-center ${game.t < game.safeUntil ? "animate-pulse" : ""}`}>
-                    <PixelArt art={heroSprite(hero)} palette={HERO_PALETTES[hero]} size={30} />
+                    <PixelArt art={heroBust(hero)} palette={heroPalette(hero)} size={26} />
                   </span>
                 )}
                 {grumble && (

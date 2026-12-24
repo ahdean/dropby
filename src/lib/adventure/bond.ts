@@ -1,63 +1,30 @@
 /**
- * The bond between two heroes: what makes each pair's game its own. It has a
- * name ("The Swift Lantern"), and in the arena each hero borrows a little of
- * the other's best attribute. The story also offers some choices only to
- * pairs who are strong enough together (see story.ts, `together`).
+ * The two friends' team name: what makes each pair's adventure its own
+ * ("The Sunny Oven", from Kai and Priya). It is just a name now: the people
+ * have no special strengths for each other to borrow. The story also offers
+ * some choices only to pairs who are strong enough together (see story.ts,
+ * `together`), from what they've done, not who they are.
  */
 import type { AttributeChange, AttributeId, Attributes } from "./attributes";
 import type { Hero } from "./heroes";
-
-const ADJECTIVE: Record<AttributeId, string> = {
-  clever: "Clever",
-  fast: "Swift",
-  strong: "Iron",
-  noble: "Noble",
-  compassion: "Gentle",
-  fearless: "Bold",
-  inventive: "Tinkering",
-  resilient: "Unbroken",
-  hardWorking: "Tireless",
-  honesty: "True",
-  selflessness: "Giving",
-  ambition: "Rising",
-};
-
-const NOUN: Record<AttributeId, string> = {
-  clever: "Riddle",
-  fast: "Wind",
-  strong: "Anvil",
-  noble: "Crown",
-  compassion: "Hearth",
-  fearless: "Flame",
-  inventive: "Spark",
-  resilient: "Mountain",
-  hardWorking: "Plough",
-  honesty: "Lantern",
-  selflessness: "Bridge",
-  ambition: "Star",
-};
 
 export interface Bond {
   name: string;
   /** What it means, in a sentence. */
   blurb: string;
-  /** In the arena, each hero borrows from the other: +2 in the other hero's best attribute. */
+  /** Kept for the arena: nothing is borrowed any more. */
   borrow: (forHero: Hero, otherHero: Hero) => AttributeChange;
 }
 
-/** The pair's bond. The same two heroes always make the same bond, whoever started the adventure. */
+/** The pair's team name. The same two people always make the same name, whoever started the adventure. */
 export function bondOf(a: Hero, b: Hero): Bond {
   const [first, second] = a.id <= b.id ? [a, b] : [b, a];
-  const name = `The ${ADJECTIVE[first.primary[0]]} ${NOUN[second.primary[0]]}`;
+  const name = first.id === second.id ? `The Two ${first.name}s` : `The ${first.words[0]} ${second.words[1]}`;
   return {
     name,
-    blurb: `${first.animal} and ${second.animal}: in the arena each borrows a little of the other's ${labelOf(second.primary[0])} and ${labelOf(first.primary[0])}.`,
-    borrow: (_forHero, otherHero) => ({ [otherHero.primary[0]]: 2 }),
+    blurb: `${first.name} and ${second.name}'s team.`,
+    borrow: () => ({}),
   };
-}
-
-function labelOf(id: AttributeId): string {
-  return id === "hardWorking" ? "hard work" : id;
 }
 
 /** The two heroes' attributes added together (for choices that need the pair to be strong enough together). */

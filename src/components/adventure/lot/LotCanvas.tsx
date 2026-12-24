@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { spriteRuns } from "@/components/mara/sprites";
 import { LOT_H, LOT_W, inLot, type Grid, type Spot } from "@/lib/adventure/home";
 import type { HeroId } from "@/lib/adventure/heroes";
-import { HERO_PALETTES, heroSprite } from "../hero-art";
+import { heroPalette, heroSprite } from "../hero-art";
 import { MAX_ZOOM, MIN_ZOOM, fitCamera, fromCanvas, fromView, levelZ, unproject, type Camera, type Rot } from "./iso";
 import { drawScene, levelDrawables, visibleLevels, type Overlay, type Walker, type WallsMode } from "./render";
 
@@ -34,7 +34,6 @@ export interface WalkPlan {
 }
 
 const SPEED = 3.4; // tiles a second
-const GREY = { k: "#2b2321", a: "#9a9a9a", b: "#cfcfcf", p: "#bdbdbd", c: "#8a8a8a", d: "#6a6a6a", w: "#eeeeee", y: "#bdbdbd" };
 
 /** Where a walker is now, along their way. */
 export function walkerAt(w: WalkPlan, now: number): { spot: Spot; x: number; y: number; moving: boolean; step: number } {
@@ -53,13 +52,13 @@ export function walkerAt(w: WalkPlan, now: number): { spot: Spot; x: number; y: 
 
 function spriteCanvas(hero: HeroId | null): HTMLCanvasElement | null {
   if (typeof document === "undefined") return null;
-  const art = heroSprite(hero ?? "mara-ranger");
+  const art = heroSprite(hero);
   const c = document.createElement("canvas");
   c.width = art.width;
   c.height = art.height;
   const ctx = c.getContext("2d");
   if (!ctx) return null;
-  for (const run of spriteRuns(art, hero ? HERO_PALETTES[hero] : GREY)) {
+  for (const run of spriteRuns(art, heroPalette(hero))) {
     ctx.fillStyle = run.fill;
     ctx.fillRect(run.x, run.y, run.w, 1);
   }

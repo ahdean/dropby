@@ -12,7 +12,7 @@ import type { PlayerState } from "@/lib/adventure/state";
 import { ROADS } from "@/lib/adventure/story";
 
 /**
- * A hero's page: level and XP, the twelve attributes (with training
+ * What a player has practised: level and XP, the twelve attributes (with training
  * progress), and the skill tree. Tap a skill to read what it does; on your
  * own hero, the Learn button there spends a point on it (and on a skill your
  * choices have closed, Start over gives a branch's points back, all but one).
@@ -41,7 +41,7 @@ export function HeroSheet({
       <div className="flex items-center gap-3">
         <HeroPortrait id={player.hero} size={64} />
         <div className="min-w-0 flex-1">
-          <div className="font-display text-[12px] text-ink">{h ? `${owner === "Your" ? "Your" : `${owner}'s`} ${h.name}` : `${owner} hasn't chosen a hero yet`}</div>
+          <div className="font-display text-[12px] text-ink">{h ? `${owner === "Your" ? "You" : owner}, as ${h.name}` : `${owner} hasn't chosen who to be yet`}</div>
           <div className="text-ink-dim">
             Level {player.level} · {player.xp} / {xpToNext(player.level)} XP
             {prestige(player.level) > 0 && <PrestigeBadge n={prestige(player.level)} />}
@@ -337,7 +337,7 @@ function Branch({
               Pick one: learning {picked.name} closes {skill(picked.rival).name} and the skills above it.
             </div>
           )}
-          {picked.tier === TIERS && <div className="text-[14px] text-locked">Ultimate: a hero gets just one, from any branch.</div>}
+          {picked.tier === TIERS && <div className="text-[14px] text-locked">Ultimate: you get just one, from any branch.</div>}
           {mine &&
             (reason === null ? (
               <Button size="sm" variant="join" disabled={busy} onClick={() => onLearn(picked.id)}>

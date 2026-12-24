@@ -15,8 +15,8 @@
  * outcome can leave a note for later chapters (`flags`, e.g. rook: "forgiven").
  *
  * Writing more story: add scenes to SCENES and point a `next` at them. In the
- * words, {animal} is the reader's hero's animal ("mara"), {friend} the other
- * player's name and {friendAnimal} their hero's animal. In an outcome, {a} and
+ * words, {friend} is the other player's name ({animal} and {friendAnimal},
+ * from when the heroes were animals, now stand for the two people's names). In an outcome, {a} and
  * {b} are the two answers.
  */
 import type { AttributeChange, AttributeId, Attributes } from "./attributes";
@@ -118,8 +118,8 @@ export const SCENES: readonly StoryScene[] = [
     chapter: ISLAND,
     title: "Camping on the island",
     who: "first",
-    text: "You're a young {animal}, camping on a lake island with your best friend Rook. The day's biggest fish sizzles on the fire.",
-    told: "{friend} is a young {friendAnimal}, camping on a lake island with their best friend Rook. The day's biggest fish sizzles on the fire.",
+    text: "You're camping on a lake island with your best friend Rook. The day's biggest fish sizzles on the fire.",
+    told: "{friend} is camping on a lake island with their best friend Rook. The day's biggest fish sizzles on the fire.",
     choices: [
       { id: "give", label: "Give Rook the biggest fish", effects: { selflessness: 1 }, result: "Rook gobbles it, and you sleep warm and full.", told: "{friend} gives Rook the fish." },
       { id: "split", label: "Split it fairly down the middle", effects: { noble: 1 }, result: "Half each, to the last flake. Then off to sleep.", told: "{friend} splits it fairly." },
@@ -178,7 +178,7 @@ export const SCENES: readonly StoryScene[] = [
     told: "{friend} gets too near a nest. A huge goose charges, hissing.",
     choices: [
       { id: "run", label: "Run!", effects: { fast: 1 }, result: "Sore foot and all, you outrun it.", told: "{friend} outruns the goose, sore foot and all." },
-      { id: "stand", label: "Stand your ground and flap right back", effects: { fearless: 1 }, result: "The goose stops, stares, and decides you're not worth it.", told: "{friend} flaps back, and the goose gives up." },
+      { id: "stand", label: "Stand your ground and flap your arms right back", effects: { fearless: 1 }, result: "The goose stops, stares, and decides you're not worth it.", told: "{friend} flaps their arms back, and the goose gives up." },
       { id: "back", label: "Back away slowly: it's guarding its eggs", effects: { compassion: 1 }, result: "The goose settles on its nest and lets you go.", told: "{friend} backs away, and the goose lets them go." },
     ],
     next: "pole",
@@ -218,8 +218,8 @@ export const SCENES: readonly StoryScene[] = [
     chapter: ISLAND,
     title: "Dawn on the lake",
     who: "second",
-    text: "You're a young {animal} too, out sailing with Gran before sunrise to catch breakfast.",
-    told: "Next morning {friend}, a young {friendAnimal}, sails out with Gran to catch breakfast.",
+    text: "You're out sailing with Gran before sunrise to catch breakfast.",
+    told: "Next morning {friend} sails out with Gran to catch breakfast.",
     choices: [
       { id: "steer", label: "Steer the boat yourself", effects: { ambition: 1 }, result: "You steer; Gran lands three fish.", told: "{friend} steers while Gran lands three fish." },
       { id: "fish", label: "Fish off the back", effects: { hardWorking: 1 }, result: "Patience pays: three fat fish.", told: "{friend} catches three fat fish." },
@@ -246,7 +246,7 @@ export const SCENES: readonly StoryScene[] = [
     chapter: ISLAND,
     title: "The sleeping camper",
     who: "second",
-    text: "Up top: a dead fire, a snapped pole, and a young {friendAnimal} asleep by the ashes, a sock round one foot.",
+    text: "Up top: a dead fire, a snapped pole, and someone asleep by the ashes, a sock round one foot.",
     told: "Up top, {friend} finds a dead fire, a snapped pole, and you, asleep.",
     choices: [
       { id: "fire", label: "Get the fire going and cook the fish", effects: { inventive: 1 }, result: "You coax the embers back to life, and the fish sizzles.", told: "{friend} gets the fire going." },
@@ -264,8 +264,8 @@ export const SCENES: readonly StoryScene[] = [
     who: "both",
     text: "Two young adventurers, one fish and a campfire.",
     textFor: {
-      first: "You wake to the smell of fish. A young {friendAnimal} holds one out: \"I'm {friend}. Hungry?\"",
-      second: "The {friendAnimal} blinks awake. You hold out the fish: \"Hungry?\"",
+      first: "You wake to the smell of fish. Someone holds one out: \"I'm {friend}. Hungry?\"",
+      second: "The stranger blinks awake. You hold out the fish: \"Hungry?\"",
     },
     choices: [
       { id: "thanks", label: "Take it, and say thank you", role: "first", effects: { noble: 1 } },

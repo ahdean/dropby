@@ -86,7 +86,7 @@ export function StoryPanel({
   const myHero = hero(state.players[me].hero);
   const theirHero = hero(state.players[partner].hero);
   const fill = (text: string) =>
-    fillIn(text, { animal: myHero?.animal.toLowerCase() ?? "kid", friend: partnerName, friendAnimal: theirHero?.animal.toLowerCase() ?? "kid" });
+    fillIn(text, { animal: myHero?.name ?? "you", friend: partnerName, friendAnimal: theirHero?.name ?? partnerName });
   // The panels show the heroes by part: whoever started the adventure is left on the island.
   const firstId = state.story.first;
   const secondId = firstId === me ? partner : me;
@@ -279,7 +279,7 @@ function CurrentChoices({
   const theirAnswer = state.story.waiting[s.id]?.[partner];
   const theirHero = hero(state.players[partner].hero);
 
-  if (!state.players[me].hero) return <p className="text-locked">Choose your hero to start the story.</p>;
+  if (!state.players[me].hero) return <p className="text-locked">Choose who to be to start the story.</p>;
   if (answered) {
     return (
       <div className="space-y-1">
@@ -291,7 +291,7 @@ function CurrentChoices({
             ? `Waiting for ${partnerName} to choose. What happens depends on both your answers.`
             : theirHero && partnerScene
               ? `Waiting for ${partnerName} to get here (they're at "${partnerScene.title}"). What happens depends on both your answers.`
-              : `Waiting for ${partnerName} to choose a hero and catch up.`}
+              : `Waiting for ${partnerName} to choose who to be and catch up.`}
         </p>
       </div>
     );
@@ -332,8 +332,8 @@ function CurrentChoices({
       </ul>
       <p className="text-[16px] text-ink-faint">
         {forBoth
-          ? `This part is for you and ${partnerName}: your answer changes your hero, and what happens next depends on both answers.`
-          : "Your own part of the story: play it whenever you like. Your answer changes your hero."}
+          ? `This part is for you and ${partnerName}: your answer changes you, and what happens next depends on both answers.`
+          : "Your own part of the story: play it whenever you like. Your answer changes you."}
       </p>
     </>
   );

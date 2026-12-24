@@ -270,8 +270,8 @@ describe("playing on a lot", () => {
   const play = (state: AdventureState, who: string, action: Parameters<typeof applyAction>[3], now?: number) => applyAction(state, who, who === A ? B : A, action, now);
   const start = () => {
     let s = initialState([A, B]);
-    s = play(s, A, { type: "choose-hero", hero: "mara-ranger" }).state;
-    s = play(s, B, { type: "choose-hero", hero: "fox-tinkerer" }).state;
+    s = play(s, A, { type: "choose-hero", hero: "june" }).state;
+    s = play(s, B, { type: "choose-hero", hero: "rosa" }).state;
     s = { ...s, coins: 500, village: { ...s.village, resources: { timber: 900, wool: 900, honey: 900, crystal: 900 } } };
     return play(s, A, { type: "build", building: "house", plot: 5 }).state;
   };

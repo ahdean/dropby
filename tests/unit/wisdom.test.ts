@@ -190,8 +190,8 @@ describe("a round", () => {
 
   it("is saved through training: the score from the deck, the best kept, and mastering opens the next decks", () => {
     let s = initialState([A, B]);
-    s = applyAction(s, A, B, { type: "choose-hero", hero: "owl-sage" }).state;
-    s = applyAction(s, B, A, { type: "choose-hero", hero: "fox-tinkerer" }).state;
+    s = applyAction(s, A, B, { type: "choose-hero", hero: "ezra" }).state;
+    s = applyAction(s, B, A, { type: "choose-hero", hero: "rosa" }).state;
     expect(() => applyAction(s, A, B, { type: "training", game: "cards", score: 999, deck: "stats", right: 10 })).toThrow(/Master Maths I first/);
     expect(() => applyAction(s, A, B, { type: "training", game: "cards", score: 5 })).toThrow(/Choose a deck/);
     const first = applyAction(s, A, B, { type: "training", game: "cards", score: 999, deck: "gk1", right: 6 });

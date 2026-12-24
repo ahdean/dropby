@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { ATTRIBUTE_IDS, ATTR_MAX, ATTR_TIERS, changeAttributes, describeChange, effective, flatAttributes, inTier, tierOf, tiersToShow, topAttributes } from "@/lib/adventure/attributes";
 import { ARENAS, ARENA_LADDER, ARENA_RADIUS, CRITTERS, MATCH_SECONDS, RUNNERS, createArena, inGrass, randomFrom, results, speedOf as speedOfRunner, step, triggerSkill, type Arena } from "@/lib/adventure/arena";
 import { bondOf, together } from "@/lib/adventure/bond";
-import { HEROES, hero, heroAttributes } from "@/lib/adventure/heroes";
+import { HEROES, hero, heroAttributes, isHeroId, personId } from "@/lib/adventure/heroes";
 import { NBACK_LETTERS, NBACK_MATCHES, advance, createNBack, createSnake, nbackResult, nextTurn, press, spokenLetter, turn, SNAKE_SIZE } from "@/lib/adventure/minigames";
 import { gainXp, prestige, prestigeName, train, xpToNext, type Growing } from "@/lib/adventure/progression";
 import {
@@ -74,18 +74,29 @@ describe("attributes", () => {
   });
 });
 
-describe("heroes", () => {
-  it("are eight, each with a 16 × 16 picture and its own strengths", () => {
-    expect(HEROES).toHaveLength(8);
-    expect(new Set(HEROES.map((h) => h.id)).size).toBe(8);
+describe("heroes (the people of the lake town)", () => {
+  it("are ten, men and women, each a 16 × 24 pixel person with no strengths of their own", () => {
+    expect(HEROES).toHaveLength(10);
+    expect(new Set(HEROES.map((h) => h.id)).size).toBe(10);
+    expect(HEROES.filter((h) => h.pronoun === "she")).toHaveLength(5);
     for (const h of HEROES) {
       const sprite = heroSprite(h.id);
-      expect([sprite.width, sprite.height]).toEqual([16, 16]);
-      const attributes = heroAttributes(h);
-      expect(Object.values(attributes).reduce((a, b) => a + b, 0)).toBe(47);
-      expect(attributes[h.primary[0]]).toBe(7);
-      expect(attributes[h.weakness]).toBe(2);
+      expect([sprite.width, sprite.height]).toEqual([16, 24]);
+      expect(h.blurb.trim()).not.toBe("");
+      expect(h).not.toHaveProperty("primary");
+      expect(h).not.toHaveProperty("animal");
     }
+    // Everyone starts the same: 3 in everything.
+    expect(new Set(Object.values(heroAttributes()))).toEqual(new Set([3]));
+  });
+
+  it("turns old animal heroes into people, so adventures carry on", () => {
+    expect(hero("mara-ranger")?.id).toBe("june");
+    expect(hero("owl-sage")?.name).toBe("Ezra");
+    expect(personId("raccoon-rogue")).toBe("theo");
+    expect(personId("dragon")).toBeNull();
+    expect(isHeroId("mara-ranger")).toBe(false);
+    expect(heroSprite("fox-tinkerer")).toBe(heroSprite("rosa"));
   });
 });
 
@@ -293,13 +304,13 @@ describe("levels and training", () => {
   });
 });
 
-describe("the bond between two heroes", () => {
-  it("has a name the same whoever started, and lends each hero the other's best", () => {
-    const mara = hero("mara-ranger")!;
-    const fox = hero("fox-tinkerer")!;
-    expect(bondOf(mara, fox).name).toBe(bondOf(fox, mara).name);
-    expect(bondOf(mara, fox).name).toBe("The Tinkering Wind");
-    expect(bondOf(mara, fox).borrow(mara, fox)).toEqual({ inventive: 2 });
+describe("the bond between two people", () => {
+  it("is a team name, the same whoever started, and lends nothing", () => {
+    const june = hero("june")!;
+    const rosa = hero("rosa")!;
+    expect(bondOf(june, rosa).name).toBe(bondOf(rosa, june).name);
+    expect(bondOf(june, rosa).name).toBe("The Green Spark");
+    expect(bondOf(june, rosa).borrow(june, rosa)).toEqual({});
     expect(together(flatAttributes(3), flatAttributes(4)).clever).toBe(7);
   });
 });
@@ -375,7 +386,7 @@ describe("the story", () => {
     for (const s of chapterOne) expect(hasStoryArt(s.id), s.id).toBe(true);
     expect(hasStoryArt("fog")).toBe(false);
     for (const [id, make] of Object.entries(FILMS)) {
-      const film = make({ first: "mara-ranger", second: null });
+      const film = make({ first: "june", second: null });
       expect(film.duration, id).toBeGreaterThanOrEqual(12);
       expect(film.duration, id).toBeLessThanOrEqual(35);
       expect(film.tracks.cam, id).toBeDefined();
@@ -523,23 +534,23 @@ describe("playing: the rules for every move", () => {
     applyAction(state, who, who === A ? B : A, action).state;
   const ready = () => {
     let s = initialState([A, B]);
-    s = play(s, A, { type: "choose-hero", hero: "mara-ranger" });
-    s = play(s, B, { type: "choose-hero", hero: "fox-tinkerer" });
+    s = play(s, A, { type: "choose-hero", hero: "june" });
+    s = play(s, B, { type: "choose-hero", hero: "rosa" });
     return s;
   };
 
   it("starts both heroes with their attributes", () => {
     const s = ready();
-    expect(s.players[A].hero).toBe("mara-ranger");
-    expect(s.players[A].attributes.fast).toBe(7);
-    expect(s.players[B].attributes.inventive).toBe(7);
-    expect(applyAction(initialState([A, B]), A, B, { type: "choose-hero", hero: "owl-sage" }).summary).toBe("{me} chose the Owl Sage.");
+    expect(s.players[A].hero).toBe("june");
+    expect(s.players[A].attributes.fast).toBe(3); // everyone starts with 3 in everything
+    expect(s.players[B].attributes.inventive).toBe(3);
+    expect(applyAction(initialState([A, B]), A, B, { type: "choose-hero", hero: "ezra" }).summary).toBe("{me} is Ezra.");
   });
 
   it("keeps a hero once the adventure has begun", () => {
     let s = ready();
     s = play(s, A, { type: "training", game: "snake", score: 3 });
-    expect(() => play(s, A, { type: "choose-hero", hero: "owl-sage" })).toThrow(RuleError);
+    expect(() => play(s, A, { type: "choose-hero", hero: "ezra" })).toThrow(RuleError);
   });
 
   it("spends skill points on skills the tree allows", () => {
@@ -568,7 +579,7 @@ describe("playing: the rules for every move", () => {
 
   it("plays each part alone, whenever each likes, without waiting for the other", () => {
     let s = initialState([A, B]);
-    s = play(s, A, { type: "choose-hero", hero: "mara-ranger" });
+    s = play(s, A, { type: "choose-hero", hero: "june" });
     expect(s.story.at).toEqual({ [A]: "camp", [B]: "dawn" });
     expect(storyStatus(s, A).yourTurn).toBe(true);
     expect(storyStatus(s, B).yourTurn).toBe(false); // no hero yet
@@ -582,7 +593,7 @@ describe("playing: the rules for every move", () => {
     expect(s.players[A].xp).toBe(10);
     expect(s.story.history[0]).toMatchObject({ scene: "camp", players: [A] });
     expect(() => play(s, A, { type: "story-answer", scene: "camp", choice: "give" })).toThrow(/moved on/);
-    s = play(s, B, { type: "choose-hero", hero: "fox-tinkerer" });
+    s = play(s, B, { type: "choose-hero", hero: "rosa" });
     expect(() => play(s, B, { type: "story-answer", scene: "alone", choice: "think" })).toThrow(/moved on/);
     s = play(s, B, { type: "story-answer", scene: "dawn", choice: "watch" });
     expect(s.story.at[B]).toBe("smoke");
@@ -666,7 +677,7 @@ describe("playing: the rules for every move", () => {
     const partnerXp = s.players[B].xp;
     const r = applyAction(s, A, B, { type: "training", game: "snake", score: 20 }, Date.now());
     s = r.state;
-    expect(s.players[A].attributes.fast).toBe(8); // 7 + 120 training → one point
+    expect(s.players[A].attributes.fast).toBe(4); // 3 + 120 training → one point
     expect(s.players[A].best.snake).toBe(20);
     expect(s.players[A].xp).toBe(50);
     expect(s.coins).toBe(coins + 6);
@@ -680,7 +691,7 @@ describe("playing: the rules for every move", () => {
     // The level for next time can't be past the highest one open (2-back, to start).
     expect(s.players[A].nback).toBe(2);
     expect(s.players[A].best.nback).toBe(24);
-    expect(s.players[A].attributes.clever).toBe(8); // 7 + 144 training → one point
+    expect(s.players[A].attributes.clever).toBe(4); // 3 + 144 training → one point
     expect(play(s, A, { type: "training", game: "nback", score: 0, level: 40 }).players[A].nback).toBe(2);
   });
 
@@ -738,7 +749,7 @@ describe("playing: the rules for every move", () => {
     expect(s.players[A].nbackOpen).toBe(3);
     expect(() => play(s, A, { type: "training", game: "nback", score: 1, map: 10, right: 100 })).toThrow(/No such level/);
     // A stored hero still at 1 is brought up to 2.
-    expect(normalizeState({ players: { [A]: { hero: "owl-sage", nback: 1, nbackOpen: 1 } } }, [A, B]).players[A]).toMatchObject({ nback: 1, nbackOpen: 2 });
+    expect(normalizeState({ players: { [A]: { hero: "ezra", nback: 1, nbackOpen: 1 } } }, [A, B]).players[A]).toMatchObject({ nback: 1, nbackOpen: 2 });
   });
 
   it("opens Flock & Fangs levels by keeping the flock free, and free play opens nothing", () => {
@@ -803,7 +814,7 @@ describe("playing: the rules for every move", () => {
     s = play(s, B, { type: "build", building: "shrine", plot: 3 });
     expect(s.town[3]).toBe("shrine");
     expect(s.coins).toBe(50);
-    expect(s.players[A].attributes.honesty).toBe(6); // 5 + 1 (built by the partner)
+    expect(s.players[A].attributes.honesty).toBe(4); // 3 + 1 (built by the partner)
     expect(() => play(s, A, { type: "build", building: "shrine", plot: 4 })).toThrow(/already has/);
     expect(() => play(s, A, { type: "build", building: "well", plot: 3 })).toThrow(/isn't free/);
     expect(() => play(s, A, { type: "build", building: "market", plot: 4 })).toThrow(/Not enough for a Market .*short of \$100k/);
@@ -873,15 +884,15 @@ describe("playing: the rules for every move", () => {
   });
 
   it("fills in anything missing from a stored state", () => {
-    const s = normalizeState({ coins: 7, players: { [A]: { hero: "owl-sage", level: 3 } } }, [A, B]);
+    const s = normalizeState({ coins: 7, players: { [A]: { hero: "ezra", level: 3 } } }, [A, B]);
     expect(s.coins).toBe(7);
-    expect(s.players[A]).toMatchObject({ hero: "owl-sage", level: 3, skillPoints: 1 });
+    expect(s.players[A]).toMatchObject({ hero: "ezra", level: 3, skillPoints: 1 });
     expect(s.players[B].hero).toBeNull();
     expect(s.town).toHaveLength(PLOTS);
     expect(s.story).toMatchObject({ first: A, at: { [A]: "camp", [B]: "dawn" } });
     expect(s.players[A]).toMatchObject({ road: null, nback: 2, nbackOpen: 2, workouts: {} });
     // Heroes from before the N-Back levels keep the level they'd reached.
-    const before = normalizeState({ players: { [A]: { hero: "owl-sage", nback: 4 } } }, [A, B]);
+    const before = normalizeState({ players: { [A]: { hero: "ezra", nback: 4 } } }, [A, B]);
     expect(before.players[A]).toMatchObject({ nback: 4, nbackOpen: 4 });
     // A story from before the two parts starts afresh.
     const old = normalizeState({ story: { scene: "bridge", answers: { [A]: "jump" }, history: [] } }, [A, B]);
@@ -893,8 +904,8 @@ describe("playing: the rules for every move", () => {
 });
 
 describe("the arena", () => {
-  const me = { name: "Alex", heroId: "mara-ranger" as const, attributes: heroAttributes(hero("mara-ranger")!), skills: { quickFeet: 1, shout: 1 } };
-  const partner = { name: "Mika", heroId: "fox-tinkerer" as const, attributes: heroAttributes(hero("fox-tinkerer")!), skills: { keenEye: 1 } };
+  const me = { name: "Alex", heroId: "june" as const, attributes: heroAttributes(), skills: { quickFeet: 1, shout: 1 } };
+  const partner = { name: "Mika", heroId: "rosa" as const, attributes: heroAttributes(), skills: { keenEye: 1 } };
 
   it("starts twenty on their platforms, you and your partner side by side", () => {
     const arena = createArena({ you: me, partner, seed: 7, level: 1 });
@@ -1016,7 +1027,7 @@ describe("the arena", () => {
 
   it("lets a player choose up to seven skills for the arena, kept through a save and trimmed when a branch starts over", () => {
     let s = initialState([A, B]);
-    s = applyAction(s, A, B, { type: "choose-hero", hero: "mara-ranger" }).state;
+    s = applyAction(s, A, B, { type: "choose-hero", hero: "june" }).state;
     s = { ...s, players: { ...s.players, [A]: { ...s.players[A], skills: { quickFeet: 3, dash: 2, blink: 1, keenEye: 1, lure: 1, pitfall: 1, cage: 1, web: 1, kindred: 1, rally: 1, tether: 1 } } } };
     const r = applyAction(s, A, B, { type: "loadout", skills: ["dash", "lure", "rally"] });
     expect(r.quiet).toBe(true);

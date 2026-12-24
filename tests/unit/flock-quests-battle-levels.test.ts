@@ -199,7 +199,7 @@ describe("Flock & Fangs: levels saved", () => {
   const play = (s: AdventureState, action: Parameters<typeof applyAction>[3]) => applyAction(s, "a", "b", action).state;
   const ready = () => {
     let s = initialState(["a", "b"]);
-    s = play(s, { type: "choose-hero", hero: "mara-ranger" });
+    s = play(s, { type: "choose-hero", hero: "june" });
     return s;
   };
 

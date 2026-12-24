@@ -38,11 +38,11 @@ export function AdventureButton({ onGo }: { onGo?: () => void }) {
         <span className="adventure-glint absolute" style={{ left: 33, top: 5 }} />
       </span>
       <span className="adventure-walker shrink-0" aria-hidden="true">
-        <HeroPortrait id="mara-ranger" size={32} />
+        <HeroPortrait id="june" size={32} />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block font-display text-[11px]">Start an adventure</span>
-        <span className="block text-[16px] opacity-80">Pick a hero and play with a friend</span>
+        <span className="block text-[16px] opacity-80">Pick someone to be and play with a friend</span>
       </span>
     </Link>
   );

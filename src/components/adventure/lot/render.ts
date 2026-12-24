@@ -1011,9 +1011,12 @@ function drawWalker(ctx: Ctx, h: Walker, rot: Rot) {
   ctx.ellipse(x, y, 7, 3.2, 0, 0, Math.PI * 2);
   ctx.fill();
   if (h.sprite) {
-    const s = 1.5;
+    // People are 16 × 24 pixels: drawn a little smaller, standing on the spot.
+    const s = 1.1;
+    const w = h.sprite.width * s;
+    const tall = h.sprite.height * s;
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(h.sprite, x - 8 * s, y - 16 * s + 1 - h.bob, 16 * s, 16 * s);
+    ctx.drawImage(h.sprite, x - w / 2, y - tall + 1 - h.bob, w, tall);
   }
   if (h.mine) {
     ctx.fillStyle = "#f2c94c";

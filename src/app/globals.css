@@ -2285,3 +2285,10 @@ dialog::backdrop {
   transform: translate(-1px, -1px);
   box-shadow: 2px 2px 0 0 var(--outline, #000);
 }
+
+/* The story films (src/components/adventure/film/engine.tsx) are drawn twice:
+   the scene in 8-bit pixels without its speech bubbles and sounds, then only
+   those, sharp, on top. */
+.film-world .film-crisp { visibility: hidden; }
+.film-overlay { visibility: hidden; }
+.film-overlay .film-crisp { visibility: visible; }

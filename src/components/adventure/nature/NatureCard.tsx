@@ -9,7 +9,7 @@ import { usePersonality, useSavePersonality } from "@/lib/data/personality";
 import { useSession } from "@/lib/data/session";
 import { ENNEA_STATEMENTS, OWL_QUESTIONS, TYPE_QUESTIONS, type EnneaType } from "@/lib/personality/questions";
 import { ALIGNMENT_BLURBS, AXES, ENNEA_NAMES, TYPE_BLURBS, alignment, enneagram, fourLetters, noAnswers, type Answers } from "@/lib/personality/score";
-import { HERO_PALETTES, heroSprite } from "../hero-art";
+import { OWL, OWL_PALETTE } from "./owl-art";
 import { NatureQuestions } from "./Questions";
 
 const ORDERS = ["Lawful", "Neutral", "Chaotic"] as const;
@@ -174,7 +174,7 @@ export function NatureCard({ userId, name }: { userId: string; name?: string }) 
   return (
     <section className="slot space-y-3 px-3 py-3" aria-label={own ? "Your nature" : `${name}'s nature`}>
       <div className="flex items-center gap-2">
-        <PixelArt art={heroSprite("owl-sage")} palette={HERO_PALETTES["owl-sage"]} size={28} />
+        <PixelArt art={OWL} palette={OWL_PALETTE} size={28} />
         <PixelArt art={ALPACA} size={34} />
         <div className="min-w-0">
           <div className="text-ink">{own ? "Your nature" : `${name}'s nature`}</div>

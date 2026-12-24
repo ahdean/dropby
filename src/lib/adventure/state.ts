@@ -389,7 +389,6 @@ function normalizeHomes(raw: unknown): OwnedHome[] {
   return out;
 }
 
-const name = (id: HeroId | null) => hero(id)?.name ?? "hero";
 
 /** How much more XP everything brings: the buildings, their improvements, and comfy homes. */
 export function xpMultiplier(s: Pick<AdventureState, "town" | "village">): number {
@@ -494,8 +493,8 @@ export function applyAction(
       if (!isHeroId(action.hero)) throw new RuleError("No such hero.");
       if (self.hero && (self.level > 1 || self.xp > 0)) throw new RuleError("Your hero is chosen; the adventure has begun.");
       const h = hero(action.hero)!;
-      s.players[me] = { ...self, hero: h.id, attributes: heroAttributes(h) };
-      return { state: s, summary: `{me} chose the ${h.name}.` };
+      s.players[me] = { ...self, hero: h.id, attributes: heroAttributes() };
+      return { state: s, summary: `{me} is ${h.name}.` };
     }
 
     case "learn-skill": {
@@ -509,7 +508,7 @@ export function applyAction(
       s.players[me] = { ...self, skillPoints: self.skillPoints - 1, skills: { ...self.skills, [sk.id]: now } };
       const badge = prestige(now) > prestige(had) ? ` (${prestigeName(prestige(now))} prestige!)` : "";
       const what = had === 0 ? `learned ${sk.name}` : now <= sk.maxRank ? `raised ${sk.name} to rank ${now}` : `mastered ${sk.name} further (level ${now})`;
-      return { state: s, summary: `{me}'s ${name(self.hero)} ${what}${badge}.` };
+      return { state: s, summary: `{me} ${what}${badge}.` };
     }
 
     case "start-branch-over": {
@@ -519,7 +518,7 @@ export function applyAction(
       const { skills, refund } = startOver(self.skills, action.branch);
       s.players[me] = { ...self, skillPoints: self.skillPoints + refund, skills, loadout: cleanLoadout(self.loadout, skills) };
       const b = BRANCHES.find((x) => x.id === action.branch)!;
-      return { state: s, summary: `{me}'s ${name(self.hero)} started the ${b.name} branch over (${refund} point${refund === 1 ? "" : "s"} back).` };
+      return { state: s, summary: `{me} started the ${b.name} branch over (${refund} point${refund === 1 ? "" : "s"} back).` };
     }
 
     case "loadout": {
@@ -725,7 +724,7 @@ export function applyAction(
       const village = bring(s, jungle ? { wool: Math.floor((captures * spec.tier) / 2), honey: Math.floor((captures * spec.tier) / 2), timber: Math.floor((captures * spec.tier) / 2), crystal: Math.floor((captures * spec.tier) / 6) } : { wool: Math.floor(captures / 2), honey: Math.floor(captures / 3) });
       const extra = notes.length ? ` (${notes.join("; ")})` : "";
       const where = jungle ? `in the ${spec.name}` : "in the arena";
-      return { state: s, summary: `{me}'s ${name(self.hero)} caught ${captures} critter${captures === 1 ? "" : "s"} ${where}, finishing ${ordinal(place)}${gained.note}${extra}.${shared}${village}` };
+      return { state: s, summary: `{me} caught ${captures} critter${captures === 1 ? "" : "s"} ${where}, finishing ${ordinal(place)}${gained.note}${extra}.${shared}${village}` };
     }
 
     case "build": {

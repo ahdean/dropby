@@ -44,7 +44,7 @@ export interface ArenaSpec {
 }
 
 export const ARENAS: Record<ArenaKind, ArenaSpec> = {
-  stone: { kind: "stone", tier: 0, name: "Stone Ring", emoji: "🏟️", radius: 170, platform: 150, runners: 20, maxCritters: 12, spawnEvery: 0.45, rivalLevels: 0, mix: [["blob", 100]], blurb: "Twenty heroes on sand in a stone ring." },
+  stone: { kind: "stone", tier: 0, name: "Stone Ring", emoji: "🏟️", radius: 170, platform: 150, runners: 20, maxCritters: 12, spawnEvery: 0.45, rivalLevels: 0, mix: [["blob", 100]], blurb: "Sand in a stone ring." },
   jungle: {
     kind: "jungle",
     tier: 1,
@@ -338,19 +338,20 @@ export function randomFrom(seed: number): () => number {
   };
 }
 
+/** The computer rivals' names: people from round the lake (dressed as one of the ten townsfolk). */
 const RIVAL_NAMES = [
-  "Bramble", "Juniper", "Moss", "Cinder", "Pip", "Thistle", "Clover", "Nettle", "Ember", "Willow",
-  "Pebble", "Hazel", "Rook", "Sorrel", "Tansy", "Flint", "Fennel", "Marigold", "Burdock", "Wren",
-  "Kestrel", "Saffron", "Bracken", "Lichen", "Yarrow",
+  "Alma", "Bea", "Cal", "Dot", "Eli", "Fern", "Gus", "Hazel", "Ivy", "Jonah",
+  "Kit", "Lena", "Milo", "Nora", "Otto", "Pia", "Ravi", "Sage", "Tess", "Uma",
+  "Vic", "Wes", "Yara", "Zeke", "Noor",
 ];
 
-/** A computer rival: a random hero, with skills along a random path up the tree. */
+/** A computer rival: someone dressed as one of the townsfolk, with skills along a random path up the tree. */
 function rivalHero(random: () => number, index: number, level: number): ArenaHero {
   const h = HEROES[Math.floor(random() * HEROES.length)];
   const jitter: AttributeChange = {};
   for (const id of Object.keys(flatAttributes(0)) as (keyof Attributes)[]) jitter[id] = Math.floor(random() * 3) - 1 + Math.floor(level / 4);
-  const attributes = changeAttributes(heroAttributes(h), jitter);
-  return { name: `${RIVAL_NAMES[index % RIVAL_NAMES.length]} the ${h.animal}`, heroId: h.id, attributes, skills: armed(randomBuild(random, level, attributes)) };
+  const attributes = changeAttributes(heroAttributes(), jitter);
+  return { name: RIVAL_NAMES[index % RIVAL_NAMES.length], heroId: h.id, attributes, skills: armed(randomBuild(random, level, attributes)) };
 }
 
 function makeRunner(id: number, hero: ArenaHero, angle: number, platform: number, flags: { you?: boolean; partner?: boolean }): Runner {

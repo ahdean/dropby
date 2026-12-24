@@ -4,8 +4,8 @@ import { useId, type ReactNode } from "react";
 import { SpriteGroup } from "@/components/mara/PixelArt";
 import type { Sprite } from "@/components/mara/sprites";
 import type { HeroId } from "@/lib/adventure/heroes";
-import { HERO_PALETTES, heroSprite } from "../hero-art";
-import { FISH, FISH_PALETTE, GOOSE_DOWN, GOOSE_PALETTE, GOOSE_UP, GRAN, GRAN_PALETTE, PHONE, PHONE_PALETTE, ROOK, ROOK_PALETTE, SHELL, SHELL_PALETTE } from "../story-sprites";
+import { GRAN, GRAN_PALETTE, ROOK, ROOK_PALETTE, heroPalette, heroSprite } from "../hero-art";
+import { FISH, FISH_PALETTE, GOOSE_DOWN, GOOSE_PALETTE, GOOSE_UP, PHONE, PHONE_PALETTE, SHELL, SHELL_PALETTE } from "../story-sprites";
 import { A } from "./engine";
 
 /**
@@ -526,11 +526,12 @@ export function Wash({ id, color }: { id: string; color: string }) {
 
 // --- People and things that move ---------------------------------------------------------
 
-const GREY = { k: "#2b2321", a: "#9a9a9a", b: "#cfcfcf", p: "#bdbdbd", c: "#8a8a8a", d: "#6a6a6a", w: "#eeeeee", y: "#bdbdbd" };
 /** How big people are in the world (their pictures are 16 pixels; this makes them about 10 units tall). */
 const SIZE = 0.65;
+/** People are 16 × 24 pixels: this makes them about 11 units tall too. */
+const PERSON = 0.45;
 /** Where a standing person's head is, above their feet. */
-const HEAD = -16 * SIZE;
+const HEAD = -24 * PERSON;
 
 function Sprite16({ art, palette, size = SIZE }: { art: Sprite; palette: Record<string, string>; size?: number }) {
   return (
@@ -543,7 +544,7 @@ function Sprite16({ art, palette, size = SIZE }: { art: Sprite; palette: Record<
 type Who = "hero" | "rook" | "gran";
 const look = (who: Who, hero?: HeroId | null) =>
   who === "hero"
-    ? { art: heroSprite(hero ?? "mara-ranger"), palette: hero ? HERO_PALETTES[hero] : GREY }
+    ? { art: heroSprite(hero), palette: heroPalette(hero) }
     : who === "rook"
       ? { art: ROOK, palette: ROOK_PALETTE }
       : { art: GRAN, palette: GRAN_PALETTE };
@@ -568,7 +569,7 @@ export function Actor({ id, who, hero, holding, children }: { id: string; who: W
     );
   else {
     const { art, palette } = look(who, hero);
-    body = <Sprite16 art={art} palette={palette} />;
+    body = <Sprite16 art={art} palette={palette} size={PERSON} />;
   }
   return (
     <A id={id}>
@@ -587,7 +588,7 @@ export function Seat({ id, x, who, hero, children }: { id: string; x: number; wh
   return (
     <A id={id}>
       <g transform={`translate(${x} -1)`}>
-        <Sprite16 art={art} palette={palette} size={0.55} />
+        <Sprite16 art={art} palette={palette} size={PERSON * 0.85} />
         {children}
       </g>
     </A>
@@ -657,7 +658,7 @@ export function Say({ id, text, dx = 0, dy = 0 }: { id: string; text: string; dx
   const y = HEAD - 9.5 + dy;
   return (
     <A id={id}>
-      <g transform={`translate(${dx} 0)`}>
+      <g className="film-crisp" transform={`translate(${dx} 0)`}>
         <polygon points={`-1.8,${y + 6} 1.8,${y + 6} ${Math.max(-4, Math.min(4, -dx))},${y + 8.6}`} fill="#ffffff" stroke="#2b2321" strokeWidth={0.4} />
         <rect x={-w / 2} y={y} width={w} height={6.6} rx={1.2} fill="#ffffff" stroke="#2b2321" strokeWidth={0.45} />
         <rect x={-1.5} y={y + 5.6} width={3} height={1} fill="#ffffff" />
@@ -681,7 +682,7 @@ export function Bang({ id, text, dy = 0 }: { id: string; text: string; dy?: numb
   }).join(" ");
   return (
     <A id={id}>
-      <g className="sa-shake">
+      <g className="sa-shake film-crisp">
         <polygon points={points} fill="#ffe14d" stroke="#2b2321" strokeWidth={0.45} />
         <text className="font-display" x={0} y={cy + 1.2} fontSize={2.8} textAnchor="middle" fill="#d6453a">
           {text}
@@ -740,11 +741,13 @@ export function Tears({ id }: { id: string }) {
 export function Sleep({ id }: { id: string }) {
   return (
     <A id={id}>
+      <g className="film-crisp">
       {[0, 0.8, 1.6].map((d) => (
         <text key={d} className="sa-zzz font-display" style={{ animationDelay: `${d}s` }} x={3} y={HEAD} fontSize={2.8} fill="#ffffff" stroke="#2b2321" strokeWidth={0.3} paintOrder="stroke">
           z
         </text>
       ))}
+      </g>
     </A>
   );
 }

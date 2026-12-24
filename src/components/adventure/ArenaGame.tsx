@@ -31,11 +31,12 @@ const SIZE = 680;
 function heroStamps(): Record<HeroId, HTMLCanvasElement> {
   const out = {} as Record<HeroId, HTMLCanvasElement>;
   for (const h of HEROES) {
+    const art = heroSprite(h.id);
     const c = document.createElement("canvas");
-    c.width = 16;
-    c.height = 16;
+    c.width = art.width;
+    c.height = art.height;
     const ctx = c.getContext("2d")!;
-    for (const run of spriteRuns(heroSprite(h.id), HERO_PALETTES[h.id])) {
+    for (const run of spriteRuns(art, HERO_PALETTES[h.id])) {
       ctx.fillStyle = run.fill;
       ctx.fillRect(run.x, run.y, run.w, 1);
     }
@@ -529,7 +530,8 @@ function draw(ctx: Ctx, arena: Arena, stamps: Record<HeroId, HTMLCanvasElement>)
   // Afterimages: faint copies that catch.
   for (const g of arena.ghosts) {
     ctx.globalAlpha = 0.4;
-    ctx.drawImage(stamps[g.heroId], W(g.x) - 16, W(g.y) - 16, 32, 32);
+    // People are 16 × 24: drawn 24 wide and 36 tall, centred a little above their spot.
+    ctx.drawImage(stamps[g.heroId], W(g.x) - 12, W(g.y) - 22, 24, 36);
     ctx.globalAlpha = 1;
   }
   // Runners: their hero's picture, you and your partner ringed.
@@ -560,7 +562,7 @@ function draw(ctx: Ctx, arena: Arena, stamps: Record<HeroId, HTMLCanvasElement>)
     ctx.translate(x, y);
     if (r.facing < 0) ctx.scale(-1, 1);
     ctx.globalAlpha = arena.t < r.stunnedUntil ? 0.55 : arena.t < r.hiddenUntil ? (r.you || r.partner ? 0.45 : 0.15) : 1;
-    ctx.drawImage(stamps[r.heroId], -16 * big, -16 * big, 32 * big, 32 * big);
+    ctx.drawImage(stamps[r.heroId], -12 * big, -22 * big, 24 * big, 36 * big);
     ctx.restore();
     if (arena.t < r.stunnedUntil) {
       ctx.fillStyle = "#f2c94c";
@@ -745,9 +747,9 @@ export function ArenaGame({
         <div className="slot flex items-center gap-3 px-3 py-3">
           <HeroPortrait id={you.heroId} size={48} />
           <div className="min-w-0 flex-1 text-ink-dim">
-            {spec.runners} heroes in the {spec.name}. {spec.blurb} At &ldquo;Go!&rdquo;, catch as many critters as you can in a minute.
+            {spec.runners} players in the {spec.name}. {spec.blurb} At &ldquo;Go!&rdquo;, catch as many critters as you can in a minute.
             {spec.tier > 0 && ` Rivals are tougher here, and everything pays ${1 + spec.tier / 2}× as much.`}{" "}
-            Your partner&apos;s hero is in there too, playing by their skills; the rest are rivals.
+            Your partner is in there too, playing by their skills; the rest are rivals.
           </div>
         </div>
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Which arena">
@@ -774,7 +776,7 @@ export function ArenaGame({
         <p className="text-[16px] text-ink-faint">
           Steer with the arrow keys or WASD, or press where you want to run (touch and drag on a phone). Skills: the buttons under the arena, or keys 1–
           {Math.max(1, skills.length)}.
-          {skills.length === 0 && " You have no button skills yet: learn some in the Hero tab."}
+          {skills.length === 0 && " You have no button skills yet: learn some in the People tab, under Training &amp; skills."}
         </p>
         <Button variant="join" icon="right" onClick={() => setPhase("play")}>
           Enter the arena

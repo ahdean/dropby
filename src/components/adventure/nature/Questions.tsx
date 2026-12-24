@@ -5,7 +5,7 @@ import { PixelArt } from "@/components/mara/PixelArt";
 import { ALPACA, ALPACA_CHEW } from "@/components/mara/sprites";
 import { ENNEA_ANSWERS, type OwlQuestion } from "@/lib/personality/questions";
 import { nextAlpacaQuestion, nextOwlQuestion, progress, type AlpacaQuestion, type Answers } from "@/lib/personality/score";
-import { HERO_PALETTES, heroSprite } from "../hero-art";
+import { OWL, OWL_PALETTE } from "./owl-art";
 
 type Asker = "owl" | "alpaca";
 
@@ -76,7 +76,7 @@ export function NatureQuestions({ answers, onAnswer }: { answers: Answers; onAns
       <div className="border-2 border-black bg-panel-2">
         <div className="flex items-end gap-2 border-b-2 border-black/30 px-2 pt-2">
           <div className="visitor-bob shrink-0">
-            {owl ? <PixelArt art={heroSprite("owl-sage")} palette={HERO_PALETTES["owl-sage"]} size={44} /> : <PixelArt art={answered % 2 ? ALPACA_CHEW : ALPACA} size={56} />}
+            {owl ? <PixelArt art={OWL} palette={OWL_PALETTE} size={44} /> : <PixelArt art={answered % 2 ? ALPACA_CHEW : ALPACA} size={56} />}
           </div>
           <div key={`${who}-${p.owl.done}-${p.alpaca.done}`} className="visitor-say min-w-0 flex-1 pb-2 text-[16px] leading-snug text-ink">
             {question ? line : owl ? "Hoo! You've answered every one of my questions." : "Mmm! That's every question I had. Thank you!"}
