@@ -14,7 +14,7 @@ export function HeroPortrait({ look, size = 48, full = false, title, className =
     return (
       <span
         className={`inline-flex shrink-0 items-center justify-center border-2 border-dashed border-current text-ink-faint ${className}`}
-        style={{ width: size, height: Math.round((size * (full ? 32 : 20)) / 22) }}
+        style={{ width: size, height: Math.round(size * (full ? 68 / 44 : 1)) }}
         aria-label="Not made yet"
       >
         ?

@@ -3,57 +3,58 @@
 import { useMemo, useState, type CSSProperties } from "react";
 import { Button } from "@/components/ui/Button";
 import { PixelArt } from "@/components/mara/PixelArt";
-import { EXAMPLES, LOOK_PARTS, SKINS, lookKey, randomLook, type ColourChoice, type Look, type LookPart } from "@/lib/adventure/looks";
-import { lookPalette, lookSprite } from "./hero-art";
+import {
+  CLOTH_COLOURS,
+  EXAMPLES,
+  EYE_COLOURS,
+  HAIR_COLOURS,
+  LOOK_PARTS,
+  SKINS,
+  choicesFor,
+  lookKey,
+  randomLook,
+  randomName,
+  withBody,
+  type ColourChoice,
+  type Look,
+  type LookPart,
+  type SavedCharacter,
+  type Sex,
+} from "@/lib/adventure/looks";
+import { lookBust, lookPalette, lookSprite } from "./hero-art";
+
+const COLOURS: Partial<Record<LookPart, ColourChoice[]>> = {
+  eyeColour: EYE_COLOURS,
+  hairColour: HAIR_COLOURS,
+  topColour: CLOTH_COLOURS,
+  accentColour: CLOTH_COLOURS,
+  bottomColour: CLOTH_COLOURS,
+  shoeColour: CLOTH_COLOURS,
+  hatColour: CLOTH_COLOURS,
+};
 
 /** The creator's parts, in groups: a slider for each kind of thing, swatches for each colour. */
-const GROUPS: { title: string; parts: { part: LookPart; kind: "slider" | "swatches" }[] }[] = [
-  {
-    title: "Face",
-    parts: [
-      { part: "skin", kind: "slider" },
-      { part: "eyes", kind: "slider" },
-      { part: "eyeColour", kind: "swatches" },
-      { part: "mouth", kind: "slider" },
-      { part: "cheeks", kind: "slider" },
-    ],
-  },
-  {
-    title: "Hair",
-    parts: [
-      { part: "hair", kind: "slider" },
-      { part: "hairColour", kind: "swatches" },
-      { part: "facialHair", kind: "slider" },
-    ],
-  },
-  {
-    title: "Clothes",
-    parts: [
-      { part: "top", kind: "slider" },
-      { part: "topColour", kind: "swatches" },
-      { part: "bottom", kind: "slider" },
-      { part: "bottomColour", kind: "swatches" },
-      { part: "shoes", kind: "slider" },
-      { part: "shoeColour", kind: "swatches" },
-    ],
-  },
-  {
-    title: "Extras",
-    parts: [
-      { part: "hat", kind: "slider" },
-      { part: "hatColour", kind: "swatches" },
-      { part: "glasses", kind: "slider" },
-      { part: "jewellery", kind: "slider" },
-    ],
-  },
+const GROUPS: { title: string; parts: LookPart[]; only?: Sex }[] = [
+  { title: "Face", parts: ["skin", "eyes", "eyeColour", "mouth", "face"] },
+  { title: "Hair", parts: ["hair", "hairColour", "facialHair"] },
+  { title: "Clothes", parts: ["top", "topColour", "accentColour", "bottom", "bottomColour", "shoes", "shoeColour"] },
+  { title: "Extras", parts: ["hat", "hatColour", "glasses", "jewellery"] },
 ];
+
+const LABEL: Partial<Record<LookPart, string>> = { face: "Cheeks & marks", accentColour: "Trim & pattern colour" };
 
 const EXAMPLE_BY_KEY = new Map(EXAMPLES.map((e, i) => [lookKey(e.look), i]));
 
+/** Below the app's top bar (it stays at the top of the screen as you scroll). */
+const UNDER_HEADER: CSSProperties = { top: "calc(3.5rem + env(safe-area-inset-top, 0px) + 14px)" };
+
+const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
 /**
- * Make your character: start from one of fifty people (step through them, or
- * jump to a random one), then change anything with the sliders and colours.
- * The picture updates as you go; `onSave` gets the look.
+ * Make a character: a woman or a man, started from one of fifty people (step
+ * through them, or jump to a random one), then anything changed with the
+ * sliders and colours. `onSave` makes it your own look; "My characters" keeps
+ * others, with names, to come back to.
  */
 export function CharacterCreator({
   start,
@@ -61,39 +62,74 @@ export function CharacterCreator({
   onCancel,
   busy,
   saveLabel,
+  cast = [],
+  onKeep,
+  onLetGo,
 }: {
   start: Look | null;
   onSave: (look: Look) => void;
   onCancel?: () => void;
   busy: boolean;
   saveLabel: string;
+  /** Characters kept before. */
+  cast?: SavedCharacter[];
+  onKeep?: (character: SavedCharacter) => Promise<boolean>;
+  onLetGo?: (id: string) => void;
 }) {
   const [look, setLook] = useState<Look>(() => start ?? EXAMPLES[0].look);
   const [at, setAt] = useState(() => (start ? (EXAMPLE_BY_KEY.get(lookKey(start)) ?? 0) : 0));
+  const [name, setName] = useState(() => (start ? "" : EXAMPLES[0].name));
+  /** The kept character being changed, if any. */
+  const [editing, setEditing] = useState<string | null>(null);
   const example = EXAMPLE_BY_KEY.get(lookKey(look));
+  const body = look.body as Sex;
 
   const goTo = (i: number) => {
     const n = (i + EXAMPLES.length) % EXAMPLES.length;
     setAt(n);
     setLook(EXAMPLES[n].look);
+    setName(EXAMPLES[n].name);
+    setEditing(null);
   };
   const randomExample = () => {
     let n = at;
     while (n === at) n = Math.floor(Math.random() * EXAMPLES.length);
     goTo(n);
   };
-  const set = (part: LookPart, value: number) => setLook((l) => ({ ...l, [part]: value }));
+  const set = (part: LookPart, id: string) => setLook((l) => ({ ...l, [part]: id }));
+  const switchBody = (b: Sex) => {
+    if (b === body) return;
+    setLook((l) => withBody(l, b));
+    setName(randomName(b));
+  };
+  const editingChar = cast.find((c) => c.id === editing);
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Body">
+        {(["f", "m"] as const).map((b) => (
+          <button
+            key={b}
+            type="button"
+            role="radio"
+            aria-checked={body === b}
+            onClick={() => switchBody(b)}
+            className={`btn tile ${body === b ? "tile-join" : ""}`}
+          >
+            {b === "f" ? "♀ Woman" : "♂ Man"}
+          </button>
+        ))}
+        <span className="text-[15px] text-ink-faint">Each shows its own hair, clothes and faces.</span>
+      </div>
+
       <div className="grid gap-4 sm:grid-cols-[13rem_1fr]">
-        <div className="flex flex-col items-center gap-2 self-start sm:sticky sm:top-3">
+        <div className="flex flex-col items-center gap-2 self-start sm:sticky" style={UNDER_HEADER}>
           <div className="slot flex w-full justify-center bg-gradient-to-b from-sky-100 to-emerald-100 px-3 py-4">
-            <PixelArt art={lookSprite(look)} palette={lookPalette(look)} size={132} title={example !== undefined ? EXAMPLES[example].name : "Your character"} className="pixelated" />
+            <PixelArt art={lookSprite(look)} palette={lookPalette(look)} size={132} title={name || "Your character"} className="pixelated" />
           </div>
           <div className="text-center" aria-live="polite">
-            <div className="font-display text-[11px] text-ink">{example !== undefined ? EXAMPLES[example].name : "Your own look"}</div>
-            <div className="text-[15px] text-ink-faint">{example !== undefined ? `Example ${example + 1} of ${EXAMPLES.length}` : `Started from ${EXAMPLES[at].name}`}</div>
+            <div className="font-display text-[11px] text-ink">{example !== undefined ? EXAMPLES[example].name : editingChar ? editingChar.name : "Your own look"}</div>
+            <div className="text-[15px] text-ink-faint">{example !== undefined ? `Example ${example + 1} of ${EXAMPLES.length}` : editingChar ? "One of your characters" : `Started from ${EXAMPLES[at].name}`}</div>
           </div>
           <div className="flex w-full items-center gap-2">
             <Button size="sm" icon="left" aria-label="Previous example" onClick={() => goTo(at - 1)} />
@@ -102,7 +138,7 @@ export function CharacterCreator({
             </Button>
             <Button size="sm" icon="right" aria-label="Next example" onClick={() => goTo(at + 1)} />
           </div>
-          <Button size="sm" className="w-full" onClick={() => setLook(randomLook())}>
+          <Button size="sm" className="w-full" onClick={() => setLook(randomLook(body))}>
             ✨ Surprise me
           </Button>
         </div>
@@ -111,11 +147,94 @@ export function CharacterCreator({
           {GROUPS.map((g) => (
             <section key={g.title} aria-label={g.title} className="space-y-2.5">
               <h3 className="font-display text-[10px] text-ink">{g.title}</h3>
-              {g.parts.map(({ part, kind }) =>
-                kind === "slider" ? <Slider key={part} part={part} value={look[part]} onChange={(v) => set(part, v)} /> : <Swatches key={part} part={part} value={look[part]} onChange={(v) => set(part, v)} />,
-              )}
+              {g.parts
+                .filter((part) => !(part === "facialHair" && body === "f"))
+                .map((part) =>
+                  COLOURS[part] ? (
+                    <Swatches key={part} part={part} colours={COLOURS[part]!} value={look[part]} onChange={(id) => set(part, id)} />
+                  ) : (
+                    <Slider key={`${part}-${body}`} part={part} body={body} value={look[part]} onChange={(id) => set(part, id)} />
+                  ),
+                )}
             </section>
           ))}
+
+          {onKeep && (
+            <section aria-label="My characters" className="slot space-y-3 px-3 py-3">
+              <h3 className="font-display text-[10px] text-ink">My characters</h3>
+              <p className="text-[15px] text-ink-dim">Keep other characters you make here, with a name, to come back to.</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value.slice(0, 30))}
+                  placeholder="Name"
+                  aria-label="Character's name"
+                  className="field min-w-0 flex-1"
+                />
+                <Button size="sm" onClick={() => setName(randomName(body))} aria-label="A random name">
+                  🎲 Name
+                </Button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {editingChar && (
+                  <Button
+                    size="sm"
+                    variant="join"
+                    icon="check"
+                    busy={busy}
+                    onClick={() => void onKeep({ id: editingChar.id, name: name.trim() || editingChar.name, look })}
+                  >
+                    Save {name.trim() || editingChar.name}
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  icon="plus"
+                  busy={busy}
+                  onClick={async () => {
+                    const id = newId();
+                    if (await onKeep({ id, name: name.trim() || randomName(body), look })) setEditing(id);
+                  }}
+                >
+                  Keep as a new character
+                </Button>
+              </div>
+              {cast.length > 0 && (
+                <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4" aria-label="Kept characters">
+                  {cast.map((c) => (
+                    <li key={c.id} className={`relative ${editing === c.id ? "outline outline-2 outline-join" : ""}`}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLook(c.look);
+                          setName(c.name);
+                          setEditing(c.id);
+                        }}
+                        className="slot flex w-full flex-col items-center gap-1 px-1 py-2 hover:bg-panel-3"
+                        aria-label={`Change ${c.name}`}
+                      >
+                        <PixelArt art={lookBust(c.look)} palette={lookPalette(c.look)} size={44} className="pixelated" />
+                        <span className="w-full truncate text-center text-[14px] text-ink">{c.name}</span>
+                      </button>
+                      {onLetGo && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onLetGo(c.id);
+                            if (editing === c.id) setEditing(null);
+                          }}
+                          className="absolute right-0.5 top-0.5 px-1 text-[14px] text-ink-faint hover:text-ink"
+                          aria-label={`Let ${c.name} go`}
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
         </div>
       </div>
 
@@ -123,7 +242,6 @@ export function CharacterCreator({
         {/* on a phone the big picture scrolls away: this one stays in sight while you change things */}
         <span className="mr-auto flex items-center gap-2 sm:hidden">
           <PixelArt art={lookSprite(look)} palette={lookPalette(look)} size={40} className="pixelated" />
-          <span className="text-[15px] text-ink-dim">{example !== undefined ? EXAMPLES[example].name : "You"}</span>
         </span>
         {onCancel && (
           <Button variant="dark" onClick={onCancel}>
@@ -138,23 +256,24 @@ export function CharacterCreator({
   );
 }
 
-/** One kind of thing: its name and the choice, a slider, and arrows to step. */
-function Slider({ part, value, onChange }: { part: LookPart; value: number; onChange: (v: number) => void }) {
-  const { label, list } = LOOK_PARTS[part];
+/** One kind of thing (for the body): its name and the choice, a slider, and arrows to step. */
+function Slider({ part, body, value, onChange }: { part: LookPart; body: Sex; value: string; onChange: (id: string) => void }) {
+  const list = useMemo(() => choicesFor(part, body), [part, body]);
+  const label = LABEL[part] ?? LOOK_PARTS[part].label;
   const n = list.length;
+  const i = Math.max(0, list.findIndex((c) => c.id === value));
   // the skin slider shows the tones along its track
-  const track = useMemo<CSSProperties | undefined>(
-    () => (part === "skin" ? ({ "--track": `linear-gradient(to right, ${SKINS.map((s) => s.hex).join(", ")})` } as CSSProperties) : undefined),
-    [part],
-  );
+  const track = part === "skin" ? ({ "--track": `linear-gradient(to right, ${SKINS.map((s) => s.hex).join(", ")})` } as CSSProperties) : undefined;
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[15px] text-ink-dim">{label}</span>
-        <span className="text-[15px] text-ink">{list[value]?.name}</span>
+        <span className="text-[15px] text-ink-dim">
+          {label} <span className="text-ink-faint">({n})</span>
+        </span>
+        <span className="text-[15px] text-ink">{list[i]?.name}</span>
       </div>
       <div className="flex items-center gap-2">
-        <button type="button" className="look-step" aria-label={`Previous ${label.toLowerCase()}`} onClick={() => onChange((value - 1 + n) % n)}>
+        <button type="button" className="look-step" aria-label={`Previous ${label.toLowerCase()}`} onClick={() => onChange(list[(i - 1 + n) % n].id)}>
           ‹
         </button>
         <input
@@ -164,12 +283,12 @@ function Slider({ part, value, onChange }: { part: LookPart; value: number; onCh
           min={0}
           max={n - 1}
           step={1}
-          value={value}
+          value={i}
           aria-label={label}
-          aria-valuetext={list[value]?.name}
-          onChange={(e) => onChange(Number(e.target.value))}
+          aria-valuetext={list[i]?.name}
+          onChange={(e) => onChange(list[Number(e.target.value)].id)}
         />
-        <button type="button" className="look-step" aria-label={`Next ${label.toLowerCase()}`} onClick={() => onChange((value + 1) % n)}>
+        <button type="button" className="look-step" aria-label={`Next ${label.toLowerCase()}`} onClick={() => onChange(list[(i + 1) % n].id)}>
           ›
         </button>
       </div>
@@ -178,26 +297,25 @@ function Slider({ part, value, onChange }: { part: LookPart; value: number; onCh
 }
 
 /** A row of colours to tap. */
-function Swatches({ part, value, onChange }: { part: LookPart; value: number; onChange: (v: number) => void }) {
-  const { label, list } = LOOK_PARTS[part];
-  const colours = list as readonly ColourChoice[];
+function Swatches({ part, colours, value, onChange }: { part: LookPart; colours: ColourChoice[]; value: string; onChange: (id: string) => void }) {
+  const label = LABEL[part] ?? LOOK_PARTS[part].label;
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-[15px] text-ink-dim">{label}</span>
-        <span className="text-[15px] text-ink">{colours[value]?.name}</span>
+        <span className="text-[15px] text-ink">{colours.find((c) => c.id === value)?.name}</span>
       </div>
       <div className="mt-1 flex flex-wrap gap-1.5" role="radiogroup" aria-label={label}>
-        {colours.map((c, i) => (
+        {colours.map((c) => (
           <button
             key={c.id}
             type="button"
             role="radio"
-            aria-checked={i === value}
+            aria-checked={c.id === value}
             aria-label={c.name}
             title={c.name}
-            onClick={() => onChange(i)}
-            className={`h-7 w-7 border-2 border-black ${i === value ? "outline outline-2 outline-offset-1 outline-join" : ""}`}
+            onClick={() => onChange(c.id)}
+            className={`h-7 w-7 border-2 border-black ${c.id === value ? "outline outline-2 outline-offset-1 outline-join" : ""}`}
             style={{ background: c.hex }}
           />
         ))}

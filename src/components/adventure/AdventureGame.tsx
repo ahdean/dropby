@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/Button";
 import { useFeedback } from "@/components/ui/Feedback";
 import { PixelIcon } from "@/components/ui/PixelIcon";
 import { bondOf } from "@/lib/adventure/bond";
-import { EXAMPLES, lookOf, type Look } from "@/lib/adventure/looks";
+import { EXAMPLES, lookOf, type Look, type SavedCharacter } from "@/lib/adventure/looks";
 import type { Action } from "@/lib/adventure/state";
 import { RuleError, hasCharacter, storyStatus } from "@/lib/adventure/state";
 import { partnerOf, stateOf, useAdventureActions, useAdventureLog, type AdventureRow } from "@/lib/data/adventures";
@@ -77,6 +77,14 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
       setBusy(false);
     }
   };
+
+  /** Keep another character (or save changes to one). */
+  const keep = async (character: SavedCharacter) => {
+    const line = await act({ type: "save-character", character });
+    if (line) toast(`${character.name} is kept in My characters.`, "success");
+    return Boolean(line);
+  };
+  const letGo = (id: string) => void act({ type: "delete-character", id });
 
   // An invitation not yet accepted.
   if (row.status === "invited") {
@@ -144,6 +152,9 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
           <CharacterCreator
             start={null}
             busy={busy}
+            cast={mine.cast}
+            onKeep={keep}
+            onLetGo={letGo}
             saveLabel="This is me"
             onSave={async (look) => {
               const line = await act({ type: "set-look", look });
@@ -248,6 +259,9 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
                 <CharacterCreator
                   start={myLook}
                   busy={busy}
+                  cast={mine.cast}
+                  onKeep={keep}
+                  onLetGo={letGo}
                   saveLabel="Save my look"
                   onCancel={() => setEditingLook(false)}
                   onSave={async (look) => {

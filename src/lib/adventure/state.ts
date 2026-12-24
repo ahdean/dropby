@@ -9,7 +9,7 @@
  */
 import { changeAttributes, describeChange, flatAttributes, type AttributeChange, type AttributeId, type Attributes } from "./attributes";
 import { hero, heroAttributes, isHeroId, type HeroId } from "./heroes";
-import { normalizeLook, type Look } from "./looks";
+import { MAX_CHARACTERS, normalizeCharacter, normalizeLook, type Look, type SavedCharacter } from "./looks";
 import { gainXp, prestige, prestigeName, train } from "./progression";
 import { ARENA_SLOTS, BRANCHES, branchPoints, cleanLoadout, isBranchId, isSkillId, skill, startOver, whyNot, type BranchId, type SkillId, type SkillRanks } from "./skills";
 import { ORDER, START, choiceOpen, choicesFor, isRoadId, outcomeFor, outcomeText, playsIn, scene, type RoadId, type Role, type StoryScene } from "./story";
@@ -93,6 +93,8 @@ export interface PlayerState {
   hero: HeroId | null;
   /** How this player looks, made in the character creator. */
   look: Look | null;
+  /** Other characters this player has made and kept (newest first). */
+  cast: SavedCharacter[];
   level: number;
   xp: number;
   skillPoints: number;
@@ -181,6 +183,9 @@ export type Action =
   | { type: "choose-hero"; hero: HeroId }
   /** Make (or change) how you look. */
   | { type: "set-look"; look: Look }
+  /** Keep another character (or change one kept before, by its id). */
+  | { type: "save-character"; character: SavedCharacter }
+  | { type: "delete-character"; id: string }
   | { type: "learn-skill"; skill: SkillId }
   | { type: "start-branch-over"; branch: BranchId }
   /** Choose the active skills to take into the arena (up to seven). */
@@ -243,7 +248,7 @@ export function hasCharacter(p: PlayerState | undefined): boolean {
 }
 
 function newPlayer(): PlayerState {
-  return { hero: null, look: null, level: 1, xp: 0, skillPoints: 1, skills: {}, loadout: [], attributes: flatAttributes(3), training: {}, best: {}, jungle: false, arenas: 0, tdMaps: 0, antLevels: 0, flockLevels: 0, flockQuests: 0, battleLevels: 0, decks: {}, road: null, nback: 2, nbackOpen: 2, workouts: {} };
+  return { hero: null, look: null, cast: [], level: 1, xp: 0, skillPoints: 1, skills: {}, loadout: [], attributes: flatAttributes(3), training: {}, best: {}, jungle: false, arenas: 0, tdMaps: 0, antLevels: 0, flockLevels: 0, flockQuests: 0, battleLevels: 0, decks: {}, road: null, nback: 2, nbackOpen: 2, workouts: {} };
 }
 
 /** The story at its start: whoever started the adventure (playerIds[0]) plays the first part. */
@@ -338,6 +343,7 @@ export function normalizeState(raw: unknown, playerIds: [string, string]): Adven
       ...newPlayer(),
       ...p,
       look: p.look ? normalizeLook(p.look) : null,
+      cast: (Array.isArray(p.cast) ? p.cast : []).map(normalizeCharacter).filter((c): c is SavedCharacter => c !== null).slice(0, MAX_CHARACTERS),
       attributes: { ...flatAttributes(3), ...(p.attributes ?? {}) },
       skills: { ...(p.skills ?? {}) },
       loadout: cleanLoadout(p.loadout, p.skills ?? {}),
@@ -505,6 +511,23 @@ export function applyAction(
       const first = !hasCharacter(self);
       s.players[me] = { ...self, look: normalizeLook(action.look) };
       return first ? { state: s, summary: "{me} made their character." } : { state: s, summary: "{me} changed their look.", quiet: true };
+    }
+
+    case "save-character": {
+      const ch = normalizeCharacter(action.character);
+      if (!ch) throw new RuleError("That character can't be kept.");
+      const rest = self.cast.filter((c) => c.id !== ch.id);
+      if (rest.length >= MAX_CHARACTERS) throw new RuleError(`You can keep up to ${MAX_CHARACTERS} characters.`);
+      const known = rest.length < self.cast.length;
+      s.players[me] = { ...self, cast: known ? self.cast.map((c) => (c.id === ch.id ? ch : c)) : [ch, ...self.cast] };
+      return { state: s, summary: known ? `{me} changed ${ch.name}.` : `{me} made a new character, ${ch.name}.`, quiet: true };
+    }
+
+    case "delete-character": {
+      const gone = self.cast.find((c) => c.id === action.id);
+      if (!gone) throw new RuleError("That character isn't here.");
+      s.players[me] = { ...self, cast: self.cast.filter((c) => c.id !== action.id) };
+      return { state: s, summary: `{me} let ${gone.name} go.`, quiet: true };
     }
 
     case "choose-hero": {

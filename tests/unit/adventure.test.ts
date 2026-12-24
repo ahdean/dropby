@@ -55,7 +55,7 @@ import {
 } from "@/lib/adventure/village";
 import { lookSprite } from "@/components/adventure/hero-art";
 import { personPalette } from "@/components/adventure/people-art";
-import { EXAMPLES, GRAN_LOOK, LOOK_PARTS, LOOK_PART_IDS, ROOK_LOOK, lookKey, lookOf, lookOfIds, normalizeLook, randomLook, townsfolkLook } from "@/lib/adventure/looks";
+import { BOTTOMS, EXAMPLES, EYES, GLASSES, GRAN_LOOK, HAIRS, LOOK_PARTS, LOOK_PART_IDS, NAMES, ROOK_LOOK, TOPS, choicesFor as lookChoices, lookKey, lookOf, lookOfIds, normalizeCharacter, normalizeLook, randomLook, randomName, townsfolkLook, withBody, type Look } from "@/lib/adventure/looks";
 import { hasStoryArt } from "@/components/adventure/StoryArt";
 import { sample } from "@/components/adventure/film/engine";
 import { FILMS } from "@/components/adventure/film/films";
@@ -77,43 +77,84 @@ describe("attributes", () => {
 });
 
 describe("people: looks and the character creator", () => {
-  it("has fifty examples, each a 22 × 32 pixel person with every colour it uses", () => {
+  it("has fifty examples, women and men, each a 44 × 68 pixel person with every colour it uses", () => {
     expect(EXAMPLES).toHaveLength(50);
     expect(new Set(EXAMPLES.map((e) => e.name)).size).toBe(50);
-    // all different, and of many skin tones
+    expect(EXAMPLES.filter((e) => e.look.body === "f")).toHaveLength(25);
+    // all different, and of every skin tone
     expect(new Set(EXAMPLES.map((e) => lookKey(e.look))).size).toBe(50);
     expect(new Set(EXAMPLES.map((e) => e.look.skin)).size).toBe(LOOK_PARTS.skin.list.length);
     for (const { name, look } of [...EXAMPLES, { name: "Rook", look: ROOK_LOOK }, { name: "Gran", look: GRAN_LOOK }]) {
       const sprite = lookSprite(look);
-      expect([sprite.width, sprite.height], name).toEqual([22, 32]);
+      expect([sprite.width, sprite.height], name).toEqual([44, 68]);
       const palette = personPalette(look);
-      const missing = [...new Set(sprite.rows.join(""))].filter((c) => c !== "." && !(c in palette));
-      expect(missing, name).toEqual([]);
+      expect([...new Set(sprite.rows.join(""))].filter((c) => c !== "." && !(c in palette)), name).toEqual([]);
+      // every example wears only what's made for its body, and a woman's example name is a woman's
+      for (const part of LOOK_PART_IDS) expect(lookChoices(part, look.body as "f" | "m").some((c) => c.id === look[part]), `${name} ${part}`).toBe(true);
     }
   });
 
-  it("draws every choice of every part", () => {
-    for (const part of LOOK_PART_IDS)
-      for (let i = 0; i < LOOK_PARTS[part].list.length; i++) {
-        const look = { ...EXAMPLES[0].look, [part]: i };
-        const sprite = lookSprite(look);
-        expect(sprite.rows.every((r) => r.length === 22), `${part} ${i}`).toBe(true);
-        const palette = personPalette(look);
-        expect([...new Set(sprite.rows.join(""))].filter((c) => c !== "." && !(c in palette)), `${part} ${i}`).toEqual([]);
+  it("has about five times the choices it had, kept apart for women and men", () => {
+    expect(HAIRS).toHaveLength(90);
+    expect(TOPS).toHaveLength(70);
+    expect(BOTTOMS).toHaveLength(20);
+    expect(EYES).toHaveLength(25);
+    expect(GLASSES.length).toBeGreaterThanOrEqual(19);
+    for (const part of LOOK_PART_IDS) {
+      for (const body of ["f", "m"] as const) {
+        const other = body === "f" ? "m." : "f.";
+        expect(lookChoices(part, body).some((c) => c.id.startsWith(other)), `${part} ${body}`).toBe(false);
       }
+    }
+    // skirts and dresses only for women; beards only for men
+    expect(lookChoices("bottom", "m").some((c) => /skirt/i.test(c.name))).toBe(false);
+    expect(lookChoices("bottom", "f").some((c) => /skirt/i.test(c.name))).toBe(true);
+    expect(lookChoices("facialHair", "f").map((c) => c.id)).toEqual(["none"]);
+    expect(NAMES.f).toContain(randomName("f", () => 0));
+    expect(NAMES.m).toContain(randomName("m", () => 0.99));
   });
 
-  it("keeps any saved or sent look in range", () => {
-    const look = normalizeLook({ skin: 99, hair: -3, top: 2.7, eyes: "big", extra: 1 });
-    expect(look.skin).toBe(LOOK_PARTS.skin.list.length - 1);
-    expect(look.hair).toBe(0);
-    expect(look.top).toBe(2);
-    expect(look.eyes).toBe(0);
+  it("draws every choice of every part, for its body", () => {
+    for (const body of ["f", "m"] as const) {
+      const base = randomLook(body, () => 0);
+      for (const part of LOOK_PART_IDS) {
+        if (part === "body") continue;
+        for (const ch of lookChoices(part, body)) {
+          const look = { ...base, [part]: ch.id } as Look;
+          const sprite = lookSprite(look);
+          expect(sprite.rows.every((r) => r.length === 44), `${part} ${ch.id}`).toBe(true);
+          const palette = personPalette(look);
+          expect([...new Set(sprite.rows.join(""))].filter((c) => c !== "." && !(c in palette)), `${part} ${ch.id}`).toEqual([]);
+        }
+      }
+    }
+  });
+
+  it("keeps any saved or sent look real, and turns a woman's look into a man's", () => {
+    const look = normalizeLook({ v: 2, body: "m", hair: "f.bob", top: "f.tee", eyes: "nope", skin: 4, extra: 1 });
+    expect(look.body).toBe("m");
+    expect(look.top).toBe("m.tee");
+    expect(look.hair.startsWith("m.")).toBe(true);
+    expect(look.eyes.startsWith("m.")).toBe(true);
     expect(look).not.toHaveProperty("extra");
-    expect(normalizeLook(null)).toEqual(normalizeLook({}));
-    expect(() => lookOfIds({ hair: "mohawk" })).toThrow(/hair/);
-    const r = randomLook(() => 0.5);
-    expect(normalizeLook(r)).toEqual(r);
+    expect(normalizeLook(null).body).toBe("f");
+    expect(() => lookOfIds("m", { hair: "mohawk-deluxe" })).toThrow(/hair/);
+    const him = withBody(EXAMPLES[0].look, "m");
+    expect(him.body).toBe("m");
+    expect(lookChoices("bottom", "m").map((c) => c.id)).toContain(him.bottom);
+    for (const body of ["f", "m"] as const) {
+      const r = randomLook(body, () => 0.5);
+      expect(normalizeLook(r)).toEqual(r);
+    }
+    // a look from before (numbers) becomes one of these
+    const old = normalizeLook({ skin: 1, eyes: 1, hair: 8, hairColour: 4, top: 11, topColour: 13, bottom: 2, shoes: 2 });
+    expect(old).toMatchObject({ body: "f", skin: "fair", hair: "f.waves", hairColour: "auburn", top: "f.sundress", topColour: "coral" });
+  });
+
+  it("keeps saved characters only when they make sense", () => {
+    expect(normalizeCharacter({ id: "abc123", name: "  Pip  ", look: EXAMPLES[3].look })).toMatchObject({ id: "abc123", name: "Pip" });
+    expect(normalizeCharacter({ id: "has spaces", name: "x", look: {} })).toBeNull();
+    expect(normalizeCharacter({ id: "ok", name: "", look: {} })?.name).toBe("Someone");
   });
 
   it("gives older adventures' townsfolk their look, and a made look first", () => {
@@ -585,13 +626,30 @@ describe("playing: the rules for every move", () => {
     expect(hasCharacter(s.players[A])).toBe(true);
     expect(s.players[A].attributes.fast).toBe(3);
     // a changed look is quiet, and anything out of range is brought back in
-    const changed = applyAction(s, A, B, { type: "set-look", look: { ...EXAMPLES[12].look, hair: 999 } });
+    const changed = applyAction(s, A, B, { type: "set-look", look: { ...EXAMPLES[12].look, hair: "m.mohawk" } });
     expect(changed.quiet).toBe(true);
-    expect(changed.state.players[A].look?.hair).toBe(LOOK_PARTS.hair.list.length - 1);
+    expect(changed.state.players[A].look?.hair.startsWith("f.")).toBe(true);
     // saved and read back the same
     expect(normalizeState(JSON.parse(JSON.stringify(changed.state)), [A, B]).players[A].look).toEqual(changed.state.players[A].look);
     // an older save without looks reads as none
     expect(normalizeState({ players: { [A]: { hero: "ezra" } } }, [A, B]).players[A].look).toBeNull();
+  });
+
+  it("keeps other characters, changes them and lets them go", () => {
+    let s = play(initialState([A, B]), A, { type: "set-look", look: EXAMPLES[1].look });
+    const pip = { id: "pip1", name: "Pip", look: EXAMPLES[30].look };
+    const kept = applyAction(s, A, B, { type: "save-character", character: pip });
+    expect(kept.summary).toBe("{me} made a new character, Pip.");
+    s = kept.state;
+    s = play(s, A, { type: "save-character", character: { ...pip, name: "Pippa" } });
+    expect(s.players[A].cast.map((c) => c.name)).toEqual(["Pippa"]);
+    s = play(s, A, { type: "save-character", character: { id: "bo2", name: "Bo", look: EXAMPLES[31].look } });
+    expect(s.players[A].cast.map((c) => c.name)).toEqual(["Bo", "Pippa"]);
+    expect(normalizeState(JSON.parse(JSON.stringify(s)), [A, B]).players[A].cast).toEqual(s.players[A].cast);
+    s = play(s, A, { type: "delete-character", id: "pip1" });
+    expect(s.players[A].cast.map((c) => c.id)).toEqual(["bo2"]);
+    expect(() => play(s, A, { type: "delete-character", id: "pip1" })).toThrow(RuleError);
+    expect(() => play(s, A, { type: "save-character", character: { id: "no way", name: "X", look: EXAMPLES[0].look } })).toThrow(RuleError);
   });
 
   it("starts both heroes with their attributes", () => {

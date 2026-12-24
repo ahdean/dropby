@@ -4,7 +4,7 @@ import { useId, type ReactNode } from "react";
 import { SpriteGroup } from "@/components/mara/PixelArt";
 import type { Sprite } from "@/components/mara/sprites";
 import type { Look } from "@/lib/adventure/looks";
-import { GRAN, GRAN_PALETTE, ROOK, ROOK_PALETTE, lookPalette, lookSprite } from "../hero-art";
+import { GRAN, GRAN_PALETTE, ROOK, ROOK_PALETTE, lookPalette, lookSmall } from "../hero-art";
 import { FISH, FISH_PALETTE, GOOSE_DOWN, GOOSE_PALETTE, GOOSE_UP, PHONE, PHONE_PALETTE, SHELL, SHELL_PALETTE } from "../story-sprites";
 import { A } from "./engine";
 
@@ -528,7 +528,7 @@ export function Wash({ id, color }: { id: string; color: string }) {
 
 /** How big people are in the world (their pictures are 16 pixels; this makes them about 10 units tall). */
 const SIZE = 0.65;
-/** People are 22 × 32 pixels: this makes them about 11 units tall (as tall as before). */
+/** People are drawn at half size (22 × 34 pixels, 2 of them headroom for hats): this makes them about 11 units tall. */
 const PERSON = 11 / 32;
 /** Where a standing person's head is, above their feet. */
 const HEAD = -32 * PERSON;
@@ -544,7 +544,7 @@ function Sprite16({ art, palette, size = SIZE }: { art: Sprite; palette: Record<
 type Who = "hero" | "rook" | "gran";
 const look = (who: Who, hero?: Look | null) =>
   who === "hero"
-    ? { art: lookSprite(hero ?? null), palette: lookPalette(hero ?? null) }
+    ? { art: lookSmall(hero ?? null), palette: lookPalette(hero ?? null) }
     : who === "rook"
       ? { art: ROOK, palette: ROOK_PALETTE }
       : { art: GRAN, palette: GRAN_PALETTE };

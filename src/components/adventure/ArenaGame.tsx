@@ -48,10 +48,10 @@ function stampOf(look: Look): HTMLCanvasElement {
   return c;
 }
 
-/** People are 22 × 32 pixels: drawn this many canvas pixels to one, standing a little below their spot. */
-const STAMP_SCALE = 1.1;
-const STAMP_W = 22 * STAMP_SCALE;
-const STAMP_H = 32 * STAMP_SCALE;
+/** People are 44 × 68 pixels: drawn this many canvas pixels to one, standing a little below their spot. */
+const STAMP_SCALE = 0.55;
+const STAMP_W = 44 * STAMP_SCALE;
+const STAMP_H = 68 * STAMP_SCALE;
 
 const CRITTER_COLOURS = ["#6bbf59", "#e9b949", "#7fb3e0"];
 type Ctx = CanvasRenderingContext2D;
