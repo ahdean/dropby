@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import { Button, IconButton } from "@/components/ui/Button";
+import { DayPicker } from "./DayPicker";
 import { PixelIcon } from "@/components/ui/PixelIcon";
 import { addDays, formatDayKey, startOfWeek, weekdayOf, type DayKey } from "@/lib/time";
 
@@ -53,6 +55,8 @@ export function Toolbar({
   maxDay: DayKey;
 }) {
   const weekStart = startOfWeek(selectedDay);
+  /** The day picker is open. */
+  const [picking, setPicking] = useState(false);
   const clampDay = (day: DayKey) => (day < minDay ? minDay : day > maxDay ? maxDay : day);
 
   return (
@@ -62,30 +66,28 @@ export function Toolbar({
           Today
         </Button>
 
-        {/* The label doubles as "jump to a date": the real control is a date field laid over it. */}
-        <span className="relative inline-flex min-w-0 items-center">
-          <span className="btn btn-sm tile tile-dark pointer-events-none min-w-0" aria-hidden="true">
-            <span className="truncate font-display text-[9px] sm:text-[10px]">{label}</span>
-            <PixelIcon name="down" size={10} className="shrink-0" />
-          </span>
-          <input
-            type="date"
-            aria-label={`Showing ${label}. Jump to a date`}
-            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+        {/* The label doubles as "jump to a date": it opens the day picker. */}
+        <button
+          type="button"
+          className="btn btn-sm tile tile-dark min-w-0"
+          aria-label={`Showing ${label}. Jump to a date`}
+          aria-haspopup="dialog"
+          onClick={() => setPicking(true)}
+        >
+          <span className="truncate font-display text-[9px] sm:text-[10px]">{label}</span>
+          <PixelIcon name="down" size={10} className="shrink-0" />
+        </button>
+        {picking && (
+          <DayPicker
+            title="Jump to a day"
+            value={selectedDay}
+            today={today}
             min={minDay}
             max={maxDay}
-            value={selectedDay}
-            onClick={(event) => {
-              // Desktop browsers only open the calendar from its tiny icon unless asked to.
-              try {
-                event.currentTarget.showPicker?.();
-              } catch {
-                // Not allowed or not supported: the field still works as a normal date input.
-              }
-            }}
-            onChange={(event) => event.target.value && onJump(clampDay(event.target.value))}
+            onPick={(day) => onJump(clampDay(day))}
+            onClose={() => setPicking(false)}
           />
-        </span>
+        )}
 
         <div className="flex shrink-0" role="radiogroup" aria-label="Calendar view">
           <button

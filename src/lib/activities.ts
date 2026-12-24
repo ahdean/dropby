@@ -12,7 +12,7 @@
  */
 import { dayPart, type DayModel, type FriendFreeCluster } from "./calendar/model";
 import { MIN_BLOCK_MINUTES, SNAP_MINUTES } from "./constants";
-import { joinLocation, splitLocation } from "./maps";
+import { joinLocation, locationLabel, splitLocation } from "./maps";
 import { addDays, todayKey, utcToZoned, weekdayOf, type DayKey } from "./time";
 
 // ---------------------------------------------------------------------------
@@ -426,6 +426,21 @@ export function ideaFromOption(option: IdeaOption): BlockIdea {
       place: option.place?.address ?? null,
     },
   ])[0];
+}
+
+/**
+ * A few words under an idea on Free time: where it is (an idea with a place,
+ * or an event), or, for one from the list, its kind and how long it takes
+ * ("Out & about · about 2 hours").
+ */
+export function ideaBlurb(idea: Pick<BlockIdea, "title" | "place">): string {
+  if (idea.place?.trim()) return locationLabel(idea.place);
+  const item = libraryIdeaNamed(idea.title);
+  if (!item) return "Your idea";
+  const category = IDEA_CATEGORIES.find((c) => c.id === item.category)?.label;
+  const minutes = item.minutes ?? 120;
+  const length = minutes < 60 ? `about ${minutes} minutes` : minutes % 60 === 0 ? `about ${minutes / 60} hour${minutes === 60 ? "" : "s"}` : `about ${(minutes / 60).toFixed(1)} hours`;
+  return [category, length, item.weekend ? "best at the weekend" : null].filter(Boolean).join(" · ");
 }
 
 /** Library ideas the person has not saved as activities of their own. */

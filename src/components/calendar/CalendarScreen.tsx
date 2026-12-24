@@ -60,6 +60,11 @@ import type { DayRange } from "./useBlockGestures";
 // Named before the app was renamed; kept so the saved choice survives.
 const VIEW_STORAGE_KEY = "dropby:view";
 
+/** The time of one of your Free blocks, to look for ideas in (whoever else is free then is found by the ideas window). */
+function ownWindow(item: CalendarItem): FreeWindow {
+  return { dayKey: item.dayKey, startMin: item.fullStartMin, endMin: item.fullEndMin, userIds: [] };
+}
+
 /** Blocks are fetched for whole stretches of this many weeks, so scrolling a little does not refetch. */
 const FETCH_CHUNK_WEEKS = 8;
 
@@ -214,8 +219,11 @@ export function CalendarScreen() {
   const [sheet, setSheet] = useState<SheetRequest | null>(null);
   /** The little chat box under a block (from its hover chat button). */
   const [chatPop, setChatPop] = useState<ChatPopoverRequest | null>(null);
-  /** The ideas to browse: everything (from the toolbar), or for one stretch of friends' free time. */
-  const [ideas, setIdeas] = useState<{ focus: FreeWindow | null } | null>(null);
+  /**
+   * The ideas to browse: everything (from the toolbar), for one stretch of
+   * friends' free time, or for one of your own Free blocks (`own`).
+   */
+  const [ideas, setIdeas] = useState<{ focus: FreeWindow | null; own?: CalendarItem } | null>(null);
   const closeIdeas = useCallback(() => setIdeas(null), []);
   const closeChatPop = useCallback(() => setChatPop(null), []);
 
@@ -313,8 +321,16 @@ export function CalendarScreen() {
         else setCluster(c);
       },
       ideas: (c) => setIdeas({ focus: clusterWindow(c) }),
+      freeIdeas: (item) => setIdeas({ focus: ownWindow(item), own: item }),
     }),
     [actions, toast, toastError, userId],
+  );
+
+  /** Your own Free block found on the calendar (for its ideas), by block and week. */
+  const findMine = useCallback(
+    (blockId: string, occurrence: number): CalendarItem | undefined =>
+      [...gridDays, singleDay].flatMap((day) => day.mine).find((item) => item.block.id === blockId && item.occurrence.index === occurrence),
+    [gridDays, singleDay],
   );
 
   /** A link (notification, quoted message) to one of your own blocks: the editor, scrolled to its chat. */
@@ -546,6 +562,12 @@ export function CalendarScreen() {
         onHost={hostIdea}
         onNewFree={freeWithIdea}
         onHostEvent={hostEvent}
+        own={ideas?.own ?? null}
+        onAdded={(item) => {
+          // Back to the Free block, with its ideas showing in the drop-down.
+          setIdeas(null);
+          openItem(item);
+        }}
       />
       <ChatPopover request={chatPop} zone={zone} onClose={closeChatPop} onOpen={openItem} />
       <BlockEditor
@@ -557,6 +579,10 @@ export function CalendarScreen() {
         minDay={minDay}
         maxDay={maxDay}
         onClose={() => setEditor(null)}
+        onFindIdeas={(block, occurrence) => {
+          const item = findMine(block.id, occurrence);
+          if (item) setIdeas({ focus: ownWindow(item), own: item });
+        }}
         onSaved={({ blockId, occurrence, invite: wantsInvite, type, quiet }) => {
           // From the drop-down: it has closed already (and another block may be open by now).
           if (!quiet) setEditor(null);

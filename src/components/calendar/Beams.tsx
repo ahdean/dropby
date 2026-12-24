@@ -33,6 +33,8 @@ export interface QuickActions {
   messageCluster: (cluster: FriendFreeCluster, anchor: HTMLElement) => void;
   /** Friends' free time: ideas of what to do together then. */
   ideas: (cluster: FriendFreeCluster) => void;
+  /** Your own Free time: ideas (and events) that fit it. */
+  freeIdeas: (item: CalendarItem) => void;
 }
 
 /** Provided by the calendar screen; the beams below use it for their hover buttons. */
@@ -188,7 +190,7 @@ function BeamLabel({ item, vertical }: { item: CalendarItem; vertical: boolean }
   return (
     <span
       className={`@container pointer-events-none absolute flex min-w-0 items-center gap-1 ${
-        vertical ? "inset-x-1 top-4 flex-col items-start" : "inset-y-0 left-4 right-4"
+        vertical ? "inset-x-1 top-4 flex-col items-start" : `inset-y-0 left-4 ${block.type === "free" ? "right-4 @min-[76px]:right-11" : "right-4"}`
       }`}
     >
       <span className="plate">
@@ -251,6 +253,7 @@ export function MyBeam({
     }
   };
   const actions = useContext(QuickActionsContext);
+  const isFree = item.block.type === "free";
   const capStart = vertical ? "inset-x-[-2px] top-[-2px] h-3 w-auto cursor-ns-resize" : "left-[-2px] cursor-ew-resize";
   const capEnd = vertical ? "inset-x-[-2px] bottom-[-2px] top-auto h-3 w-auto cursor-ns-resize" : "right-[-2px] cursor-ew-resize";
   return (
@@ -263,15 +266,33 @@ export function MyBeam({
       data-item={item.key}
       onKeyDown={onKeyDown}
       style={style}
-      className={`beam has-hover-actions ${STATUS_BEAM[item.status]} ${vertical ? "vbeam" : ""} cursor-grab touch-manipulation select-none ${
+      className={`beam has-hover-actions @container ${STATUS_BEAM[item.status]} ${vertical ? "vbeam" : ""} cursor-grab touch-manipulation select-none ${
         dimmed ? "opacity-30" : ""
       } ${item.block.type === "join" ? "z-[3]" : "z-[2]"}`}
     >
       {actions && (
         // Inside the beam, at its far end: your lane has friends' lanes right under it, which a drop-down would cover.
-        <HoverActions place={vertical ? "right-1 top-1" : "right-[calc(var(--cap)+2px)] top-1/2 -translate-y-1/2"} bridge={false} compact={!vertical}>
+        <HoverActions
+          place={vertical ? "right-1 top-1" : `${isFree ? "right-[calc(var(--cap)+30px)]" : "right-[calc(var(--cap)+2px)]"} top-1/2 -translate-y-1/2`}
+          bridge={false}
+          compact={!vertical}
+        >
           <ActionButton icon="chat" label="Chat" onClick={(button) => actions.message(item, blockOf(button))} />
         </HoverActions>
+      )}
+      {/* Your Free time: a bulb, always there (on phones too), for ideas and events that fit it. Hidden on very short blocks. */}
+      {actions && isFree && (
+        <span className={`free-bulb absolute z-[2] ${vertical ? "bottom-1 right-1" : "right-[calc(var(--cap)+2px)] top-1/2 -translate-y-1/2"}`}>
+          <button
+            type="button"
+            onClick={() => actions.freeIdeas(item)}
+            aria-label="Ideas for this free time"
+            title="Ideas for this free time"
+            className="btn tile tile-dark !min-h-[24px] !w-[26px] !p-0 text-locked"
+          >
+            <PixelIcon name="bulb" size={12} />
+          </button>
+        </span>
       )}
       {/* An end that carries on out of view has no handle to grab, just an arrow. */}
       {item.cutStart ? (

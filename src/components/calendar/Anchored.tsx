@@ -6,6 +6,18 @@ import { createPortal } from "react-dom";
 const GAP = 4;
 const MARGIN = 8;
 
+/** How far off the screen the block may go before the drop-down closes: half a screen, at least 200 px. */
+function farAway(rect: DOMRect): boolean {
+  const far = Math.max(200, window.innerHeight / 2);
+  return rect.bottom < -far || rect.top > window.innerHeight + far || rect.right < -far || rect.left > window.innerWidth + far;
+}
+
+/** Someone is typing in this box. */
+function typingIn(box: HTMLElement): boolean {
+  const active = document.activeElement;
+  return Boolean(active && box.contains(active) && active.matches("input, textarea, select, [contenteditable]"));
+}
+
 /**
  * A box that drops down from something on the calendar (a block): under it,
  * or above it when there is no room below, kept on screen, and following it
@@ -13,8 +25,11 @@ const MARGIN = 8;
  * (not while a window, such as a question, is open over the page).
  *
  * `closeWhenHidden`: dismiss it once the block scrolls out of sight (the
- * chat box); otherwise it stays on screen (the details drop-down, where a
- * phone's keyboard opening can scroll the block away while you type).
+ * chat box). Otherwise (the details drop-down) it follows the block: scrolled
+ * a little away, it waits at the edge of the screen and snaps back under the
+ * block when it comes back; scrolled far away (more than half a screen), it
+ * closes. While you're typing in it, it stays put (a phone's keyboard opening
+ * can scroll the block away).
  */
 export function AnchoredBox({
   anchor,
@@ -38,10 +53,15 @@ export function AnchoredBox({
   // Written straight onto the element, so following a scroll costs no re-render.
   const place = useCallback(() => {
     const element = box.current;
-    if (!element || !anchor.isConnected) return;
+    if (!element) return;
+    // The block is gone from the page (deleted, or its week let go of): close, unless you're typing here.
+    if (!anchor.isConnected) {
+      if (!typingIn(element)) onDismiss();
+      return;
+    }
     const rect = anchor.getBoundingClientRect();
     const hidden = rect.bottom < 0 || rect.top > window.innerHeight;
-    if (hidden && closeWhenHidden) {
+    if ((hidden && closeWhenHidden) || (!closeWhenHidden && farAway(rect) && !typingIn(element))) {
       onDismiss();
       return;
     }

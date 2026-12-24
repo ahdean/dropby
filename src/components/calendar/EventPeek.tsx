@@ -275,6 +275,7 @@ function Sheet({
               <span className="mt-1 text-join"><PixelIcon name="pin" size={15} title="Where" /></span>
               <a href={mapsUrl ?? "#"} target="_blank" rel="noopener noreferrer" className="link min-w-0 break-words" title="Open in Google Maps">
                 {locationLabel(block.location)}
+                <PixelIcon name="external" size={9} className="ml-1 inline align-baseline" />
               </a>
             </div>
           )}

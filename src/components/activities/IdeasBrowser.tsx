@@ -24,6 +24,7 @@ import {
   windowsFromDays,
   type FreeWindow,
   type IdeaCategory,
+  type BlockIdea,
   type IdeaOption,
   type Suggestion,
 } from "@/lib/activities";
@@ -56,6 +57,17 @@ type Card =
 /** "Fri, Dec 4 · 7:30 PM", in the viewer's time zone. */
 function eventWhen(event: FoundEvent, zone: string): string {
   return `${formatDayKey(utcToZoned(event.startIso, zone).dayKey)} · ${formatClock(event.startIso, zone)}`;
+}
+
+/** An upcoming event as an idea on your Free time: its name, its icon and where it is. */
+function ideaFromEvent(event: FoundEvent): BlockIdea {
+  return {
+    id: `ev-${event.id}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 24),
+    title: event.title.slice(0, 60),
+    emoji: eventIcon(event.category),
+    kind: null,
+    place: [event.venue, event.address].filter(Boolean).join(", ").slice(0, 200) || null,
+  };
 }
 
 /** How many upcoming events open the All list, before the ideas. */
@@ -102,7 +114,9 @@ function shareText(option: IdeaOption, window: FreeWindow | null): string {
  *
  * Opened from a friend's free time (`focus`), it shows ideas for just that
  * time with just those friends: everything that suits it, best first, and any
- * events then.
+ * events then. Opened from your own Free time (`own`), the same for that time
+ * (and whoever else is free then); "Add to your free time" puts an idea, or
+ * an event, on that block, under its Ideas.
  */
 export function IdeasBrowser({
   open,
@@ -116,6 +130,8 @@ export function IdeasBrowser({
   onHost,
   onNewFree,
   onHostEvent,
+  own = null,
+  onAdded,
 }: {
   open: boolean;
   /** Friends' free time to look at ideas for (null: everything). */
@@ -132,6 +148,10 @@ export function IdeasBrowser({
   onNewFree: (option: IdeaOption, window: FreeWindow | null) => void;
   /** Open the editor for a new event going to an upcoming event (with the friends free then). */
   onHostEvent: (event: FoundEvent, window: FreeWindow | null) => void;
+  /** Your own Free block the ideas are for (its time is `focus`). */
+  own?: CalendarItem | null;
+  /** An idea was added to `own`. */
+  onAdded?: (item: CalendarItem) => void;
 }) {
   if (!open) return null;
   return (
@@ -146,12 +166,16 @@ export function IdeasBrowser({
       onHost={onHost}
       onNewFree={onNewFree}
       onHostEvent={onHostEvent}
+      own={own}
+      onAdded={onAdded}
     />
   );
 }
 
 function Browser({
-  focus,
+  focus: given,
+  own,
+  onAdded,
   onClose,
   blocks,
   profiles,
@@ -186,6 +210,12 @@ function Browser({
   );
 
   const windows = useMemo(() => windowsFromDays(days, today, nowMin), [days, nowMin, today]);
+  // Your own Free time: the friends free at some point during it come along.
+  const focus = useMemo(() => {
+    if (!given || !own) return given ?? null;
+    const overlapping = windows.filter((w) => w.dayKey === given.dayKey && w.startMin < given.endMin && given.startMin < w.endMin);
+    return { ...given, userIds: [...new Set(overlapping.flatMap((w) => w.userIds))] };
+  }, [given, own, windows]);
   const suggestions = useMemo(() => {
     const options = [...optionsFromActivities(activities, places), ...IDEA_LIBRARY.map(optionFromLibrary)];
     // Your own come first; a library idea you have saved is shown as yours.
@@ -282,9 +312,12 @@ function Browser({
     if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1);
   };
 
-  const addToFree = async (item: CalendarItem, option: IdeaOption) => {
-    const ideas = readIdeas(item.block.ideas);
-    const idea = ideaFromOption(option);
+  const addToFree = async (item: CalendarItem, option: IdeaOption | BlockIdea) => {
+    // The block as it is now (an idea may have been added since this window opened).
+    const latest = blocks.find((b) => b.id === item.block.id) ?? item.block;
+    item = { ...item, block: latest };
+    const ideas = readIdeas(latest.ideas);
+    const idea = "key" in option ? ideaFromOption(option) : option;
     if (ideas.some((existing) => sameIdea(existing, idea))) {
       toast("That idea is already on it.", "info");
       return;
@@ -297,6 +330,7 @@ function Browser({
       await blockActions.setIdeas(item.block, [...ideas, idea]);
       setChoosingFree(null);
       toast(`Added to your free time ${formatDayKey(item.dayKey)}. Friends can say they're up for it.`, "success");
+      if (own && item.block.id === own.block.id) onAdded?.(item);
     } catch (error) {
       toastError(
         isIdeasNotSetUp(error) ? "Ideas are not switched on yet: the newest database file has to be run in Supabase (see README)." : error,
@@ -352,14 +386,20 @@ function Browser({
   ];
 
   const cardWindow = card?.window ?? ev?.window ?? null;
-  const mineDuring = cardWindow ? yourFreeDuring(yourFree, cardWindow) : undefined;
+  const mineDuring = own ?? (cardWindow ? yourFreeDuring(yourFree, cardWindow) : undefined);
   const saved = Boolean(card && card.option.source === "library" && activities.some((a) => a.name.toLowerCase() === card.option.title.toLowerCase()));
 
   return (
     <Dialog
       open
       onClose={onClose}
-      title={focus ? `Ideas with ${firstNames(focus.userIds, profiles)} · ${formatDayKey(focus.dayKey)}, ${formatSpan(focus.dayKey, focus.startMin, focus.endMin)}` : "Ideas"}
+      title={
+        own && focus
+          ? `Ideas for your free time · ${formatDayKey(focus.dayKey)}, ${formatSpan(focus.dayKey, focus.startMin, focus.endMin)}`
+          : focus
+            ? `Ideas with ${firstNames(focus.userIds, profiles)} · ${formatDayKey(focus.dayKey)}, ${formatSpan(focus.dayKey, focus.startMin, focus.endMin)}`
+            : "Ideas"
+      }
       wide
     >
       <div className="space-y-3" onKeyDown={onKeyDown}>
@@ -444,13 +484,19 @@ function Browser({
                       )}
                     </div>
                   </div>
-                  {ev.window && <FriendsFree window={ev.window} profiles={profiles} youToo={Boolean(mineDuring)} />}
+                  {ev.window && ev.window.userIds.length > 0 && <FriendsFree window={ev.window} profiles={profiles} youToo={Boolean(mineDuring)} />}
                   <div className="mt-4 flex flex-wrap gap-2">
                     <Button size="sm" variant="join" icon="plus" onClick={() => onHostEvent(ev.event, ev.window)}>
-                      {ev.window ? (ev.window.userIds.length === 1 ? `Invite ${firstNames(ev.window.userIds, profiles)}` : "Invite them") : "Host it"}
+                      {ev.window && ev.window.userIds.length > 0 ? (ev.window.userIds.length === 1 ? `Invite ${firstNames(ev.window.userIds, profiles)}` : "Invite them") : "Host it"}
                     </Button>
+                    {mineDuring && (
+                      <Button size="sm" variant="free" icon="bulb" onClick={() => void addToFree(mineDuring, ideaFromEvent(ev.event))}>
+                        Add to your free time
+                      </Button>
+                    )}
                     <a href={ev.event.url} target="_blank" rel="noopener noreferrer" className="btn btn-sm tile tile-dark">
                       Tickets
+                      <PixelIcon name="external" size={9} />
                     </a>
                     <Button size="sm" variant="dark" icon="share" onClick={() => void shareEvent(ev.event)}>
                       Share
@@ -482,11 +528,11 @@ function Browser({
                 </div>
               </div>
 
-              {card.window && <FriendsFree window={card.window} profiles={profiles} youToo={Boolean(mineDuring)} />}
+              {card.window && card.window.userIds.length > 0 && <FriendsFree window={card.window} profiles={profiles} youToo={Boolean(mineDuring)} />}
 
               <div className="mt-4 flex flex-wrap gap-2">
                 <Button size="sm" variant="join" icon="plus" onClick={() => onHost(card.option, card.window)}>
-                  {card.window ? (card.window.userIds.length === 1 ? `Invite ${firstNames(card.window.userIds, profiles)}` : "Invite them") : "Host it"}
+                  {card.window && card.window.userIds.length > 0 ? (card.window.userIds.length === 1 ? `Invite ${firstNames(card.window.userIds, profiles)}` : "Invite them") : "Host it"}
                 </Button>
                 {mineDuring ? (
                   <Button size="sm" variant="free" icon="bulb" onClick={() => void addToFree(mineDuring, card.option)}>
@@ -573,7 +619,7 @@ function Browser({
       {movieFor && (
         <MovieFinder
           start={movieListFor(movieFor.option.title)}
-          pickLabel={movieFor.window ? (movieFor.window.userIds.length === 1 ? `Invite ${firstNames(movieFor.window.userIds, profiles)}` : "Invite them") : "Host it"}
+          pickLabel={movieFor.window && movieFor.window.userIds.length > 0 ? (movieFor.window.userIds.length === 1 ? `Invite ${firstNames(movieFor.window.userIds, profiles)}` : "Invite them") : "Host it"}
           onClose={() => setMovieFor(null)}
           onPick={(movie, inTheaters) => {
             const chosen = movieFor;

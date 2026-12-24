@@ -46,11 +46,13 @@ import { removeEventPictureIfUnused, useEventPictureUpload } from "@/lib/data/ev
 import { useSavedPlaces } from "@/lib/data/saved-places";
 import { useSession } from "@/lib/data/session";
 import { shiftSeries, type Occurrence } from "@/lib/recurrence";
-import { addDays, formatDayKey, formatMinutes, formatSpan, minutesFromDay, utcToZoned, zonedToUtc, type DayKey } from "@/lib/time";
+import { addDays, formatDayKey, formatMinutes, formatSpan, minutesFromDay, todayKey, utcToZoned, zonedToUtc, type DayKey } from "@/lib/time";
 import type { BlockDraft, BlockType, CalendarBlock, Group, Profile } from "@/lib/types";
 import { EVERYONE } from "@/lib/audience";
 import { AudiencePicker, type AudienceValue } from "./AudiencePicker";
 import { CoverPicture, useFilePreview } from "./PictureField";
+import { FreeIdeas } from "./FreeIdeas";
+import { DayPicker } from "./DayPicker";
 import { AnchoredBox } from "./Anchored";
 import { ChatBox, ChatList, EVERYONE as CHAT_EVERYONE, useBlockChat, type ChatTarget } from "@/components/event/Chat";
 import { AvatarStack } from "@/components/ui/Avatar";
@@ -228,6 +230,8 @@ interface EditorProps {
   minDay: DayKey;
   maxDay: DayKey;
   onClose: () => void;
+  /** Ideas (and events) for this Free time: opens the ideas window for it. */
+  onFindIdeas?: (block: CalendarBlock, occurrence: number) => void;
   /**
    * Called after a successful save. `invite` asks the parent to open "Invite
    * by text". `quiet`: saved from the drop-down, which has already closed.
@@ -256,6 +260,7 @@ function EditorDialog({
   minDay,
   maxDay,
   onClose,
+  onFindIdeas,
   onSaved,
 }: EditorProps & { state: EditorState }) {
   const { userId } = useSession();
@@ -297,6 +302,18 @@ function EditorDialog({
   const coverSrc = filePreview ?? (form.presetId ? presetSrc(form.presetId) : eventPictureSrc(form.picturePath));
   /** The "Customize" window (background, emoji, title style) is open. */
   const [styling, setStyling] = useState(false);
+  /** The day picker (from When) is open. */
+  const [pickingDay, setPickingDay] = useState(false);
+  const dayPicker = pickingDay && (
+    <DayPicker
+      value={form.dayKey}
+      today={todayKey(zone)}
+      min={minDay}
+      max={maxDay}
+      onPick={(day) => set("dayKey", day)}
+      onClose={() => setPickingDay(false)}
+    />
+  );
   const pictureHandlers = {
     onPreset: (id: string) => setForm((f) => ({ ...f, presetId: id, autoPicture: false, pictureFile: null })),
     onFile: (file: File) => setForm((f) => ({ ...f, pictureFile: file, presetId: null, autoPicture: false })),
@@ -311,6 +328,8 @@ function EditorDialog({
   };
 
   const editing = state.mode === "edit" ? state : null;
+  /** The block as it is now (its ideas change straight away, from here or the ideas window). */
+  const liveBlock = editing ? (blocks.find((b) => b.id === editing.block.id) ?? editing.block) : null;
   const isJoin = form.type === "join";
 
   /** A title that was filled in for you (empty, the usual one, or an activity's name), so a new pick may replace it. */
@@ -682,32 +701,18 @@ function EditorDialog({
         <fieldset>
           <legend className="label">When</legend>
           <div className="flex flex-wrap items-center gap-2">
-            {/* The weekday and date show here; the real control is a date field laid over them. */}
-            <span className="relative min-w-0 flex-[1_1_9rem] sm:flex-none">
-              <span className="field pointer-events-none flex items-center justify-between gap-2 !text-[20px] sm:w-[10.5rem]" aria-hidden="true">
-                <span className="truncate">{formatDayKey(form.dayKey)}</span>
-                <PixelIcon name="day" size={14} className="shrink-0 text-ink-faint" />
-              </span>
-              <input
-                id={`${ids}-day`}
-                type="date"
-                aria-label={`Date: ${formatDayKey(form.dayKey, "long")}`}
-                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                value={form.dayKey}
-                min={minDay}
-                max={maxDay}
-                required
-                onClick={(event) => {
-                  // Desktop browsers only open the calendar from its tiny icon unless asked to.
-                  try {
-                    event.currentTarget.showPicker?.();
-                  } catch {
-                    // Not allowed or not supported: it still works as a date field.
-                  }
-                }}
-                onChange={(e) => e.target.value && set("dayKey", e.target.value)}
-              />
-            </span>
+            {/* The weekday and date; tapping opens the day picker. */}
+            <button
+              type="button"
+              id={`${ids}-day`}
+              aria-label={`Date: ${formatDayKey(form.dayKey, "long")}. Change the day`}
+              aria-haspopup="dialog"
+              onClick={() => setPickingDay(true)}
+              className="field flex min-w-0 flex-[1_1_9rem] cursor-pointer items-center justify-between gap-2 text-left !text-[20px] sm:w-[10.5rem] sm:flex-none"
+            >
+              <span className="truncate">{formatDayKey(form.dayKey)}</span>
+              <PixelIcon name="day" size={14} className="shrink-0 text-ink-faint" />
+            </button>
             <span className="flex min-w-0 flex-[1_1_13rem] items-center gap-1 sm:flex-none">
               <label htmlFor={`${ids}-start`} className="sr-only">From</label>
               <select id={`${ids}-start`} className="field w-auto min-w-0 flex-1 !px-2 !text-[20px] sm:w-[6rem] sm:flex-none" value={form.startMin} onChange={(e) => changeStart(Number(e.target.value))}>
@@ -760,6 +765,7 @@ function EditorDialog({
           <legend className="label">Shared with</legend>
           <AudiencePicker value={form.audience} onChange={(audience) => set("audience", audience)} connections={connections} groups={groups} />
         </fieldset>
+        {liveBlock && onFindIdeas && <FreeIdeas block={liveBlock} onFind={() => onFindIdeas(liveBlock, editing?.occurrence.index ?? 0)} />}
         {error && (
           <p className="text-danger" role="alert">
             {error}
@@ -831,6 +837,16 @@ function EditorDialog({
               </>
             ) : (
               <input aria-label="Note" className="field" value={form.title} maxLength={80} placeholder="Add a note (optional)" onChange={(e) => set("title", e.target.value)} />
+            )}
+            {!isJoin && liveBlock && onFindIdeas && (
+              <FreeIdeas
+                block={liveBlock}
+                onFind={() => {
+                  // Keep the note (if changed), then look at ideas for this time.
+                  dismissDrop();
+                  onFindIdeas(liveBlock, editing?.occurrence.index ?? 0);
+                }}
+              />
             )}
             {error && (
               <p className="text-danger" role="alert">
@@ -988,6 +1004,7 @@ function EditorDialog({
             </div>
           )}
         </EventPageShell>
+        {dayPicker}
         {styling && (
           <StylePanel
             value={form.style}
@@ -1086,6 +1103,7 @@ function EditorDialog({
           />
         )}
       </section>}
+      {dayPicker}
       <ActivitiesDialog open={activitiesOpen} onClose={() => setActivitiesOpen(false)} />
       {moviesOpen && (
         <MovieFinder

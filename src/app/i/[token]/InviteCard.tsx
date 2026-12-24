@@ -100,6 +100,7 @@ export function InviteCard({ token, preview }: { token: string; preview: InviteP
                 <span className="mt-1 text-join"><PixelIcon name="pin" size={16} title="Where" /></span>
                 <a href={mapsUrlFor(block.location)} target="_blank" rel="noopener noreferrer" className="link min-w-0 break-words">
                   {locationLabel(block.location)}
+                  <PixelIcon name="external" size={9} className="ml-1 inline align-baseline" />
                 </a>
               </div>
             ) : (

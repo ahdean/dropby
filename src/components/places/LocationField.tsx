@@ -8,7 +8,6 @@ import {
   findMapsLink,
   isShortMapsLink,
   joinLocation,
-  linkForDisplay,
   mapsUrlFor,
   placeNameFromMapsUrl,
   readPastedLocation,
@@ -294,7 +293,34 @@ export function LocationField({
           >
             <PixelIcon name="pin" size={13} />
             Maps
+            <PixelIcon name="external" size={9} />
           </a>
+        )}
+        {/* pinned: on the same line, the way to the pin in Google Maps, and ✕ to take the pin off */}
+        {link && (
+          <>
+            <a
+              href={link}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn tile tile-join shrink-0 !px-3"
+              title="Open the pin in Google Maps"
+              aria-label="Open the pin in Google Maps (opens Google Maps)"
+            >
+              <PixelIcon name="pin" size={13} />
+              <span className="hidden sm:inline">Maps</span>
+              <PixelIcon name="external" size={9} />
+            </a>
+            <button
+              type="button"
+              className="btn tile tile-dark shrink-0 !w-10 !p-0"
+              onClick={removePin}
+              aria-label="Remove the map pin"
+              title="Remove the map pin"
+            >
+              <PixelIcon name="x" size={11} />
+            </button>
+          </>
         )}
         {showList && (
           <ul
@@ -339,39 +365,11 @@ export function LocationField({
         )}
       </div>
 
-      {link ? (
-        <div
-          className={`location-pin-card mt-2 flex items-center gap-2 py-1.5 pl-2 pr-1 ${justPinned ? "animate-pop" : ""}`}
-          role="group"
-          aria-label="Picked in Google Maps"
-        >
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center bg-join text-[color:var(--color-stone-ink)]" aria-hidden="true">
-            <PixelIcon name="check" size={13} />
-          </span>
-          <div className="min-w-0 flex-1 leading-tight">
-            <div className="text-ink">
-              {lookingUp ? <span className="animate-blink">From Google Maps · finding the name…</span> : justPinned ? "Got it! Pinned from Google Maps" : "Pinned from Google Maps"}
-            </div>
-            <div className="truncate text-[15px] text-ink-dim" title={link}>
-              {label ? "Guests tap it for directions" : linkForDisplay(link)}
-            </div>
-          </div>
-          <a href={link} target="_blank" rel="noopener noreferrer" className="btn btn-sm tile tile-dark shrink-0" title="Check the pin in Google Maps">
-            Open
-          </a>
-          <button
-            type="button"
-            className="btn tile tile-dark !min-h-[32px] !w-8 shrink-0 !p-0"
-            onClick={removePin}
-            aria-label="Remove the map pin"
-            title="Remove the map pin"
-          >
-            <PixelIcon name="x" size={11} />
-          </button>
-        </div>
-      ) : null}
 
-      <p className={`mt-1 text-[16px] text-ink-faint ${(compact || link) && !note && !lookingUp && !needsName && !backFromMaps ? "sr-only" : ""}`} role="status">
+      <p
+        className={`mt-1 text-[16px] ${link && !needsName ? "text-join" : "text-ink-faint"} ${justPinned ? "animate-pop" : ""} ${compact && !link && !note && !lookingUp && !needsName && !backFromMaps ? "sr-only" : ""}`}
+        role="status"
+      >
         {note && !link ? (
           <span className="text-locked">{note}</span>
         ) : lookingUp
@@ -379,7 +377,9 @@ export function LocationField({
           : needsName
             ? "Pinned. Google didn't say what it's called: type a name above, so friends know where it is."
             : link
-              ? "Guests see the name above; tapping it takes them to the pin."
+              ? justPinned
+                ? "✓ Got it! Pinned from Google Maps."
+                : "✓ Pinned from Google Maps. Guests tap it for directions."
               : backFromMaps
                 ? "Copied a place in Google Maps (Share, then Copy link)? Tap Paste."
                 : mapsSteps

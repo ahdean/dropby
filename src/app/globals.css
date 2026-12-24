@@ -2174,15 +2174,11 @@ dialog::backdrop {
 .study-pic figcaption { font-size: 11px; font-style: italic; color: #57606a; font-family: inherit; }
 
 /* A place pinned from Google Maps (src/components/places/LocationField.tsx):
-   the box gets a green edge and a pin inside it, and a green card under it
-   says where the place came from. */
+   the box gets a green edge and a pin inside it, with the way to the pin in
+   Google Maps on the same line. */
 .location-pinned {
   border-color: var(--color-join) !important;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-join) 35%, transparent);
-}
-.location-pin-card {
-  border: 2px solid var(--color-join);
-  background-color: color-mix(in srgb, var(--color-join) 14%, var(--color-panel-2));
 }
 
 /* Event page backgrounds (src/components/event/EventBackground.tsx): the
@@ -2263,4 +2259,29 @@ dialog::backdrop {
 .event-title-input::placeholder {
   color: currentColor;
   opacity: 0.55;
+}
+
+/* The ideas bulb on your own Free time (src/components/calendar/Beams.tsx):
+   only on blocks wide enough to hold it next to their label. */
+.free-bulb { display: none; }
+@container (min-width: 76px) {
+  .free-bulb { display: block; }
+}
+
+/* The day picker (src/components/calendar/DayPicker.tsx): chunky day tiles,
+   weekends tinted with the Free colour. Today and the chosen day use tiles. */
+.day-picker-plain,
+.day-picker-weekend {
+  border: 2px solid var(--outline, #000);
+  background-color: var(--color-panel-2);
+  color: var(--color-ink);
+}
+.day-picker-weekend {
+  background-color: color-mix(in srgb, var(--color-free) 22%, var(--color-panel-2));
+}
+.day-picker-plain:hover:not(:disabled),
+.day-picker-weekend:hover:not(:disabled) {
+  background-color: var(--color-panel-3);
+  transform: translate(-1px, -1px);
+  box-shadow: 2px 2px 0 0 var(--outline, #000);
 }
