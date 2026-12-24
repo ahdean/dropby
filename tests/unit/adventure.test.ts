@@ -159,6 +159,29 @@ describe("people: looks and the character creator", () => {
       const who = withBody(base, body);
       expect(new Set(builds.map((b) => Buffer.from(lookRaster(withBuild(who, b.id), "full", "low").data).toString("base64"))).size, body).toBe(builds.length);
     }
+    // and no build or pose has a pinhole you can see through
+    for (const body of ["f", "m"] as const) {
+      const builds = lookChoices("build", body);
+      for (const [i, pose] of lookChoices("pose", body).entries()) {
+        const build = builds[i % builds.length].id;
+        const r = lookRaster({ ...withBuild(withBody(base, body), build), pose: pose.id }, "full", "high");
+        const seen = new Uint8Array(r.w * r.h);
+        for (let s = 0; s < seen.length; s++) {
+          if (seen[s] || r.data[s * 4 + 3]) continue;
+          const gap = [s];
+          seen[s] = 1;
+          for (let k = 0; k < gap.length; k++) {
+            const x = gap[k] % r.w;
+            for (const n of [x > 0 ? gap[k] - 1 : -1, x < r.w - 1 ? gap[k] + 1 : -1, gap[k] - r.w, gap[k] + r.w])
+              if (n >= 0 && n < seen.length && !seen[n] && !r.data[n * 4 + 3]) {
+                seen[n] = 1;
+                gap.push(n);
+              }
+          }
+          expect(gap.length, `${build} ${pose.id} at ${s % r.w},${Math.floor(s / r.w)}`).toBeGreaterThan(6);
+        }
+      }
+    }
     // someone saved with a build that's gone gets the nearest one
     expect(lookChoices("build", "f").some((b) => b.id === "f.full")).toBe(false);
     expect(normalizeLook({ ...EXAMPLES[0].look, build: "f.full" }).build).toBe("f.curvy");

@@ -30,7 +30,7 @@ import {
   type TopP,
 } from "@/lib/adventure/looks";
 import type { ArmsP, BuildP, ChestP, LegsP, ShouldersP, WaistP } from "@/lib/adventure/shapes";
-import { Art, LINE, SHADE, type View } from "./people/canvas";
+import { Art, DEEP, LINE, SHADE, type View } from "./people/canvas";
 import { LIGHTS, mix, mixC, ramp, rgb, skinRamp, type RGB, type Ramp } from "./people/colours";
 import { M, drawArm, drawFoot, drawLeg, drawTrunk, neckShadow } from "./people/body";
 import { drawBeard, drawEyes, drawHead, drawMarks, drawMouth, drawNose, makeFace } from "./people/face";
@@ -218,6 +218,7 @@ function draw(look: Look, view: ViewName, quality: "high" | "low"): Person {
   }
   tidy(g);
   closeSlits(g, R.m.waist);
+  closePinholes(g);
   // (a cable knit and tight coils are made of small marks, so they're left alone)
   const coils = p<HairP>(look, "hair").texture;
   smoothTones(g, [M.skin, M.bottom, M.inner, M.shoe, ...(p<TopP>(look, "top").pattern === "cable" ? [] : [M.top, M.accent]), ...(coils === "coily" || coils === "locs" ? [] : [M.hair, M.tips])]);
@@ -287,6 +288,43 @@ function closeSlits(g: Art, below: number) {
   }
 }
 
+/** Fill the pinholes you'd see through where two outlines almost meet (an arm and the side it rests on, the tops of two legs). */
+function closePinholes(g: Art) {
+  const { w, h, mat, tone, tex } = g;
+  const most = 8 * g.S * g.S;
+  const seen = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    if (seen[i] || mat[i]) continue;
+    const gap = [i];
+    const round = new Map<number, number>();
+    let open = false;
+    seen[i] = 1;
+    for (let k = 0; k < gap.length; k++) {
+      const j = gap[k];
+      const x = j % w;
+      if (x === 0 || x === w - 1 || j < w || j >= w * (h - 1)) {
+        open = true;
+        continue;
+      }
+      for (const n of [j - 1, j + 1, j - w, j + w]) {
+        if (mat[n]) round.set(mat[n], (round.get(mat[n]) ?? 0) + 1);
+        else if (!seen[n]) {
+          seen[n] = 1;
+          gap.push(n);
+        }
+      }
+    }
+    // (the ring of an earring is meant to be open)
+    if (open || gap.length > most || round.has(M.metal)) continue;
+    const to = [...round].sort((a, b) => b[1] - a[1])[0][0];
+    for (const j of gap) {
+      mat[j] = to;
+      tone[j] = LINE;
+      tex[j] = 0;
+    }
+  }
+}
+
 /** Smooth out the crumbs of shade and light that are left where shapes only just overlap: a few pixels of another tone in the middle of one material. */
 function smoothTones(g: Art, mats: readonly number[]) {
   const { w, h, mat, tone } = g;
@@ -303,6 +341,13 @@ function smoothTones(g: Art, mats: readonly number[]) {
     while (stack.length) {
       const j = stack.pop() as number;
       part.push(j);
+      // (a thin slanting line hangs together by its corners)
+      if (tone[i] === DEEP)
+        for (const n of [j - w - 1, j - w + 1, j + w - 1, j + w + 1])
+          if (n >= 0 && n < w * h && !seen[n] && mat[n] === mat[i] && tone[n] === DEEP) {
+            seen[n] = 1;
+            stack.push(n);
+          }
       for (const n of [j - 1, j + 1, j - w, j + w]) {
         if (n < 0 || n >= w * h) continue;
         if (mat[n] === mat[i] && tone[n] === tone[i]) {
@@ -340,7 +385,9 @@ function colourIn(g: Art, look: Look, grey: boolean): Raster {
       const v = tex[i];
       if (v && t !== LINE) c = mixC(c, v < 0 ? r[Math.max(1, t - 1)] : r[Math.min(5, t + 1)], Math.abs(v) / 100);
       if (t === LINE) {
-        if (empty(x - 1, y) || empty(x + 1, y) || empty(x, y - 1) || empty(x, y + 1)) c = mixC(c, [30, 16, 38], 0.42);
+        // (a lighter line where the light falls, a heavier one on the far side)
+        if (empty(x + 1, y) || empty(x, y + 1)) c = mixC(c, [30, 16, 38], 0.46);
+        else if (empty(x - 1, y) || empty(x, y - 1)) c = mixC(c, [30, 16, 38], 0.12);
       } else if (rim || rim2) {
         const n = g.lw + 1;
         if (rim && (empty(x + n, y) || empty(x + n, y - 1))) c = mixC(c, rim, 0.72);

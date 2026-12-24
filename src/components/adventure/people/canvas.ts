@@ -161,8 +161,12 @@ export class Mask {
   }
   or(o: Mask): Mask {
     const m = new Mask(this.w, this.h);
-    this.each((x, y) => m.set(x, y));
-    o.each((x, y) => m.set(x, y));
+    m.d.set(this.d);
+    for (let y = o.y0; y <= o.y1; y++) for (let i = y * this.w + o.x0, end = y * this.w + o.x1; i <= end; i++) if (o.d[i]) m.d[i] = 1;
+    m.x0 = Math.min(this.x0, o.x0);
+    m.y0 = Math.min(this.y0, o.y0);
+    m.x1 = Math.max(this.x1, o.x1);
+    m.y1 = Math.max(this.y1, o.y1);
     return m;
   }
   /** The same shape moved by whole pixels. */
@@ -204,6 +208,14 @@ export class Art {
     this.tone = new Uint8Array(this.w * this.h);
     this.tex = new Int8Array(this.w * this.h);
     this.lw = this.S >= 1.7 ? 2 : 1;
+  }
+
+  private readonly kept = new Map<string, Mask>();
+  /** A shape that's asked for more than once while a person is drawn: worked out the first time. */
+  once(name: string, make: () => Mask): Mask {
+    let m = this.kept.get(name);
+    if (!m) this.kept.set(name, (m = make()));
+    return m;
   }
 
   /** Design units of a pixel's middle. */
@@ -342,19 +354,40 @@ export class Art {
     let a = m;
     for (let k = 0; k < times * this.lw; k++) {
       const b = new Mask(this.w, this.h);
-      const near = (x: number, y: number) => {
-        let n = 0;
-        for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) if ((u || v) && a.has(x + u, y + v)) n++;
-        return n;
-      };
-      for (let y = Math.max(0, a.y0 - 1); y <= Math.min(this.h - 1, a.y1 + 1); y++)
-        for (let x = Math.max(0, a.x0 - 1); x <= Math.min(this.w - 1, a.x1 + 1); x++) {
-          const n = near(x, y);
+      const { d, w, h } = a;
+      for (let y = Math.max(0, a.y0 - 1); y <= Math.min(h - 1, a.y1 + 1); y++)
+        for (let x = Math.max(0, a.x0 - 1); x <= Math.min(w - 1, a.x1 + 1); x++) {
+          // how many of the eight round it are covered
+          let n = 0;
+          for (let v = Math.max(0, y - 1); v <= Math.min(h - 1, y + 1); v++) for (let u = Math.max(0, x - 1); u <= Math.min(w - 1, x + 1); u++) n += d[v * w + u];
+          n -= d[y * w + x];
           if (a.has(x, y) ? n > 2 : n > 4) b.set(x, y);
         }
       a = b;
     }
-    return a;
+    return this.plane(a);
+  }
+
+  /** Bumps shaved off long edges: a pixel or two standing on one, where the round of a curve only just reaches the next row. */
+  private plane(m: Mask): Mask {
+    const most = 2 * this.lw;
+    const off = new Mask(this.w, this.h);
+    // (u, v) along the edge, (p, q) out from it
+    const look = (x: number, y: number, u: number, v: number, p: number, q: number) => {
+      if (m.has(x + p, y + q) || m.has(x - u, y - v)) return;
+      let n = 1;
+      while (n <= most && m.has(x + u * n, y + v * n) && !m.has(x + u * n + p, y + v * n + q)) n++;
+      if (n > most || m.has(x + u * n, y + v * n)) return;
+      for (let i = -2; i < n + 2; i++) if (!m.has(x + u * i - p, y + v * i - q)) return;
+      for (let i = 0; i < n; i++) off.set(x + u * i, y + v * i);
+    };
+    m.each((x, y) => {
+      look(x, y, 0, 1, 1, 0);
+      look(x, y, 0, 1, -1, 0);
+      look(x, y, 1, 0, 0, 1);
+      look(x, y, 1, 0, 0, -1);
+    });
+    return m.minus(off);
   }
 
   /** Fills the tiny gaps inside a shape (up to `most` square units), where two pieces of it didn't quite meet. */
@@ -364,8 +397,9 @@ export class Art {
     if (w < 3 || h < 3) return m;
     const seen = new Uint8Array(w * h);
     const out = new Mask(this.w, this.h).or(m);
+    const bare = (x: number, y: number) => m.d[(m.y0 + y) * m.w + m.x0 + x] === 0;
     for (let i = 0; i < w * h; i++) {
-      if (seen[i] || m.has(m.x0 + (i % w), m.y0 + Math.floor(i / w))) continue;
+      if (seen[i] || !bare(i % w, Math.floor(i / w))) continue;
       const gap = [i];
       let open = false;
       seen[i] = 1;
@@ -373,10 +407,11 @@ export class Art {
         const x = gap[k] % w;
         const y = Math.floor(gap[k] / w);
         if (x === 0 || y === 0 || x === w - 1 || y === h - 1) open = true;
-        for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-          const [nx, ny] = [x + u, y + v];
+        for (let k = 0; k < 4; k++) {
+          const nx = x + (k === 0 ? 1 : k === 1 ? -1 : 0);
+          const ny = y + (k === 2 ? 1 : k === 3 ? -1 : 0);
           const n = ny * w + nx;
-          if (nx < 0 || ny < 0 || nx >= w || ny >= h || seen[n] || m.has(m.x0 + nx, m.y0 + ny)) continue;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h || seen[n] || !bare(nx, ny)) continue;
           seen[n] = 1;
           gap.push(n);
         }
@@ -384,6 +419,12 @@ export class Art {
       if (!open && gap.length <= most * this.S * this.S) for (const n of gap) out.set(m.x0 + (n % w), m.y0 + Math.floor(n / w));
     }
     return out;
+  }
+
+  /** `m` with the pinholes between it and the piece beside it closed. */
+  seal(m: Mask, beside: Mask): Mask {
+    const both = m.or(beside);
+    return m.or(this.solid(both).minus(both));
   }
 
   /** The shaded side of a shape: a band down its right edge, `width(y)` units wide. With `parts`, each separate piece in a row gets its own. */
@@ -444,10 +485,18 @@ export class Art {
     });
   }
 
-  /** Texture on a material: `fn` gives percent darker (−) or lighter (+), by pixel and design place. */
+  /** Texture on a material, on top of what's there: `fn` gives percent darker (−) or lighter (+), by pixel and design place. */
   texture(m: Mask, mat: number, fn: (x: number, y: number, px: number, py: number) => number) {
     m.each((x, y, i) => {
-      if (this.mat[i] === mat && this.tone[i] !== LINE) this.tex[i] = clamp(Math.round(fn(this.dx(x), this.dy(y), x, y)), -100, 100);
+      if (this.mat[i] === mat && this.tone[i] !== LINE) this.tex[i] = clamp(this.tex[i] + Math.round(fn(this.dx(x), this.dy(y), x, y)), -100, 100);
+    });
+  }
+
+  /** A half-tone, between a material's own colour and its shade (a soft edge). */
+  soften(m: Mask, mat: number, percent = 46) {
+    if (this.S < 0.8) return;
+    m.each((_x, _y, i) => {
+      if (this.mat[i] === mat && this.tone[i] === BASE) this.tex[i] = clamp(this.tex[i] - percent, -100, 100);
     });
   }
 

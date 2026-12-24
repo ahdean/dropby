@@ -55,7 +55,10 @@ export function skinRamp(hex: string, shade: string, light: LightP): Ramp {
   const sh = times(mixC(rgb(shade), rgb(hex), 0.12), mixC(tint, [255, 255, 255], 0.55));
   const deep = times(sh, mixC(tint, [226, 190, 196], 0.5));
   const line = mixC(times(deep, [150, 108, 118]), [58, 22, 34], 0.42);
-  return [line, deep, sh, base, mixC(base, [255, 244, 228], 0.3), mixC(base, [255, 252, 246], 0.6)];
+  // (dark skin shines warm, not grey)
+  const b = bright(base);
+  const glow: RGB = [255, 214 + 30 * b, 168 + 60 * b];
+  return [line, deep, sh, base, mixC(base, glow, 0.13 + 0.18 * b), mixC(base, [255, 252, 246], 0.6)];
 }
 
 export const LIGHTS: Record<string, LightP> = {

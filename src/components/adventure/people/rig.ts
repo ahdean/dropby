@@ -110,7 +110,7 @@ export interface Rig {
 
 /** The usual body's widths (half, in units): the shoulder's round, upper arm, elbow, forearm, wrist; thigh, knee, calf, ankle. */
 const LIMBS = {
-  m: { cap: 8.9, upper: 7.1, elbow: 5.3, fore: 6.3, wrist: 3.7, thigh: 13, knee: 7, calf: 9.3, ankle: 4.3 },
+  m: { cap: 8.7, upper: 7, elbow: 5.4, fore: 6.1, wrist: 3.8, thigh: 13.6, knee: 7.4, calf: 9.4, ankle: 4.6 },
   f: { cap: 6, upper: 4.8, elbow: 3.8, fore: 4.4, wrist: 2.6, thigh: 13.2, knee: 6.1, calf: 8, ankle: 3.5 },
 } as const;
 
@@ -145,23 +145,23 @@ function legProfile(sex: Sex, p: LegsP, hip: number, k: number, T: number): Prof
   // thighs bow outwards a little, and shins back in
   const bow = sex === "f" ? 1.1 : 0.8;
   return profile(
-    [[-0.14, hip], [0.06, lerp(hip, T, 0.4)], [0.24, lerp(hip, T, 0.8) * 0.97 + bow * 0.5], [0.46, lerp(T, K, 0.3) + b * 1.4 * k + bow], [0.7, lerp(T, K, 0.68) + b * 1.1 * k + bow * 0.7], [0.92, K * 1.03], [1.02, K], [1.14, lerp(K, C, 0.34)], [1.31 - up, C], [1.46 - up, lerp(C, A, 0.17)], [1.7, lerp(C, A, 0.68)], [1.9, A], [2.06, A * 1.12]],
-    [[-0.14, T * 0.9], [0.08, T * 0.94], [0.3, T * 0.82 - bow * 0.5], [0.56, lerp(T, K, 0.54) + b * 0.4 * k - bow], [0.8, lerp(T, K, 0.86) + b * 1.3 * k - bow * 0.5], [0.94, K * 1.02], [1.08, K * 0.92], [1.22 - up, lerp(K * 0.92, C * 0.9, 0.6)], [1.38 - up, C * 0.9], [1.54 - up, lerp(C, A, 0.24) * 0.92], [1.76, lerp(C, A, 0.8)], [1.92, A * 1.06], [2.06, A * 1.12]],
+    [[-0.14, hip], [0.06, lerp(hip, T, 0.4)], [0.24, lerp(hip, T, 0.8) * 0.97 + bow * 0.5], [0.46, lerp(T, K, 0.3) + b * 1.4 * k + bow], [0.7, lerp(T, K, 0.68) + b * 1.1 * k + bow * 0.7], [0.92, K * 1.03], [1.02, K], [1.14, lerp(K, C, 0.34)], [1.29 - up, C * 0.98], [1.46 - up, lerp(C, A, 0.2)], [1.7, lerp(C, A, 0.68)], [1.9, A], [2.06, A * 1.12]],
+    [[-0.14, T * 0.9], [0.08, T * 0.94], [0.3, T * 0.82 - bow * 0.5], [0.56, lerp(T, K, 0.54) + b * 0.4 * k - bow], [0.8, lerp(T, K, 0.86) + b * 1.3 * k - bow * 0.5], [0.94, K * 1.02], [1.08, K * 0.92], [1.22 - up, lerp(K * 0.92, C * 0.95, 0.55)], [1.38 - up, C * 0.95], [1.54 - up, lerp(C, A, 0.24) * 0.95], [1.76, lerp(C, A, 0.8)], [1.92, A * 1.06], [2.06, A * 1.12]],
   );
 }
 
 /** Upright bodies: landmarks (y), half widths of the trunk, bones. */
 const BODY = {
   m: {
-    head: 46.4,
+    head: 48.4,
     marks: { neck: 101, shoulder: 110, armpit: 131, chest: 134, under: 149, waist: 167, hipTop: 181, hip: 196, crotch: 206, knee: 276, ankle: 351 },
-    width: { neck: 9, armpit: 27.6, chest: 27.8, under: 25.2, waist: 21.6, hip: 24.4 },
+    width: { neck: 9, armpit: 27, chest: 27.4, under: 25.4, waist: 22.2, hip: 23.8 },
     shoulderX: 31.4,
     hipX: 12.6,
     hipY: 192,
     neckW: 7.9,
-    upper: 51,
-    fore: 45,
+    upper: 49,
+    fore: 42.5,
   },
   f: {
     head: 45.6,
@@ -307,12 +307,13 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP): Rig
     } else {
       // an arm that hangs keeps clear of the ribs and hips, however wide they are
       const hang = p.hand === "relaxed" && !p.raised && Math.abs(p.fore) < 12 && p.up < 16;
-      const clear = hip + L.fore * (aP.fore ?? 1) * wk + (sex === "f" ? 4.6 : 3) - (shoulderX * far + Math.sin(p.up * RAD) * U + Math.sin(p.fore * RAD) * FO);
+      const inn = hang && sex === "m" ? 5 : 0;
+      const clear = hip + L.fore * (aP.fore ?? 1) * wk + (sex === "f" ? 4.6 : 0.6) - (shoulderX * far + Math.sin(p.up * RAD) * U + Math.sin((p.fore - inn) * RAD) * FO);
       const swing = hang && clear > 0 ? Math.min(11, clear / (U + FO) / RAD) : 0;
       // and big arms stand out from big ribs
       const lats = hang ? clamp((Math.max(pit, chest) + upper * 0.8 - shoulderX * far - Math.sin(p.up * RAD) * U * 0.4) * 0.8, 0, 7) : 0;
       elbow = add(root, way(p.up + swing + lats, s, U * (p.kUp ?? 1)));
-      wrist = add(elbow, way(p.fore + swing - lats * 0.5, s, FO * (p.kFore ?? 1)));
+      wrist = add(elbow, way(p.fore - inn + swing - lats * 0.5, s, FO * (p.kFore ?? 1)));
       // nobody reaches out of the picture: an arm that would points at us instead
       const out = (wrist[0] - CX) * s;
       const far2 = p.hand === "open" ? 76 : 80;
@@ -325,14 +326,15 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP): Rig
     // (a raised arm takes the shoulder up with it)
     const rise = clamp((root[1] - elbow[1]) / U, 0, 1);
     if (rise > 0) root = [root[0] - s * rise * 2.4, root[1] - rise * 6.5];
-    return { side: s, joints: [root, elbow, wrist], skin: armProfile(sex, aP, cap, upper, wk), front: p.front ?? (s * turn <= 0 || (sex === "m" && p.hand === "relaxed" && Math.abs(turn) < 0.75)), hand: p.hand, handTurn: p.handTurn !== undefined ? p.handTurn * RAD : p.to ? Math.atan2((wrist[0] - elbow[0]) * s, wrist[1] - elbow[1]) : p.fore * RAD, raised: p.raised ?? false };
+    return { side: s, joints: [root, elbow, wrist], skin: armProfile(sex, aP, cap, upper, wk), front: p.front ?? (s * turn <= 0 || (sex === "m" && p.hand === "relaxed" && Math.abs(turn) < 0.75)), hand: p.hand, handTurn: p.handTurn !== undefined ? p.handTurn * RAD : Math.atan2((wrist[0] - elbow[0]) * s, wrist[1] - elbow[1]), raised: p.raised ?? false };
   }) as [Arm, Arm];
   /** Where a hand goes that holds something of the body's own. */
   function reach(to: NonNullable<ArmPose["to"]>, s: -1 | 1): P {
     const hand = LIMBS[sex].wrist * (aP.wrist ?? 1);
     switch (to) {
       case "pocket":
-        return T(s * (bw(m.hip) - 4 - hand), lerp(m.hipTop, m.hip, 0.85));
+        // (a man's shirt hangs lower, and his pockets with it)
+        return T(s * (bw(m.hip) - (sex === "m" ? 2 : 4) - hand), sex === "m" ? m.hip + 6 * hf : lerp(m.hipTop, m.hip, 0.85));
       case "hip":
         return T(s * (bw(lerp(m.waist, m.hipTop, 0.75)) + belly(m.waist, s) + 5), lerp(m.waist, m.hipTop, 0.62));
       case "behind":
@@ -350,7 +352,7 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP): Rig
         return T(-s * (pit - 3), lerp(m.under, m.waist, 0.5));
       case "under":
         // under the other arm, out of sight
-        return T(-s * shoulderX * 0.98, lerp(m.under, m.waist, 0.4));
+        return T(-s * shoulderX * 0.74, lerp(m.under, m.waist, 0.32));
       case "tuck":
         return T(-s * (shoulderX * 0.66), lerp(m.chest, m.under, 0.85));
       case "guard":
