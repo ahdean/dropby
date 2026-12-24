@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import { ArenaGame } from "./ArenaGame";
 import { PrestigeBadge } from "./HeroSheet";
 import { prestige } from "@/lib/adventure/progression";
-import { HeroPicker } from "./HeroPicker";
+import { CharacterCreator } from "./CharacterCreator";
 import { HeroPortrait } from "./HeroPortrait";
 import { HeroSheet } from "./HeroSheet";
 import { armed } from "@/lib/adventure/skills";
@@ -21,9 +21,9 @@ import { Button } from "@/components/ui/Button";
 import { useFeedback } from "@/components/ui/Feedback";
 import { PixelIcon } from "@/components/ui/PixelIcon";
 import { bondOf } from "@/lib/adventure/bond";
-import { hero } from "@/lib/adventure/heroes";
+import { EXAMPLES, lookOf, type Look } from "@/lib/adventure/looks";
 import type { Action } from "@/lib/adventure/state";
-import { RuleError, storyStatus } from "@/lib/adventure/state";
+import { RuleError, hasCharacter, storyStatus } from "@/lib/adventure/state";
 import { partnerOf, stateOf, useAdventureActions, useAdventureLog, type AdventureRow } from "@/lib/data/adventures";
 import { useMe, useProfiles } from "@/lib/data/profiles";
 import { useSession } from "@/lib/data/session";
@@ -60,9 +60,10 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
   const state = stateOf(row);
   const mine = state.players[userId];
   const theirs = state.players[partnerId];
-  const myHero = hero(mine.hero);
-  const theirHero = hero(theirs.hero);
-  const bond = myHero && theirHero ? bondOf(myHero, theirHero) : null;
+  const myLook = lookOf(mine);
+  const theirLook = lookOf(theirs);
+  const bond = hasCharacter(theirs) ? bondOf(userId, partnerId) : null;
+  const [editingLook, setEditingLook] = useState(false);
 
   /** Make a move; the line for the log comes back (or null if it wasn't allowed). */
   const act = async (action: Action): Promise<string | null> => {
@@ -133,18 +134,20 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
     );
   }
 
-  // Your hero first.
-  if (!myHero) {
+  // Make your character first.
+  if (!myLook) {
     return (
       <Frame>
         <section className="panel p-4">
-          <h2 className="mb-3 font-display text-[12px] text-ink">Who will you be?</h2>
-          <HeroPicker
-            partnerHero={theirs.hero}
+          <h2 className="mb-1 font-display text-[12px] text-ink">Make your character</h2>
+          <p className="mb-3 text-ink-dim">Start from one of {EXAMPLES.length} people, then change anything you like. You can change it again any time in People.</p>
+          <CharacterCreator
+            start={null}
             busy={busy}
-            onChoose={async (id) => {
-              const line = await act({ type: "choose-hero", hero: id });
-              if (line) toast(`You're ${hero(id)?.name}!`, "success");
+            saveLabel="This is me"
+            onSave={async (look) => {
+              const line = await act({ type: "set-look", look });
+              if (line) toast("Welcome to the lake town!", "success");
             }}
           />
         </section>
@@ -158,18 +161,18 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
     <Frame>
       {/* the two heroes, side by side */}
       <section className="panel flex flex-wrap items-center gap-3 p-3">
-        <HeroChip name="You" playerHero={mine.hero} level={mine.level} />
+        <HeroChip name="You" look={myLook} level={mine.level} />
         <span className="font-display text-[10px] text-ink-faint" aria-hidden="true">
           &amp;
         </span>
-        <HeroChip name={partnerName} playerHero={theirs.hero} level={theirs.level} />
+        <HeroChip name={partnerName} look={theirLook} level={theirs.level} />
         <div className="ml-auto text-right">
           {bond ? (
             <div className="font-display text-[10px] text-locked" title={bond.blurb}>
               {bond.name}
             </div>
           ) : (
-            <div className="text-[16px] text-ink-faint">Waiting for {partnerName} to choose who to be</div>
+            <div className="text-[16px] text-ink-faint">Waiting for {partnerName} to make their character</div>
           )}
           <div className="text-ink-dim">💵 {dollars(state.coins)}</div>
         </div>
@@ -212,11 +215,11 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
         )}
         {tab === "arena" && (
           <ArenaGame
-            you={{ name: "You", heroId: myHero.id, attributes: mine.attributes, skills: armed(mine.skills, mine.loadout) }}
-            partner={theirHero ? { name: partnerName, heroId: theirHero.id, attributes: theirs.attributes, skills: armed(theirs.skills, theirs.loadout) } : null}
+            you={{ name: "You", look: myLook, attributes: mine.attributes, skills: armed(mine.skills, mine.loadout) }}
+            partner={theirLook ? { name: partnerName, look: theirLook, attributes: theirs.attributes, skills: armed(theirs.skills, theirs.loadout) } : null}
             level={mine.level}
             opened={Math.max(mine.arenas ?? 0, mine.jungle ? 1 : 0)}
-            borrow={bond && theirHero ? { you: bond.borrow(myHero, theirHero), partner: bond.borrow(theirHero, myHero) } : {}}
+            borrow={{}}
             busy={busy}
             note={note}
             onFinish={async (result) => {
@@ -238,31 +241,43 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
         {tab === "health" && <Health storageKey={`${row.id}:${userId}`} />}
         {tab === "heroes" && (
           <div className="space-y-6">
-            {/* the two of you, as people: who you are in the lake town */}
-            <div className="grid gap-3 sm:grid-cols-2">
-              <PersonCard who="You" id={mine.hero} level={mine.level} />
-              <PersonCard who={partnerName} id={theirs.hero} level={theirs.level} />
-            </div>
-            {/* what you've practised (it counts in the arena), folded away */}
-            <details className="slot px-3 py-2" open={mine.skillPoints > 0 ? true : undefined}>
-              <summary className="cursor-pointer font-display text-[10px] text-ink">
-                Training &amp; skills{mine.skillPoints > 0 ? ` · ${mine.skillPoints} point${mine.skillPoints === 1 ? "" : "s"} to spend` : ""}
-              </summary>
-              <div className="mt-3 space-y-6">
-                <HeroSheet
-                  player={mine}
-                  owner="Your"
-                  mine
+            {/* the two of you: how you look (yours to change) */}
+            {editingLook ? (
+              <section aria-label="Change your look">
+                <h2 className="mb-3 font-display text-[12px] text-ink">Change your look</h2>
+                <CharacterCreator
+                  start={myLook}
                   busy={busy}
-                  onLearn={(id) => void act({ type: "learn-skill", skill: id })}
-                  onStartOver={(branch) => void act({ type: "start-branch-over", branch })}
-                  onLoadout={(skills) => void act({ type: "loadout", skills })}
+                  saveLabel="Save my look"
+                  onCancel={() => setEditingLook(false)}
+                  onSave={async (look) => {
+                    const line = await act({ type: "set-look", look });
+                    if (line) {
+                      setEditingLook(false);
+                      toast("Looking good!", "success");
+                    }
+                  }}
                 />
-                <div className="border-t-2 border-black pt-4">
-                  <HeroSheet player={theirs} owner={partnerName} mine={false} busy onLearn={() => {}} />
-                </div>
+              </section>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <PersonCard who="You" look={myLook} level={mine.level} team={bond?.name} onEdit={() => setEditingLook(true)} />
+                <PersonCard who={partnerName} look={theirLook} level={theirs.level} team={bond?.name} />
               </div>
-            </details>
+            )}
+            {/* what each of you has practised: attributes and skills (they count in the arena) */}
+            <HeroSheet
+              player={mine}
+              owner="Your"
+              mine
+              busy={busy}
+              onLearn={(id) => void act({ type: "learn-skill", skill: id })}
+              onStartOver={(branch) => void act({ type: "start-branch-over", branch })}
+              onLoadout={(skills) => void act({ type: "loadout", skills })}
+            />
+            <div className="border-t-2 border-black pt-4">
+              <HeroSheet player={theirs} owner={partnerName} mine={false} busy onLearn={() => {}} />
+            </div>
             <div className="space-y-3 border-t-2 border-black pt-4">
               <NatureCard userId={userId} />
               <NatureCard userId={partnerId} name={partnerName} />
@@ -278,7 +293,7 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
           <ul className="space-y-1.5">
             {log.slice(0, showAllLog ? log.length : 12).map((line) => (
               <li key={line.id} className="flex items-start gap-2 text-[17px]">
-                <HeroPortrait id={state.players[line.user_id]?.hero ?? null} size={22} className="mt-0.5 shrink-0" />
+                <HeroPortrait look={lookOf(state.players[line.user_id])} size={22} className="mt-0.5 shrink-0" />
                 <span className="min-w-0">
                   <span className="text-ink">{line.summary}</span>{" "}
                   <span className="text-ink-faint">
@@ -324,31 +339,36 @@ function PartnerChat({ partnerId, name }: { partnerId: string; name: string }) {
   );
 }
 
-/** One of the two people: their picture, who they are, what they like. */
-function PersonCard({ who, id, level }: { who: string; id: string | null; level: number }) {
-  const h = hero(id);
+/** One of the two of you: the whole picture, a name and level, and (on yours) a button to change how you look. */
+function PersonCard({ who, look, level, team, onEdit }: { who: string; look: Look | null; level: number; team?: string; onEdit?: () => void }) {
   return (
-    <div className="slot flex items-center gap-3 px-3 py-3">
-      <HeroPortrait id={id} size={56} full />
-      <div className="min-w-0 flex-1">
-        <div className="text-[16px] text-ink-faint">{who === "You" ? "You are" : `${who} is`}</div>
-        <div className="font-display text-[12px] text-ink">{h ? h.fullName : "not chosen yet"}</div>
-        {h && <p className="text-ink-dim">{h.blurb}</p>}
-        {h && <p className="text-[16px] text-ink-faint">Likes: {h.likes} · Level {level}</p>}
+    <div className="slot flex items-center gap-4 px-3 py-3">
+      <div className="shrink-0 bg-gradient-to-b from-sky-100 to-emerald-100 px-2 py-2">
+        <HeroPortrait look={look} size={66} full title={who} />
+      </div>
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="font-display text-[12px] text-ink">{who}</div>
+        <div className="text-ink-dim">{look ? `Level ${level}` : "Still making their character"}</div>
+        {team && <div className="text-[15px] text-locked">{team}</div>}
+        {onEdit && (
+          <Button size="sm" icon="edit" onClick={onEdit}>
+            Change my look
+          </Button>
+        )}
       </div>
     </div>
   );
 }
 
-function HeroChip({ name, playerHero, level }: { name: string; playerHero: Parameters<typeof HeroPortrait>[0]["id"]; level: number }) {
+function HeroChip({ name, look, level }: { name: string; look: Look | null; level: number }) {
   return (
     <span className="flex items-center gap-2">
-      <HeroPortrait id={playerHero} size={44} />
+      <HeroPortrait look={look} size={40} />
       <span>
         <span className="block text-ink">{name}</span>
         <span className="block text-[15px] text-ink-faint">
-          {playerHero ? `as ${hero(playerHero)?.name} · Lv ${level}` : "choosing who to be"}
-          {playerHero && prestige(level) > 0 && <PrestigeBadge n={prestige(level)} small />}
+          {look ? `Lv ${level}` : "making their character"}
+          {look && prestige(level) > 0 && <PrestigeBadge n={prestige(level)} small />}
         </span>
       </span>
     </span>
@@ -371,7 +391,7 @@ function Frame({ children }: { children: ReactNode }) {
 export function AdventurePicture({ size = 56 }: { size?: number }) {
   return (
     <span className="inline-flex items-end gap-1" aria-hidden="true">
-      <HeroPortrait id="june" size={size} />
+      <HeroPortrait look={EXAMPLES[0].look} size={size} />
       <span className="adventure-flag text-[28px] leading-none">🗺️</span>
     </span>
   );

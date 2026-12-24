@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import type { HeroId } from "@/lib/adventure/heroes";
+import type { Look } from "@/lib/adventure/looks";
 import { A, appear, camera, facing, fade, keys, path, show, vanish, type Caption, type Film, type Key, type Tracks } from "./engine";
 import {
   Actor,
@@ -41,7 +41,7 @@ import {
  * Adding one: a function from the cast to a Film, under the scene's id in FILMS.
  */
 
-export type Cast = { first: HeroId | null; second: HeroId | null };
+export type Cast = { first: Look | null; second: Look | null };
 
 // --- Helpers for moving people -------------------------------------------------------
 

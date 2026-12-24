@@ -1,5 +1,6 @@
 "use client";
 
+import { lookOf } from "@/lib/adventure/looks";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { DefenseGame } from "./DefenseGame";
 import { MAPS as TD_MAPS } from "@/lib/adventure/defense";
@@ -88,7 +89,7 @@ export function Training({
       />
     );
   if (game === "td") return <DefenseGame opened={player.tdMaps ?? 0} onDone={(score, map, won) => void finish("td", score, { map, won })} onBack={back} note={note} busy={busy} />;
-  if (game === "crunch") return <CrunchGame hero={player.hero} onDone={(score) => void finish("crunch", score)} onBack={back} note={note} busy={busy} />;
+  if (game === "crunch") return <CrunchGame look={lookOf(player)} onDone={(score) => void finish("crunch", score)} onBack={back} note={note} busy={busy} />;
   if (game === "lake") return <WildGame onDone={(score) => void finish("lake", score)} onBack={back} note={note} busy={busy} />;
   if (game === "trail") return <TrailGame onDone={(score) => void finish("trail", score)} onBack={back} note={note} busy={busy} />;
   if (game === "siege") return <SiegeGame onDone={(score) => void finish("siege", score)} onBack={back} note={note} busy={busy} />;

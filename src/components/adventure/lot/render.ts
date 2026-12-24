@@ -1011,8 +1011,8 @@ function drawWalker(ctx: Ctx, h: Walker, rot: Rot) {
   ctx.ellipse(x, y, 7, 3.2, 0, 0, Math.PI * 2);
   ctx.fill();
   if (h.sprite) {
-    // People are 16 × 24 pixels: drawn a little smaller, standing on the spot.
-    const s = 1.1;
+    // People are 22 × 32 pixels: drawn smaller, standing on the spot.
+    const s = 0.8;
     const w = h.sprite.width * s;
     const tall = h.sprite.height * s;
     ctx.imageSmoothingEnabled = false;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import type { HeroId } from "@/lib/adventure/heroes";
+import type { Look } from "@/lib/adventure/looks";
 import { FilmPlayer } from "./film/engine";
 import { FILMS } from "./film/films";
 
@@ -12,7 +12,7 @@ import { FILMS } from "./film/films";
  * plays when the scene appears and can be skipped or replayed; with reduced
  * motion it shows its last moment.
  */
-export function StoryArt({ scene, first, second }: { scene: string; first: HeroId | null; second: HeroId | null }) {
+export function StoryArt({ scene, first, second }: { scene: string; first: Look | null; second: Look | null }) {
   const make = FILMS[scene];
   const film = useMemo(() => (make ? make({ first, second }) : null), [make, first, second]);
   if (!film) return null;

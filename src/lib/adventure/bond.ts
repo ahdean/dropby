@@ -1,30 +1,40 @@
 /**
- * The two friends' team name: what makes each pair's adventure its own
- * ("The Sunny Oven", from Kai and Priya). It is just a name now: the people
- * have no special strengths for each other to borrow. The story also offers
- * some choices only to pairs who are strong enough together (see story.ts,
- * `together`), from what they've done, not who they are.
+ * The two friends' team name ("The Merry Lanterns"): what makes each pair's
+ * adventure its own. It comes from the two players, so it stays the same
+ * however they change how they look, and it's the same for both of them.
+ * The story also offers some choices only to pairs who are strong enough
+ * together (see story.ts, `together`), from what they've done.
  */
-import type { AttributeChange, AttributeId, Attributes } from "./attributes";
-import type { Hero } from "./heroes";
+import type { AttributeId, Attributes } from "./attributes";
 
 export interface Bond {
   name: string;
   /** What it means, in a sentence. */
   blurb: string;
-  /** Kept for the arena: nothing is borrowed any more. */
-  borrow: (forHero: Hero, otherHero: Hero) => AttributeChange;
 }
 
-/** The pair's team name. The same two people always make the same name, whoever started the adventure. */
-export function bondOf(a: Hero, b: Hero): Bond {
-  const [first, second] = a.id <= b.id ? [a, b] : [b, a];
-  const name = first.id === second.id ? `The Two ${first.name}s` : `The ${first.words[0]} ${second.words[1]}`;
-  return {
-    name,
-    blurb: `${first.name} and ${second.name}'s team.`,
-    borrow: () => ({}),
-  };
+const ADJECTIVES = [
+  "Merry", "Brave", "Sunny", "Gentle", "Lucky", "Golden", "Starry", "Misty", "Bold", "Clever", "Kind", "Jolly",
+  "Breezy", "Cozy", "Sparkling", "Wandering", "Daring", "Quiet", "Swift", "Rosy", "Silver", "Wild", "Bright", "Sleepy",
+];
+const NOUNS = [
+  "Lanterns", "Sparrows", "Otters", "Comets", "Pines", "Kettles", "Acorns", "Wrens", "Pebbles", "Ferns", "Fireflies", "Sails",
+  "Willows", "Tides", "Larks", "Embers", "Puddles", "Meadows", "Biscuits", "Lighthouses", "Teacups", "Clovers", "Paddles", "Moonbeams",
+];
+
+/** A number from a text, the same every time. */
+function hash(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+/** The pair's team name, from the two players (the same whoever started the adventure). */
+export function bondOf(a: string, b: string): Bond {
+  const key = [a, b].sort().join("+");
+  const h = hash(key);
+  const name = `The ${ADJECTIVES[h % ADJECTIVES.length]} ${NOUNS[Math.floor(h / ADJECTIVES.length) % NOUNS.length]}`;
+  return { name, blurb: "Your team's name." };
 }
 
 /** The two heroes' attributes added together (for choices that need the pair to be strong enough together). */

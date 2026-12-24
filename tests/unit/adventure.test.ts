@@ -32,7 +32,7 @@ import {
   whyNot,
   type SkillId,
 } from "@/lib/adventure/skills";
-import { RuleError, applyAction, initialState, normalizeState, ordinal, storyPages, storyStatus, type AdventureState } from "@/lib/adventure/state";
+import { RuleError, applyAction, hasCharacter, initialState, normalizeState, ordinal, storyPages, storyStatus, type AdventureState } from "@/lib/adventure/state";
 import { ORDER, SCENES, START, choiceOpen, choicesFor, fillIn, outcomeFor, playsIn, scene, type Role, type StoryChoice, type StoryScene } from "@/lib/adventure/story";
 import { BUILDINGS, PLOTS, coinBoost, trainingBoost, xpBoost } from "@/lib/adventure/town";
 import {
@@ -53,7 +53,9 @@ import {
   readyAll,
   wake,
 } from "@/lib/adventure/village";
-import { heroSprite } from "@/components/adventure/hero-art";
+import { lookSprite } from "@/components/adventure/hero-art";
+import { personPalette } from "@/components/adventure/people-art";
+import { EXAMPLES, GRAN_LOOK, LOOK_PARTS, LOOK_PART_IDS, ROOK_LOOK, lookKey, lookOf, lookOfIds, normalizeLook, randomLook, townsfolkLook } from "@/lib/adventure/looks";
 import { hasStoryArt } from "@/components/adventure/StoryArt";
 import { sample } from "@/components/adventure/film/engine";
 import { FILMS } from "@/components/adventure/film/films";
@@ -74,19 +76,53 @@ describe("attributes", () => {
   });
 });
 
-describe("heroes (the people of the lake town)", () => {
-  it("are ten, men and women, each a 16 × 24 pixel person with no strengths of their own", () => {
-    expect(HEROES).toHaveLength(10);
-    expect(new Set(HEROES.map((h) => h.id)).size).toBe(10);
-    expect(HEROES.filter((h) => h.pronoun === "she")).toHaveLength(5);
-    for (const h of HEROES) {
-      const sprite = heroSprite(h.id);
-      expect([sprite.width, sprite.height]).toEqual([16, 24]);
-      expect(h.blurb.trim()).not.toBe("");
-      expect(h).not.toHaveProperty("primary");
-      expect(h).not.toHaveProperty("animal");
+describe("people: looks and the character creator", () => {
+  it("has fifty examples, each a 22 × 32 pixel person with every colour it uses", () => {
+    expect(EXAMPLES).toHaveLength(50);
+    expect(new Set(EXAMPLES.map((e) => e.name)).size).toBe(50);
+    // all different, and of many skin tones
+    expect(new Set(EXAMPLES.map((e) => lookKey(e.look))).size).toBe(50);
+    expect(new Set(EXAMPLES.map((e) => e.look.skin)).size).toBe(LOOK_PARTS.skin.list.length);
+    for (const { name, look } of [...EXAMPLES, { name: "Rook", look: ROOK_LOOK }, { name: "Gran", look: GRAN_LOOK }]) {
+      const sprite = lookSprite(look);
+      expect([sprite.width, sprite.height], name).toEqual([22, 32]);
+      const palette = personPalette(look);
+      const missing = [...new Set(sprite.rows.join(""))].filter((c) => c !== "." && !(c in palette));
+      expect(missing, name).toEqual([]);
     }
-    // Everyone starts the same: 3 in everything.
+  });
+
+  it("draws every choice of every part", () => {
+    for (const part of LOOK_PART_IDS)
+      for (let i = 0; i < LOOK_PARTS[part].list.length; i++) {
+        const look = { ...EXAMPLES[0].look, [part]: i };
+        const sprite = lookSprite(look);
+        expect(sprite.rows.every((r) => r.length === 22), `${part} ${i}`).toBe(true);
+        const palette = personPalette(look);
+        expect([...new Set(sprite.rows.join(""))].filter((c) => c !== "." && !(c in palette)), `${part} ${i}`).toEqual([]);
+      }
+  });
+
+  it("keeps any saved or sent look in range", () => {
+    const look = normalizeLook({ skin: 99, hair: -3, top: 2.7, eyes: "big", extra: 1 });
+    expect(look.skin).toBe(LOOK_PARTS.skin.list.length - 1);
+    expect(look.hair).toBe(0);
+    expect(look.top).toBe(2);
+    expect(look.eyes).toBe(0);
+    expect(look).not.toHaveProperty("extra");
+    expect(normalizeLook(null)).toEqual(normalizeLook({}));
+    expect(() => lookOfIds({ hair: "mohawk" })).toThrow(/hair/);
+    const r = randomLook(() => 0.5);
+    expect(normalizeLook(r)).toEqual(r);
+  });
+
+  it("gives older adventures' townsfolk their look, and a made look first", () => {
+    expect(lookOf({ hero: "mara-ranger", look: null })).toEqual(EXAMPLES[0].look);
+    expect(lookOf({ hero: "rosa", look: null })).toEqual(townsfolkLook("rosa"));
+    expect(lookOf({ hero: "rosa", look: EXAMPLES[20].look })).toEqual(EXAMPLES[20].look);
+    expect(lookOf({ hero: null, look: null })).toBeNull();
+    expect(EXAMPLES[8].name).toBe("Rosa");
+    // everyone starts the same: 3 in everything
     expect(new Set(Object.values(heroAttributes()))).toEqual(new Set([3]));
   });
 
@@ -96,7 +132,7 @@ describe("heroes (the people of the lake town)", () => {
     expect(personId("raccoon-rogue")).toBe("theo");
     expect(personId("dragon")).toBeNull();
     expect(isHeroId("mara-ranger")).toBe(false);
-    expect(heroSprite("fox-tinkerer")).toBe(heroSprite("rosa"));
+    expect(HEROES).toHaveLength(10);
   });
 });
 
@@ -304,13 +340,12 @@ describe("levels and training", () => {
   });
 });
 
-describe("the bond between two people", () => {
-  it("is a team name, the same whoever started, and lends nothing", () => {
-    const june = hero("june")!;
-    const rosa = hero("rosa")!;
-    expect(bondOf(june, rosa).name).toBe(bondOf(rosa, june).name);
-    expect(bondOf(june, rosa).name).toBe("The Green Spark");
-    expect(bondOf(june, rosa).borrow(june, rosa)).toEqual({});
+describe("the team name", () => {
+  it("comes from the two players, the same whoever started", () => {
+    expect(bondOf("alex", "mika").name).toBe(bondOf("mika", "alex").name);
+    expect(bondOf("alex", "mika").name).toMatch(/^The [A-Z][a-z]+ [A-Z][a-z]+$/);
+    const names = new Set(Array.from({ length: 30 }, (_, i) => bondOf("alex", `friend${i}`).name));
+    expect(names.size).toBeGreaterThan(20);
     expect(together(flatAttributes(3), flatAttributes(4)).clever).toBe(7);
   });
 });
@@ -386,7 +421,7 @@ describe("the story", () => {
     for (const s of chapterOne) expect(hasStoryArt(s.id), s.id).toBe(true);
     expect(hasStoryArt("fog")).toBe(false);
     for (const [id, make] of Object.entries(FILMS)) {
-      const film = make({ first: "june", second: null });
+      const film = make({ first: EXAMPLES[0].look, second: null });
       expect(film.duration, id).toBeGreaterThanOrEqual(12);
       expect(film.duration, id).toBeLessThanOrEqual(35);
       expect(film.tracks.cam, id).toBeDefined();
@@ -538,6 +573,26 @@ describe("playing: the rules for every move", () => {
     s = play(s, B, { type: "choose-hero", hero: "rosa" });
     return s;
   };
+
+  it("makes a character with set-look before anything else, and changes it any time", () => {
+    let s = initialState([A, B]);
+    expect(hasCharacter(s.players[A])).toBe(false);
+    expect(() => play(s, A, { type: "learn-skill", skill: "quickFeet" })).toThrow(/Make your character/);
+    const made = applyAction(s, A, B, { type: "set-look", look: EXAMPLES[12].look });
+    expect(made.summary).toBe("{me} made their character.");
+    expect(made.quiet).toBeFalsy();
+    s = made.state;
+    expect(hasCharacter(s.players[A])).toBe(true);
+    expect(s.players[A].attributes.fast).toBe(3);
+    // a changed look is quiet, and anything out of range is brought back in
+    const changed = applyAction(s, A, B, { type: "set-look", look: { ...EXAMPLES[12].look, hair: 999 } });
+    expect(changed.quiet).toBe(true);
+    expect(changed.state.players[A].look?.hair).toBe(LOOK_PARTS.hair.list.length - 1);
+    // saved and read back the same
+    expect(normalizeState(JSON.parse(JSON.stringify(changed.state)), [A, B]).players[A].look).toEqual(changed.state.players[A].look);
+    // an older save without looks reads as none
+    expect(normalizeState({ players: { [A]: { hero: "ezra" } } }, [A, B]).players[A].look).toBeNull();
+  });
 
   it("starts both heroes with their attributes", () => {
     const s = ready();
@@ -904,8 +959,8 @@ describe("playing: the rules for every move", () => {
 });
 
 describe("the arena", () => {
-  const me = { name: "Alex", heroId: "june" as const, attributes: heroAttributes(), skills: { quickFeet: 1, shout: 1 } };
-  const partner = { name: "Mika", heroId: "rosa" as const, attributes: heroAttributes(), skills: { keenEye: 1 } };
+  const me = { name: "Alex", look: EXAMPLES[0].look, attributes: heroAttributes(), skills: { quickFeet: 1, shout: 1 } };
+  const partner = { name: "Mika", look: EXAMPLES[8].look, attributes: heroAttributes(), skills: { keenEye: 1 } };
 
   it("starts twenty on their platforms, you and your partner side by side", () => {
     const arena = createArena({ you: me, partner, seed: 7, level: 1 });

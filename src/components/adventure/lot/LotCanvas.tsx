@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { spriteRuns } from "@/components/mara/sprites";
 import { LOT_H, LOT_W, inLot, type Grid, type Spot } from "@/lib/adventure/home";
-import type { HeroId } from "@/lib/adventure/heroes";
-import { heroPalette, heroSprite } from "../hero-art";
+import { lookKey, type Look } from "@/lib/adventure/looks";
+import { lookPalette, lookSprite } from "../hero-art";
 import { MAX_ZOOM, MIN_ZOOM, fitCamera, fromCanvas, fromView, levelZ, unproject, type Camera, type Rot } from "./iso";
 import { drawScene, levelDrawables, visibleLevels, type Overlay, type Walker, type WallsMode } from "./render";
 
@@ -24,7 +24,7 @@ export interface LotPoint {
 /** Someone walking about: where they are, and the way they're going (started at `since`, ms). */
 export interface WalkPlan {
   key: string;
-  hero: HeroId | null;
+  look: Look | null;
   at: Spot;
   path: Spot[] | null;
   since: number;
@@ -50,15 +50,15 @@ export function walkerAt(w: WalkPlan, now: number): { spot: Spot; x: number; y: 
   return { spot: f < 0.5 ? a : b, x: a.x + 0.5 + (b.x - a.x) * f, y: a.y + 0.5 + (b.y - a.y) * f, moving: true, step: t };
 }
 
-function spriteCanvas(hero: HeroId | null): HTMLCanvasElement | null {
+function spriteCanvas(look: Look | null): HTMLCanvasElement | null {
   if (typeof document === "undefined") return null;
-  const art = heroSprite(hero);
+  const art = lookSprite(look);
   const c = document.createElement("canvas");
   c.width = art.width;
   c.height = art.height;
   const ctx = c.getContext("2d");
   if (!ctx) return null;
-  for (const run of spriteRuns(art, heroPalette(hero))) {
+  for (const run of spriteRuns(art, lookPalette(look))) {
     ctx.fillStyle = run.fill;
     ctx.fillRect(run.x, run.y, run.w, 1);
   }
@@ -66,10 +66,10 @@ function spriteCanvas(hero: HeroId | null): HTMLCanvasElement | null {
 }
 
 const SPRITES = new Map<string, HTMLCanvasElement | null>();
-/** A hero's picture as a little canvas (made once). */
-function spriteFor(hero: HeroId | null): HTMLCanvasElement | null {
-  const k = hero ?? "none";
-  if (!SPRITES.has(k)) SPRITES.set(k, spriteCanvas(hero));
+/** A person's picture as a little canvas (made once per look). */
+function spriteFor(look: Look | null): HTMLCanvasElement | null {
+  const k = look ? lookKey(look) : "none";
+  if (!SPRITES.has(k)) SPRITES.set(k, spriteCanvas(look));
   return SPRITES.get(k) ?? null;
 }
 
@@ -181,7 +181,7 @@ export function LotCanvas({
         }
         const talking = Boolean(w.emote && (w.emoteUntil ?? 0) > now);
         if (talking) busy = true;
-        return { key: w.key, sprite: spriteFor(w.hero), lv: pos.spot.lv, x: pos.x, y: pos.y, bob: pos.moving ? Math.abs(Math.sin(pos.step * Math.PI)) * 2 : 0, emote: talking ? w.emote : undefined, mine: w.mine };
+        return { key: w.key, sprite: spriteFor(w.look), lv: pos.spot.lv, x: pos.x, y: pos.y, bob: pos.moving ? Math.abs(Math.sin(pos.step * Math.PI)) * 2 : 0, emote: talking ? w.emote : undefined, mine: w.mine };
       });
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = p.level === 0 ? "#1e1814" : "#a9c9a0";

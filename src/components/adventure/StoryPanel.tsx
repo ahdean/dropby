@@ -5,8 +5,8 @@ import { StoryArt } from "./StoryArt";
 import { Button, IconButton } from "@/components/ui/Button";
 import { describeChange } from "@/lib/adventure/attributes";
 import { together } from "@/lib/adventure/bond";
-import { hero, type HeroId } from "@/lib/adventure/heroes";
-import { roleOf, storyPages, storyStatus, type AdventureState, type StoryPage } from "@/lib/adventure/state";
+import { lookOf, type Look } from "@/lib/adventure/looks";
+import { hasCharacter, roleOf, storyPages, storyStatus, type AdventureState, type StoryPage } from "@/lib/adventure/state";
 import { ROADS, choiceOpen, choicesFor, fillIn, scene, sceneText, type Role, type StoryScene } from "@/lib/adventure/story";
 
 /**
@@ -83,14 +83,11 @@ export function StoryPanel({
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const myHero = hero(state.players[me].hero);
-  const theirHero = hero(state.players[partner].hero);
-  const fill = (text: string) =>
-    fillIn(text, { animal: myHero?.name ?? "you", friend: partnerName, friendAnimal: theirHero?.name ?? partnerName });
+  const fill = (text: string) => fillIn(text, { animal: "you", friend: partnerName, friendAnimal: partnerName });
   // The panels show the heroes by part: whoever started the adventure is left on the island.
   const firstId = state.story.first;
   const secondId = firstId === me ? partner : me;
-  const cast = { first: state.players[firstId]?.hero ?? null, second: state.players[secondId]?.hero ?? null };
+  const cast = { first: lookOf(state.players[firstId]), second: lookOf(state.players[secondId]) };
 
 
   return (
@@ -179,7 +176,7 @@ function ScenePage({
   partnerName: string;
   role: Role;
   fill: (text: string) => string;
-  cast: { first: HeroId | null; second: HeroId | null };
+  cast: { first: Look | null; second: Look | null };
   busy: boolean;
   onAnswer: (sceneId: string, choice: string) => void;
 }) {
@@ -277,9 +274,9 @@ function CurrentChoices({
   const partnerScene = scene(state.story.at[partner]);
   const myAnswer = state.story.waiting[s.id]?.[me];
   const theirAnswer = state.story.waiting[s.id]?.[partner];
-  const theirHero = hero(state.players[partner].hero);
+  const theirsReady = hasCharacter(state.players[partner]);
 
-  if (!state.players[me].hero) return <p className="text-locked">Choose who to be to start the story.</p>;
+  if (!hasCharacter(state.players[me])) return <p className="text-locked">Make your character to start the story.</p>;
   if (answered) {
     return (
       <div className="space-y-1">
@@ -289,9 +286,9 @@ function CurrentChoices({
         <p className="text-locked">
           {partnerScene?.id === s.id
             ? `Waiting for ${partnerName} to choose. What happens depends on both your answers.`
-            : theirHero && partnerScene
+            : theirsReady && partnerScene
               ? `Waiting for ${partnerName} to get here (they're at "${partnerScene.title}"). What happens depends on both your answers.`
-              : `Waiting for ${partnerName} to choose who to be and catch up.`}
+              : `Waiting for ${partnerName} to make their character and catch up.`}
         </p>
       </div>
     );
@@ -344,7 +341,7 @@ function Whereabouts({ state, me, partner, partnerName }: { state: AdventureStat
   const road = state.players[me].road;
   const partnerScene = scene(state.story.at[partner]);
   const mineScene = state.story.at[me];
-  const showPartner = partnerScene && partnerScene.id !== mineScene && state.players[partner].hero;
+  const showPartner = partnerScene && partnerScene.id !== mineScene && hasCharacter(state.players[partner]);
   if (!road && !showPartner) return null;
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-[16px] text-ink-dim">

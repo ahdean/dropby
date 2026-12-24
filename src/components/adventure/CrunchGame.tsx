@@ -5,8 +5,8 @@ import { Button, IconButton } from "@/components/ui/Button";
 import { PixelArt } from "@/components/mara/PixelArt";
 import { sprite } from "@/components/mara/sprites";
 import { CRUNCH_COLS, CRUNCH_LIVES, CRUNCH_ROWS, createCrunch, gobble, goodLeft, move, tick, type Crunch } from "@/lib/adventure/crunch";
-import type { HeroId } from "@/lib/adventure/heroes";
-import { heroBust, heroPalette } from "./hero-art";
+import type { Look } from "@/lib/adventure/looks";
+import { lookBust, lookPalette } from "./hero-art";
 
 /** A Grumble: a cross little purple blob with horns. */
 const GRUMBLE = sprite([
@@ -41,7 +41,7 @@ const KEYS: Record<string, [number, number]> = {
  * Grumbles. Arrow keys (or WASD) to walk, Space to gobble; on a phone, tap
  * a square to walk toward it and tap your own square to gobble.
  */
-export function CrunchGame({ hero, onDone, onBack, note, busy }: { hero: HeroId | null; onDone: (score: number) => void; onBack: () => void; note: string | null; busy: boolean }) {
+export function CrunchGame({ look, onDone, onBack, note, busy }: { look: Look | null; onDone: (score: number) => void; onBack: () => void; note: string | null; busy: boolean }) {
   const [game, setGame] = useState<Crunch | null>(null);
   const reported = useRef(false);
   const playing = Boolean(game && !game.over);
@@ -125,9 +125,9 @@ export function CrunchGame({ hero, onDone, onBack, note, busy }: { hero: HeroId 
                 className={`relative flex aspect-[6/5] items-center justify-center border-2 text-[17px] sm:text-[20px] ${here ? "border-locked bg-[#4a5a40]" : "border-black/40 bg-[#3a4834]"} text-[#f4ead6]`}
               >
                 <span className={cell?.eaten ? "opacity-0" : ""}>{cell?.label ?? ""}</span>
-                {here && hero && (
+                {here && look && (
                   <span className={`absolute inset-0 flex items-end justify-center ${game.t < game.safeUntil ? "animate-pulse" : ""}`}>
-                    <PixelArt art={heroBust(hero)} palette={heroPalette(hero)} size={26} />
+                    <PixelArt art={lookBust(look)} palette={lookPalette(look)} size={26} />
                   </span>
                 )}
                 {grumble && (

@@ -10,7 +10,7 @@ import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { useFeedback } from "@/components/ui/Feedback";
 import { PixelIcon } from "@/components/ui/PixelIcon";
-import { hero } from "@/lib/adventure/heroes";
+import { lookOf } from "@/lib/adventure/looks";
 import { storyStatus } from "@/lib/adventure/state";
 import { ADVENTURES_NOT_SET_UP, partnerOf, stateOf, useAdventureActions, useAdventures } from "@/lib/data/adventures";
 import { useMe, useProfiles } from "@/lib/data/profiles";
@@ -127,12 +127,12 @@ export function AdventureScreen() {
                   return (
                     <li key={a.id}>
                       <Link href={`/adventure?id=${a.id}`} className="slot flex items-center gap-3 px-3 py-2 hover:bg-panel-3">
-                        <HeroPortrait id={yours.hero} size={40} />
-                        <HeroPortrait id={theirs.hero} size={40} />
+                        <HeroPortrait look={lookOf(yours)} size={40} />
+                        <HeroPortrait look={lookOf(theirs)} size={40} />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-ink">With {name(partner)}</span>
                           <span className="block truncate text-[16px] text-ink-dim">
-                            {yours.hero ? `${hero(yours.hero)?.name} · Lv ${yours.level}` : "Choose your hero"}
+                            {lookOf(yours) ? `Lv ${yours.level}` : "Make your character"}
                             {yourTurn && <span className="text-locked"> · your turn in the story</span>}
                           </span>
                         </span>

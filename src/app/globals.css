@@ -2292,3 +2292,48 @@ dialog::backdrop {
 .film-world .film-crisp { visibility: hidden; }
 .film-overlay { visibility: hidden; }
 .film-overlay .film-crisp { visibility: visible; }
+
+/* The character creator's sliders (src/components/adventure/CharacterCreator.tsx):
+   a chunky track (the skin slider shows its tones along it) and a square knob. */
+.look-range {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 14px;
+  border: 2px solid #000;
+  background: var(--track, var(--color-panel-2, #d9dde6));
+  cursor: pointer;
+}
+.look-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 22px;
+  border: 2px solid #000;
+  background: var(--color-join, #3fbf6f);
+  box-shadow: inset -2px -2px 0 #0004;
+}
+.look-range::-moz-range-thumb {
+  width: 12px;
+  height: 18px;
+  border: 2px solid #000;
+  border-radius: 0;
+  background: var(--color-join, #3fbf6f);
+}
+.look-range:focus-visible {
+  outline: 2px solid var(--color-join, #3fbf6f);
+  outline-offset: 2px;
+}
+.look-step {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: 2px solid #000;
+  background: var(--color-panel-2, #d9dde6);
+  font-size: 18px;
+  line-height: 1;
+}
+.look-step:active {
+  transform: translateY(1px);
+}

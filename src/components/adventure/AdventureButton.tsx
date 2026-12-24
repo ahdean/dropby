@@ -4,6 +4,7 @@ import Link from "next/link";
 import { PixelArt } from "@/components/mara/PixelArt";
 import { sprite } from "@/components/mara/sprites";
 import { HeroPortrait } from "./HeroPortrait";
+import { EXAMPLES } from "@/lib/adventure/looks";
 
 /** A treasure map: a dotted trail from the corner past a tree to a red X (with a lake on the way). */
 const MAP = sprite([
@@ -38,11 +39,11 @@ export function AdventureButton({ onGo }: { onGo?: () => void }) {
         <span className="adventure-glint absolute" style={{ left: 33, top: 5 }} />
       </span>
       <span className="adventure-walker shrink-0" aria-hidden="true">
-        <HeroPortrait id="june" size={32} />
+        <HeroPortrait look={EXAMPLES[0].look} size={32} />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block font-display text-[11px]">Start an adventure</span>
-        <span className="block text-[16px] opacity-80">Pick someone to be and play with a friend</span>
+        <span className="block text-[16px] opacity-80">Make your character and play with a friend</span>
       </span>
     </Link>
   );

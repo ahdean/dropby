@@ -4,7 +4,7 @@ import { useState, type CSSProperties } from "react";
 import { Button } from "@/components/ui/Button";
 import { HeroPortrait } from "./HeroPortrait";
 import { ATTRIBUTES, ATTRIBUTE_IDS, ATTR_MAX, ATTR_TIER, ATTR_TIERS, inTier, tierOf, tiersToShow, type AttrTier } from "@/lib/adventure/attributes";
-import { hero } from "@/lib/adventure/heroes";
+import { lookOf } from "@/lib/adventure/looks";
 import { xpToNext } from "@/lib/adventure/progression";
 import { ARENA_SLOTS, BRANCHES, SKILLS, TIERS, activeSkills, arenaSkills, branchPoints, closedBy, cooldownOf, lasting, mastery, points, rank, reaching, skill, ultimateOf, whyNot, type BranchId, type SkillId } from "@/lib/adventure/skills";
 import { prestige, prestigeName } from "@/lib/adventure/progression";
@@ -35,13 +35,13 @@ export function HeroSheet({
   onLoadout?: (ids: SkillId[]) => void;
   busy: boolean;
 }) {
-  const h = hero(player.hero);
+  const look = lookOf(player);
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-3">
-        <HeroPortrait id={player.hero} size={64} />
+        <HeroPortrait look={look} size={56} />
         <div className="min-w-0 flex-1">
-          <div className="font-display text-[12px] text-ink">{h ? `${owner === "Your" ? "You" : owner}, as ${h.name}` : `${owner} hasn't chosen who to be yet`}</div>
+          <div className="font-display text-[12px] text-ink">{look ? (owner === "Your" ? "You" : owner) : `${owner} hasn't made their character yet`}</div>
           <div className="text-ink-dim">
             Level {player.level} · {player.xp} / {xpToNext(player.level)} XP
             {prestige(player.level) > 0 && <PrestigeBadge n={prestige(player.level)} />}
@@ -404,7 +404,7 @@ function Loadout({ player, mine, busy, onLoadout }: { player: PlayerState; mine:
       <p className="text-[15px] text-ink-faint">
         {mine
           ? `Every passive skill is always on; up to ${ARENA_SLOTS} active skills go into the arena as buttons. ${chosen ? "Tap to swap them." : "Until you choose, your highest ones go: tap to choose your own."}`
-          : `The active skills ${player.hero ? "this hero takes" : "they take"} into the arena.`}
+          : "The active skills they take into the arena."}
       </p>
       <div className="flex flex-wrap gap-1">
         {learned.map((s) => {

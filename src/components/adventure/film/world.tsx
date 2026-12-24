@@ -3,8 +3,8 @@
 import { useId, type ReactNode } from "react";
 import { SpriteGroup } from "@/components/mara/PixelArt";
 import type { Sprite } from "@/components/mara/sprites";
-import type { HeroId } from "@/lib/adventure/heroes";
-import { GRAN, GRAN_PALETTE, ROOK, ROOK_PALETTE, heroPalette, heroSprite } from "../hero-art";
+import type { Look } from "@/lib/adventure/looks";
+import { GRAN, GRAN_PALETTE, ROOK, ROOK_PALETTE, lookPalette, lookSprite } from "../hero-art";
 import { FISH, FISH_PALETTE, GOOSE_DOWN, GOOSE_PALETTE, GOOSE_UP, PHONE, PHONE_PALETTE, SHELL, SHELL_PALETTE } from "../story-sprites";
 import { A } from "./engine";
 
@@ -528,10 +528,10 @@ export function Wash({ id, color }: { id: string; color: string }) {
 
 /** How big people are in the world (their pictures are 16 pixels; this makes them about 10 units tall). */
 const SIZE = 0.65;
-/** People are 16 × 24 pixels: this makes them about 11 units tall too. */
-const PERSON = 0.45;
+/** People are 22 × 32 pixels: this makes them about 11 units tall (as tall as before). */
+const PERSON = 11 / 32;
 /** Where a standing person's head is, above their feet. */
-const HEAD = -24 * PERSON;
+const HEAD = -32 * PERSON;
 
 function Sprite16({ art, palette, size = SIZE }: { art: Sprite; palette: Record<string, string>; size?: number }) {
   return (
@@ -542,9 +542,9 @@ function Sprite16({ art, palette, size = SIZE }: { art: Sprite; palette: Record<
 }
 
 type Who = "hero" | "rook" | "gran";
-const look = (who: Who, hero?: HeroId | null) =>
+const look = (who: Who, hero?: Look | null) =>
   who === "hero"
-    ? { art: heroSprite(hero), palette: heroPalette(hero) }
+    ? { art: lookSprite(hero ?? null), palette: lookPalette(hero ?? null) }
     : who === "rook"
       ? { art: ROOK, palette: ROOK_PALETTE }
       : { art: GRAN, palette: GRAN_PALETTE };
@@ -554,7 +554,7 @@ const look = (who: Who, hero?: HeroId | null) =>
  * `id.pose` turns, lifts or lays them down, along with what they're `holding`,
  * without turning the speech bubbles and such in `children`.
  */
-export function Actor({ id, who, hero, holding, children }: { id: string; who: Who | "goose"; hero?: HeroId | null; holding?: ReactNode; children?: ReactNode }) {
+export function Actor({ id, who, hero, holding, children }: { id: string; who: Who | "goose"; hero?: Look | null; holding?: ReactNode; children?: ReactNode }) {
   let body: ReactNode;
   if (who === "goose")
     body = (
@@ -583,7 +583,7 @@ export function Actor({ id, who, hero, holding, children }: { id: string; who: W
 }
 
 /** Someone sitting in a boat, `x` along it; shown by their track. Speech for them goes in `children`. */
-export function Seat({ id, x, who, hero, children }: { id: string; x: number; who: Who; hero?: HeroId | null; children?: ReactNode }) {
+export function Seat({ id, x, who, hero, children }: { id: string; x: number; who: Who; hero?: Look | null; children?: ReactNode }) {
   const { art, palette } = look(who, hero);
   return (
     <A id={id}>

@@ -19,7 +19,8 @@
  * result. Randomness comes from a seed, so a match can be replayed.
  */
 import { changeAttributes, effectiveAttributes, flatAttributes, type AttributeChange, type Attributes } from "./attributes";
-import { HEROES, heroAttributes, type HeroId } from "./heroes";
+import { heroAttributes } from "./heroes";
+import { EXAMPLES, type Look } from "./looks";
 import { armed, cooldownOf, lasting, power, randomBuild, rank, reaching, skill, type SkillId, type SkillRanks } from "./skills";
 
 export type ArenaKind = "stone" | "jungle" | "caves" | "volcano" | "sky";
@@ -133,7 +134,8 @@ export const COUNTDOWN = 3;
 
 export interface ArenaHero {
   name: string;
-  heroId: HeroId;
+  /** How they look. */
+  look: Look;
   attributes: Attributes;
   skills: SkillRanks;
 }
@@ -141,7 +143,7 @@ export interface ArenaHero {
 export interface Runner {
   id: number;
   name: string;
-  heroId: HeroId;
+  look: Look;
   you: boolean;
   partner: boolean;
   x: number;
@@ -297,7 +299,7 @@ export interface Arena {
   traps: Trap[];
   pits: Pit[];
   /** Afterimages: they catch the critters they touch. */
-  ghosts: { x: number; y: number; owner: number; heroId: HeroId; until: number }[];
+  ghosts: { x: number; y: number; owner: number; look: Look; until: number }[];
   /** Decoys (rivals chase them) and spider webs (rivals crawl through them). */
   decoys: { x: number; y: number; owner: number; until: number }[];
   webs: { x: number; y: number; r: number; owner: number; until: number }[];
@@ -338,20 +340,13 @@ export function randomFrom(seed: number): () => number {
   };
 }
 
-/** The computer rivals' names: people from round the lake (dressed as one of the ten townsfolk). */
-const RIVAL_NAMES = [
-  "Alma", "Bea", "Cal", "Dot", "Eli", "Fern", "Gus", "Hazel", "Ivy", "Jonah",
-  "Kit", "Lena", "Milo", "Nora", "Otto", "Pia", "Ravi", "Sage", "Tess", "Uma",
-  "Vic", "Wes", "Yara", "Zeke", "Noor",
-];
-
-/** A computer rival: someone dressed as one of the townsfolk, with skills along a random path up the tree. */
-function rivalHero(random: () => number, index: number, level: number): ArenaHero {
-  const h = HEROES[Math.floor(random() * HEROES.length)];
+/** A computer rival: one of the example people (a different one each, from `first` on), with skills along a random path up the tree. */
+function rivalHero(random: () => number, index: number, level: number, first: number): ArenaHero {
+  const person = EXAMPLES[(first + index) % EXAMPLES.length];
   const jitter: AttributeChange = {};
   for (const id of Object.keys(flatAttributes(0)) as (keyof Attributes)[]) jitter[id] = Math.floor(random() * 3) - 1 + Math.floor(level / 4);
   const attributes = changeAttributes(heroAttributes(), jitter);
-  return { name: RIVAL_NAMES[index % RIVAL_NAMES.length], heroId: h.id, attributes, skills: armed(randomBuild(random, level, attributes)) };
+  return { name: person.name, look: person.look, attributes, skills: armed(randomBuild(random, level, attributes)) };
 }
 
 function makeRunner(id: number, hero: ArenaHero, angle: number, platform: number, flags: { you?: boolean; partner?: boolean }): Runner {
@@ -360,7 +355,7 @@ function makeRunner(id: number, hero: ArenaHero, angle: number, platform: number
   return {
     id,
     name: hero.name,
-    heroId: hero.heroId,
+    look: hero.look,
     you: Boolean(flags.you),
     partner: Boolean(flags.partner),
     x: homeX,
@@ -471,7 +466,8 @@ export function createArena(opts: { you: ArenaHero; partner: ArenaHero | null; s
     runners.push(makeRunner(next, partner, angleFor(next), spec.platform, { partner: true }));
     next++;
   }
-  for (; next < spec.runners; next++) runners.push(makeRunner(next, rivalHero(random, next, opts.level + spec.rivalLevels), angleFor(next), spec.platform, {}));
+  const firstRival = Math.floor(random() * EXAMPLES.length);
+  for (; next < spec.runners; next++) runners.push(makeRunner(next, rivalHero(random, next, opts.level + spec.rivalLevels, firstRival), angleFor(next), spec.platform, {}));
   return {
     kind: spec.kind,
     radius: spec.radius,
@@ -684,7 +680,7 @@ export function triggerSkill(arena: Arena, r: Runner, id: SkillId, random: () =>
       break;
     }
     case "afterimage":
-      arena.ghosts.push({ x: r.x, y: r.y, owner: r.id, heroId: r.heroId, until: t + 4 * L });
+      arena.ghosts.push({ x: r.x, y: r.y, owner: r.id, look: r.look, until: t + 4 * L });
       break;
     case "whirlwind":
       for (const c of freeCritters(arena)) {
@@ -1222,7 +1218,7 @@ export function step(arena: Arena, dt: number, input: ArenaInput = {}): Arena {
 export interface ArenaResult {
   kind: ArenaKind;
   /** Everyone, most catches first. */
-  standings: { name: string; heroId: HeroId; captures: number; you: boolean; partner: boolean }[];
+  standings: { name: string; look: Look; captures: number; you: boolean; partner: boolean }[];
   place: number;
   captures: number;
   partnerCaptures: number;
@@ -1233,7 +1229,7 @@ export interface ArenaResult {
 export function results(arena: Arena): ArenaResult {
   const standings = [...arena.runners]
     .sort((a, b) => b.captures - a.captures || Number(b.you) - Number(a.you) || a.id - b.id)
-    .map((r) => ({ name: r.name, heroId: r.heroId, captures: r.captures, you: r.you, partner: r.partner }));
+    .map((r) => ({ name: r.name, look: r.look, captures: r.captures, you: r.you, partner: r.partner }));
   const you = arena.runners.find((r) => r.you)!;
   return {
     kind: arena.kind,

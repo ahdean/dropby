@@ -9,6 +9,7 @@
  */
 import { changeAttributes, describeChange, flatAttributes, type AttributeChange, type AttributeId, type Attributes } from "./attributes";
 import { hero, heroAttributes, isHeroId, type HeroId } from "./heroes";
+import { normalizeLook, type Look } from "./looks";
 import { gainXp, prestige, prestigeName, train } from "./progression";
 import { ARENA_SLOTS, BRANCHES, branchPoints, cleanLoadout, isBranchId, isSkillId, skill, startOver, whyNot, type BranchId, type SkillId, type SkillRanks } from "./skills";
 import { ORDER, START, choiceOpen, choicesFor, isRoadId, outcomeFor, outcomeText, playsIn, scene, type RoadId, type Role, type StoryScene } from "./story";
@@ -88,7 +89,10 @@ import {
 } from "./home";
 
 export interface PlayerState {
+  /** A townsperson chosen before there were custom looks (their look is used until the player makes their own). */
   hero: HeroId | null;
+  /** How this player looks, made in the character creator. */
+  look: Look | null;
   level: number;
   xp: number;
   skillPoints: number;
@@ -175,6 +179,8 @@ export const MAX_HOMES = 50;
 
 export type Action =
   | { type: "choose-hero"; hero: HeroId }
+  /** Make (or change) how you look. */
+  | { type: "set-look"; look: Look }
   | { type: "learn-skill"; skill: SkillId }
   | { type: "start-branch-over"; branch: BranchId }
   /** Choose the active skills to take into the arena (up to seven). */
@@ -231,8 +237,13 @@ export type Action =
 
 export class RuleError extends Error {}
 
+/** Whether a player has made their character (or chose a townsperson, in an older adventure). */
+export function hasCharacter(p: PlayerState | undefined): boolean {
+  return Boolean(p && (p.look || p.hero));
+}
+
 function newPlayer(): PlayerState {
-  return { hero: null, level: 1, xp: 0, skillPoints: 1, skills: {}, loadout: [], attributes: flatAttributes(3), training: {}, best: {}, jungle: false, arenas: 0, tdMaps: 0, antLevels: 0, flockLevels: 0, flockQuests: 0, battleLevels: 0, decks: {}, road: null, nback: 2, nbackOpen: 2, workouts: {} };
+  return { hero: null, look: null, level: 1, xp: 0, skillPoints: 1, skills: {}, loadout: [], attributes: flatAttributes(3), training: {}, best: {}, jungle: false, arenas: 0, tdMaps: 0, antLevels: 0, flockLevels: 0, flockQuests: 0, battleLevels: 0, decks: {}, road: null, nback: 2, nbackOpen: 2, workouts: {} };
 }
 
 /** The story at its start: whoever started the adventure (playerIds[0]) plays the first part. */
@@ -253,7 +264,7 @@ export function roleOf(state: AdventureState, player: string): Role {
 export function storyStatus(state: AdventureState, player: string): { scene: StoryScene | null; answered: boolean; yourTurn: boolean } {
   const current = scene(state.story.at[player]) ?? null;
   const answered = Boolean(current && state.story.waiting[current.id]?.[player]);
-  return { scene: current, answered, yourTurn: Boolean(current && !answered && state.players[player]?.hero) };
+  return { scene: current, answered, yourTurn: Boolean(current && !answered && hasCharacter(state.players[player])) };
 }
 
 /**
@@ -326,6 +337,7 @@ export function normalizeState(raw: unknown, playerIds: [string, string]): Adven
     players[id] = {
       ...newPlayer(),
       ...p,
+      look: p.look ? normalizeLook(p.look) : null,
       attributes: { ...flatAttributes(3), ...(p.attributes ?? {}) },
       skills: { ...(p.skills ?? {}) },
       loadout: cleanLoadout(p.loadout, p.skills ?? {}),
@@ -421,7 +433,7 @@ export const PARTNER_SHARE = 0.25;
 function partnerShare(s: AdventureState, partner: string, xp: number): string {
   const p = s.players[partner];
   const share = Math.round(xp * PARTNER_SHARE);
-  if (!p?.hero || share <= 0) return "";
+  if (!hasCharacter(p) || share <= 0) return "";
   s.players[partner] = withXp(p, share, s).player;
   return ` {partner} gets ${share} XP too.`;
 }
@@ -489,6 +501,12 @@ export function applyAction(
   if (!self || !other) throw new RuleError("You're not in this adventure.");
 
   switch (action.type) {
+    case "set-look": {
+      const first = !hasCharacter(self);
+      s.players[me] = { ...self, look: normalizeLook(action.look) };
+      return first ? { state: s, summary: "{me} made their character." } : { state: s, summary: "{me} changed their look.", quiet: true };
+    }
+
     case "choose-hero": {
       if (!isHeroId(action.hero)) throw new RuleError("No such hero.");
       if (self.hero && (self.level > 1 || self.xp > 0)) throw new RuleError("Your hero is chosen; the adventure has begun.");
@@ -498,7 +516,7 @@ export function applyAction(
     }
 
     case "learn-skill": {
-      if (!self.hero) throw new RuleError("Choose your hero first.");
+      if (!hasCharacter(self)) throw new RuleError("Make your character first.");
       if (!isSkillId(action.skill)) throw new RuleError("No such skill.");
       const sk = skill(action.skill);
       const reason = whyNot(sk, self);
@@ -512,7 +530,7 @@ export function applyAction(
     }
 
     case "start-branch-over": {
-      if (!self.hero) throw new RuleError("Choose your hero first.");
+      if (!hasCharacter(self)) throw new RuleError("Make your character first.");
       if (!isBranchId(action.branch)) throw new RuleError("No such branch.");
       if (branchPoints(self.skills, action.branch) === 0) throw new RuleError("Nothing learned in that branch yet.");
       const { skills, refund } = startOver(self.skills, action.branch);
@@ -522,7 +540,7 @@ export function applyAction(
     }
 
     case "loadout": {
-      if (!self.hero) throw new RuleError("Choose your hero first.");
+      if (!hasCharacter(self)) throw new RuleError("Make your character first.");
       if (!Array.isArray(action.skills)) throw new RuleError("Choose some skills.");
       if (new Set(action.skills).size > ARENA_SLOTS) throw new RuleError(`Take up to ${ARENA_SLOTS} skills into the arena.`);
       const loadout = cleanLoadout(action.skills, self.skills);
@@ -532,7 +550,7 @@ export function applyAction(
     }
 
     case "story-answer": {
-      if (!self.hero) throw new RuleError("Choose your hero first.");
+      if (!hasCharacter(self)) throw new RuleError("Make your character first.");
       const role = roleOf(s, me);
       const current = scene(s.story.at[me]);
       if (!current || current.id !== action.scene || !playsIn(current, role)) throw new RuleError("The story has moved on.");
@@ -591,7 +609,7 @@ export function applyAction(
     }
 
     case "training": {
-      if (!self.hero) throw new RuleError("Choose your hero first.");
+      if (!hasCharacter(self)) throw new RuleError("Make your character first.");
       if (!isGameId(action.game)) throw new RuleError("No such game.");
       const g = trainingGame(action.game);
       // Wisdom Cards: a deck that's open, and the score from how many were right.
@@ -677,7 +695,7 @@ export function applyAction(
     }
 
     case "arena": {
-      if (!self.hero) throw new RuleError("Choose your hero first.");
+      if (!hasCharacter(self)) throw new RuleError("Make your character first.");
       const kind: ArenaKind = action.arena && action.arena in ARENAS ? action.arena : "stone";
       const spec = ARENAS[kind];
       const opened = Math.max(self.arenas ?? 0, self.jungle ? 1 : 0);
@@ -974,7 +992,7 @@ export function applyAction(
     }
 
     case "use": {
-      if (!self.hero) throw new RuleError("Choose your hero first.");
+      if (!hasCharacter(self)) throw new RuleError("Make your character first.");
       const placed = lotOf(s, action.plot).items.find((p) => p.uid === action.uid);
       if (!placed) throw new RuleError("That's not there any more.");
       const def = ITEM[placed.item];

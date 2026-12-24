@@ -54,7 +54,7 @@ import {
   type TrimId,
   type WallId,
 } from "@/lib/adventure/home";
-import type { HeroId } from "@/lib/adventure/heroes";
+import { lookOf } from "@/lib/adventure/looks";
 import { useNow } from "../useNow";
 import { LotCanvas, walkerAt, type LotPoint, type WalkPlan } from "./LotCanvas";
 import type { Rot } from "./iso";
@@ -201,11 +201,11 @@ export function LotView({
 
   const [walkers, setWalkers] = useState<WalkPlan[]>(() => {
     const start = doorstep(grid);
-    const hero = (id: string): HeroId | null => state.players[id]?.hero ?? null;
+    const look = (id: string) => lookOf(state.players[id]);
     const side = standable(grid, GROUND, start.x + 1, start.y) ? { ...start, x: start.x + 1 } : start;
     return [
-      { key: "me", hero: hero(me), at: start, path: null, since: 0, mine: true },
-      { key: "friend", hero: hero(partner), at: side, path: null, since: 0 },
+      { key: "me", look: look(me), at: start, path: null, since: 0, mine: true },
+      { key: "friend", look: look(partner), at: side, path: null, since: 0 },
     ];
   });
   const pending = useRef<{ uid: string } | null>(null);
