@@ -7,22 +7,25 @@
  */
 import type { Sprite } from "@/components/mara/sprites";
 import { EXAMPLES, GRAN_LOOK, ROOK_LOOK, type Look } from "@/lib/adventure/looks";
-import { LOW, VIEWS, personRaster, personSmall, type Raster, type ViewName } from "./people-art";
+import { FINENESS, VIEWS, hasRaster, personRaster, personSmall, type Quality, type Raster, type ViewName } from "./people-art";
 
 /** The figure shown for someone not made yet (in grey). */
 const NOBODY = EXAMPLES[5].look;
 
-export type Quality = "high" | "low";
+export type { Quality };
 
 /** A person's picture: the full body or the portrait, in full detail or smaller. */
 export function lookRaster(look: Look | null, view: ViewName = "full", quality: Quality = "high"): Raster {
   return look ? personRaster(look, view, quality) : personRaster(NOBODY, view, quality, true);
 }
 
+/** Whether a picture is ready to show at once. */
+export const lookReady = (look: Look | null, view: ViewName, quality: Quality): boolean => (look ? hasRaster(look, view, quality) : hasRaster(NOBODY, view, quality, true));
+
 /** The size in pixels of a picture. */
 export function rasterSize(view: ViewName, quality: Quality): [number, number] {
   const v = VIEWS[view];
-  const k = v.scale * (quality === "low" ? LOW : 1);
+  const k = v.scale * FINENESS[view][quality];
   return [Math.round(v.w * k), Math.round(v.h * k)];
 }
 
@@ -38,19 +41,22 @@ export interface Crop {
 export function figureCrop(looks: Look[], quality: Quality = "high"): Crop {
   const [w, h] = rasterSize("full", quality);
   let [x0, y0, x1, y1] = [w, h, 0, 0];
+  // (a coarser picture is quicker to make, and as good to measure)
+  const rough = quality === "high" ? "mid" : quality;
+  const k = w / rasterSize("full", rough)[0];
   for (const look of looks) {
-    const { data } = lookRaster(look, "full", quality);
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++)
-        if (data[(y * w + x) * 4 + 3]) {
-          if (x < x0) x0 = x;
-          if (x > x1) x1 = x;
-          if (y < y0) y0 = y;
-          if (y > y1) y1 = y;
+    const r = lookRaster(look, "full", rough);
+    for (let y = 0; y < r.h; y++)
+      for (let x = 0; x < r.w; x++)
+        if (r.data[(y * r.w + x) * 4 + 3]) {
+          if (x * k < x0) x0 = x * k;
+          if ((x + 1) * k - 1 > x1) x1 = (x + 1) * k - 1;
+          if (y * k < y0) y0 = y * k;
+          if ((y + 1) * k - 1 > y1) y1 = (y + 1) * k - 1;
         }
   }
   if (x1 < x0) return { x: 0, y: 0, w, h };
-  const room = 4;
+  const room = 4 * k;
   // the same room on both sides of the middle, so everyone stands in the middle of their tile
   const half = Math.min(w / 2, Math.max(w / 2 - x0, x1 + 1 - w / 2) + room);
   const top = Math.max(0, y0 - room);

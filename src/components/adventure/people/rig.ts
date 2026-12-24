@@ -11,7 +11,7 @@
  */
 import type { ArmPose, PoseP, AngleP, Sex } from "@/lib/adventure/looks";
 import type { ArmsP, ChestP, LegsP, ShouldersP, WaistP } from "@/lib/adventure/shapes";
-import { add, clamp, lerp, mixP, smooth, smoothstep, table, type P } from "./canvas";
+import { byRow, add, clamp, lerp, mixP, smooth, smoothstep, table, type P } from "./canvas";
 
 export const GROUND = 362;
 export const CX = 100;
@@ -110,17 +110,28 @@ export interface Rig {
 
 /** The usual body's widths (half, in units): the shoulder's round, upper arm, elbow, forearm, wrist; thigh, knee, calf, ankle. */
 const LIMBS = {
-  m: { cap: 8.7, upper: 7, elbow: 5.4, fore: 6.1, wrist: 3.8, thigh: 13.6, knee: 7.4, calf: 9.4, ankle: 4.6 },
+  m: { cap: 9.4, upper: 7.3, elbow: 5.6, fore: 6.5, wrist: 3.9, thigh: 13.6, knee: 7.4, calf: 9.4, ankle: 4.6 },
   f: { cap: 6, upper: 4.8, elbow: 3.8, fore: 4.4, wrist: 2.6, thigh: 13.2, knee: 6.1, calf: 8, ankle: 3.5 },
 } as const;
 
-/** Two outlines of a limb, outside and inside, as one table. */
-function profile(outer: [number, number][], inner: [number, number][]): Profile {
-  const ts = [...new Set([...outer, ...inner].map((r) => r[0]))].sort((a, b) => a - b);
-  return ts.map((t) => [t, table(outer, t), table(inner, t)] as const);
+/** Two outlines of a limb, outside and inside, as one table: long, even curves, with no corner where one width gives way to the next. */
+function profile(outer: [number, number][], inner: [number, number][], soft = 0.06): Profile {
+  const from = Math.min(outer[0][0], inner[0][0]);
+  const to = Math.max(outer[outer.length - 1][0], inner[inner.length - 1][0]);
+  const n = 44;
+  const ease = (rows: [number, number][]) => {
+    const near = [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2].map((k) => [k * soft, Math.exp((-k * k) / 2)] as const);
+    const all = near.reduce((v, [, w]) => v + w, 0);
+    return (t: number) => near.reduce((v, [d, w]) => v + table(rows, t + d) * w, 0) / all;
+  };
+  const [o, i] = [ease(outer), ease(inner)];
+  return Array.from({ length: n + 1 }, (_, k) => {
+    const t = lerp(from, to, k / n);
+    return [t, o(t), i(t)] as const;
+  });
 }
 
-/** An arm: a round shoulder, the upper arm drawn in under it, the forearm full below the elbow and slim at the wrist. */
+/** An arm: a round shoulder, the upper arm full in the middle (`bulge`: with its muscles), a slim elbow, the forearm full below it and tapering to the wrist. */
 function armProfile(sex: Sex, p: ArmsP, cap: number, U: number, k: number): Profile {
   const L = LIMBS[sex];
   const b = p.bulge ?? 0;
@@ -129,8 +140,9 @@ function armProfile(sex: Sex, p: ArmsP, cap: number, U: number, k: number): Prof
   const F = L.fore * (p.fore ?? 1) * k;
   const W = L.wrist * (p.wrist ?? 1) * k;
   return profile(
-    [[0, D * 0.9], [0.13, D], [0.27, lerp(D, U, 0.42)], [0.38, U * (0.98 - 0.03 * b)], [0.54, U * (1 + 0.1 * b)], [0.78, lerp(U, E, 0.62)], [0.97, E * 1.02], [1.06, lerp(E, F, 0.5)], [1.22, F * 1.08], [1.42, lerp(F, W, 0.24)], [1.68, lerp(F, W, 0.74)], [1.88, W * 1.04], [2, W]],
-    [[0, D * 0.86], [0.14, D * 0.86], [0.32, U * 0.98], [0.5, U * (1 + 0.17 * b)], [0.68, U * (0.94 + 0.04 * b)], [0.88, lerp(U, E, 0.84)], [1, E * 0.9], [1.18, F * 0.9], [1.36, F * 0.86], [1.66, lerp(F, W, 0.76) * 0.98], [1.88, W], [2, W * 0.96]],
+    [[0, D * 0.9], [0.15, D], [0.32, lerp(D, U, 0.6)], [0.42, U * (0.98 - 0.06 * b)], [0.62, U * (1 + 0.1 * b)], [0.98, E * (1.02 - 0.03 * b)], [1.24, F * (1.05 + 0.03 * b)], [1.72, lerp(F, W, 0.84)], [2.06, W]],
+    [[0, D * 0.86], [0.15, D * 0.86], [0.34, U * (0.97 - 0.02 * b)], [0.58, U * (1.02 + 0.17 * b)], [0.98, E * (0.95 - 0.04 * b)], [1.22, F * (0.95 + 0.03 * b)], [1.7, lerp(F, W, 0.86)], [2.06, W * 0.98]],
+    0.05,
   );
 }
 
@@ -143,10 +155,11 @@ function legProfile(sex: Sex, p: LegsP, hip: number, k: number, T: number): Prof
   const A = L.ankle * (p.ankle ?? 1) * k;
   const up = p.high ?? 0;
   // thighs bow outwards a little, and shins back in
-  const bow = sex === "f" ? 1.1 : 0.8;
+  const bow = sex === "f" ? 1.2 : 1;
   return profile(
-    [[-0.14, hip], [0.06, lerp(hip, T, 0.4)], [0.24, lerp(hip, T, 0.8) * 0.97 + bow * 0.5], [0.46, lerp(T, K, 0.3) + b * 1.4 * k + bow], [0.7, lerp(T, K, 0.68) + b * 1.1 * k + bow * 0.7], [0.92, K * 1.03], [1.02, K], [1.14, lerp(K, C, 0.34)], [1.29 - up, C * 0.98], [1.46 - up, lerp(C, A, 0.2)], [1.7, lerp(C, A, 0.68)], [1.9, A], [2.06, A * 1.12]],
-    [[-0.14, T * 0.9], [0.08, T * 0.94], [0.3, T * 0.82 - bow * 0.5], [0.56, lerp(T, K, 0.54) + b * 0.4 * k - bow], [0.8, lerp(T, K, 0.86) + b * 1.3 * k - bow * 0.5], [0.94, K * 1.02], [1.08, K * 0.92], [1.22 - up, lerp(K * 0.92, C * 0.95, 0.55)], [1.38 - up, C * 0.95], [1.54 - up, lerp(C, A, 0.24) * 0.95], [1.76, lerp(C, A, 0.8)], [1.92, A * 1.06], [2.06, A * 1.12]],
+    [[-0.14, hip], [0.06, lerp(hip, T, 0.42)], [0.3, lerp(T, K, 0.08) + b * 0.9 * k + bow], [0.62, lerp(T, K, 0.54) + b * 1.5 * k + bow], [1.0, K * 1.02], [1.3 - up, C], [1.74, lerp(C, A, 0.72)], [1.94, A * 1.02], [2.08, A * 1.1]],
+    [[-0.14, T * 0.92], [0.08, T * 0.95], [0.34, T * 0.8 - bow * 0.6], [0.7, lerp(T, K, 0.72) + b * 1.1 * k - bow * 0.8], [1.02, K * 0.96], [1.36 - up, C * 0.95], [1.76, lerp(C, A, 0.76)], [1.94, A * 1.04], [2.08, A * 1.1]],
+    0.055,
   );
 }
 
@@ -155,11 +168,11 @@ const BODY = {
   m: {
     head: 48.4,
     marks: { neck: 101, shoulder: 110, armpit: 131, chest: 134, under: 149, waist: 167, hipTop: 181, hip: 196, crotch: 206, knee: 276, ankle: 351 },
-    width: { neck: 9, armpit: 27, chest: 27.4, under: 25.4, waist: 22.2, hip: 23.8 },
-    shoulderX: 31.4,
+    width: { neck: 9.4, armpit: 27.4, chest: 27.8, under: 25, waist: 21.2, hip: 23.4 },
+    shoulderX: 31.8,
     hipX: 12.6,
     hipY: 192,
-    neckW: 7.9,
+    neckW: 8.5,
     upper: 49,
     fore: 42.5,
   },
@@ -307,7 +320,7 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP): Rig
     } else {
       // an arm that hangs keeps clear of the ribs and hips, however wide they are
       const hang = p.hand === "relaxed" && !p.raised && Math.abs(p.fore) < 12 && p.up < 16;
-      const inn = hang && sex === "m" ? 5 : 0;
+      const inn = hang && sex === "m" ? 3 : 0;
       const clear = hip + L.fore * (aP.fore ?? 1) * wk + (sex === "f" ? 4.6 : 0.6) - (shoulderX * far + Math.sin(p.up * RAD) * U + Math.sin((p.fore - inn) * RAD) * FO);
       const swing = hang && clear > 0 ? Math.min(11, clear / (U + FO) / RAD) : 0;
       // and big arms stand out from big ribs
@@ -385,9 +398,12 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP): Rig
   };
 }
 
-/** A place along a limb (0 root, 1 the joint, 2 the end), rounded at the joint. */
-export function along(j: readonly [P, P, P], t: number, round = 0.2): P {
+/** A place along a limb (0 root, 1 the joint, 2 the end), rounded at the joint: a slight bend is one long curve, a sharp one keeps its elbow. */
+export function along(j: readonly [P, P, P], t: number): P {
   const [a, b, c] = j;
+  const [ux, uy, vx, vy] = [b[0] - a[0], b[1] - a[1], c[0] - b[0], c[1] - b[1]];
+  const cos = (ux * vx + uy * vy) / (Math.hypot(ux, uy) * Math.hypot(vx, vy) || 1);
+  const round = lerp(0.1, 0.5, smoothstep((cos - 0.3) / 0.62));
   if (t <= 1 - round) return mixP(a, b, t);
   if (t >= 1 + round) return mixP(b, c, t - 1);
   const p = mixP(a, b, 1 - round);
@@ -411,11 +427,12 @@ export function on(limb: Limb, t: number, off = 0): P {
   return [p[0] + o[0] * off, p[1] + o[1] * off];
 }
 
-const read = (prof: Profile, t: number, k: 1 | 2) =>
-  table(
-    prof.map((r) => [r[0], r[k]] as const),
-    t,
-  );
+const columns = new WeakMap<Profile, [(readonly [number, number])[], (readonly [number, number])[]]>();
+function read(prof: Profile, t: number, k: 1 | 2): number {
+  let c = columns.get(prof);
+  if (!c) columns.set(prof, (c = [prof.map((r) => [r[0], r[1]] as const), prof.map((r) => [r[0], r[2]] as const)]));
+  return table(c[k - 1], t);
+}
 
 /** How wide a limb is at a place, outside (1) or inside (2). */
 export const wide = (prof: Profile, t: number, k: 1 | 2) => read(prof, t, k);
@@ -483,12 +500,17 @@ export function drape(prof: Profile, k: number): Profile {
 // --- where the arm joins the trunk ---------------------------------------------------------------------
 
 /** Places along a curve between two ends, pulled by two others. */
-const bezier = (a: P, b: P, c: P, d: P): P[] =>
-  [0.2, 0.4, 0.6, 0.8].map((t) => {
+const bezier = (a: P, b: P, c: P, d: P, n = 7): P[] =>
+  Array.from({ length: n }, (_, i) => {
+    const t = (i + 1) / (n + 1);
     const u = 1 - t;
     const k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
     return [k[0] * a[0] + k[1] * b[0] + k[2] * c[0] + k[3] * d[0], k[0] * a[1] + k[1] * b[1] + k[2] * c[1] + k[3] * d[1]];
   });
+const unit = (q: P): P => {
+  const d = Math.hypot(q[0], q[1]) || 1;
+  return [q[0] / d, q[1] / d];
+};
 
 /**
  * The line from the side of the neck, over the shoulder and down the outside
@@ -497,52 +519,50 @@ const bezier = (a: P, b: P, c: P, d: P): P[] =>
  */
 export function shoulderLine(R: Rig, arm: Arm, lift = 0, ease = 0): P[] {
   const s = arm.side;
-  const { m, neckW: n, shoulderX: sx } = R;
-  const slope = m.shoulder - m.neck;
+  const { m, neckW: n, shoulderX: sx, trap } = R;
+  const man = R.sex === "m";
   const out = (t: number): P => on(arm, t, wide(arm.skin, t, 1) + ease);
   const high = Math.abs(arm.joints[1][1] - arm.joints[0][1]) < 14 || arm.joints[1][1] < arm.joints[0][1];
-  const cap = wide(arm.skin, 0.13, 1);
-  // from the neck down the muscle to the end of the collar bone…
-  const pts: P[] = [R.T(s * (n + 0.5), m.neck - 6 - lift), R.T(s * (n + 2.4 + R.trap * 1.2), m.neck - 1.4 - R.trap * 1.4 - lift), R.T(s * lerp(n, sx, 0.42), m.neck + slope * (0.36 - R.trap * 0.24) - lift)];
+  // off the side of the neck, higher up the stronger the muscle there
+  const top = R.T(s * (n + 0.5), m.neck - 6 - trap * 3.4 - lift);
   if (high) {
-    // …or, with the arm up, one hollow curve from the neck into the top of the arm
-    const from = R.T(s * (n + 2.4 + R.trap * 1.2), m.neck - 0.6 - R.trap * 1.4 - lift);
+    // with the arm up, one hollow curve from the neck into the top of the arm
+    const from = R.T(s * (n + 2.4 + trap * 1.2), m.neck - 0.6 - trap * 2 - lift);
     const to = out(0.36);
-    const [r0, r1] = arm.joints;
-    const d = Math.hypot(r1[0] - r0[0], r1[1] - r0[1]) || 1;
+    const d = unit([arm.joints[1][0] - arm.joints[0][0], arm.joints[1][1] - arm.joints[0][1]]);
     const far = Math.hypot(to[0] - from[0], to[1] - from[1]);
     const c1: P = [from[0] + s * far * 0.42, from[1] + far * 0.2];
-    const c2: P = [to[0] - ((r1[0] - r0[0]) / d) * far * 0.45, to[1] - ((r1[1] - r0[1]) / d) * far * 0.45];
-    return smooth([pts[0], from, ...bezier(from, c1, c2, to), to, out(0.42)].map((q) => [q[0], q[1]] as const), false);
+    const c2: P = [to[0] - d[0] * far * 0.45, to[1] - d[1] * far * 0.45];
+    return [top, from, ...bezier(from, c1, c2, to), to, out(0.42)];
   }
-  // …then the round of the shoulder: one curve that leaves the way the neck's line was going and arrives along the arm
-  const before = pts[pts.length - 1];
-  const mid = R.T(s * lerp(n, sx, 0.74), m.shoulder - 2.4 + R.trap * 0.6 - lift);
-  pts.push(mid);
-  const to = out(0.23);
-  const unit = (q: P): P => {
-    const d = Math.hypot(q[0], q[1]) || 1;
-    return [q[0] / d, q[1] / d];
-  };
-  const leave = unit([mid[0] - before[0], (mid[1] - before[1]) * 0.8]);
-  // (leaning in over the top of the arm, so it's round and not square)
-  const [r0, r1] = arm.joints;
-  const up = unit([r0[0] - r1[0], r0[1] - r1[1]]);
-  const lean = 0.2;
-  const arrive: P = [up[0] * Math.cos(lean) + up[1] * Math.sin(lean) * s, up[1] * Math.cos(lean) - up[0] * Math.sin(lean) * s];
-  const far = Math.hypot(to[0] - mid[0], to[1] - mid[1]);
-  const full = 0.4 + clamp((cap / wide(arm.skin, 0.5, 1) - 1) * 0.1, 0, 0.08);
-  const c1: P = [mid[0] + leave[0] * far * full, mid[1] + leave[1] * far * full];
-  const c2: P = [to[0] + arrive[0] * far * (full + 0.04), to[1] + arrive[1] * far * (full + 0.04)];
-  pts.push(...bezier(mid, c1, c2, to));
-  return smooth([...pts, to, out(0.31), out(0.38)].map((q) => [q[0], q[1]] as const), false);
+  // the muscle between neck and shoulder: down the neck, then out in a hollow curve (fuller, the stronger it is) to the end of the collar bone…
+  const end = R.T(s * lerp(n, sx, man ? 0.7 : 0.72), m.shoulder - (man ? 2.6 : 2.2) - trap * 0.6 - lift);
+  const slope = man ? 0.36 : 0.4;
+  const way1 = unit([s, slope]);
+  const far1 = Math.hypot(end[0] - top[0], end[1] - top[1]);
+  const c1: P = [top[0] + s * far1 * (0.06 + 0.16 * trap), top[1] + far1 * (0.34 - 0.08 * trap)];
+  const c2: P = [end[0] - way1[0] * far1 * 0.46, end[1] - way1[1] * far1 * 0.46];
+  // …then the round of the shoulder: it stands up a little out of that line (a strong one more), and turns down into the arm
+  const to = out(0.33);
+  const near = out(0.29);
+  const way2 = unit([to[0] - near[0], to[1] - near[1]]);
+  const cap = wide(arm.skin, 0.15, 1) / wide(arm.skin, 0.55, 1);
+  const lifted = clamp((cap - 1.1) * 0.5 + trap * 0.22, 0, 0.34);
+  const leave = unit([s, slope - lifted]);
+  const [dx, dy] = [to[0] - end[0], to[1] - end[1]];
+  const full = (man ? 0.55 : 0.52) + clamp((cap - 1.15) * 0.35, 0, 0.09);
+  const h1 = Math.max(2, dx * leave[0] + dy * leave[1]) * full;
+  const h2 = Math.max(2, dx * way2[0] + dy * way2[1]) * full;
+  const c3: P = [end[0] + leave[0] * h1, end[1] + leave[1] * h1];
+  const c4: P = [to[0] - way2[0] * h2, to[1] - way2[1] * h2];
+  return [top, ...bezier(top, c1, c2, end), end, ...bezier(end, c3, c4, to, 11), to, out(0.36), out(0.4)];
 }
 
 /** The part of the shoulder under that line, down to the armpit. */
 export function yoke(R: Rig, arm: Arm, lift = 0, ease = 0): P[] {
   const s = arm.side;
   const m = R.m;
-  return [...shoulderLine(R, arm, lift, ease), on(arm, 0.38, -wide(arm.skin, 0.38, 2) - ease), R.T(s * (R.bw(m.armpit) - 1), m.armpit + 1), R.T(s * R.neckW * 0.2, m.armpit), R.T(s * R.neckW * 0.2, m.neck - 2)];
+  return [...shoulderLine(R, arm, lift, ease), on(arm, 0.4, -wide(arm.skin, 0.4, 2) - ease), R.T(s * (R.bw(m.armpit) - 1), m.armpit + 1), R.T(s * R.neckW * 0.2, m.armpit), R.T(s * R.neckW * 0.2, m.neck - 2)];
 }
 
 /** The seam of the shoulder, [y, how far from the middle]: down to where the inside of the arm leaves the trunk. */
@@ -556,7 +576,11 @@ function seamOf(R: Rig, arm: Arm): [number, number][] {
 /** Which side of the shoulder's seam a place is on: true on the arm's. */
 export function onArm(R: Rig, arm: Arm): (x: number, y: number) => boolean {
   const seam = seamOf(R, arm);
-  return (x, y) => (x - R.T(0, y)[0]) * arm.side > table(seam, y);
+  const row = byRow((y: number) => [R.T(0, y)[0], table(seam, y)] as const);
+  return (x, y) => {
+    const [c, w] = row(y);
+    return (x - c) * arm.side > w;
+  };
 }
 /** The seam as a line, from the top of the shoulder to the armpit. */
 export function armSeam(R: Rig, arm: Arm): P[] {

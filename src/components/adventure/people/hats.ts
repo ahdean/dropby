@@ -95,7 +95,7 @@ export function drawHat(g: Art, R: Rig, F: Face, kind: string, tieAt: readonly P
   const { C, round, crown, belt, brim, peak, k, yaw, lift } = frame(R);
   const H = M.hat;
   const away = -Math.sign(R.yaw || 1); // the side of the head nearest us, when it's turned
-  const ON = [M.skin, M.hair, M.tips, M.brow, M.shorn, M.blush, M.mark] as const;
+  const ON = [M.skin, M.hair, M.tips, M.mid, M.brow, M.shorn, M.blush, M.mark] as const;
   const put = (m: Mask, mat: number, o: { cast?: number; shade?: number; tone?: number; lineTone?: number } = {}) => {
     if (o.cast) g.cast(m, 0.8 * k, o.cast * k * 2, ON);
     g.paint(m, mat, { tone: o.tone, lineTone: o.lineTone });
@@ -644,7 +644,7 @@ export function drawHat(g: Art, R: Rig, F: Face, kind: string, tieAt: readonly P
       const muffs = kind === "earmuffs";
       const band = S([[-41, 44], [-41, 12], [-28, -7], [0, -13], [28, -7], [41, 12], [41, 44]]);
       const b = g.stroke(band, (muffs ? 4 : 5.4) * k * 1.4);
-      g.cast(b, 0.4, 1.2, [M.hair, M.tips]);
+      g.cast(b, 0.4, 1.2, [M.hair, M.tips, M.mid]);
       g.paint(b, muffs ? M.metal : M.ink, { tone: muffs ? BASE : SHADE });
       if (!muffs) g.shade(g.stroke(S([[-39, 8], [-26, -7], [-4, -12.6]]), [0.4, 1.4, 0.4]).and(b), M.ink, LIGHT);
       for (const s of [-1, 1]) {

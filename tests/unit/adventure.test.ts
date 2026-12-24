@@ -53,7 +53,8 @@ import {
   readyAll,
   wake,
 } from "@/lib/adventure/village";
-import { figureCrop, lookRaster, lookSmall } from "@/components/adventure/hero-art";
+import { M } from "@/components/adventure/people/body";
+import { figureCrop, lookRaster, lookSmall, rasterSize } from "@/components/adventure/hero-art";
 import { SMALL, VIEWS, personMaterials, personRamps } from "@/components/adventure/people-art";
 import { BOTTOMS, EXAMPLES, EYES, GLASSES, GRAN_LOOK, HAIRS, LOOK_PARTS, SHAPE_PARTS, LOOK_PART_IDS, FOCUS_PARTS, NAMES, ROOK_LOOK, TOPS, choicesFor as lookChoices, driftOf, firstPicks, focusOf, isPlainBuild, lookKey, shapesOf, variations, lookOf, lookOfIds, normalizeCharacter, normalizeLook, randomLook, randomName, townsfolkLook, withBody, withBuild, type Look, type LookPart } from "@/lib/adventure/looks";
 import { hasStoryArt } from "@/components/adventure/StoryArt";
@@ -86,14 +87,18 @@ describe("people: looks and the character creator", () => {
     expect(new Set(EXAMPLES.map((e) => e.look.skin)).size).toBe(LOOK_PARTS.skin.list.length);
     // they don't all stand the same way, or look the same way
     for (const part of ["build", "pose", "angle", "light"] as const) expect(new Set(EXAMPLES.map((e) => e.look[part])).size, part).toBeGreaterThanOrEqual(5);
-    // a person's real proportions, and a portrait (chest up) with about as many pixels as the whole body
+    // a person's real proportions; a portrait (chest up) is drawn finer still
     const full = lookRaster(EXAMPLES[0].look, "full");
     const portrait = lookRaster(EXAMPLES[0].look, "portrait");
-    expect([full.w, full.h]).toEqual([200, 374]);
-    expect(Math.abs(portrait.w * portrait.h - full.w * full.h) / (full.w * full.h)).toBeLessThan(0.02);
+    expect([full.w, full.h]).toEqual([400, 748]);
+    expect([portrait.w, portrait.h]).toEqual([273, 273]);
+    expect(portrait.w / VIEWS.portrait.w).toBeGreaterThan((full.w / VIEWS.full.w) * 1.3);
+    // the quicker versions: half as fine, and a quarter
+    expect(lookRaster(EXAMPLES[0].look, "full", "mid").w).toBe(200);
+    expect(lookRaster(EXAMPLES[0].look, "full", "low").w).toBe(100);
     expect(VIEWS.portrait.h / VIEWS.full.h).toBeLessThan(0.4);
     // every pixel drawn, and none in a colour it doesn't have
-    expect(full.data.length).toBe(200 * 374 * 4);
+    expect(full.data.length).toBe(400 * 748 * 4);
     for (const { name, look } of [...EXAMPLES, { name: "Rook", look: ROOK_LOOK }, { name: "Gran", look: GRAN_LOOK }]) {
       const ramps = personRamps(look);
       expect(personMaterials(look).used.filter((m) => ramps[m]?.length !== 6), name).toEqual([]);
@@ -105,7 +110,7 @@ describe("people: looks and the character creator", () => {
   });
 
   it("has about five times the choices it had, kept apart for women and men", () => {
-    expect(HAIRS).toHaveLength(109);
+    expect(HAIRS).toHaveLength(110);
     expect(TOPS).toHaveLength(113);
     expect(BOTTOMS).toHaveLength(39);
     expect(EYES).toHaveLength(25);
@@ -129,10 +134,10 @@ describe("people: looks and the character creator", () => {
       const base = randomLook(body, () => 0);
       for (const part of LOOK_PART_IDS) {
         if (part === "body") continue;
-        for (const ch of lookChoices(part, body)) {
+        for (const [i, ch] of lookChoices(part, body).entries()) {
           const look = { ...base, [part]: ch.id } as Look;
-          // colours don't change the drawing, only the colouring in
-          const colour = part.endsWith("Colour") || part === "skin" || part === "light";
+          // colours don't change the drawing, only the colouring in (hair with a middle or ends in any colour is drawn the same)
+          const colour = part.endsWith("Colour") || part === "skin" || part === "light" || ((part === "hairMid" || part === "hairTips") && i > 1);
           const { w, used } = colour ? { w: 100, used: [1] } : personMaterials(look);
           expect(w, `${part} ${ch.id}`).toBe(100);
           const ramps = personRamps(look);
@@ -141,7 +146,8 @@ describe("people: looks and the character creator", () => {
         }
       }
     }
-  });
+    // (hundreds of pictures: slow when the machine is busy)
+  }, 90_000);
 
   it("turns heads, changes bodies and lights without leaving stray specks", () => {
     const pixels = (look: Look, view: "full" | "portrait") => {
@@ -178,7 +184,7 @@ describe("people: looks and the character creator", () => {
                 gap.push(n);
               }
           }
-          expect(gap.length, `${build} ${pose.id} at ${s % r.w},${Math.floor(s / r.w)}`).toBeGreaterThan(6);
+          expect(gap.length, `${build} ${pose.id} at ${s % r.w},${Math.floor(s / r.w)}`).toBeGreaterThan(24);
         }
       }
     }
@@ -211,6 +217,31 @@ describe("people: looks and the character creator", () => {
       }
       expect(reached, pose.id).toBe(n);
     }
+  });
+
+  it("colours the middle of the hair, round the head or lower down, as well as its ends", () => {
+    const bare = (look: Look) => ({ ...look, hat: "none", hairMid: "none", hairTips: "none" });
+    for (const [body, hairs] of [["f", ["f.long-blunt", "f.layers-blunt", "f.pixie", "f.pony", "f.curls"]], ["m", ["m.side", "m.long", "m.locs"]]] as const) {
+      const who = bare(withBody(EXAMPLES[0].look, body));
+      for (const hair of hairs) {
+        expect(personMaterials({ ...who, hair }).used, hair).not.toContain(M.mid);
+        const seen = lookChoices("hairBand", body).map((band) => {
+          const look = { ...who, hair, hairMid: "golden", hairBand: band.id };
+          expect(personMaterials(look, "portrait").used, `${hair} ${band.id}`).toContain(M.mid);
+          // the hair's own colour still shows above it and below it
+          expect(personMaterials(look, "portrait").used, `${hair} ${band.id}`).toContain(M.hair);
+          return Buffer.from(lookRaster(look, "portrait", "low").data).toString("base64");
+        });
+        if (hair.includes("long") || hair.includes("layers")) expect(new Set(seen).size, hair).toBe(seen.length);
+      }
+    }
+    // picking from five never offers a change you can't see: a place for a middle colour that isn't there
+    const plain = bare(EXAMPLES[0].look);
+    for (let i = 0; i < 40; i++) for (const v of variations(plain, 1, "hair")) if (v.hairMid === "none") expect(v.hairBand).toBe(plain.hairBand);
+    // people saved before there was a middle don't get one
+    const { hairMid, hairBand, ...before } = EXAMPLES[10].look;
+    expect([hairMid, hairBand]).toEqual(["none", "ring"]);
+    expect(normalizeLook(before)).toEqual(EXAMPLES[10].look);
   });
 
   it("has ten shapes each of shoulders, chest, waist, arms and legs, different for women and men, that fit together in any mix", () => {
@@ -306,7 +337,7 @@ describe("people: looks and the character creator", () => {
   it("crops full-body pictures to the people in them, the same for all shown together", () => {
     const looks = [EXAMPLES[0].look, EXAMPLES[31].look, EXAMPLES[8].look];
     const crop = figureCrop(looks);
-    const [w, h] = [VIEWS.full.w, VIEWS.full.h];
+    const [w, h] = rasterSize("full", "high");
     expect(crop.w).toBeLessThan(w);
     expect(crop.h).toBeLessThan(h);
     for (const look of looks) {

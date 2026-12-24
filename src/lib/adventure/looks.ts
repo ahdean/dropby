@@ -428,6 +428,7 @@ export const HAIRS: With<HairP>[] = [
   c("f.pixie-choppy", "Choppy pixie", "f", h({ length: "ear", fringe: "choppy", crown: "messy", cut: "choppy" })),
   c("f.wolf", "Wolf cut", "f", h({ length: "shoulder", fringe: "choppy", crown: "messy", cut: "layers" })),
   c("f.layers", "Long layers", "f", h({ length: "chest", fringe: "curtain", cut: "layers" })),
+  c("f.layers-blunt", "Long layers, full bangs", "f", h({ length: "chest", fringe: "blunt", cut: "layers" })),
   c("f.hime", "Straight, cheek-length sides", "f", h({ length: "waist", fringe: "blunt", cut: "hime" })),
   c("f.box-braids", "Box braids", "f", h({ length: "chest", fringe: "middle", texture: "locs", cut: "box" })),
   c("f.box-bun", "Box braids, tied up", "f", h({ length: "crop", fringe: "slick", texture: "locs", cut: "box", tie: "bunTop" })),
@@ -518,7 +519,7 @@ export const HAIR_COLOURS: ColourChoice[] = [
   { id: "mint", name: "Mint", hex: "#86d4b0" },
 ];
 
-/** A second colour for the ends of the hair. */
+/** A second colour for the ends of the hair, or a band round the middle of it. */
 export const HAIR_TIPS: ColourChoice[] = [
   { id: "none", name: "None", hex: "" },
   ...HAIR_COLOURS,
@@ -526,6 +527,17 @@ export const HAIR_TIPS: ColourChoice[] = [
   { id: "magenta", name: "Neon pink", hex: "#ff4fa8" },
   { id: "acid", name: "Acid green", hex: "#b8ec4a" },
   { id: "ultraviolet", name: "Ultraviolet", hex: "#7d5cf0" },
+];
+
+/** Where the middle colour goes: round the head, lower down, or both. */
+export interface HairBandP {
+  band: "ring" | "two" | "low" | "wide";
+}
+export const HAIR_BANDS: With<HairBandP>[] = [
+  c("ring", "Ring round the head", undefined, { band: "ring" }),
+  c("two", "Two rings", undefined, { band: "two" }),
+  c("low", "Lower down", undefined, { band: "low" }),
+  c("wide", "Wide", undefined, { band: "wide" }),
 ];
 
 const beard = (kind: string): BeardP => ({ kind });
@@ -927,6 +939,8 @@ export const LOOK_PARTS = {
   face: { label: "Face", list: FACES as Choice[] },
   hair: { label: "Hair", list: HAIRS as Choice[] },
   hairColour: { label: "Hair colour", list: HAIR_COLOURS as Choice[] },
+  hairMid: { label: "Hair middle", list: HAIR_TIPS as Choice[] },
+  hairBand: { label: "Hair middle style", list: HAIR_BANDS as Choice[] },
   hairTips: { label: "Hair ends", list: HAIR_TIPS as Choice[] },
   facialHair: { label: "Beard", list: FACIAL_HAIR as Choice[] },
   top: { label: "Top", list: TOPS as Choice[] },
@@ -961,8 +975,8 @@ export function choiceOf<T extends Choice = Choice>(look: Look, part: LookPart):
 }
 
 const DEFAULT_IDS: Record<Sex, Partial<Record<LookPart, string>>> = {
-  f: { build: "f.average", pose: "relaxed", angle: "right", light: "day", hairTips: "none", skin: "fair", eyes: "f.doe", eyeColour: "brown", mouth: "f.smile", face: "f.blush", hair: "f.long", hairColour: "brown", facialHair: "none", top: "f.tee", topColour: "coral", accentColour: "white", bottom: "f.jeans", bottomColour: "denim", shoes: "f.sneakers", shoeColour: "white", hat: "none", hatColour: "red", glasses: "none", jewellery: "none" },
-  m: { build: "m.average", pose: "relaxed", angle: "right", light: "day", hairTips: "none", skin: "light", eyes: "m.bright", eyeColour: "brown", mouth: "m.smile", face: "m.plain", hair: "m.side", hairColour: "brown", facialHair: "none", top: "m.tee", topColour: "teal", accentColour: "white", bottom: "m.jeans", bottomColour: "denim", shoes: "m.sneakers", shoeColour: "white", hat: "none", hatColour: "navy", glasses: "none", jewellery: "none" },
+  f: { build: "f.average", pose: "relaxed", angle: "right", light: "day", hairMid: "none", hairBand: "ring", hairTips: "none", skin: "fair", eyes: "f.doe", eyeColour: "brown", mouth: "f.smile", face: "f.blush", hair: "f.long", hairColour: "brown", facialHair: "none", top: "f.tee", topColour: "coral", accentColour: "white", bottom: "f.jeans", bottomColour: "denim", shoes: "f.sneakers", shoeColour: "white", hat: "none", hatColour: "red", glasses: "none", jewellery: "none" },
+  m: { build: "m.average", pose: "relaxed", angle: "right", light: "day", hairMid: "none", hairBand: "ring", hairTips: "none", skin: "light", eyes: "m.bright", eyeColour: "brown", mouth: "m.smile", face: "m.plain", hair: "m.side", hairColour: "brown", facialHair: "none", top: "m.tee", topColour: "teal", accentColour: "white", bottom: "m.jeans", bottomColour: "denim", shoes: "m.sneakers", shoeColour: "white", hat: "none", hatColour: "navy", glasses: "none", jewellery: "none" },
 };
 
 /** The same kind of thing for the other body (a woman's T-shirt for a man's), if there is one. */
@@ -1168,7 +1182,7 @@ export const EXAMPLES: Example[] = [
   ex("Diego", "m", { build: "stocky", pose: "hips", angle: "right", skin: "olive", eyeColour: "brown", mouth: "grin", facialHair: "moustache", hair: "wavy", hairColour: "black", top: "polo", topColour: "coral", bottom: "chinos", bottomColour: "tan", shoes: "loafers", shoeColour: "brown" }),
   ex("Chloe", "f", { build: "fighter", pose: "ready", angle: "right", light: "forest", skin: "bronze", eyes: "sparkle", eyeColour: "hazel", face: "strokes", hair: "topknot", hairColour: "espresso", top: "wrapvest", topColour: "rose", accentColour: "cream", bottom: "leggings", bottomColour: "burgundy", shoes: "wraps", shoeColour: "brown", jewellery: "stone" }),
   ex("Ari", "m", { build: "slim", pose: "pocket", angle: "right-down", skin: "honey", eyes: "calm", eyeColour: "hazel", hair: "short-curls", hairColour: "black", glasses: "thick", top: "sweatervest", topColour: "sage", bottom: "chinos", bottomColour: "charcoal", shoes: "loafers", shoeColour: "brown" }),
-  ex("Noor", "f", { build: "tall", pose: "hip", angle: "left-up", skin: "brown", eyes: "cat", eyeColour: "dark", mouth: "berry", face: "mark", hair: "long", hairColour: "black", top: "wrap", topColour: "teal", accentColour: "mustard", shoes: "heels", shoeColour: "mustard", jewellery: "long" }),
+  ex("Noor", "f", { build: "tall", pose: "hip", angle: "left-up", skin: "brown", eyes: "cat", eyeColour: "dark", mouth: "berry", face: "mark", hair: "layers-blunt", hairColour: "softblack", hairMid: "honey", hairTips: "honey", top: "wrap", topColour: "teal", accentColour: "mustard", shoes: "heels", shoeColour: "mustard", jewellery: "long" }),
   ex("Finn", "m", { build: "young", pose: "walk", angle: "left", skin: "porcelain", eyeColour: "blue", face: "freckles", hair: "shaggy", hairColour: "ginger", top: "rugby", topColour: "navy", accentColour: "white", bottom: "chinos", bottomColour: "tan", shoes: "sneakers", shoeColour: "navy", hat: "beanie", hatColour: "red" }),
   ex("Ruby", "f", { build: "hourglass", pose: "pockets", angle: "right-more", skin: "light", eyes: "cat", eyeColour: "brown", mouth: "red", hair: "bob-sleek", hairColour: "auburn", top: "trench", topColour: "red", bottom: "leggings", bottomColour: "black", shoes: "ankleboots", shoeColour: "black", hat: "beret", hatColour: "black" }),
   ex("Mateo", "m", { build: "warrior", pose: "power", angle: "left-more", light: "sunset", skin: "bronze", eyeColour: "dark", mouth: "wide", facialHair: "full", hair: "topknot", hairColour: "espresso", top: "shawl", topColour: "tan", accentColour: "coral", bottom: "wrapped", bottomColour: "brown", shoes: "wraps", shoeColour: "brown", jewellery: "wraps" }),
@@ -1230,6 +1244,7 @@ export function randomLook(body: Sex, random: () => number = Math.random): Look 
   if (random() < 0.6) out.facialHair = "none";
   if (random() < 0.5) out.jewellery = "none";
   if (random() < 0.8) out.hairTips = "none";
+  if (random() < 0.85) out.hairMid = "none";
   if (random() < 0.7) out.light = "day";
   return out;
 }
@@ -1261,7 +1276,7 @@ export function normalizeCharacter(raw: unknown): SavedCharacter | null {
 export type Focus = "any" | "hair" | "face" | "body" | "clothes" | "extras";
 
 export const FOCUS_PARTS: Record<Exclude<Focus, "any">, LookPart[]> = {
-  hair: ["hair", "hairColour", "hairTips", "facialHair"],
+  hair: ["hair", "hairColour", "hairMid", "hairBand", "hairTips", "facialHair"],
   face: ["skin", "eyes", "eyeColour", "mouth", "face"],
   body: ["build", ...SHAPE_PARTS, "pose", "angle", "light"],
   clothes: ["top", "topColour", "accentColour", "bottom", "bottomColour", "shoes", "shoeColour"],
@@ -1325,6 +1340,8 @@ export function variations(parent: Look, round: number, focus: Focus = "any", co
       if (part === "build") Object.assign(child, shapesOf(child.build));
     }
     for (const part of LOOK_PART_IDS) if (part !== "body" && !area.includes(part) && random() < drift) child[part] = another(part, body, child[part], random);
+    // (without a middle colour its place can't be seen, so that's no change)
+    if (child.hairMid === "none") child.hairBand = parent.hairBand;
     const look = normalizeLook(child);
     const key = lookKey(look);
     if (!seen.has(key)) {

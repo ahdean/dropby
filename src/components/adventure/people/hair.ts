@@ -10,7 +10,7 @@
  * Skull places: th in degrees round from the front (right is positive), y in
  * head units (0 crown, 100 chin).
  */
-import type { HairP } from "@/lib/adventure/looks";
+import type { HairBandP, HairP } from "@/lib/adventure/looks";
 import { BASE, DEEP, LIGHT, LINE, SHADE, SHINE, Mask, clamp, hash, lerp, oval, smooth, smoothstep, table, type Art, type P, type Pt } from "./canvas";
 import { M } from "./body";
 import type { Face } from "./face";
@@ -33,7 +33,7 @@ export interface Hair {
   tieAt: P[];
 }
 
-export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; hatLine: number | null; tieMat: number }): Hair {
+export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; mid: HairBandP["band"] | null; hatLine: number | null; tieMat: number }): Hair {
   const k = R.headK;
   const yaw = R.yaw * 25;
   const cx = -3.5 * R.yaw;
@@ -178,6 +178,34 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
     const [a, b] = sides(l);
     const poly = [...a.slice(at), ...b.slice(at).reverse()];
     if (part.spine.length > 2) g.recolour(g.mask(poly), M.hair, M.tips);
+  };
+
+  /** The second colour in a band round the head (or lower down), level like a ring, its edges in points along the strands. */
+  const middle = () => {
+    if (!o.mid) return;
+    const end = tied ? (length === "crop" ? 150 : 170) : long;
+    // where the lengths end, or their ends take a colour of their own
+    const ends = o.tips ? lerp(60, end, 0.6) - 6 : end - 4;
+    const crop = !falls && !tied;
+    const round: [number, number] = crop ? [9, 28] : [13, 39];
+    const lower = (from: number, to: number): [number, number] => (crop ? [22, 40] : [lerp(40, ends, from), lerp(40, ends, to)]);
+    const bands = o.mid === "ring" ? [round] : o.mid === "two" ? (crop ? [round] : [round, lower(0.34, 0.72)]) : o.mid === "low" ? [lower(0.3, 0.8)] : [[round[0], crop ? 40 : lerp(40, ends, 0.55)] as [number, number]];
+    const hair = g.where(M.hair);
+    for (const [b, [from, to]] of bands.entries()) {
+      const jag = Math.min(4.4, (to - from) * 0.22);
+      // strands of all widths, some running further than others
+      const rim = (y: number, seed: number) => {
+        const pts: P[] = [];
+        for (let x = cx - 90, i = 0; x < cx + 90; i++) {
+          // (it bends round the head, a little lower at the front)
+          const bend = y < 60 ? 3.4 * (1 - Math.min(1, Math.abs(x - cx - yaw * 0.4) / 40) ** 2) - 1.4 : 0;
+          pts.push(R.H(x, y + bend + (i % 2 ? jag : -jag) * (0.15 + hash(i, seed) ** 1.6 * 1.2)));
+          x += 1.6 + hash(i, seed + 5) * 3.6;
+        }
+        return pts;
+      };
+      g.recolour(g.mask([...rim(from, 71 + b), ...rim(to, 83 + b).reverse()]).and(hair), M.hair, M.mid);
+    }
   };
 
   // --- the shape of the style ------------------------------------------------------------
@@ -928,7 +956,8 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
     for (const l of fall) detail(l, all, false);
     for (const l of locks) detail(l, all, false);
     ring(all, crown === "quiff" || crown === "pomp" ? -9 : 0);
-    for (const l of [...fall, ...locks]) tip(l);
+    // (under a coloured band the fringe keeps its own colour at the ends, so the band shows)
+    for (const l of o.mid && o.mid !== "low" && falls ? fall : [...fall, ...locks]) tip(l);
     if (o.tips && crest) g.recolour(crest.mask.where((_x, y) => g.dy(y) < crownAt(0, crown === "messy" ? -1 : 4)[1]).and(all), M.hair, M.tips);
     if (tie === "spaceBuns" || tie === "bunTop") tieAt.push(R.H(cx, -6));
 
@@ -985,5 +1014,12 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
     if (F.fine) g.shade(band(-52, -10, 3, 1.8, 2, 67).and(lit), HAIR, SHINE);
   };
 
-  return { back, front, tieAt };
+  return {
+    back,
+    front: () => {
+      front();
+      middle();
+    },
+    tieAt,
+  };
 }

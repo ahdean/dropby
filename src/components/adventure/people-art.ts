@@ -16,7 +16,7 @@ import {
   type EyeP,
   type FaceP,
   type GlassesP,
-  type HairP,
+  type HairBandP, type HairP,
   type HatP,
   type JewelP,
   type LightChoice,
@@ -46,12 +46,16 @@ export type ViewName = "full" | "portrait";
 
 /** The two pictures: all of someone, and from the chest up, with about as many pixels. A portrait's place is set by where the head is. */
 export const VIEWS: Record<ViewName, View> = {
-  full: { x: 0, y: 0, w: 200, h: 374, scale: 1 },
+  full: { x: 0, y: 0, w: 200, h: 374, scale: 2 },
   portrait: { x: 49, y: 24, w: 102, h: 102, scale: 2.676 },
 };
 
-/** A smaller version, for small places. */
-export const LOW = 0.5;
+/** How finely a picture is drawn: every pixel, about half (while the fine one's on its way), or small, for small places. */
+export type Quality = "high" | "mid" | "low";
+export const FINENESS: Record<ViewName, Record<Quality, number>> = {
+  full: { high: 1, mid: 0.5, low: 0.25 },
+  portrait: { high: 1, mid: 0.5, low: 0.5 },
+};
 
 export interface Raster {
   w: number;
@@ -68,6 +72,7 @@ export function personRamps(look: Look): Record<number, Ramp> {
   const skin = choiceOf<SkinChoice>(look, "skin");
   const hair = colour(look, "hairColour");
   const tips = choiceOf<ColourChoice>(look, "hairTips").hex || hair;
+  const mid = choiceOf<ColourChoice>(look, "hairMid").hex || hair;
   const top = colour(look, "topColour");
   const accent = colour(look, "accentColour");
   const lip = p<MouthP>(look, "mouth").lip;
@@ -88,6 +93,7 @@ export function personRamps(look: Look): Record<number, Ramp> {
     [M.brow]: r(mix(hair, "#2a1a22", 0.42)),
     [M.hair]: r(hair, { shine: 0.55 }),
     [M.tips]: r(tips, { shine: 0.55 }),
+    [M.mid]: r(mid, { shine: 0.55 }),
     [M.beard]: r(mix(hair, "#2a1a20", 0.12)),
     [M.top]: r(top, { shine: shiny }),
     [M.accent]: r(accent, { shine: shiny }),
@@ -136,7 +142,7 @@ interface Person {
 }
 
 /** Draw a look on a board: materials and tones, not yet coloured. */
-function draw(look: Look, view: ViewName, quality: "high" | "low"): Person {
+function draw(look: Look, view: ViewName, quality: Quality): Person {
   const sex = look.body as Sex;
   const whole = p<PoseP>(look, "pose");
   // a raised arm would be cut off by a portrait's edge, so there it hangs
@@ -151,11 +157,11 @@ function draw(look: Look, view: ViewName, quality: "high" | "low"): Person {
     const mid = R.H(0, 60);
     v = { ...v, x: (mid[0] * 2 + 100) / 3 - v.w / 2, y: crown[1] - (["wizard", "witch", "tophat", "chef"].includes(hat.kind) ? 30 : 17.5) };
   }
-  const g = new Art(v, quality === "low" ? LOW : 1);
+  const g = new Art(v, FINENESS[view][quality]);
   const F = makeFace(g, R);
   const fit = makeOutfit(look, R);
   const at = hatFit(hat.kind, R);
-  const hair = makeHair(g, R, F, p<HairP>(look, "hair"), { tips: choiceOf<ColourChoice>(look, "hairTips").hex !== "", hatLine: at.line, tieMat: M.hat });
+  const hair = makeHair(g, R, F, p<HairP>(look, "hair"), { tips: choiceOf<ColourChoice>(look, "hairTips").hex !== "", mid: choiceOf<ColourChoice>(look, "hairMid").hex ? p<HairBandP>(look, "hairBand").band : null, hatLine: at.line, tieMat: M.hat });
   const jewel = p<JewelP>(look, "jewellery");
   const full = view === "full";
 
@@ -221,7 +227,7 @@ function draw(look: Look, view: ViewName, quality: "high" | "low"): Person {
   closePinholes(g);
   // (a cable knit and tight coils are made of small marks, so they're left alone)
   const coils = p<HairP>(look, "hair").texture;
-  smoothTones(g, [M.skin, M.bottom, M.inner, M.shoe, ...(p<TopP>(look, "top").pattern === "cable" ? [] : [M.top, M.accent]), ...(coils === "coily" || coils === "locs" ? [] : [M.hair, M.tips])]);
+  smoothTones(g, [M.skin, M.bottom, M.inner, M.shoe, ...(p<TopP>(look, "top").pattern === "cable" ? [] : [M.top, M.accent]), ...(coils === "coily" || coils === "locs" ? [] : [M.hair, M.tips, M.mid])]);
   return { g, R, fit };
 }
 
@@ -293,19 +299,37 @@ function closePinholes(g: Art) {
   const { w, h, mat, tone, tex } = g;
   const most = 8 * g.S * g.S;
   const seen = new Uint8Array(w * h);
+  // everything you can reach from the edge of the picture is outside
+  const out = new Int32Array(w * h);
+  let n = 0;
+  const reach = (i: number) => {
+    if (seen[i] || mat[i]) return;
+    seen[i] = 1;
+    out[n++] = i;
+  };
+  for (let x = 0; x < w; x++) {
+    reach(x);
+    reach(w * (h - 1) + x);
+  }
+  for (let y = 0; y < h; y++) {
+    reach(y * w);
+    reach(y * w + w - 1);
+  }
+  for (let k = 0; k < n; k++) {
+    const i = out[k];
+    const x = i % w;
+    if (x > 0) reach(i - 1);
+    if (x < w - 1) reach(i + 1);
+    if (i >= w) reach(i - w);
+    if (i < w * (h - 1)) reach(i + w);
+  }
   for (let i = 0; i < w * h; i++) {
     if (seen[i] || mat[i]) continue;
     const gap = [i];
     const round = new Map<number, number>();
-    let open = false;
     seen[i] = 1;
     for (let k = 0; k < gap.length; k++) {
       const j = gap[k];
-      const x = j % w;
-      if (x === 0 || x === w - 1 || j < w || j >= w * (h - 1)) {
-        open = true;
-        continue;
-      }
       for (const n of [j - 1, j + 1, j - w, j + w]) {
         if (mat[n]) round.set(mat[n], (round.get(mat[n]) ?? 0) + 1);
         else if (!seen[n]) {
@@ -315,7 +339,7 @@ function closePinholes(g: Art) {
       }
     }
     // (the ring of an earring is meant to be open)
-    if (open || gap.length > most || round.has(M.metal)) continue;
+    if (gap.length > most || round.has(M.metal)) continue;
     const to = [...round].sort((a, b) => b[1] - a[1])[0][0];
     for (const j of gap) {
       mat[j] = to;
@@ -408,21 +432,32 @@ function colourIn(g: Art, look: Look, grey: boolean): Raster {
 }
 
 const RASTERS = new Map<string, Raster>();
-const KEEP = 160;
+/** How much of them is kept: the oldest go first. */
+const KEEP_BYTES = 48e6;
+let keptBytes = 0;
+const rasterKey = (look: Look, view: ViewName, quality: Quality, grey: boolean) => `${lookKey(look)}/${view}/${quality}/${grey ? 1 : 0}`;
+
+/** Whether a picture has been made already (so showing it takes no time). */
+export const hasRaster = (look: Look, view: ViewName, quality: Quality, grey = false) => RASTERS.has(rasterKey(look, view, quality, grey));
 
 /** A person's picture, made once and kept. */
-export function personRaster(look: Look, view: ViewName = "full", quality: "high" | "low" = "high", grey = false): Raster {
-  const key = `${lookKey(look)}/${view}/${quality}/${grey ? 1 : 0}`;
+export function personRaster(look: Look, view: ViewName = "full", quality: Quality = "high", grey = false): Raster {
+  const key = rasterKey(look, view, quality, grey);
   const kept = RASTERS.get(key);
   if (kept) return kept;
   const r = colourIn(draw(look, view, quality).g, look, grey);
-  if (RASTERS.size >= KEEP) RASTERS.delete(RASTERS.keys().next().value as string);
+  for (const [old, o] of RASTERS) {
+    if (keptBytes + r.data.length <= KEEP_BYTES) break;
+    RASTERS.delete(old);
+    keptBytes -= o.data.length;
+  }
   RASTERS.set(key, r);
+  keptBytes += r.data.length;
   return r;
 }
 
 /** Which materials a picture uses (for the tests: each must have its colours). */
-export function personMaterials(look: Look, view: ViewName = "full", quality: "high" | "low" = "low"): { w: number; h: number; used: number[] } {
+export function personMaterials(look: Look, view: ViewName = "full", quality: Quality = "low"): { w: number; h: number; used: number[] } {
   const { g } = draw(look, view, quality);
   return { w: g.w, h: g.h, used: [...new Set(g.mat)].filter((m) => m !== 0) };
 }
@@ -438,7 +473,7 @@ export function personSmall(look: Look, grey = false): { art: Sprite; palette: R
   const key = `${lookKey(look)}/${grey ? 1 : 0}`;
   const kept = SMALLS.get(key);
   if (kept) return kept;
-  const r = personRaster(look, "full", "high", grey);
+  const r = personRaster(look, "full", "mid", grey);
   const cells: (RGB | null)[] = [];
   const fx = r.w / SMALL.w;
   const fy = r.h / SMALL.h;

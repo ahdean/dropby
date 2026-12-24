@@ -277,7 +277,12 @@ function shoulders(g: Art, R: Rig, o: Outfit): Mask {
   return all as Mask;
 }
 /** All of a top but its sleeves. */
-const bodyMask = (g: Art, R: Rig, o: Outfit, hem = o.hem): Mask => g.neat(g.mask(bodyShape(R, o, hem)).or(shoulders(g, R, o)));
+const bodyMask = (g: Art, R: Rig, o: Outfit, hem = o.hem): Mask => {
+  const top = shoulders(g, R, o);
+  const m = g.neat(g.mask(bodyShape(R, o, hem)).or(top));
+  // (where a sleeve is sewn on, its cut edge stays sharp, so it meets the sleeve)
+  return armless(o) ? m : m.or(top);
+};
 
 /** The outline of a top below the shoulders, its hem curved round the body (or in waves, for a full skirt). */
 function bodyShape(R: Rig, o: Outfit, hem = o.hem): P[] {

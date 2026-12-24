@@ -78,6 +78,19 @@ export function smooth(pts: readonly Pt[], closed = true, steps = 8): P[] {
   return out;
 }
 
+/** Something worked out for each height, kept while the height stays the same (pixels are gone through row by row). */
+export function byRow<T>(make: (y: number) => T): (y: number) => T {
+  let at = NaN;
+  let kept: T;
+  return (y) => {
+    if (y !== at) {
+      at = y;
+      kept = make(y);
+    }
+    return kept;
+  };
+}
+
 /** An ellipse as an outline, turned by `rot` (radians). */
 export function oval(cx: number, cy: number, rx: number, ry: number, rot = 0, n = 28): P[] {
   const out: P[] = [];
@@ -148,9 +161,22 @@ export class Mask {
   }
   where(keep: (x: number, y: number, i: number) => boolean): Mask {
     const m = new Mask(this.w, this.h);
-    this.each((x, y, i) => {
-      if (keep(x, y, i)) m.set(x, y);
-    });
+    for (let y = this.y0; y <= this.y1; y++) {
+      const row = y * this.w;
+      let first = -1;
+      let last = -1;
+      for (let x = this.x0; x <= this.x1; x++) {
+        if (this.d[row + x] === 0 || !keep(x, y, row + x)) continue;
+        m.d[row + x] = 1;
+        if (first < 0) first = x;
+        last = x;
+      }
+      if (first < 0) continue;
+      if (first < m.x0) m.x0 = first;
+      if (last > m.x1) m.x1 = last;
+      if (y < m.y0) m.y0 = y;
+      m.y1 = y;
+    }
     return m;
   }
   and(o: Mask) {
@@ -342,7 +368,12 @@ export class Art {
 
   /** The outermost pixels of a shape, `n` deep. */
   rim(m: Mask, n = 1): Mask {
-    return m.where((x, y) => {
+    const { d, w, h } = m;
+    return m.where((x, y, i) => {
+      if (x > 0 && y > 0 && x < w - 1 && y < h - 1) {
+        if (d[i - 1] + d[i + 1] + d[i - w] + d[i + w] < 4) return true;
+        return n > 1 && d[i - w - 1] + d[i - w + 1] + d[i + w - 1] + d[i + w + 1] < 4;
+      }
       if (!m.has(x - 1, y) || !m.has(x + 1, y) || !m.has(x, y - 1) || !m.has(x, y + 1)) return true;
       if (n > 1) return !m.has(x - 1, y - 1) || !m.has(x + 1, y - 1) || !m.has(x - 1, y + 1) || !m.has(x + 1, y + 1);
       return false;
@@ -351,6 +382,7 @@ export class Art {
 
   /** A shape with its outline tidied: one-pixel notches filled and one-pixel spikes taken off, as when parts are joined. */
   neat(m: Mask, times = 1): Mask {
+    if (this.lw > 1) return this.plane(this.round(m, 2));
     let a = m;
     for (let k = 0; k < times * this.lw; k++) {
       const b = new Mask(this.w, this.h);
@@ -366,6 +398,42 @@ export class Art {
       a = b;
     }
     return this.plane(a);
+  }
+
+  /** Corners and dents of a shape eased into curves: each pixel goes with most of those within about `r` of it. */
+  round(m: Mask, r: number): Mask {
+    if (m.empty) return m;
+    const pad = r * 2;
+    const [x0, y0] = [m.x0 - pad, m.y0 - pad];
+    const w = m.x1 - m.x0 + 1 + pad * 2;
+    const h = m.y1 - m.y0 + 1 + pad * 2;
+    let a = new Float32Array(w * h);
+    let b = new Float32Array(w * h);
+    // (a shape cut off by the picture's edge goes on past it)
+    for (let y = 0; y < h; y++) {
+      const v = clamp(y + y0, 0, this.h - 1);
+      for (let x = 0; x < w; x++) a[y * w + x] = m.d[v * this.w + clamp(x + x0, 0, this.w - 1)];
+    }
+    const blur = (step: number, lines: number, next: number, n: number) => {
+      for (let l = 0; l < lines; l++) {
+        const o = l * next;
+        let sum = 0;
+        for (let i = -r; i <= r; i++) sum += a[o + clamp(i, 0, n - 1) * step];
+        for (let i = 0; i < n; i++) {
+          b[o + i * step] = sum;
+          sum += a[o + Math.min(n - 1, i + r + 1) * step] - a[o + Math.max(0, i - r) * step];
+        }
+      }
+      [a, b] = [b, a];
+    };
+    for (let k = 0; k < 2; k++) {
+      blur(1, h, w, w);
+      blur(w, w, 1, h);
+    }
+    const half = (2 * r + 1) ** 4 / 2;
+    const out = new Mask(this.w, this.h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (a[y * w + x] > half) out.set(x + x0, y + y0);
+    return out;
   }
 
   /** Bumps shaved off long edges: a pixel or two standing on one, where the round of a curve only just reaches the next row. */

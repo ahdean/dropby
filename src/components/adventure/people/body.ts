@@ -1,5 +1,5 @@
 /** Skin: the trunk, neck, arms, hands, legs and bare feet, drawn on the skeleton. */
-import { BASE, DEEP, Mask, SHADE, add, lerp, oval, smooth, type Art, type P, type Pt } from "./canvas";
+import { BASE, DEEP, Mask, SHADE, add, byRow, clamp, lerp, oval, smooth, type Art, type P, type Pt } from "./canvas";
 import { GROUND, along, limbShape, limbT, on, onArm, hipLine, thighTop, wide, yoke, type Arm, type Leg, type Rig } from "./rig";
 import { shadeArm, shadeLeg, shadeTrunk } from "./form";
 
@@ -41,6 +41,8 @@ export const M = {
   jewel: 34,
   /** Hair cut to the skin: stubble and shaved sides. */
   shorn: 35,
+  /** A second colour in a band round the hair. */
+  mid: 36,
 } as const;
 
 /** The right and left sides of an upright outline (given for the right side, top to bottom), bent to the pose. */
@@ -130,10 +132,14 @@ function makeHand(g: Art, R: Rig, arm: Arm): { shape: Mask; detail: () => void }
     };
   }
   let shape: P[];
-  if (arm.hand === "fist") shape = poly([[-3.8, 0], [-5.6, 3], [-6.2, 8], [-4.8, 12], [0, 13.2], [4.8, 12], [6.4, 8], [5.6, 3], [3.8, 0]]);
-  else if (arm.hand === "hip") shape = poly([[-3.6, 0], [-4.4, 4], [-5, 9], [-4.7, 14], [-3, 17], [-0.4, 18.6], [2.4, 18], [4.2, 15.4], [5, 10], [4.6, 4], [3.6, 0]]);
-  else if (arm.hand === "tucked") shape = poly([[-3.8, 0], [-4.6, 4], [-4.8, 9], [-3.4, 14], [0, 15.4], [3.2, 14.4], [4.8, 10], [5.2, 4], [3.8, 0]]);
-  else shape = poly([[-3.4, 0], [-4, 4], [-4.8, 9], [-5, 14], [-4.6, 19], [-3.4, 23], [-1.6, 25], [0.2, 24.6], [1.6, 21.4], [2.5, 17.4], [3.3, 17.2], [4.3, 17.4], [5.2, 15.4], [5.2, 11.6], [4.4, 7], [3.6, 3], [3.4, 0]]);
+  // (it starts as wide as the wrist, and a woman's is slimmer)
+  const w = (wide(arm.skin, 2, 1) + wide(arm.skin, 2, 2)) / 2 / k;
+  const slim = R.sex === "f" ? 0.9 : 1;
+  const from = (rest: Pt[]) => poly([[-w, 0], [-w - 0.2, 1.6], ...rest.map(([x, y]): Pt => [x * slim, y]), [w + 0.2, 1.6], [w, 0]]);
+  if (arm.hand === "fist") shape = from([[-5.7, 5], [-6.2, 8.4], [-5, 12.2], [-0.6, 13.6], [4.2, 12.6], [6.3, 9], [5.8, 4.8]]);
+  else if (arm.hand === "hip") shape = from([[-4.5, 5], [-5, 9.4], [-4.7, 14], [-3, 17], [-0.4, 18.6], [2.4, 18], [4.2, 15.4], [5, 10.4], [4.6, 5]]);
+  else if (arm.hand === "tucked") shape = from([[-4.6, 5], [-4.9, 9.4], [-3.4, 14], [0, 15.4], [3.2, 14.4], [4.9, 10], [5, 5]]);
+  else shape = from([[-4.3, 7], [-4.9, 11.6], [-4.8, 16], [-4.1, 20.4], [-2.8, 23.8], [-1.2, 24.8], [0.2, 23.6], [1.3, 20.4], [2.1, 17], [3, 17.8], [4.2, 16.4], [4.9, 13], [4.7, 9], [3.9, 5]]);
   const m = g.mask(shape);
   return {
     shape: m,
@@ -150,16 +156,19 @@ function makeHand(g: Art, R: Rig, arm: Arm): { shape: Mask; detail: () => void }
 /** The arm's side of a limb and its shoulder, cut at the seam: `limb` is the limb from just below the shoulder. */
 export function armRegion(g: Art, R: Rig, arm: Arm, limb: Mask, lift: number, ease: number): Mask {
   const past = onArm(R, arm);
-  const cap = g.mask(yoke(R, arm, lift, ease)).where((x, y) => past(g.dx(x), g.dy(y)));
   // (above the seam's end, only the shared shoulder line counts, so nothing sticks out over it)
-  return g.solid(g.neat(limb.where((x, y) => limbT(arm, g.dx(x), g.dy(y)) > 0.34).or(cap)));
+  const low = limb.where((x, y) => limbT(arm, g.dx(x), g.dy(y)) > 0.34);
+  // (tidied with the shoulder whole, then cut at the seam, so both sides of the cut still meet in one line)
+  const m = g.neat(low.or(g.mask(yoke(R, arm, lift, ease)))).where((x, y, i) => low.d[i] === 1 || limbT(arm, g.dx(x), g.dy(y)) > 0.4 || past(g.dx(x), g.dy(y)));
+  // (the seam runs into the inside of the arm in a curve)
+  return g.solid(g.neat(m).or(m.where((_x, y) => g.dy(y) < R.m.shoulder + 7)));
 }
 /** The trunk's side of both shoulders. */
 export function trunkShoulders(g: Art, R: Rig, lift: number, ease: number): Mask {
   let m = new Mask(g.w, g.h);
   for (const arm of R.arms) {
     const past = onArm(R, arm);
-    m = m.or(g.mask(yoke(R, arm, lift, ease)).where((x, y) => !past(g.dx(x), g.dy(y))));
+    m = m.or(g.neat(g.mask(yoke(R, arm, lift, ease))).where((x, y) => !past(g.dx(x), g.dy(y))));
   }
   return m;
 }
@@ -169,10 +178,17 @@ export function armLine(g: Art, R: Rig, arm: Arm, whole: Mask) {
 }
 /** Lines round a trunk (or a shirt on it): none across the shoulders. */
 export function trunkLine(g: Art, R: Rig, whole: Mask) {
-  return (x: number, y: number, px: number, py: number) => y > R.m.armpit - 1 || Math.abs(x - R.T(0, y)[0]) < R.shoulderX * 0.6 || !g.inside(whole, px, py);
+  const middle = byRow((y: number) => R.T(0, y)[0]);
+  return (x: number, y: number, px: number, py: number) => y > R.m.armpit - 1 || Math.abs(x - middle(y)) < R.shoulderX * 0.6 || !g.inside(whole, px, py);
 }
 
-const skinArm = (g: Art, R: Rig, arm: Arm) => g.once(`arm ${R.arms.indexOf(arm)}`, () => armRegion(g, R, arm, g.mask(limbShape(arm, arm.skin, 0.2, 2.03)), 0, 0));
+/** A bare arm, with its hand. */
+const skinArm = (g: Art, R: Rig, arm: Arm) =>
+  g.once(`arm ${R.arms.indexOf(arm)}`, () => {
+    const limb = g.mask(limbShape(arm, arm.skin, 0.2, 2.03));
+    const hand = makeHand(g, R, arm);
+    return armRegion(g, R, arm, hand ? limb.or(hand.shape) : limb, 0, 0);
+  });
 /** The bare trunk and its side of both shoulders. */
 const bareTrunk = (g: Art, R: Rig) => g.once("trunk", () => trunkCore(g, R).or(trunkShoulders(g, R, 0, 0)));
 
@@ -207,17 +223,61 @@ export function drawArm(g: Art, R: Rig, arm: Arm) {
   const hand = makeHand(g, R, arm);
   const bare = skinArm(g, R, arm);
   const body = bareTrunk(g, R);
-  const m = g.seal(overCrumbs(g, hand ? g.neat(bare.or(hand.shape)) : bare), body);
+  const m = g.seal(overCrumbs(g, bare), body);
   const whole = m.or(body);
   const line = armLine(g, R, arm, whole);
   // (and all along the edge of a top it comes out of, or lies on)
   const edge = (px: number, py: number) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([u, v]) => !m.has(px + u, py + v) && CLOTH.includes(g.mat[(py + v) * g.w + px + u]));
   g.paint(m, M.skin, { line: (x, y, px, py) => line(x, y, px, py) || edge(px, py) });
   shadeArm(g, m, M.skin, arm, arm.skin, { cut: R.armCut, light: 1 });
+  armMuscles(g, R, arm, m);
   // the inside of the elbow, only where it bends
   const bend = Math.abs(Math.atan2(arm.joints[1][0] - arm.joints[0][0], arm.joints[1][1] - arm.joints[0][1]) - Math.atan2(arm.joints[2][0] - arm.joints[1][0], arm.joints[2][1] - arm.joints[1][1]));
   if (bend > 0.6) g.shade(g.stroke([on(arm, 0.98, -wide(arm.skin, 1, 2) * 0.95), on(arm, 1, -wide(arm.skin, 1, 2) * 0.2)], [0.9, 0.4]), M.skin, DEEP);
   hand?.detail();
+}
+
+/** Flat shapes of shade on a limb, placed along it and across it (−1 inside … 1 outside). */
+function onSkin(g: Art, limb: Arm | Leg, m: Mask) {
+  const at = (t: number, s: number): P => on(limb, t, s * wide(limb.skin, t, s < 0 ? 2 : 1));
+  return {
+    at,
+    /** A crescent: its edge, and how deep it is in the middle (along the limb). */
+    crescent: (edge: [number, number][], deep: number, tone = SHADE) => {
+      const n = edge.length - 1;
+      const back = edge.map(([t, s], i): [number, number] => [t + deep * Math.sin((i / n) * Math.PI) ** 0.8, s * 0.96]).reverse();
+      const pts = [...edge.map(([t, s], i): Pt => [...at(t, s), i === 0 || i === n ? 1 : 0] as unknown as Pt), ...back.slice(1, -1).map(([t, s]): Pt => at(t, s))];
+      g.shade(g.mask(smooth(pts)).and(m), M.skin, tone);
+    },
+    /** A line that swells and tapers off. */
+    streak: (pts: [number, number][], w: number, tone = SHADE) => g.shade(g.stroke(smooth(pts.map(([t, s]) => at(t, s)), false), [0.2, w, w * 0.7, 0.2]).and(m), M.skin, tone),
+  };
+}
+
+/** Strong arms' muscles: shade under the round of the shoulder, behind the biceps, in the bend of the elbow and along the forearm. */
+function armMuscles(g: Art, R: Rig, arm: Arm, m: Mask) {
+  // (a woman's show more softly)
+  const c = R.armCut * (R.sex === "f" ? 0.62 : 1);
+  if (c < 0.15) return;
+  const { at, crescent, streak } = onSkin(g, arm, m);
+  const k = lerp(0.5, 1, clamp((c - 0.15) / 0.5, 0, 1));
+  crescent([[0.27, -0.62], [0.33, -0.24], [0.4, 0.2], [0.47, 0.72]], 0.085 * k);
+  if (c > 0.3) {
+    streak([[0.48, 0.62], [0.62, 0.52], [0.76, 0.4], [0.92, 0.3]], 1.5 * k);
+    crescent([[0.9, -0.95], [0.96, -0.5], [1.0, -0.05]], 0.05 * k);
+    streak([[1.02, -0.16], [1.16, 0.06], [1.34, 0.14], [1.56, 0.1]], 1.7 * k);
+  }
+  if (c > 0.5 && g.S > 0.8) g.shade(g.stroke(smooth([at(0.47, 0.98), at(0.445, 0.6), at(0.4, 0.22)], false), [0.7, 0.7, 0.2]).and(m), M.skin, DEEP, true);
+}
+
+/** Strong legs': the muscles that end over the knee, and the calf. */
+function legMuscles(g: Art, R: Rig, leg: Leg, m: Mask) {
+  const c = R.legCut * (R.sex === "f" ? 0.62 : 1);
+  if (c < 0.2) return;
+  const { crescent } = onSkin(g, leg, m);
+  const k = lerp(0.4, 1, clamp((c - 0.2) / 0.5, 0, 1));
+  crescent([[0.84, -0.96], [0.9, -0.66], [0.9, -0.26]], 0.035 * k);
+  crescent([[1.36, -0.96], [1.48, -0.62], [1.52, -0.2]], 0.045 * k);
 }
 
 export function drawLeg(g: Art, R: Rig, leg: Leg) {
@@ -225,6 +285,7 @@ export function drawLeg(g: Art, R: Rig, leg: Leg) {
   const m = g.neat(g.mask(limbShape(leg, leg.skin, -0.14, 2.06)).where((x, y) => line.inside(g.dx(x), g.dy(y))).or(g.mask(thighTop(leg, line, R.m.hipTop))));
   g.paint(m, M.skin);
   shadeLeg(g, m, M.skin, leg, leg.skin, { cut: R.legCut, light: 1 });
+  legMuscles(g, R, leg, m);
   // under the kneecap
   const w = wide(leg.skin, 1, 1);
   g.soften(g.stroke(smooth([on(leg, 0.99, w * 0.5), on(leg, 1.045, 0), on(leg, 0.99, -w * 0.5)], false), [0.8, 1.2, 0.8]).and(m), M.skin, 60);

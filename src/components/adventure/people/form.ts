@@ -4,7 +4,7 @@
  * where it's full and thin where it's slim. Still flat tones with hard edges,
  * with a narrow half-tone where light turns to shade.
  */
-import { BASE, LIGHT, LINE, SHADE, clamp, lerp, smooth, smoothstep, type Art, type Mask } from "./canvas";
+import { BASE, LIGHT, LINE, SHADE, byRow, clamp, lerp, smooth, smoothstep, type Art, type Mask, type Pt } from "./canvas";
 import { along, limbT, outward, wide, type Arm, type Leg, type Limb, type Profile, type Rig } from "./rig";
 
 /** Towards the light: from the top left, and the front. */
@@ -38,8 +38,11 @@ function tones(g: Art, m: Mask, mats: number | readonly number[], lit: (x: numbe
   });
 }
 
+/** A muscle that stands out of a limb: its middle (along the limb, and across it from −1 inside to 1 outside), its size each way, and how far it stands out. */
+type Mound = readonly [t: number, s: number, rt: number, rs: number, h: number];
+
 /** Where a place is on a limb: along it (0 … 2), across it (−1 inside … 1 outside), and the light on it. */
-function onLimb(limb: Limb, prof: Profile) {
+function onLimb(limb: Limb, prof: Profile, mounds: readonly Mound[] = []) {
   // (widths looked up from a list, as there are many pixels)
   const N = 240;
   const rows = Array.from({ length: N + 1 }, (_, i) => {
@@ -52,17 +55,49 @@ function onLimb(limb: Limb, prof: Profile) {
     const q = (x - cx) * ox + (y - cy) * oy;
     const s = clamp(q / (q >= 0 ? a : b), -1, 1);
     const k = ox * L[0] + oy * L[1];
-    const v = s * k + Math.sqrt(1 - s * s) * L[2];
+    let across = s;
+    let front = Math.sqrt(1 - s * s);
+    let down = 0;
+    for (const [mt, ms, rt, rs, h] of mounds) {
+      const u = (s - ms) / rs;
+      const v = (t - mt) / rt;
+      const d = u * u + v * v;
+      if (d > 5) continue;
+      // (steepest round its edge, so the shade beside it is a crescent)
+      const w = h * 2.6 * d * Math.exp(-d * d);
+      across += w * u;
+      down += w * v;
+    }
+    const n = mounds.length ? Math.hypot(across, front, down) || 1 : 1;
+    across /= n;
+    front /= n;
+    down /= n;
+    const v = across * k + front * L[2] + down * (-oy * limb.side * L[0] + ox * limb.side * L[1]);
     // the angle round the limb from its brightest line
-    const off = Math.acos(clamp(v / Math.hypot(k, L[2]), -1, 1));
+    const off = Math.acos(clamp((s * k + Math.sqrt(1 - s * s) * L[2]) / Math.hypot(k, L[2]), -1, 1));
     return { t, s, v, off };
   };
 }
 
+/** The arm's muscles: the round of the shoulder, the front and back of the upper arm, and the two of the forearm. */
+const armMounds = (cut: number): Mound[] => [
+  [0.15, 0.08, 0.27, 1.05, 0.05 + 0.75 * cut],
+  [0.66, -0.3, 0.26, 0.8, 0.7 * cut],
+  [0.62, 0.95, 0.26, 0.5, 0.45 * cut],
+  [1.16, 0.42, 0.3, 0.8, 0.6 * cut],
+];
+/** The leg's: down the front of the thigh, the two over the knee, the kneecap, and the calf's. */
+const legMounds = (cut: number, knee: number): Mound[] => [
+  [0.46, 0.14, 0.36, 0.9, 0.3 * cut],
+  [0.78, -0.4, 0.2, 0.8, 0.34 * cut * knee],
+  [0.98, 0, 0.09, 0.62, (0.1 + 0.2 * cut) * knee],
+  [1.32, -0.3, 0.22, 0.9, (0.05 + 0.34 * cut) * knee],
+];
+
 /** An arm, bare or in a sleeve. `cut`: how much its muscles show; `join`: it runs into the trunk at the shoulder. */
 export function shadeArm(g: Art, m: Mask, mats: number | readonly number[], arm: Arm, prof: Profile, o: { cut?: number; join?: boolean; light?: number; at?: number } = {}) {
-  const at = onLimb(arm, prof);
   const cut = o.cut ?? 0;
+  const at = onLimb(arm, prof, cut > 0 ? armMounds(cut) : []);
   const join = o.join ?? true;
   tones(
     g,
@@ -76,12 +111,9 @@ export function shadeArm(g: Art, m: Mask, mats: number | readonly number[], arm:
       // the top of the shoulder faces up
       v += 0.34 * (1 - smoothstep((p.t - 0.02) / 0.2));
       // under the round of the shoulder, and past the forearm's muscle, it turns away a little sooner
-      v -= (0.05 + 0.16 * cut) * bump(p.t, 0.42, 0.09);
-      v += (0.03 + 0.07 * cut) * bump(p.t, 0.6, 0.12);
-      v -= (0.04 + 0.05 * cut) * bump(p.t, 0.98, 0.1);
-      v += (0.03 + 0.08 * cut) * bump(p.t, 1.18, 0.12);
-      v -= (0.02 + 0.1 * cut) * bump(p.t, 1.5, 0.14);
-      const hot = Math.max(bump(p.t, 0.17, 0.14), 0.8 * bump(p.t, 1.2, 0.2)) * (o.light ?? 0);
+      v -= 0.05 * bump(p.t, 0.42, 0.1) - 0.03 * bump(p.t, 0.62, 0.14);
+      v -= 0.04 * bump(p.t, 0.98, 0.1) - 0.03 * bump(p.t, 1.2, 0.14);
+      const hot = Math.max(bump(p.t, 0.17, 0.14), 0.8 * bump(p.t, 1.2, 0.2), cut * bump(p.t, 0.6, 0.14)) * (o.light ?? 0);
       return { v, hot: hot * 0.42 > p.off + 0.06 };
     },
     { at: o.at },
@@ -90,9 +122,9 @@ export function shadeArm(g: Art, m: Mask, mats: number | readonly number[], arm:
 
 /** A leg, bare or in trousers. */
 export function shadeLeg(g: Art, m: Mask, mats: number | readonly number[], leg: Leg, prof: Profile, o: { cut?: number; light?: number; at?: number; knee?: number } = {}) {
-  const at = onLimb(leg, prof);
   const cut = o.cut ?? 0;
   const knee = o.knee ?? 1;
+  const at = onLimb(leg, prof, legMounds(cut, knee));
   tones(
     g,
     m,
@@ -100,12 +132,10 @@ export function shadeLeg(g: Art, m: Mask, mats: number | readonly number[], leg:
     (x, y) => {
       const p = at(x, y);
       let v = p.v;
-      v += (0.02 + 0.06 * cut) * bump(p.t, 0.52, 0.16);
-      v -= knee * (0.05 + 0.08 * cut) * bump(p.t, 0.82, 0.08);
-      v += knee * 0.12 * bump(p.t, 0.97, 0.06);
-      v -= knee * 0.08 * bump(p.t, 1.09, 0.05);
-      v += knee * (0.03 + 0.08 * cut) * bump(p.t, 1.3, 0.12);
-      v -= knee * (0.02 + 0.08 * cut) * bump(p.t, 1.62, 0.14);
+      v += 0.02 * bump(p.t, 0.52, 0.2);
+      v -= knee * 0.04 * bump(p.t, 0.84, 0.1);
+      v += knee * 0.06 * bump(p.t, 0.97, 0.08);
+      v += knee * 0.03 * bump(p.t, 1.3, 0.16);
       const hot = Math.max(bump(p.t, 0.5, 0.26), 0.8 * bump(p.t, 1.32, 0.2)) * (o.light ?? 0);
       return { v, hot: hot * 0.36 > p.off + 0.06 };
     },
@@ -121,21 +151,31 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
   const [cosF, sinF] = [Math.cos(face), Math.sin(face)];
   // the chest: two soft mounds (a woman's fuller and lower, a man's broad and flat)
   const show = o.chest ?? 1;
-  const high = show * (woman ? 0.18 + 0.34 * clamp(R.bust, 0, 1.6) : 0.27 + 0.2 * R.pecs);
+  const high = show * (woman ? 0.1 + 0.2 * clamp(R.bust, 0, 1.6) : 0.14 + 0.14 * R.pecs);
   const cy = woman ? k.chest + 0.5 : k.chest - 1;
   const [ru, rd] = woman ? [0.4, 9] : [0.47, 9.4];
   const ribs = 0.13;
+  // what's the same all along a row
+  const row = byRow((y: number) => ({
+    c: R.T(0, y)[0],
+    left: Math.max(4, w(y, -1)),
+    right: Math.max(4, w(y, 1)),
+    // flatter in front than a limb; down in a skirt it's rounder
+    d: lerp(0.62, o.round ?? 0.62, smoothstep((y - k.hipTop) / 20)),
+    // the ribs stand over the waist, and the hips turn out again under it; the tops of the shoulders face up
+    up: ribs * bump(y, lerp(k.under, k.waist, 0.42), 9) * (woman ? 1 : 0.8) - ribs * bump(y, k.hipTop, 9) - 1.1 * (1 - smoothstep((y - k.neck) / (k.armpit - k.neck))),
+    // next to the arms it stays light until under the armpit
+    arm: 0.7 * (1 - smoothstep((y - (o.from ?? k.shoulder + 6)) / 16)),
+  }));
   tones(
     g,
     m,
     mats,
     (x, y) => {
-      const c = R.T(0, y)[0];
+      const { c, left, right, d, up, arm } = row(y);
       const side = x >= c ? 1 : -1;
-      const half = Math.max(4, w(y, side));
+      const half = side < 0 ? left : right;
       const s = clamp((x - c) / half, -1, 1);
-      // flatter in front than a limb; down in a skirt it's rounder
-      const d = lerp(0.62, o.round ?? 0.62, smoothstep((y - k.hipTop) / 20));
       let nx = s;
       let nz = Math.sqrt(1 - s * s) / d;
       let ny = 0;
@@ -154,23 +194,32 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
         nx += h * u * 0.8;
         ny += h * t;
       }
-      // the ribs stand over the waist, and the hips turn out again under it
-      ny += ribs * bump(y, lerp(k.under, k.waist, 0.42), 9) * (woman ? 1 : 0.8);
-      ny -= ribs * bump(y, k.hipTop, 9);
-      // the tops of the shoulders face up
-      ny -= 1.1 * (1 - smoothstep((y - k.neck) / (k.armpit - k.neck)));
+      ny += up;
       const n = Math.hypot(nx, ny, nz) || 1;
       let v = (nx * L[0] + ny * L[1] + nz * L[2]) / n;
       v -= sinF * 0.12 * side * (1 - cosF * 0.2);
-      // next to the arms it stays light until under the armpit
-      v += 0.7 * (1 - smoothstep((y - (o.from ?? k.shoulder + 6)) / 16)) * Math.abs(s);
+      v += arm * Math.abs(s);
       return { v };
     },
     { at: o.at ?? 0.36 },
   );
-  if (high < 0.2) return;
-  const F = (a: number, y: number) => R.T(w(y, a) * Math.sin(Math.asin(a) * (1 - 0.12 * Math.abs(R.turn)) + R.turn * 0.3), y);
-  const b = cy + (woman ? 7 : 8);
-  const under = g.stroke(smooth(woman ? [F(-0.8, b - 5), F(-0.62, b - 0.6), F(-0.38, b + 0.4), F(-0.16, b - 1.8)] : [F(-0.82, b - 4), F(-0.62, b), F(-0.34, b + 0.8), F(-0.08, b - 1.4)], false), [0.4, 1.6, 2, 0.4]).and(m);
-  for (const mat of typeof mats === "number" ? [mats] : mats) g.soften(under, mat, 30 + 50 * high);
+  if (show < 0.3) return;
+  // under the chest, a crescent of shade on each side: soft and round on a woman, broad and square on a man, crisper the stronger they are
+  const F = (a: number, y: number) => R.T(w(y, a) * Math.sin(Math.asin(clamp(a, -1, 1)) * (1 - 0.12 * Math.abs(R.turn)) + R.turn * 0.3), y);
+  const b = cy + (woman ? 7.4 + 1.2 * R.bust : 8.6);
+  const deep = show * (woman ? 1 + 1.1 * R.bust : 0.7 + 2.6 * R.pecs);
+  for (const s of [-1, 1]) {
+    const edge: [number, number][] = woman
+      ? [[0.9, b - 7 - R.bust], [0.74, b - 1.8], [0.5, b], [0.27, b - 1.4], [0.13, b - 4.6]]
+      : [[0.97, b - 9.4], [0.84, b - 2.8], [0.54, b], [0.24, b - 0.8], [0.05, b - 4]];
+    const n = edge.length - 1;
+    const back = edge.map(([a, y], i) => F(s * a, y - deep * Math.sin((i / n) * Math.PI) ** 0.7)).reverse();
+    const shape = g.mask(smooth([...edge.map(([a, y], i): Pt => { const q = F(s * a, y); return [q[0], q[1], i === 0 || i === n ? 1 : 0]; }), ...back.slice(1, -1).map((q): Pt => q)])).and(m);
+    for (const mat of typeof mats === "number" ? [mats] : mats) {
+      if (deep > 1.5) g.darken(shape, mat);
+      else g.soften(shape, mat, 60);
+    }
+  }
+  // and the line between, on a strong man
+  if (!woman && R.pecs * show > 0.3) for (const mat of typeof mats === "number" ? [mats] : mats) g.soften(g.stroke(smooth([F(0, cy - 5), F(0, cy + 1), F(0, b - 3)], false), [0.3, 1.4, 0.8]).and(m), mat, 70);
 }

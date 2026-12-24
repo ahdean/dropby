@@ -35,6 +35,7 @@ import { PersonPicture } from "./PersonPicture";
 const COLOURS: Partial<Record<LookPart, ColourChoice[]>> = {
   eyeColour: EYE_COLOURS,
   hairColour: HAIR_COLOURS,
+  hairMid: HAIR_TIPS,
   hairTips: HAIR_TIPS,
   topColour: CLOTH_COLOURS,
   accentColour: CLOTH_COLOURS,
@@ -48,7 +49,7 @@ const GROUPS: { title: string; parts: LookPart[] }[] = [
   { title: "Body shape", parts: ["build", ...SHAPE_PARTS] },
   { title: "Pose & light", parts: ["pose", "angle", "light"] },
   { title: "Face", parts: ["skin", "eyes", "eyeColour", "mouth", "face"] },
-  { title: "Hair", parts: ["hair", "hairColour", "hairTips", "facialHair"] },
+  { title: "Hair", parts: ["hair", "hairColour", "hairMid", "hairBand", "hairTips", "facialHair"] },
   { title: "Clothes", parts: ["top", "topColour", "accentColour", "bottom", "bottomColour", "shoes", "shoeColour"] },
   { title: "Extras", parts: ["hat", "hatColour", "glasses", "jewellery"] },
 ];
@@ -56,7 +57,7 @@ const GROUPS: { title: string; parts: LookPart[] }[] = [
 /** The groups that change the whole figure. */
 const BESIDE = new Set(["Body shape", "Pose & light"]);
 /** The part of the full picture people stand in: the same for everyone, so tall looks tall. */
-const STANDING = { x: 16, y: 0, w: 168, h: 374 };
+const STANDING = { x: 32, y: 0, w: 336, h: 748 };
 
 const LABEL: Partial<Record<LookPart, string>> = { angle: "Head turn", face: "Cheeks & marks", accentColour: "Trim & pattern colour" };
 
@@ -368,7 +369,7 @@ export function CharacterCreator({
                 </div>
               )}
               {g.parts
-                .filter((part) => !(part === "facialHair" && body === "f"))
+                .filter((part) => !(part === "facialHair" && body === "f") && !(part === "hairBand" && look.hairMid === "none"))
                 .map((part) =>
                   COLOURS[part] ? (
                     <Swatches key={part} part={part} colours={COLOURS[part]!} value={look[part]} onChange={(id) => set(part, id)} />
