@@ -64,18 +64,30 @@ export function trunk(R: Rig, right: readonly Pt[], left: readonly Pt[] = right)
 export function chestOut(R: Rig, side: number): number {
   const t = side * R.turn;
   if (t <= 0) return 0;
-  const out = t * (R.sex === "f" ? 3 * R.bust : 1.2 * R.deep + R.pecs * 1.4);
+  const out = t * (R.sex === "f" ? 1 + 2.6 * R.bust : 1.2 * R.deep + R.pecs * 1.4);
   // (a broad back is already as wide as the arm lets it be)
   return R.sex === "f" ? out : Math.min(out, Math.max(0, R.shoulderX + 1 - R.bw(R.m.chest)));
+}
+
+/** How much of that is left at a height. */
+export const chestAt = (R: Rig, y: number) => (R.sex === "f" ? R.full(y) : Math.exp(-(((y - R.m.chest - 2) / 9) ** 2)));
+/** Heights to take a trunk's width at: close together over a woman's chest, which turns quickly. */
+export function trunkRows(R: Rig, from: number, to: number, steps: number): number[] {
+  const even = Array.from({ length: steps + 1 }, (_, i) => lerp(from, to, i / steps));
+  if (R.sex !== "f") return even;
+  const [a, b] = [R.bustY - R.bustR, R.bustY + R.bustR];
+  const chest = [a, lerp(a, R.bustY, 0.5), R.bustY, ...[0.35, 0.62, 0.82, 0.95, 1.02].map((t) => R.bustY + R.bustR * t), b + 2.4, b + 5.5].filter((y) => y > from + 1 && y < to - 1);
+  return [...even.filter((y, i) => i === 0 || i === steps || chest.every((c) => Math.abs(c - y) > 3.4)), ...chest].sort((p, q) => p - q);
 }
 
 /** Half-width points of the bare trunk down one side, `ease` units out. */
 export function sidePoints(R: Rig, side: number, ease: (y: number) => number, from: number, to: number): Pt[] {
   const m = R.m;
   const out: Pt[] = [];
-  for (const y of [m.armpit, m.chest + 2, m.under, (m.under + m.waist) / 2, m.waist, m.hipTop, (m.hipTop + m.hip) / 2, m.hip, m.crotch]) {
+  const rows = R.sex === "f" ? trunkRows(R, m.armpit, m.crotch, 9) : [m.armpit, m.chest + 2, m.under, (m.under + m.waist) / 2, m.waist, m.hipTop, (m.hipTop + m.hip) / 2, m.hip, m.crotch];
+  for (const y of rows) {
     if (y < from - 0.5 || y > to + 0.5) continue;
-    const bulge = chestOut(R, side) * Math.exp(-(((y - m.chest - 2) / 9) ** 2));
+    const bulge = chestOut(R, side) * chestAt(R, y);
     out.push([R.bw(y) + bulge + R.belly(y, side) + ease(y), y]);
   }
   return out;
@@ -159,7 +171,10 @@ export function armRegion(g: Art, R: Rig, arm: Arm, limb: Mask, lift: number, ea
   // (above the seam's end, only the shared shoulder line counts, so nothing sticks out over it)
   const low = limb.where((x, y) => limbT(arm, g.dx(x), g.dy(y)) > 0.34);
   // (tidied with the shoulder whole, then cut at the seam, so both sides of the cut still meet in one line)
-  const m = g.neat(low.or(g.mask(yoke(R, arm, lift, ease)))).where((x, y, i) => low.d[i] === 1 || limbT(arm, g.dx(x), g.dy(y)) > 0.4 || past(g.dx(x), g.dy(y)));
+  // (below the seam, only what lies along the limb: on a folded arm the forearm passes over the shoulder's side of the chest too)
+  const r = Math.max(1, Math.round(g.S));
+  const along = [[r, 0], [-r, 0], [0, r], [0, -r]].reduce((all, [dx, dy]) => all.or(low.shift(dx, dy)), low);
+  const m = g.neat(low.or(g.mask(yoke(R, arm, lift, ease)))).where((x, y, i) => low.d[i] === 1 || (along.has(x, y) && limbT(arm, g.dx(x), g.dy(y)) > 0.4) || past(g.dx(x), g.dy(y)));
   // (the seam runs into the inside of the arm in a curve)
   return g.solid(g.neat(m).or(m.where((_x, y) => g.dy(y) < R.m.shoulder + 7)));
 }

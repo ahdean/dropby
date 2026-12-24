@@ -51,6 +51,8 @@ export interface WaistP {
   hips?: number;
   /** A lower (+) or higher (−) waist, in units. */
   low?: number;
+  /** A shorter middle, in units: the ribs sit this much closer to the hips. */
+  short?: number;
   /** How full the sides are between the waist and the hips (0 usual, + rounder, − straighter). */
   side?: number;
   /** Stomach muscles that show (0 … 1). */
@@ -104,11 +106,11 @@ const m = <P>(id: string, name: string, p: P): ShapeChoice<P> => ({ id: `m.${id}
 export const SHOULDERS: ShapeChoice<ShouldersP>[] = [
   f<ShouldersP>("natural", "Natural", {}),
   f<ShouldersP>("narrow", "Narrow", { w: 0.91, cap: 0.97, drop: 0.6 }),
-  f<ShouldersP>("delicate", "Delicate", { w: 0.92, cap: 0.92, neck: 0.92, long: 1, bone: 0.5 }),
-  f<ShouldersP>("sloping", "Sloping", { w: 0.98, drop: 2.6, long: 0.6 }),
+  f<ShouldersP>("delicate", "Delicate", { w: 0.92, cap: 0.92, neck: 0.92, long: -0.6, bone: 0.5 }),
+  f<ShouldersP>("sloping", "Sloping", { w: 0.95, drop: 1.6, neck: 0.96, long: -3 }),
   f<ShouldersP>("dancer", "Dancer's", { w: 0.99, drop: 1.2, neck: 0.95, long: 1.8, bone: 0.5 }),
   f<ShouldersP>("square", "Square", { w: 1.05, drop: -1.4, bone: 0.3 }),
-  f<ShouldersP>("rounded", "Rounded", { w: 0.94, drop: 1.4, cap: 1.1, neck: 0.94, long: 0.6 }),
+  f<ShouldersP>("rounded", "Rounded", { w: 0.885, drop: -0.6, cap: 1, neck: 0.94, long: -5 }),
   f<ShouldersP>("toned", "Toned", { w: 1.05, cap: 1.1, trap: 0.15, neck: 1.02 }),
   f<ShouldersP>("swimmer", "Swimmer's", { w: 1.11, cap: 1.06, trap: 0.15, neck: 1.03 }),
   f<ShouldersP>("strong", "Strong", { w: 1.13, drop: 0.4, cap: 1.2, trap: 0.35, neck: 1.09 }),
@@ -131,7 +133,7 @@ export const CHESTS: ShapeChoice<ChestP>[] = [
   f<ChestP>("narrow", "Narrow ribs", { w: 0.97, pit: 0.96, ribs: 0.9 }),
   f<ChestP>("high", "High", { w: 1.04, pit: 0.94, ribs: 0.93, bust: 1.35, low: -1.4 }),
   f<ChestP>("low", "Low & soft", { w: 1.02, ribs: 1.05, bust: 1.15, low: 1.8 }),
-  f<ChestP>("full", "Full", { w: 1.12, pit: 0.98, ribs: 0.95, bust: 1.65, low: 0.4 }),
+  f<ChestP>("full", "Full", { w: 1.155, pit: 0.98, ribs: 0.86, bust: 1.65, low: -3.6 }),
   f<ChestP>("broad", "Broad ribs", { w: 1.06, pit: 1.05, ribs: 1.11, bust: 0.85 }),
   f<ChestP>("swimmer", "Swimmer's", { w: 1.05, pit: 1.09, bust: 0.7, pecs: 0.2 }),
   f<ChestP>("strong", "Strong", { w: 1.1, pit: 1.12, ribs: 1.08, bust: 0.85, pecs: 0.35 }),
@@ -151,10 +153,10 @@ export const WAISTS: ShapeChoice<WaistP>[] = [
   f<WaistP>("natural", "Natural", {}),
   f<WaistP>("slim", "Slim", { w: 0.95, hips: 0.93 }),
   f<WaistP>("straight", "Straight", { w: 1.12, hips: 0.94, side: -0.4 }),
-  f<WaistP>("high", "High waist", { w: 0.93, hips: 1.05, low: -3, side: 0.3 }),
+  f<WaistP>("high", "High waist", { w: 0.93, hips: 1.05, low: -3, short: 6, side: 0.3 }),
   f<WaistP>("long", "Long waist", { w: 0.99, hips: 0.97, low: 3.4, side: -0.1 }),
-  f<WaistP>("hourglass", "Hourglass", { w: 0.89, hips: 1.15, side: 0.5 }),
-  f<WaistP>("pear", "Pear", { w: 0.98, hips: 1.18, low: -1, side: 0.2 }),
+  f<WaistP>("hourglass", "Hourglass", { w: 0.92, hips: 1.08, low: -1, short: 12, side: 0.3 }),
+  f<WaistP>("pear", "Pear", { w: 0.96, hips: 1, low: -1, short: 14, side: 0.1 }),
   f<WaistP>("toned", "Toned", { w: 1.02, hips: 0.97, abs: 0.6 }),
   f<WaistP>("soft", "Soft", { w: 1.15, hips: 1.11, soft: 0.45, side: 0.5 }),
   f<WaistP>("sturdy", "Sturdy", { w: 1.15, hips: 1.04, abs: 0.35 }),
@@ -202,7 +204,7 @@ export const LEGS: ShapeChoice<LegsP>[] = [
   f<LegsP>("dancer", "Dancer's", { len: 1.02, bulge: 0.15, knee: 0.97, calf: 1.06, high: 0.02, ankle: 0.92, cut: 0.25 }),
   f<LegsP>("runner", "Runner's", { len: 1.015, thigh: 0.98, bulge: 0.3, calf: 1.06, high: 0.015, ankle: 0.95, cut: 0.45 }),
   f<LegsP>("skater", "Skater's", { thigh: 1.06, bulge: 0.3, calf: 1.02, cut: 0.3 }),
-  f<LegsP>("curvy", "Curvy", { thigh: 1.17, knee: 1.05, calf: 1.12, ankle: 1.02 }),
+  f<LegsP>("curvy", "Curvy", { len: 1.06, thigh: 1.06, knee: 1.02, calf: 1.06, ankle: 1.02 }),
   f<LegsP>("strong", "Strong", { thigh: 1.15, bulge: 0.4, knee: 1.09, calf: 1.18, ankle: 1.05, foot: 1.03, cut: 0.5 }),
   m<LegsP>("natural", "Natural", {}),
   m<LegsP>("slim", "Slim", { thigh: 0.9, knee: 0.93, calf: 0.9, ankle: 0.94 }),
@@ -230,10 +232,10 @@ export const BUILDS: ShapeChoice<BuildP>[] = [
   f<BuildP>("swimmer", "Swimmer", { height: 1.02, parts: set("swimmer", "swimmer", "natural", "long", "natural") }),
   f<BuildP>("athletic", "Athletic", { height: 1.01, parts: set("toned", "broad", "toned", "toned", "skater") }),
   f<BuildP>("climber", "Climber", { height: 0.98, parts: set("toned", "swimmer", "slim", "climber", "natural") }),
-  f<BuildP>("skater", "Street skater", { head: 1.03, parts: set("delicate", "high", "high", "delicate", "long") }),
-  f<BuildP>("rider", "Rider", { head: 1.02, parts: set("sloping", "high", "pear", "natural", "curvy") }),
-  f<BuildP>("hourglass", "Hourglass", { head: 1.03, parts: set("rounded", "full", "hourglass", "delicate", "natural") }),
-  f<BuildP>("curvy", "Curvy", { height: 0.985, head: 1.03, parts: set("rounded", "full", "pear", "soft", "curvy") }),
+  f<BuildP>("skater", "Street skater", { head: 1.06, parts: set("delicate", "high", "high", "delicate", "long") }),
+  f<BuildP>("rider", "Rider", { head: 1.06, parts: set("sloping", "high", "pear", "natural", "curvy") }),
+  f<BuildP>("hourglass", "Hourglass", { head: 1.08, parts: set("rounded", "full", "hourglass", "delicate", "natural") }),
+  f<BuildP>("curvy", "Curvy", { height: 0.985, head: 1.12, parts: set("rounded", "full", "pear", "soft", "curvy") }),
   f<BuildP>("fighter", "Fighter", { height: 1.015, parts: set("strong", "strong", "sturdy", "strong", "strong") }),
   m<BuildP>("average", "Natural", { parts: set("natural", "natural", "natural", "natural", "natural") }),
   m<BuildP>("slim", "Lean", { parts: set("narrow", "slim", "slim", "thin", "slim") }),

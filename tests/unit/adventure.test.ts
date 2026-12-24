@@ -56,7 +56,8 @@ import {
 import { M } from "@/components/adventure/people/body";
 import { figureCrop, lookRaster, lookSmall, rasterSize } from "@/components/adventure/hero-art";
 import { SMALL, VIEWS, personMaterials, personRamps } from "@/components/adventure/people-art";
-import { BOTTOMS, EXAMPLES, EYES, GLASSES, GRAN_LOOK, HAIRS, LOOK_PARTS, SHAPE_PARTS, LOOK_PART_IDS, FOCUS_PARTS, NAMES, ROOK_LOOK, TOPS, choicesFor as lookChoices, driftOf, firstPicks, focusOf, isPlainBuild, lookKey, shapesOf, variations, lookOf, lookOfIds, normalizeCharacter, normalizeLook, randomLook, randomName, townsfolkLook, withBody, withBuild, type Look, type LookPart } from "@/lib/adventure/looks";
+import { BOTTOMS, EXAMPLES, EYES, GLASSES, GRAN_LOOK, HAIRS, LOOK_PARTS, SHAPE_PARTS, choiceOf, LOOK_PART_IDS, FOCUS_PARTS, NAMES, ROOK_LOOK, TOPS, choicesFor as lookChoices, driftOf, firstPicks, focusOf, isPlainBuild, lookKey, shapesOf, variations, lookOf, lookOfIds, normalizeCharacter, normalizeLook, randomLook, randomName, townsfolkLook, withBody, withBuild, type Look, type LookPart } from "@/lib/adventure/looks";
+import { makeRig } from "@/components/adventure/people/rig";
 import { hasStoryArt } from "@/components/adventure/StoryArt";
 import { sample } from "@/components/adventure/film/engine";
 import { FILMS } from "@/components/adventure/film/films";
@@ -291,6 +292,33 @@ describe("people: looks and the character creator", () => {
         expect(pieces(mix), `${body} mix ${i} ${mix.pose}`).toBe(1);
       }
     }
+  });
+
+  it("draws a curvy woman with a high small waist, a round chest and hips about as wide", () => {
+    const rig = (build: string) => {
+      const look = lookOfIds("f", { build, pose: "relaxed", angle: "front" });
+      const p = <T,>(part: LookPart) => (choiceOf(look, part) as unknown as { p: T }).p;
+      const b = p<{ height?: number; head?: number }>("build");
+      return makeRig("f", { height: b.height ?? 1, head: b.head ?? 1, shoulders: p("shoulders"), chest: p("chest"), waist: p("waist"), arms: p("arms"), legs: p("legs") }, p("pose"), p("angle"));
+    };
+    const [curvy, natural] = [rig("curvy"), rig("average")];
+    for (const R of [curvy, rig("hourglass"), rig("rider"), rig("skater"), natural]) {
+      // the chest turns back in to the ribs in a round: widest at its height, and nothing of it left below
+      const y = [-6, 0, 0.7 * R.bustR, R.bustR + 1].map((d) => R.bw(R.bustY + d));
+      expect(y[1]).toBeGreaterThan(y[2]);
+      expect(y[2]).toBeGreaterThan(y[3]);
+      expect(R.full(R.bustY)).toBe(1);
+      expect(R.full(R.bustY + R.bustR)).toBe(0);
+      expect(R.m.waist).toBeGreaterThan(R.m.under);
+    }
+    // against the width of the shoulders, with their muscle
+    const wide = curvy.shoulderX + 6;
+    expect(curvy.bw(curvy.bustY) / wide).toBeCloseTo(0.79, 1);
+    expect(curvy.bw(curvy.m.waist) / wide).toBeCloseTo(0.51, 1);
+    expect(curvy.bw(curvy.m.hip) / wide).toBeCloseTo(0.89, 1);
+    // a shorter middle and a bigger head than the natural build's
+    expect(curvy.m.waist - curvy.m.shoulder).toBeLessThan((natural.m.waist - natural.m.shoulder) * 0.8);
+    expect(curvy.headK).toBeGreaterThan(natural.headK * 1.08);
   });
 
   it("sets all five shapes with a build, lets each be changed, and gives looks from before their build's", () => {

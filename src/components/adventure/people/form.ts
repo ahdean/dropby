@@ -4,7 +4,7 @@
  * where it's full and thin where it's slim. Still flat tones with hard edges,
  * with a narrow half-tone where light turns to shade.
  */
-import { BASE, LIGHT, LINE, SHADE, byRow, clamp, lerp, smooth, smoothstep, type Art, type Mask, type Pt } from "./canvas";
+import { BASE, DEEP, LIGHT, LINE, SHADE, byRow, clamp, lerp, smooth, smoothstep, type Art, type Mask, type P, type Pt } from "./canvas";
 import { along, limbT, outward, wide, type Arm, type Leg, type Limb, type Profile, type Rig } from "./rig";
 
 /** Towards the light: from the top left, and the front. */
@@ -143,17 +143,72 @@ export function shadeLeg(g: Art, m: Mask, mats: number | readonly number[], leg:
   );
 }
 
+/** One side of a woman's chest: a round form, longer above its fullest place than below. */
+export interface Round {
+  side: -1 | 1;
+  x: number;
+  y: number;
+  rx: number;
+  /** Down to its lower edge, and up to where it runs into the chest. */
+  down: number;
+  up: number;
+}
+
+/** Both sides of a woman's chest, on a trunk `w` wide (half): turned with the body, so the near one is wider and the far one stands out at the side. */
+export function chestRounds(R: Rig, w: (y: number, side: number) => number): [Round, Round] {
+  const y = R.bustY;
+  const mid = R.T((w(y, -1) + w(y, 1)) * 0.5 * Math.sin(R.turn * 0.3), y)[0];
+  return ([-1, 1] as const).map((side): Round => {
+    const [x1, y1] = R.T(side * w(y, side), y);
+    const rx = (Math.abs(x1 - mid) / 2) * 1.02;
+    return { side, x: (x1 + mid) / 2, y: lerp(R.T(0, y)[1], y1, 0.5), rx, down: R.bustR, up: R.bustR * 1.75 };
+  }) as [Round, Round];
+}
+
+/** Where a woman's chest turns under: round at each side, and nearly straight between, as cloth and skin run across there. */
+function chestEdge([l, r]: readonly [Round, Round], x: number): number {
+  if (x > l.x && x < r.x) return lerp(l.y + l.down, r.y + r.down, (x - l.x) / (r.x - l.x)) - (0.4 + 0.022 * (l.down + r.down)) * Math.sin(((x - l.x) / (r.x - l.x)) * Math.PI);
+  const b = x <= l.x ? l : r;
+  const u = (x - b.x) / b.rx;
+  return b.y + b.down * Math.sqrt(Math.max(0, 1 - u * u));
+}
+
+/**
+ * The light on a woman's chest: each side is lit down to a round edge, with a
+ * band of shade under it (`deep`, a part of its lower half), wider on the
+ * side away from the light. `f`: how much this counts over the trunk's own
+ * light (less and less up towards the collar bones).
+ */
+function onChest(rounds: readonly [Round, Round], deep: number, x: number, y: number): { v: number; f: number } | null {
+  const [l, r] = rounds;
+  if (y > chestEdge(rounds, x) + 0.4) return null;
+  const lit = (b: Round) => {
+    const far = b.side > 0 ? 1 : 0.45;
+    const rx = b.rx * (1.04 - 0.36 * deep * far);
+    const t = (y - b.y) / (y > b.y ? b.down * (1 - deep * (0.8 + 0.4 * far)) : b.up * 1.6);
+    // (over the fullest place the two run into each other, with no line between)
+    const u = ((x - (b.x - b.rx * 0.62 * deep * far)) / rx) * ((x - b.x) * b.side < 0 ? 0.55 + 0.45 * smoothstep(t / 0.5) : 1);
+    return u * u + t * t;
+  };
+  const q = Math.min(lit(l), lit(r));
+  const b = Math.abs((x - l.x) / l.rx) < Math.abs((x - r.x) / r.rx) ? l : r;
+  return { v: 0.36 + (1 - q) * 0.62, f: 1 - smoothstep((b.y - y) / b.up - 0.15) };
+}
+
 /** The trunk, bare or in a top `w` wide (half): a flattened bar, with the chest standing out of it. */
 export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R: Rig, w: (y: number, side: number) => number, o: { chest?: number; at?: number; from?: number; round?: number } = {}) {
   const k = R.m;
   const woman = R.sex === "f";
   const face = R.turn * 0.42;
   const [cosF, sinF] = [Math.cos(face), Math.sin(face)];
-  // the chest: two soft mounds (a woman's fuller and lower, a man's broad and flat)
+  // the chest: a woman's is two round forms, a man's broad and flat
   const show = o.chest ?? 1;
-  const high = show * (woman ? 0.1 + 0.2 * clamp(R.bust, 0, 1.6) : 0.14 + 0.14 * R.pecs);
-  const cy = woman ? k.chest + 0.5 : k.chest - 1;
-  const [ru, rd] = woman ? [0.4, 9] : [0.47, 9.4];
+  const high = woman ? 0 : show * (0.14 + 0.14 * R.pecs);
+  const cy = k.chest - 1;
+  const [ru, rd] = [0.47, 9.4];
+  const rounds = woman && show > 0.2 ? chestRounds(R, w) : null;
+  // how deep the shade under it is, as a part of its lower half
+  const stand = clamp(0.1 + 0.14 * R.bust, 0.08, 0.36) * lerp(0.6, 1, show);
   const ribs = 0.13;
   // what's the same all along a row
   const row = byRow((y: number) => ({
@@ -184,7 +239,9 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
       nz /= n0;
       // where this place is on the front, seen from the body
       const a = Math.sin(Math.asin(s) - R.turn * 0.3);
-      {
+      const lit = rounds ? onChest(rounds, stand, x, y) : null;
+      if (lit && lit.f > 0.98) return { v: lit.v };
+      if (high) {
         // (only the one away from the light throws real shade: the other gets a soft line, below)
         const u = (a - 0.43) / ru;
         const t = (y - cy) / (y > cy ? rd : rd * 1.6);
@@ -199,27 +256,39 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
       let v = (nx * L[0] + ny * L[1] + nz * L[2]) / n;
       v -= sinF * 0.12 * side * (1 - cosF * 0.2);
       v += arm * Math.abs(s);
-      return { v };
+      return { v: lit ? lerp(v, lit.v, lit.f) : v };
     },
     { at: o.at ?? 0.36 },
   );
   if (show < 0.3) return;
-  // under the chest, a crescent of shade on each side: soft and round on a woman, broad and square on a man, crisper the stronger they are
+  const all = typeof mats === "number" ? [mats] : mats;
+  if (rounds) {
+    // the edge it turns under at, drawn in a little way from the outside, as far as it's full
+    const line = clamp((R.bust * show - 0.7) * 1.1, 0, 1);
+    if (line > 0)
+      for (const b of rounds) {
+        const pts = Array.from({ length: 8 }, (_, i): P => {
+          const a = 0.5 + (i / 7) * lerp(0.2, 0.62, line);
+          return [b.x + b.side * Math.cos(a) * b.rx * 0.99, b.y + Math.sin(a) * b.down];
+        });
+        for (const mat of all) g.shade(g.stroke(pts, [1.1, 0.8, 0.2]).and(m), mat, DEEP);
+      }
+    return;
+  }
+  // under a man's chest, a broad, square crescent of shade on each side, crisper the stronger he is
   const F = (a: number, y: number) => R.T(w(y, a) * Math.sin(Math.asin(clamp(a, -1, 1)) * (1 - 0.12 * Math.abs(R.turn)) + R.turn * 0.3), y);
-  const b = cy + (woman ? 7.4 + 1.2 * R.bust : 8.6);
-  const deep = show * (woman ? 1 + 1.1 * R.bust : 0.7 + 2.6 * R.pecs);
+  const b = cy + 8.6;
+  const deep = show * (0.7 + 2.6 * R.pecs);
   for (const s of [-1, 1]) {
-    const edge: [number, number][] = woman
-      ? [[0.9, b - 7 - R.bust], [0.74, b - 1.8], [0.5, b], [0.27, b - 1.4], [0.13, b - 4.6]]
-      : [[0.97, b - 9.4], [0.84, b - 2.8], [0.54, b], [0.24, b - 0.8], [0.05, b - 4]];
+    const edge: [number, number][] = [[0.97, b - 9.4], [0.84, b - 2.8], [0.54, b], [0.24, b - 0.8], [0.05, b - 4]];
     const n = edge.length - 1;
     const back = edge.map(([a, y], i) => F(s * a, y - deep * Math.sin((i / n) * Math.PI) ** 0.7)).reverse();
     const shape = g.mask(smooth([...edge.map(([a, y], i): Pt => { const q = F(s * a, y); return [q[0], q[1], i === 0 || i === n ? 1 : 0]; }), ...back.slice(1, -1).map((q): Pt => q)])).and(m);
-    for (const mat of typeof mats === "number" ? [mats] : mats) {
+    for (const mat of all) {
       if (deep > 1.5) g.darken(shape, mat);
       else g.soften(shape, mat, 60);
     }
   }
   // and the line between, on a strong man
-  if (!woman && R.pecs * show > 0.3) for (const mat of typeof mats === "number" ? [mats] : mats) g.soften(g.stroke(smooth([F(0, cy - 5), F(0, cy + 1), F(0, b - 3)], false), [0.3, 1.4, 0.8]).and(m), mat, 70);
+  if (R.pecs * show > 0.3) for (const mat of all) g.soften(g.stroke(smooth([F(0, cy - 5), F(0, cy + 1), F(0, b - 3)], false), [0.3, 1.4, 0.8]).and(m), mat, 70);
 }

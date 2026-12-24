@@ -6,7 +6,7 @@
  */
 import { choiceOf, type BottomP, type Fabric, type Look, type ShoeP, type TopP } from "@/lib/adventure/looks";
 import { BASE, DEEP, LIGHT, LINE, SHADE, SHINE, clamp, hash, lerp, oval, smooth, smoothstep, type Art, type Mask, type P, type Pt } from "./canvas";
-import { M, armLine, armRegion, chestOut, footFrame, footShape, trunkLine, trunkShoulders } from "./body";
+import { M, armLine, armRegion, chestAt, chestOut, footFrame, footShape, trunkLine, trunkRows, trunkShoulders } from "./body";
 import { CX, along, armSeam, hipLine, thighTop, drape, easeBy, limbShape, limbT, on, wide, yoke, type Arm, type Leg, type Profile, type HipLine, type Rig } from "./rig";
 import { shadeArm, shadeLeg, shadeTrunk } from "./form";
 
@@ -43,7 +43,7 @@ export function makeOutfit(look: Look, R: Rig): Outfit {
   const e = e0 + (outer ? 1.2 : 0) + (p.pattern === "quilted" ? 3 : 0);
   const waistband = woman ? lerp(m.waist, m.hipTop, bottom.cut === "leggings" || bottom.cut === "wide" || bottom.kind === "skirt" ? 0.35 : 0.6) : m.hipTop - 1;
   const hem = {
-    crop: lerp(m.under, m.waist, 0.45),
+    crop: woman ? Math.min(R.bustY + R.bustR + 13, waistband - 5) : lerp(m.under, m.waist, 0.45),
     waist: p.extras?.includes("tuck") ? waistband + 2 : m.hipTop + (woman ? 1 : 3),
     hip: lerp(m.hipTop, m.hip, 0.72),
     tunic: m.crotch + 16,
@@ -74,7 +74,7 @@ export function makeOutfit(look: Look, R: Rig): Outfit {
     }
     // worn over trousers it goes round them, not behind them
     if (over) w = Math.max(w, lerp(w, body + over - e, smoothstep((y - waistband + 14) / 16)));
-    const bulge = side ? chestOut(R, side) * Math.exp(-(((y - m.chest - 2) / 9) ** 2)) : 0;
+    const bulge = side ? chestOut(R, side) * chestAt(R, y) : 0;
     return w + e + bulge + R.belly(y, side);
   };
   const fabric = p.fabric ?? (p.pattern === "denim" ? "denim" : p.pattern === "cable" || p.pattern === "rib" ? "knit" : "jersey");
@@ -241,15 +241,22 @@ function sideOf(R: Rig, o: Outfit, side: number, hem = o.hem): Pt[] {
   const slope = m.shoulder - m.neck;
   // the shoulders themselves are added by `shoulders`, from the line they share with the arms
   const pts: Pt[] = [[n, m.neck - 4 - o.lift], [n + 1.4, m.neck], [R.shoulderX * 0.5, m.neck + slope * 0.7], [Math.min(R.shoulderX * 0.62, R.bw(m.armpit) - 3), m.shoulder + 6], [o.gw(m.armpit, side) - 1, m.armpit - 2]];
-  const steps = hem > m.hip ? 7 : 5;
-  for (let i = 0; i <= steps; i++) {
-    const y = lerp(m.armpit + 1, hem, i / steps);
-    pts.push([o.gw(y, side), y, i === steps ? 1 : 0]);
-  }
+  const rows = trunkRows(R, m.armpit + 1, hem, hem > m.hip ? 7 : 5);
+  for (const y of rows) pts.push([o.gw(y, side), y, y === hem ? 1 : 0]);
+  // with no sleeves, a woman's top follows its armhole round to the fullest part of her chest
+  if (R.sex === "f" && armless(o)) for (const p of pts) if (p[1] > m.shoulder + 4 && p[1] < R.bustY) (p as unknown as number[])[0] = Math.min(p[0], armhole(R, o, side, p[1]));
   return pts;
 }
 
 const armless = (o: Outfit) => ["none", "straps", "offShoulder"].includes(o.p.sleeves);
+
+/** How wide a woman's sleeveless top is at a height: in at the armhole, then out in one arc that ends upright where her chest is fullest. */
+function armhole(R: Rig, o: Outfit, side: number, y: number): number {
+  const cut = R.shoulderX * (has(o, "racer") ? 0.54 : 0.74);
+  const from = Math.min(R.m.shoulder + 7, R.bustY - 9);
+  const p = clamp((y - from) / (R.bustY - from), 0, 1);
+  return lerp(cut, Math.max(o.gw(R.bustY, side), cut + 1), Math.sin((p * Math.PI) / 2) ** 1.7);
+}
 
 /** A top's shoulders: up to the sleeve's seam, or to the edge of the armhole when it has no sleeves. */
 function shoulders(g: Art, R: Rig, o: Outfit): Mask {
@@ -268,10 +275,11 @@ function shoulders(g: Art, R: Rig, o: Outfit): Mask {
     const [y1, w1] = hole[i];
     return lerp(w0, w1, clamp((y - y0) / (y1 - y0 || 1), 0, 1));
   };
+  const woman = R.sex === "f";
   let all: Mask | null = null;
   for (const arm of R.arms) {
     const hole = holeOn(arm.side);
-    const k = g.mask(yoke(R, arm, o.lift, 0.6)).where((x, y) => Math.abs(g.dx(x) - R.T(0, g.dy(y))[0]) < edge(hole, g.dy(y)) && g.dy(y) < m.armpit + 2);
+    const k = g.mask(yoke(R, arm, o.lift, 0.6)).where((x, y) => Math.abs(g.dx(x) - R.T(0, g.dy(y))[0]) < (woman ? armhole(R, o, arm.side, g.dy(y)) : edge(hole, g.dy(y))) && g.dy(y) < m.armpit + (woman ? 0 : 2));
     all = all ? all.or(k) : k;
   }
   return all as Mask;

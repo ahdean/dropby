@@ -89,6 +89,10 @@ export interface Rig {
   nape: P;
   napeW: number;
   bust: number;
+  /** A woman's chest: the height where it's fullest, how far below that it ends (in a round), and how much of its fullness is left at a height (0 … 1). */
+  bustY: number;
+  bustR: number;
+  full: (y: number) => number;
   /** How far the chest stands out when turned (1 usual). */
   deep: number;
   /** Muscles that show, 0 … 1: chest, stomach, arms, legs, and between neck and shoulder. */
@@ -227,6 +231,9 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP): Rig
   const more = (len - 1) * (B.marks.ankle - B.marks.crotch);
   const up = (y: number) => GROUND - (GROUND - y + more * clamp((B.marks.ankle - y) / (B.marks.ankle - B.marks.crotch), 0, 1)) * hf;
   const m = Object.fromEntries(Object.entries(B.marks).map(([k, y]) => [k, up(y)])) as unknown as Marks;
+  // a shorter middle: everything over the waist comes down
+  const short = (wP.short ?? 0) * hf;
+  for (const k of ["neck", "shoulder", "armpit", "chest", "under"] as const) m[k] += short;
   m.shoulder += (sP.drop ?? 0) * hf;
   m.armpit += (sP.drop ?? 0) * 0.6 * hf;
   m.chest = Math.max(m.armpit + 3, m.chest + (cP.low ?? 0) * hf);
@@ -259,21 +266,35 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP): Rig
   const soft = wP.soft ?? 0;
   const waist = clamp(B.width.waist * (wP.w ?? 1) * wk, sex === "m" ? Math.max(hip * 0.78, chestW * 0.66) : Math.max(hip * 0.5, chestW * 0.6), Math.max(ribs, hip) * 1.24);
   const side = wP.side ?? 0;
+  // a woman's chest is a form of its own on the ribs: it slopes out gently from the collar bones, is fullest at `bustY`, and turns back in to the ribs in a round
+  const woman = sex === "f";
+  const bust = cP.bust ?? 1;
+  const bustY = m.chest;
+  const bustR = (5.2 + 2.6 * bust) * wk;
+  const full = (y: number) => {
+    if (y <= bustY) return smoothstep((y - (bustY - bustR * 1.9)) / (bustR * 1.9));
+    const t = (y - bustY) / bustR;
+    return t >= 1 ? 0 : Math.sqrt(1 - t * t);
+  };
+  if (woman) m.under = Math.max(m.under, bustY + bustR + 1);
+  if (woman) m.waist = Math.max(m.waist, m.under + 3);
+  const cage = clamp(ribs, waist, chestW);
   const widths: [number, number][] = [
     [m.neck, B.width.neck],
     [m.shoulder, shoulderX * 0.95],
     [m.armpit, pit],
-    [m.chest, chestW],
+    [m.chest, woman ? Math.min(chestW, lerp(pit, cage, 0.5)) : chestW],
     // (straight down a little way from under the arm before it turns in, so no point sticks out there)
-    [lerp(m.chest, m.under, 0.3), chestW * 0.985],
+    [lerp(m.chest, m.under, 0.3), woman ? Math.min(chestW, lerp(pit, cage, 0.68)) : chestW * 0.985],
     // the ribs come in little by little, in one line with the back above and the waist below
-    [m.under, clamp(lerp(ribs, waist, 0.16), lerp(chestW, waist, sex === "m" ? 0.44 : 0.56), Math.max(chestW, waist) * 1.03)],
+    [m.under, woman ? cage : clamp(lerp(ribs, waist, 0.16), lerp(chestW, waist, 0.44), Math.max(chestW, waist) * 1.03)],
     [m.waist, waist],
     [m.hipTop, lerp(waist, hip, 0.44 + side * 0.22)],
     [m.hip, hip],
     [m.crotch + 14, hip * 1.01],
   ];
-  const bw = (y: number) => table(widths, y);
+  const stands = woman ? Math.max(0, chestW - table(widths, bustY)) : 0;
+  const bw = (y: number) => table(widths, y) + (stands ? stands * full(y) : 0);
 
   // the trunk bends between tilted shoulders and tilted hips
   const sway = sex === "f" ? 1.2 : 0.8;
@@ -304,7 +325,8 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP): Rig
     return [chin[0] + X * Math.cos(roll) - Y0 * Math.sin(roll), chin[1] - 8 + X * Math.sin(roll) + Y0 * Math.cos(roll)];
   };
 
-  const bones = aP.len ?? 1;
+  // (arms go with the trunk: shorter on a shorter one)
+  const bones = (aP.len ?? 1) * (1 - 0.0076 * (wP.short ?? 0));
   const U = B.upper * hf * bones;
   const FO = B.fore * hf * bones;
   const arms = ([-1, 1] as const).map((s, i): Arm => {
@@ -316,7 +338,9 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP): Rig
     let wrist: P;
     if (p.to) {
       wrist = reach(p.to, s);
-      elbow = bend(root, wrist, U * (p.kUp ?? 1), FO * (p.kFore ?? 1), s, p.to === "chin" || p.to === "strap" || p.to === "guard");
+      // (hands on a woman's hips: the elbows point back a little, so the arms look shorter)
+      const back = p.to === "hip" && sex === "f" ? 0.88 : 1;
+      elbow = bend(root, wrist, U * (p.kUp ?? 1) * back, FO * (p.kFore ?? 1) * back, s, p.to === "chin" || p.to === "strap" || p.to === "guard");
     } else {
       // an arm that hangs keeps clear of the ribs and hips, however wide they are
       const hang = p.hand === "relaxed" && !p.raised && Math.abs(p.fore) < 12 && p.up < 16;
@@ -392,7 +416,7 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP): Rig
   const limbK = (((aP.upper ?? 1) + (aP.fore ?? 1)) / 2) * wk;
   return {
     sex, m, bw, T, F, turn, yaw, pitch: angle.pitch ?? 0, H, headK, headRoll: roll, arms, legs, shoulderX, neckW, nape: H(-6.5 * yaw, 76), napeW: Math.min(neckW, headK * (sex === "m" ? 24 : 20)) * 0.94,
-    bust: cP.bust ?? 1, deep: cP.deep ?? 1, pecs: cP.pecs ?? 0, abs: wP.abs ?? 0, armCut: aP.cut ?? 0, legCut: lP.cut ?? 0, trap: sP.trap ?? 0, bone: sP.bone ?? 0, soft, belly, limbK,
+    bust, bustY, bustR, full, deep: cP.deep ?? 1, pecs: cP.pecs ?? 0, abs: wP.abs ?? 0, armCut: aP.cut ?? 0, legCut: lP.cut ?? 0, trap: sP.trap ?? 0, bone: sP.bone ?? 0, soft, belly, limbK,
     handK: (aP.hand ?? 1) * wk,
     footK: (lP.foot ?? 1) * wk,
   };
