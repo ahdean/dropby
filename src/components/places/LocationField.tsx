@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ClipboardEvent, type FocusEvent, type
 import { lookUpMapsPlace } from "@/app/(app)/maps-actions";
 import { PixelIcon } from "@/components/ui/PixelIcon";
 import {
+  MAX_LOCATION,
   findMapsLink,
   isShortMapsLink,
   joinLocation,
@@ -14,6 +15,11 @@ import {
   shortPlaceName,
   splitLocation,
 } from "@/lib/maps";
+
+/** The words as they are stored: single spaces, none at the ends (as joinLocation keeps them). */
+function tidyWords(text: string): string {
+  return text.replace(/\s+/g, " ").trim().slice(0, MAX_LOCATION);
+}
 
 /**
  * A place: the words people see ("Joe's Pizza, 7 Carmine St") and, if one
@@ -65,6 +71,18 @@ export function LocationField({
   compact?: boolean;
 }) {
   const { label, link } = splitLocation(value);
+  /**
+   * The words exactly as typed. What is stored is tidied (no space at the end),
+   * so the box shows this instead while it still says the same thing; otherwise
+   * a space typed at the end would vanish at once.
+   */
+  const [typedText, setTypedText] = useState<string | null>(null);
+  const shownText = typedText !== null && tidyWords(typedText) === label ? typedText : label;
+  /** Gone to Google Maps from the Maps button: on coming back, offer to paste what was copied there. */
+  const [wentToMaps, setWentToMaps] = useState(false);
+  const [backFromMaps, setBackFromMaps] = useState(false);
+  /** A pin just arrived: the card says so loudly for a moment. */
+  const [justPinned, setJustPinned] = useState(false);
   const [lookingUp, setLookingUp] = useState(false);
   /** A word about the last "Paste it here" that did not work. */
   const [note, setNote] = useState<string | null>(null);
@@ -77,6 +95,24 @@ export function LocationField({
   useEffect(() => {
     latest.current = value;
   });
+  // Back from Google Maps (the app, or another tab): offer to paste the place.
+  useEffect(() => {
+    if (!wentToMaps) return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") setBackFromMaps(true);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, [wentToMaps]);
+  useEffect(() => {
+    if (!justPinned) return;
+    const timer = window.setTimeout(() => setJustPinned(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [justPinned]);
 
   const needsName = Boolean(link) && label === "" && !lookingUp;
 
@@ -93,6 +129,11 @@ export function LocationField({
   const pin = (newLink: string, words: string) => {
     const keepTyped = label !== "" && !link; // a name typed before the link was pasted stays
     const name = words || (keepTyped ? label : "") || shortPlaceName(placeNameFromMapsUrl(newLink) ?? "");
+    setTypedText(null);
+    setBackFromMaps(false);
+    setWentToMaps(false);
+    setNote(null);
+    setJustPinned(true);
     onChange(joinLocation(name, newLink));
     if (name) {
       if (!keepTyped || words) flash();
@@ -136,10 +177,14 @@ export function LocationField({
         return;
       }
     }
+    setTypedText(text);
     onChange(joinLocation(text, link));
   };
 
-  const removePin = () => onChange(joinLocation(label, null));
+  const removePin = () => {
+    setJustPinned(false);
+    onChange(joinLocation(label, null));
+  };
 
   /** "Paste it here": read what was copied in Google Maps (the browser may ask first). */
   const pasteFromClipboard = async () => {
@@ -170,6 +215,7 @@ export function LocationField({
   const showList = listOpen && (matches.length > 0 || (typed === "" && !link && Boolean(onManage)));
 
   const pickSuggestion = (value: string) => {
+    setTypedText(null);
     onChange(value);
     setListOpen(false);
     flash();
@@ -208,8 +254,8 @@ export function LocationField({
         <input
           ref={input}
           id={id}
-          className={`field min-w-0 flex-1 ${needsName ? "!border-locked" : ""}`}
-          value={label}
+          className={`field min-w-0 flex-1 ${needsName ? "!border-locked" : link ? "location-pinned !pl-9" : ""}`}
+          value={shownText}
           placeholder={lookingUp ? "Finding the place's name…" : needsName ? "Type a name for this place" : placeholder}
           list={list}
           autoComplete="off"
@@ -223,7 +269,20 @@ export function LocationField({
           onFocus={() => setListOpen(true)}
           onClick={() => setListOpen(true)}
         />
-        {!link && !mapsSteps && (
+        {/* pinned from Google Maps: a green pin inside the box, so it shows at a glance */}
+        {link && (
+          <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-join" aria-hidden="true">
+            <PixelIcon name="pin" size={15} />
+          </span>
+        )}
+        {!link && !mapsSteps && backFromMaps && (
+          // Back from Google Maps: read what was copied there (a tap is needed for the browser to allow it).
+          <button type="button" className="btn tile tile-join shrink-0 !px-3" onClick={() => void pasteFromClipboard()}>
+            <PixelIcon name="pin" size={13} />
+            Paste
+          </button>
+        )}
+        {!link && !mapsSteps && !backFromMaps && (
           // Opens Google Maps (the app, on a phone that has it): searching for what is typed, or to find a place.
           <a
             href={mapsUrlFor(value)}
@@ -231,6 +290,7 @@ export function LocationField({
             rel="noopener noreferrer"
             className="btn tile tile-dark shrink-0 !px-3"
             title={label ? "Look this up in Google Maps" : "Find a place in Google Maps"}
+            onClick={() => setWentToMaps(true)}
           >
             <PixelIcon name="pin" size={13} />
             Maps
@@ -280,14 +340,20 @@ export function LocationField({
       </div>
 
       {link ? (
-        <div className="mt-2 flex items-center gap-2 border-2 border-black bg-panel-2 py-1 pl-2 pr-1" role="group" aria-label="Map pin">
-          <PixelIcon name="pin" size={15} className="shrink-0 text-join" />
+        <div
+          className={`location-pin-card mt-2 flex items-center gap-2 py-1.5 pl-2 pr-1 ${justPinned ? "animate-pop" : ""}`}
+          role="group"
+          aria-label="Picked in Google Maps"
+        >
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center bg-join text-[color:var(--color-stone-ink)]" aria-hidden="true">
+            <PixelIcon name="check" size={13} />
+          </span>
           <div className="min-w-0 flex-1 leading-tight">
             <div className="text-ink">
-              {lookingUp ? <span className="animate-blink">Map pin · finding the place…</span> : "Map pin"}
+              {lookingUp ? <span className="animate-blink">From Google Maps · finding the name…</span> : justPinned ? "Got it! Pinned from Google Maps" : "Pinned from Google Maps"}
             </div>
-            <div className="truncate text-[15px] text-ink-faint" title={link}>
-              {linkForDisplay(link)}
+            <div className="truncate text-[15px] text-ink-dim" title={link}>
+              {label ? "Guests tap it for directions" : linkForDisplay(link)}
             </div>
           </div>
           <a href={link} target="_blank" rel="noopener noreferrer" className="btn btn-sm tile tile-dark shrink-0" title="Check the pin in Google Maps">
@@ -305,7 +371,7 @@ export function LocationField({
         </div>
       ) : null}
 
-      <p className={`mt-1 text-[16px] text-ink-faint ${compact && !note && !lookingUp && !needsName ? "sr-only" : ""}`} role="status">
+      <p className={`mt-1 text-[16px] text-ink-faint ${(compact || link) && !note && !lookingUp && !needsName && !backFromMaps ? "sr-only" : ""}`} role="status">
         {note && !link ? (
           <span className="text-locked">{note}</span>
         ) : lookingUp
@@ -314,7 +380,9 @@ export function LocationField({
             ? "Pinned. Google didn't say what it's called: type a name above, so friends know where it is."
             : link
               ? "Guests see the name above; tapping it takes them to the pin."
-              : mapsSteps
+              : backFromMaps
+                ? "Copied a place in Google Maps (Share, then Copy link)? Tap Paste."
+                : mapsSteps
                 ? "Or type an address."
                 : "To pin the exact spot: in Google Maps, tap the place, then Share, Copy link, and paste it here."}
       </p>

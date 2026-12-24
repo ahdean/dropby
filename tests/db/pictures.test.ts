@@ -37,8 +37,10 @@ describe("event pictures", () => {
       "https://example.com/tracker.png",
       `${alex}/../${mika}/photo.jpg`,
       `${alex}/sub/photo.jpg`,
-      `${alex}/photo.gif`,
+      `${alex}/photo.bmp`,
       `${alex}/photo.jpg?x=1`,
+      "preset:../../x",
+      "preset:Has Spaces",
     ]) {
       expect(await setPicture(alex, event, path), path).toMatch(/blocks_picture_path_own_folder/);
     }

@@ -22,8 +22,8 @@ describe("preset event pictures", () => {
     }
   });
 
-  it("keeps the groups in order, Party first", () => {
-    expect(PRESET_GROUPS[0]).toBe("Party");
+  it("keeps the groups in order: the animated pictures, then Party", () => {
+    expect(PRESET_GROUPS.slice(0, 2)).toEqual(["Animated", "Party"]);
     expect(PRESET_GROUPS).toEqual(expect.arrayContaining(["Food & drink", "Music & games", "Outdoors", "Seasons"]));
   });
 

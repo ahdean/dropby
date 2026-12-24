@@ -4,8 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog } from "@/components/ui/Dialog";
 import { EventPicture } from "@/components/ui/EventPicture";
 import { PixelIcon } from "@/components/ui/PixelIcon";
-import { PRESET_GROUPS, presetById, presetSrc } from "@/lib/event-picture";
-import { EVENT_PRESETS } from "@/lib/event-presets";
+import { ALL_PRESETS, PRESET_GROUPS, isPixelArtSrc, presetById, presetSrc } from "@/lib/event-picture";
 
 /** What the event's picture is while it is being edited (nothing is uploaded until it is saved). */
 export interface PictureChoice {
@@ -18,7 +17,7 @@ export interface PictureChoice {
 }
 
 /** A local address for a chosen file, let go of when it changes or the editor closes. */
-function useFilePreview(file: File | null): string | null {
+export function useFilePreview(file: File | null): string | null {
   const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
   useEffect(
     () => () => {
@@ -101,33 +100,38 @@ export function CoverPicture({
 
 /**
  * Pictures to choose from: your own (from the phone or computer) first, then
- * the presets in groups (Party, Food & drink, …), scrolling.
+ * the presets in groups (Animated, Party, Food & drink, …), scrolling.
+ * `onFiles` (instead of `onFile`) lets several of your own be picked at once.
  */
-function PicturePicker({
+export function PicturePicker({
   chosen,
   hasPicture,
   onClose,
   onPreset,
   onFile,
+  onFiles,
   onRemove,
+  title = "Pick a picture",
 }: {
   chosen: string | null;
   hasPicture: boolean;
   onClose: () => void;
   onPreset: (id: string) => void;
-  onFile: (file: File) => void;
-  onRemove: () => void;
+  onFile?: (file: File) => void;
+  onFiles?: (files: File[]) => void;
+  onRemove?: () => void;
+  title?: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
   return (
-    <Dialog open onClose={onClose} title="Pick a picture" wide>
+    <Dialog open onClose={onClose} title={title} wide>
       <div className="space-y-4">
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn tile tile-dark" onClick={() => input.current?.click()}>
             <PixelIcon name="camera" size={14} />
-            Upload your own
+            {onFiles ? "Upload your own (several at once)" : "Upload your own"}
           </button>
-          {hasPicture && (
+          {hasPicture && onRemove && (
             <button type="button" className="btn-ghost" onClick={onRemove}>
               No picture
             </button>
@@ -136,11 +140,13 @@ function PicturePicker({
             ref={input}
             type="file"
             accept="image/*"
+            multiple={Boolean(onFiles)}
             className="sr-only"
             tabIndex={-1}
             onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) onFile(file);
+              const files = [...(event.target.files ?? [])];
+              if (onFiles && files.length > 0) onFiles(files);
+              else if (files[0]) onFile?.(files[0]);
               event.target.value = ""; // so choosing the same file again still counts
             }}
           />
@@ -149,7 +155,7 @@ function PicturePicker({
           <section key={group} aria-label={group}>
             <div className="label">{group}</div>
             <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-              {EVENT_PRESETS.filter((preset) => preset.group === group).map((preset) => (
+              {ALL_PRESETS.filter((preset) => preset.group === group).map((preset) => (
                 <li key={preset.id}>
                   <button
                     type="button"
@@ -161,7 +167,15 @@ function PicturePicker({
                     }`}
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element -- small static thumbnails; next/image adds nothing here */}
-                    <img src={presetSrc(preset.id, true)} alt={preset.label} className="h-full w-full object-cover" loading="lazy" decoding="async" draggable={false} />
+                    <img
+                      src={presetSrc(preset.id, true)}
+                      alt={preset.label}
+                      className="h-full w-full object-cover"
+                      style={isPixelArtSrc(presetSrc(preset.id, true)) ? { imageRendering: "pixelated" } : undefined}
+                      loading="lazy"
+                      decoding="async"
+                      draggable={false}
+                    />
                   </button>
                 </li>
               ))}
@@ -169,7 +183,7 @@ function PicturePicker({
           </section>
         ))}
         <p className="text-[15px] text-ink-faint">
-          Photos from{" "}
+          Animated pictures drawn for wheet. Photos from{" "}
           <a href="https://pxhere.com" target="_blank" rel="noopener noreferrer" className="link">
             pxhere
           </a>

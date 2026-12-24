@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { eventPictureSrc } from "@/lib/event-picture";
+import { eventPictureSrc, isPixelArtSrc } from "@/lib/event-picture";
 
 /**
  * An event's picture, as a wide banner. Renders nothing when the event has
@@ -23,7 +23,15 @@ export function EventPicture({
   return (
     <span className={`event-picture block overflow-hidden ${className}`} style={style}>
       {/* eslint-disable-next-line @next/next/no-img-element -- user-uploaded picture served from Supabase storage */}
-      <img src={url} alt={alt} className="h-full w-full object-cover" draggable={false} loading="lazy" decoding="async" />
+      <img
+        src={url}
+        alt={alt}
+        className="h-full w-full object-cover"
+        style={isPixelArtSrc(url) ? { imageRendering: "pixelated" } : undefined}
+        draggable={false}
+        loading="lazy"
+        decoding="async"
+      />
     </span>
   );
 }

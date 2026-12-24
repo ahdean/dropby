@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useCallback, useMemo } from "react";
 import { MAX_WEEKS_AHEAD, MAX_WEEKS_BACK } from "../constants";
 import { cleanIdeas, readIdeas } from "../activities";
+import { readStyle, readVisibility } from "../event-style";
 import { rankPlaces, type PlaceUse } from "../places";
 import { useHiddenPlaces } from "./saved-places";
 import { shiftSeries } from "../recurrence";
@@ -155,6 +156,10 @@ function draftColumns(draft: BlockDraft) {
     ...(draft.picture_path !== undefined ? { picture_path: isJoin ? draft.picture_path : null } : {}),
     // The same for ideas: only sent when there are some, or they changed.
     ...(draft.ideas !== undefined ? { ideas: cleanIdeas(draft.ideas) } : {}),
+    // And for the event page's look, extra pictures and who can see it.
+    ...(draft.style !== undefined ? { style: isJoin && draft.style && Object.keys(draft.style).length > 0 ? draft.style : null } : {}),
+    ...(draft.gallery_paths !== undefined ? { gallery_paths: isJoin ? draft.gallery_paths.slice(0, 8) : [] } : {}),
+    ...(draft.visibility !== undefined ? { visibility: draft.visibility } : {}),
     rsvp_enabled: draft.rsvp_enabled,
     audience: draft.audience,
   };
@@ -164,6 +169,20 @@ function draftColumns(draft: BlockDraft) {
 export function isPicturesNotSetUp(error: unknown): boolean {
   const e = error as { code?: string; message?: string } | null;
   return Boolean(e && /picture_path/.test(e.message ?? "") && (e.code === "PGRST204" || e.code === "42703"));
+}
+
+/**
+ * True when saving failed because the database file that adds event pages
+ * (their look, more pictures, who can see them, animated pictures) has not
+ * been run: a missing column, or a picture the old rules don't allow.
+ */
+export function isEventPagesNotSetUp(error: unknown): boolean {
+  const e = error as { code?: string; message?: string } | null;
+  if (!e) return false;
+  const message = e.message ?? "";
+  if (/style|gallery_paths|visibility/.test(message) && (e.code === "PGRST204" || e.code === "42703")) return true;
+  // An animated picture or a GIF, which only the new rules allow.
+  return e.code === "23514" && /blocks_picture_path_own_folder/.test(message);
 }
 
 /** True when saving failed because the database file that adds activities and ideas has not been run. */
@@ -234,6 +253,10 @@ function draftFromBlock(block: CalendarBlock): BlockDraft {
     picture_path: block.picture_path,
     // Only carried over when there are some (so this works before the ideas column exists).
     ideas: readIdeas(block.ideas).length > 0 ? readIdeas(block.ideas) : undefined,
+    // The same for the page's look, extra pictures and who can see it.
+    style: block.style ? readStyle(block.style) : undefined,
+    gallery_paths: block.gallery_paths && block.gallery_paths.length > 0 ? block.gallery_paths : undefined,
+    visibility: block.visibility && block.visibility !== "people" ? readVisibility(block.visibility) : undefined,
     rsvp_enabled: block.rsvp_enabled,
     audience: block.audience,
     shared_user_ids: block.shared_user_ids,

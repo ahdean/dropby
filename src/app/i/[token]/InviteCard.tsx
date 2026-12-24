@@ -11,7 +11,14 @@ import { occurrenceAt } from "@/lib/recurrence";
 import { describeWhen } from "@/lib/share";
 import { useDeviceZone } from "@/lib/hooks";
 import { zoneAbbreviation } from "@/lib/time";
+import { eventPictureSrc } from "@/lib/event-picture";
+import { readStyle } from "@/lib/event-style";
+import { locationLabel, mapsUrlFor } from "@/lib/maps";
 import type { InvitePreview } from "@/lib/types";
+import { EventBackground } from "@/components/event/EventBackground";
+import { EventTitle } from "@/components/event/EventTitle";
+import { GalleryView } from "@/components/event/Gallery";
+import { EVENT_FONT_VARIABLES } from "@/components/event/fonts";
 
 /**
  * The visible part of an invite link. Rendered in the browser so the time is
@@ -51,7 +58,10 @@ export function InviteCard({ token, preview }: { token: string; preview: InviteP
       })()
     : null;
 
-  return (
+  // An event: its own look (background, title style, pictures), as on its page in the app.
+  const style = isEvent ? readStyle(block?.style) : {};
+  const cover = isEvent ? eventPictureSrc(block?.picture_path) : null;
+  const card = (
     <article className={`panel overflow-hidden ${isEvent ? "!border-join" : "!border-free"}`}>
       <div className="relative h-3" aria-hidden="true">
         <span className={`beam ${isEvent ? "beam-join" : ""} inset-0`} />
@@ -67,20 +77,12 @@ export function InviteCard({ token, preview }: { token: string; preview: InviteP
 
         {block && (
           <>
-            {isEvent && <EventPicture path={block.picture_path} className="slot aspect-[16/9] max-h-56 w-full" />}
-            <div className="flex items-start gap-4">
-              {isEvent && (
-                <span className="tile flex h-20 w-20 shrink-0 items-center justify-center text-[48px] leading-none" aria-hidden="true">
-                  <HeroEventIcon value={block.emoji} />
-                </span>
-              )}
+            {!isEvent && (
               <div className="min-w-0">
-                <p className={`mb-1 font-display text-[9px] uppercase ${isEvent ? "text-join" : "text-free"}`}>{isEvent ? "Join me" : "Free"}</p>
-                <h1 className="break-words text-[15px] leading-relaxed text-ink">
-                  {block.title || (isEvent ? "Join me" : "Free time")}
-                </h1>
+                <p className="mb-1 font-display text-[9px] uppercase text-free">Free</p>
+                <h1 className="break-words text-[15px] leading-relaxed text-ink">{block.title || "Free time"}</h1>
               </div>
-            </div>
+            )}
 
             <div className="flex items-start gap-3">
               <span className={`mt-1 ${isEvent ? "text-join" : "text-free"}`}><PixelIcon name="clock" size={16} title="When" /></span>
@@ -92,11 +94,24 @@ export function InviteCard({ token, preview }: { token: string; preview: InviteP
               </div>
             </div>
 
-            {block.has_location && (
-              <div className="flex items-center gap-3 text-ink-dim">
-                <span className="text-join"><PixelIcon name="pin" size={16} title="Where" /></span>
-                Location shown after you join
+            {block.location ? (
+              // Open to anyone: the place, with the way there.
+              <div className="flex items-start gap-3">
+                <span className="mt-1 text-join"><PixelIcon name="pin" size={16} title="Where" /></span>
+                <a href={mapsUrlFor(block.location)} target="_blank" rel="noopener noreferrer" className="link min-w-0 break-words">
+                  {locationLabel(block.location)}
+                </a>
               </div>
+            ) : (
+              block.has_location && (
+                <div className="flex items-center gap-3 text-ink-dim">
+                  <span className="text-join"><PixelIcon name="pin" size={16} title="Where" /></span>
+                  Location shown after you join
+                </div>
+              )
+            )}
+            {typeof block.going === "number" && block.going > 0 && (
+              <p className="text-ink-dim">{block.going} {block.going === 1 ? "person is" : "people are"} in</p>
             )}
 
             {block.description && <p className="slot whitespace-pre-wrap break-words px-3 py-2">{block.description}</p>}
@@ -111,5 +126,21 @@ export function InviteCard({ token, preview }: { token: string; preview: InviteP
         </p>
       </div>
     </article>
+  );
+  if (!isEvent || !block) return card;
+  return (
+    <div className={`space-y-4 ${EVENT_FONT_VARIABLES}`}>
+      <EventBackground style={style} pictureSrc={cover} seed={block.title ?? "event"} className="fixed inset-0 -z-10" />
+      {cover ? (
+        <EventPicture path={block.picture_path} className="slot aspect-[4/3] w-full" />
+      ) : (
+        <span className="mx-auto flex h-20 w-20 items-center justify-center text-[48px] leading-none" aria-hidden="true">
+          <HeroEventIcon value={block.emoji} />
+        </span>
+      )}
+      <EventTitle text={block.title || "Join me"} style={style} />
+      <GalleryView paths={block.gallery_paths ?? []} />
+      {card}
+    </div>
   );
 }

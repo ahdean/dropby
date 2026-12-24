@@ -9,17 +9,17 @@ import { PixelIcon } from "@/components/ui/PixelIcon";
 import { findMapsLink, locationLabel, mapsUrlFor, splitLocation } from "@/lib/maps";
 import { useMyPlaces } from "@/lib/data/blocks";
 import { useHiddenPlaceActions, useSavedPlaceActions, useSavedPlaces } from "@/lib/data/saved-places";
-import { placeKey, placeNameFrom } from "@/lib/places";
+import { PLACE_NAME_MAX, placeKey, placeNameFrom } from "@/lib/places";
 import type { SavedPlace } from "@/lib/types";
 
 const NOT_SET_UP =
   "Saved places are not switched on yet. Site owner: run the newest file in supabase/migrations in Supabase's SQL Editor (README, \"Updating the database\").";
 
 /**
- * A place's one box, used both for adding and for editing: paste a Google
- * Maps link (or type an address) and its name comes from the words that fill
- * in ("Joe's Pizza, 7 Carmine St" is saved as "Joe's Pizza"). To call it
- * something else, edit those words.
+ * A place, for adding and for editing: first its address (paste a Google
+ * Maps link, or type one), then a nickname if you want one. Without a
+ * nickname it goes by the name Google Maps gives it, or by its address
+ * ("Joe's Pizza, 7 Carmine St" → "Joe's Pizza").
  */
 function PlaceForm({
   initial,
@@ -31,7 +31,7 @@ function PlaceForm({
 }: {
   initial?: SavedPlace;
   submitLabel: string;
-  /** Put the cursor in the box straight away (after "Save" on a used place). */
+  /** Put the cursor in the address box straight away (after "Save" on a used place). */
   focus?: boolean;
   onSubmit: (name: string, address: string) => Promise<void>;
   onCancel?: () => void;
@@ -39,11 +39,15 @@ function PlaceForm({
   mapsSteps?: boolean;
 }) {
   const [address, setAddress] = useState(initial?.address ?? "");
+  // A nickname only if the place has one of its own (not just the name it would get anyway).
+  const [nickname, setNickname] = useState(() =>
+    initial?.name && initial.name !== placeNameFrom(initial.address) ? initial.name : "",
+  );
   const [busy, setBusy] = useState(false);
   const { toastError } = useFeedback();
   const key = initial?.id ?? "new";
-  // Left as it was: keep the name it had (a place saved before names came from the box).
-  const name = initial?.name && address === initial.address ? initial.name : placeNameFrom(address);
+  const usual = placeNameFrom(address);
+  const name = (nickname.trim() || usual).slice(0, PLACE_NAME_MAX);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -52,7 +56,10 @@ function PlaceForm({
     setBusy(true);
     try {
       await onSubmit(name, address);
-      if (!initial || initial.id === "new") setAddress("");
+      if (!initial || initial.id === "new") {
+        setAddress("");
+        setNickname("");
+      }
     } catch (error) {
       toastError(error);
     } finally {
@@ -62,8 +69,8 @@ function PlaceForm({
 
   return (
     <form onSubmit={submit} className="space-y-2">
-      <label htmlFor={`place-address-${key}`} className="sr-only">
-        Place
+      <label htmlFor={`place-address-${key}`} className="label !mb-1">
+        Address
       </label>
       <LocationField
         id={`place-address-${key}`}
@@ -73,11 +80,20 @@ function PlaceForm({
         autoFocus={focus}
         placeholder="Paste a Google Maps link, or type an address"
       />
-      {name && address.trim() !== "" && name !== initial?.name && (
-        <p className="text-[16px] text-ink-faint">
-          Saved as <span className="text-ink">{name}</span>. Edit the words above to change it.
-        </p>
-      )}
+      <div>
+        <label htmlFor={`place-nickname-${key}`} className="label !mb-1">
+          Nickname <span className="normal-case text-ink-faint">(optional)</span>
+        </label>
+        <input
+          id={`place-nickname-${key}`}
+          className="field"
+          value={nickname}
+          maxLength={PLACE_NAME_MAX}
+          // Without one, the place goes by this.
+          placeholder={usual || "e.g. Home"}
+          onChange={(e) => setNickname(e.target.value)}
+        />
+      </div>
       <div className="flex shrink-0 gap-2">
         <Button type="submit" variant="free" icon={initial && initial.id !== "new" ? "check" : "plus"} busy={busy} disabled={name === "" || address.trim() === ""}>
           {submitLabel}
@@ -162,7 +178,7 @@ export function PlacesManager({ suggestedAddress }: { suggestedAddress?: string 
   return (
     <div className="space-y-4">
       <p className="text-[17px] text-ink-faint">
-        Only you can see this list. Paste a place from Google Maps and it is saved under the name Maps gives it.
+        Only you can see this list. Paste a place from Google Maps (or type an address); a nickname is optional.
       </p>
 
       {isLoading ? (
@@ -188,15 +204,19 @@ export function PlacesManager({ suggestedAddress }: { suggestedAddress?: string 
               </li>
             ) : (
               <li key={place.id} className="flex items-center gap-3 px-3 py-2">
-                <span className="flex w-5 shrink-0 justify-center text-join">
-                  <PixelIcon name="pin" size={14} />
+                <span className={`flex w-5 shrink-0 justify-center ${findMapsLink(place.address) ? "text-join" : "text-ink-faint"}`}>
+                  <PixelIcon name="pin" size={14} title={findMapsLink(place.address) ? "Pinned from Google Maps" : undefined} />
                 </span>
+                {/* the address first; a nickname of its own as a tag */}
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-ink">{place.name}</span>
-                  <span className="block truncate text-[17px] text-ink-dim">
-                    {splitLocation(place.address).label}
-                    {findMapsLink(place.address) && <span className="text-join">{splitLocation(place.address).label ? " · " : ""}map pin</span>}
-                  </span>
+                  <span className="block truncate text-ink">{locationLabel(place.address)}</span>
+                  {(place.name !== placeNameFrom(place.address) || findMapsLink(place.address)) && (
+                    <span className="block truncate text-[16px] text-ink-dim">
+                      {place.name !== placeNameFrom(place.address) && <span>“{place.name}”</span>}
+                      {place.name !== placeNameFrom(place.address) && findMapsLink(place.address) && " · "}
+                      {findMapsLink(place.address) && <span className="text-join">from Google Maps</span>}
+                    </span>
+                  )}
                 </span>
                 <MapsLink place={place.address} name={place.name} />
                 <IconButton icon="edit" label={`Edit ${place.name}`} onClick={() => setEditing(place.id)} className="!min-h-[38px] !w-10" size={13} />

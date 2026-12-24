@@ -1179,8 +1179,8 @@
 
 /* The curious mara that now and then peeks over a block on the calendar
    (src/components/mara/MaraPeek.tsx). One 4.2-second peek: it pops up
-   (0–0.4s), looks one way, tilts its head the other way (1.9s), wonders "?"
-   (1.2–3.3s), and ducks back down (3.5–3.9s). Nothing shows with "reduce
+   (0–0.4s), looks one way, tilts its head the other way (1.9s), and ducks
+   back down (3.5–3.9s). Nothing shows with "reduce
    motion" switched on (the component does not start it). */
 .mara-peek-rise {
   transform: translateY(17px);
@@ -1189,10 +1189,6 @@
 .mara-peek-look {
   transform-origin: 50% 50%;
   animation: mara-peek-look 4.2s steps(1, end) both;
-}
-.mara-peek-question {
-  opacity: 0;
-  animation: mara-peek-wonder 4.2s steps(1, end) both;
 }
 @keyframes mara-peek-rise {
   0% { transform: translateY(17px); animation-timing-function: steps(4, end); }
@@ -1204,13 +1200,6 @@
   93%, 100% { transform: translateY(17px); }
 }
 @keyframes mara-peek-look { 0% { transform: scaleX(1); } 45% { transform: scaleX(-1); } 70% { transform: scaleX(1); } }
-@keyframes mara-peek-wonder {
-  0% { opacity: 0; transform: translateY(0); }
-  28% { opacity: 1; transform: translateY(0); }
-  36% { opacity: 1; transform: translateY(-1px); }
-  44% { opacity: 1; transform: translateY(0); }
-  79% { opacity: 0; }
-}
 
 /* The mara that walks along an empty stretch of the calendar (src/components/mara/MaraWalk.tsx):
    its legs. Where it goes and when it stops is worked out in the component. */
@@ -2183,3 +2172,95 @@ dialog::backdrop {
   .study-reading .study-columns, .study-columns { column-count: 4 !important; column-width: auto !important; }
 }
 .study-pic figcaption { font-size: 11px; font-style: italic; color: #57606a; font-family: inherit; }
+
+/* A place pinned from Google Maps (src/components/places/LocationField.tsx):
+   the box gets a green edge and a pin inside it, and a green card under it
+   says where the place came from. */
+.location-pinned {
+  border-color: var(--color-join) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-join) 35%, transparent);
+}
+.location-pin-card {
+  border: 2px solid var(--color-join);
+  background-color: color-mix(in srgb, var(--color-join) 14%, var(--color-panel-2));
+}
+
+/* Event page backgrounds (src/components/event/EventBackground.tsx): the
+   things moving over the gradient. Each piece has its own speed and starts
+   part-way through its trip, so the page opens already busy. With "reduce
+   motion" switched on they stay where they are, scattered over the page. */
+/* The box they move in: distances are measured in it (cqh/cqw), so they
+   cross a small preview tile as well as the whole page. */
+.event-bg { container-type: size; }
+.ev-p {
+  position: absolute;
+  display: block;
+  will-change: transform;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+.ev-still { top: var(--y); }
+.ev-fall { top: -12%; animation-name: ev-fall; }
+.ev-rise { top: 104%; animation-name: ev-rise; }
+.ev-drift { left: -40% !important; animation-name: ev-drift; }
+.ev-twinkle { animation-name: ev-twinkle; animation-timing-function: steps(4, end); }
+.ev-wander {
+  background: #e9ff7a;
+  border-radius: 50%;
+  box-shadow: 0 0 8px 3px rgba(233, 255, 122, 0.55);
+  animation-name: ev-wander;
+  animation-timing-function: ease-in-out;
+}
+.ev-sweep { border-radius: 50%; animation-name: ev-sweep; animation-timing-function: ease-in-out; mix-blend-mode: screen; }
+.ev-wobble {
+  border: 2px solid rgba(255, 255, 255, 0.65);
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.55) 0 18%, transparent 20%);
+}
+.ev-spin { animation-name: ev-fall-spin; }
+.ev-sway { animation: ev-sway 3.2s ease-in-out infinite alternate; }
+.ev-shoot {
+  width: 70px;
+  height: 2px;
+  background: linear-gradient(90deg, #fff, transparent);
+  animation: ev-shoot 7s linear infinite;
+  opacity: 0;
+}
+@keyframes ev-fall { to { transform: translateY(125cqh); } }
+@keyframes ev-fall-spin { to { transform: translateY(125cqh) rotate(900deg); } }
+@keyframes ev-rise { to { transform: translateY(-130cqh); } }
+@keyframes ev-drift { to { transform: translateX(160cqw); } }
+@keyframes ev-sway { from { transform: translateX(-10px); } to { transform: translateX(10px); } }
+@keyframes ev-twinkle { 0%, 100% { opacity: 0.25; transform: scale(0.7); } 50% { opacity: 1; transform: scale(1); } }
+@keyframes ev-wander {
+  0%, 100% { transform: translate(0, 0); opacity: 0.2; }
+  25% { transform: translate(18px, -14px); opacity: 1; }
+  50% { transform: translate(-6px, -26px); opacity: 0.5; }
+  75% { transform: translate(-18px, -8px); opacity: 1; }
+}
+@keyframes ev-sweep {
+  0%, 100% { transform: translate(-30%, -20%); }
+  50% { transform: translate(40%, 30%); }
+}
+@keyframes ev-shoot {
+  0%, 82% { opacity: 0; transform: translate(0, 0) rotate(-25deg); }
+  84% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-260px, 120px) rotate(-25deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ev-p, .ev-sway, .ev-shoot { animation: none !important; }
+  .ev-p { top: var(--y) !important; }
+  .ev-shoot { display: none; }
+}
+
+/* The event title, drawn straight onto the page's background
+   (src/components/event/EventTitle.tsx): a dark pixel shadow so any colour
+   reads on any background. */
+.event-title-ink {
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.6), -1px -1px 0 rgba(0, 0, 0, 0.25), 0 0 14px rgba(0, 0, 0, 0.25);
+  overflow-wrap: anywhere;
+}
+.event-title-input::placeholder {
+  color: currentColor;
+  opacity: 0.55;
+}

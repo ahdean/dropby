@@ -12,7 +12,12 @@ import { locationLabel, splitLocation } from "@/lib/maps";
 import { describeConflict, expandBlocks, findConflict } from "@/lib/calendar/model";
 import { MIN_BLOCK_MINUTES, SNAP_MINUTES } from "@/lib/constants";
 import { DOOR_ICON, defaultTitleFor, isAutomaticTitle } from "@/lib/event-icon";
-import { presetFile, presetFor } from "@/lib/event-picture";
+import { eventPictureSrc, isStoredPicture, presetById, presetFile, presetFor, presetPath, presetSrc } from "@/lib/event-picture";
+import { VISIBILITY, readStyle, readVisibility, type EventStyle, type Visibility } from "@/lib/event-style";
+import { EventCard, EventPageShell } from "@/components/event/EventPageShell";
+import { EventTitle } from "@/components/event/EventTitle";
+import { GalleryEditor, galleryFromPaths, type GalleryItem } from "@/components/event/Gallery";
+import { StylePanel } from "@/components/event/StylePanel";
 import { PlacesDialog } from "@/components/places/PlacesManager";
 import { PlaceFinder } from "@/components/places/PlaceFinder";
 import { locationForPlace } from "@/lib/places-search";
@@ -36,7 +41,7 @@ import {
   type IdeaOption,
 } from "@/lib/activities";
 import { useActivities } from "@/lib/data/activities";
-import { draftFromBlock, isIdeasNotSetUp, isPicturesNotSetUp, useBlockActions, useMyPlaces } from "@/lib/data/blocks";
+import { draftFromBlock, isEventPagesNotSetUp, isIdeasNotSetUp, isPicturesNotSetUp, useBlockActions, useMyPlaces } from "@/lib/data/blocks";
 import { removeEventPictureIfUnused, useEventPictureUpload } from "@/lib/data/event-pictures";
 import { useSavedPlaces } from "@/lib/data/saved-places";
 import { useSession } from "@/lib/data/session";
@@ -45,7 +50,7 @@ import { addDays, formatDayKey, formatMinutes, formatSpan, minutesFromDay, utcTo
 import type { BlockDraft, BlockType, CalendarBlock, Group, Profile } from "@/lib/types";
 import { EVERYONE } from "@/lib/audience";
 import { AudiencePicker, type AudienceValue } from "./AudiencePicker";
-import { CoverPicture } from "./PictureField";
+import { CoverPicture, useFilePreview } from "./PictureField";
 import { AnchoredBox } from "./Anchored";
 import { ChatBox, ChatList, EVERYONE as CHAT_EVERYONE, useBlockChat, type ChatTarget } from "@/components/event/Chat";
 import { AvatarStack } from "@/components/ui/Avatar";
@@ -113,6 +118,12 @@ interface Form {
   audience: AudienceValue;
   /** Ideas of what to do (Free time only). */
   ideas: BlockIdea[];
+  /** How the event's page looks. */
+  style: EventStyle;
+  /** The event's extra pictures. */
+  gallery: GalleryItem[];
+  /** Who can see the event. */
+  visibility: Visibility;
 }
 
 
@@ -143,6 +154,9 @@ function initialForm(state: EditorState, zone: string): Form {
       rsvp: true,
       audience: state.preset?.audience ?? EVERYONE,
       ideas: state.preset?.ideas ?? [],
+      style: {},
+      gallery: [],
+      visibility: "people",
     };
   }
   const { block, occurrence } = state;
@@ -166,6 +180,9 @@ function initialForm(state: EditorState, zone: string): Form {
     rsvp: block.rsvp_enabled,
     audience: { audience: block.audience, userIds: block.shared_user_ids, groupIds: block.shared_group_ids },
     ideas: readIdeas(block.ideas),
+    style: readStyle(block.style),
+    gallery: galleryFromPaths(block.gallery_paths),
+    visibility: readVisibility(block.visibility),
   };
 }
 
@@ -179,6 +196,7 @@ function fingerprint(f: Form): string {
     pictureFile: f.pictureFile ? `${f.pictureFile.name}:${f.pictureFile.size}:${f.pictureFile.lastModified}` : null,
     presetId: f.autoPicture ? null : f.presetId,
     autoPicture: null,
+    gallery: f.gallery.map((item) => item.key),
   });
 }
 
@@ -274,6 +292,11 @@ function EditorDialog({
   const setTitle = (title: string) =>
     setForm((f) => ({ ...f, title, presetId: f.type === "join" && f.autoPicture ? presetFor(title, seed) : f.presetId }));
   const picture = { path: form.picturePath, file: form.pictureFile, preset: form.presetId };
+  // The cover as an address (for the page's background, when that is the cover blurred).
+  const filePreview = useFilePreview(form.pictureFile);
+  const coverSrc = filePreview ?? (form.presetId ? presetSrc(form.presetId) : eventPictureSrc(form.picturePath));
+  /** The "Customize" window (background, emoji, title style) is open. */
+  const [styling, setStyling] = useState(false);
   const pictureHandlers = {
     onPreset: (id: string) => setForm((f) => ({ ...f, presetId: id, autoPicture: false, pictureFile: null })),
     onFile: (file: File) => setForm((f) => ({ ...f, pictureFile: file, presetId: null, autoPicture: false })),
@@ -432,6 +455,18 @@ function EditorDialog({
     return null;
   };
 
+  /**
+   * Who it's shared with, following "who can see it": open to anyone goes to
+   * all your connections; private keeps only the people already on it (those
+   * who opened the link, or were picked), and no groups.
+   */
+  const audienceFor = (f: Form): AudienceValue => {
+    if (f.type !== "join" || f.visibility === "people") return f.audience;
+    if (f.visibility === "open") return { audience: "all_connections", userIds: [], groupIds: f.audience.groupIds };
+    const kept = f.audience.audience === "custom" ? f.audience.userIds : (editing?.block.shared_user_ids ?? []);
+    return { audience: "custom", userIds: kept, groupIds: [] };
+  };
+
   const toDraft = (f: Form): BlockDraft => ({
     type: f.type,
     start_at: zonedToUtc(f.dayKey, f.startMin, zone),
@@ -444,9 +479,9 @@ function EditorDialog({
     location: f.location,
     description: f.description,
     rsvp_enabled: f.rsvp,
-    audience: f.audience.audience,
-    shared_user_ids: f.audience.userIds,
-    shared_group_ids: f.audience.groupIds,
+    audience: audienceFor(f).audience,
+    shared_user_ids: audienceFor(f).userIds,
+    shared_group_ids: audienceFor(f).groupIds,
     // Free time's ideas, or an event's options to vote on. Only sent when they changed, so this works before the ideas column exists.
     ideas: (f.type === "free" || f.type === "join") && JSON.stringify(f.ideas) !== originalIdeas ? f.ideas : undefined,
   });
@@ -477,16 +512,32 @@ function EditorDialog({
         : null;
       if (repeating && !scope) return;
 
-      // The picture: upload a new one (yours, or a copy of the preset); otherwise only mention it if it was removed.
-      const nextPicture =
-        form.type !== "join"
-          ? null
-          : form.pictureFile
-            ? await uploadPicture(form.pictureFile)
-            : form.presetId
-              ? await uploadPicture(await presetFile(form.presetId))
-              : form.picturePath;
-      const draft: BlockDraft = { ...toDraft(form), picture_path: nextPicture !== originalPicture ? nextPicture : undefined };
+      // The picture: upload a new one (yours, or a copy of a photo preset; an animated one is kept by name);
+      // otherwise only mention it if it was removed.
+      const isJoinNow = form.type === "join";
+      const nextPicture = !isJoinNow
+        ? null
+        : form.pictureFile
+          ? await uploadPicture(form.pictureFile)
+          : form.presetId
+            ? presetById(form.presetId)?.animated
+              ? presetPath(form.presetId)
+              : await uploadPicture(await presetFile(form.presetId))
+            : form.picturePath;
+      // The extra pictures: new ones uploaded, in the order shown.
+      const originalGallery = editing?.block.gallery_paths ?? [];
+      const nextGallery = isJoinNow ? await Promise.all(form.gallery.map((item) => (item.file ? uploadPicture(item.file) : (item.path as string)))) : [];
+      // The look and who can see it: only sent when they changed (so saving works before the event pages database file is run).
+      const originalStyle = editing ? readStyle(editing.block.style) : {};
+      const nextStyle = isJoinNow ? form.style : {};
+      const nextVisibility: Visibility = isJoinNow ? form.visibility : "people";
+      const draft: BlockDraft = {
+        ...toDraft(form),
+        picture_path: nextPicture !== originalPicture ? nextPicture : undefined,
+        gallery_paths: JSON.stringify(nextGallery) !== JSON.stringify(originalGallery) ? nextGallery : undefined,
+        style: JSON.stringify(nextStyle) !== JSON.stringify(originalStyle) ? nextStyle : undefined,
+        visibility: nextVisibility !== readVisibility(editing?.block.visibility) ? nextVisibility : undefined,
+      };
 
       if (state.mode === "create") {
         blockId = await actions.create(draft);
@@ -507,10 +558,14 @@ function EditorDialog({
       }
       if (!quiet) toast("Saved", "success");
       if (draft.picture_path !== undefined) void removeEventPictureIfUnused(originalPicture);
+      // Extra pictures taken off: their files can go (unless something else still shows them).
+      for (const path of originalGallery) if (!nextGallery.includes(path) && isStoredPicture(path)) void removeEventPictureIfUnused(path);
       onSaved({ blockId, occurrence, invite, type: form.type, quiet });
     } catch (failure) {
       toastError(
-        isPicturesNotSetUp(failure)
+        isEventPagesNotSetUp(failure)
+          ? "Event pages (backgrounds, title styles, more pictures, who can see it, animated pictures) are not switched on yet: the newest database file has to be run in Supabase (see README)."
+          : isPicturesNotSetUp(failure)
           ? "Event pictures are not switched on yet: the newest database file has to be run in Supabase (see README)."
           : isIdeasNotSetUp(failure)
             ? "Ideas are not switched on yet: the newest database file has to be run in Supabase (see README)."
@@ -596,11 +651,16 @@ function EditorDialog({
     </>
   );
 
+  /** Free ⇄ Event. An event is a whole page, so switching to Event opens it (from the drop-down too). */
+  const switchType = (type: BlockType) => {
+    changeType(type);
+    if (type === "join") setExpanded(true);
+  };
   const typeToggle = (
     <Toggle
       label="Event"
       value={form.type}
-      onChange={changeType}
+      onChange={switchType}
       left={{ value: "free", label: "Free", activeClass: "tile-free" }}
       right={{ value: "join", label: "Event", activeClass: "tile-join" }}
     />
@@ -617,37 +677,8 @@ function EditorDialog({
     />
   );
 
-  const details = (
-      <form id={`${ids}-form`} onSubmit={submit} className="space-y-5">
-        <div className="flex items-center gap-3">
-          {typeToggle}
-          <p className="text-[17px] leading-tight text-ink-faint">
-            {isJoin ? "You're hosting something and friends can join." : "You're available. Friends see your face over this time."}
-          </p>
-        </div>
-
-        {/* second: what it's called (an event: its picture, then its title) */}
-        {isJoin ? (
-          <div className="space-y-2">
-            <CoverPicture value={picture} {...pictureHandlers} className="aspect-[5/2]" />
-            <label htmlFor={`${ids}-title`} className="sr-only">Title</label>
-            <input
-              id={`${ids}-title`}
-              className="field"
-              value={form.title}
-              maxLength={80}
-              placeholder="Title"
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </div>
-        ) : (
-          <div>
-            <label htmlFor={`${ids}-note`} className="sr-only">Note</label>
-            <input id={`${ids}-note`} className="field" value={form.title} maxLength={80} placeholder="Add a note (optional)" onChange={(e) => set("title", e.target.value)} />
-          </div>
-        )}
-
-        {/* when: the day (with its weekday), from and to, on one line where there's room */}
+  // When: the day (with its weekday), from and to, on one line where there's room.
+  const whenFields = (
         <fieldset>
           <legend className="label">When</legend>
           <div className="flex flex-wrap items-center gap-2">
@@ -697,9 +728,9 @@ function EditorDialog({
             <p className="mt-1 text-[16px] text-ink-faint">Repeats every {formatDayKey(form.dayKey, "long").split(",")[0]}.</p>
           )}
         </fieldset>
-
-        {isJoin && (
-          <>
+  );
+  // Where, with your saved places and ones you've used before (click into the empty box; typing narrows them).
+  const placeField = (
             <div>
               <label htmlFor={`${ids}-location`} className="sr-only">Location</label>
               {/* Click into the empty box for your saved places and ones you've used before; typing narrows them. */}
@@ -711,18 +742,24 @@ function EditorDialog({
                 </button>
               )}
             </div>
-            <div>
-              <label htmlFor={`${ids}-description`} className="sr-only">Details</label>
-              <textarea id={`${ids}-description`} className="field" rows={3} value={form.description} maxLength={2000} placeholder="Add details here" onChange={(e) => set("description", e.target.value)} />
-            </div>
-          </>
-        )}
+  );
 
+  /** Free time's window (an event is a whole page instead: see below). */
+  const details = (
+      <form id={`${ids}-form`} onSubmit={submit} className="space-y-5">
+        <div className="flex items-center gap-3">
+          {typeToggle}
+          <p className="text-[17px] leading-tight text-ink-faint">You&apos;re available. Friends see your face over this time.</p>
+        </div>
+        <div>
+          <label htmlFor={`${ids}-note`} className="sr-only">Note</label>
+          <input id={`${ids}-note`} className="field" value={form.title} maxLength={80} placeholder="Add a note (optional)" onChange={(e) => set("title", e.target.value)} />
+        </div>
+        {whenFields}
         <fieldset>
           <legend className="label">Shared with</legend>
           <AudiencePicker value={form.audience} onChange={(audience) => set("audience", audience)} connections={connections} groups={groups} />
         </fieldset>
-
         {error && (
           <p className="text-danger" role="alert">
             {error}
@@ -819,6 +856,154 @@ function EditorDialog({
         </form>
         <PlacesDialog open={placesOpen !== null} onClose={() => setPlacesOpen(null)} />
       </AnchoredBox>
+    );
+  }
+
+  /** Leaving the event page: what was typed is kept (saved in the background), as with the drop-down. */
+  const leavePage = () => {
+    if (fingerprint(form) === start.print) {
+      onClose();
+      return;
+    }
+    const problem = validate(form);
+    if (problem) {
+      // It can't be saved as it is (it would overlap another of yours): stay, and say why where it can be seen.
+      setError(problem);
+      toastError(problem);
+      return;
+    }
+    onClose();
+    void save(false, true);
+  };
+
+  if (isJoin && expanded) {
+    const who = VISIBILITY.find((v) => v.value === form.visibility) ?? VISIBILITY[1];
+    return (
+      <>
+        <EventPageShell
+          label={form.title.trim() || (editing ? "Event" : "New event")}
+          style={form.style}
+          pictureSrc={coverSrc}
+          seed={seed}
+          onBack={leavePage}
+          actions={
+            <button type="button" className="btn tile tile-dark !min-h-[40px]" onClick={() => setStyling(true)}>
+              <PixelIcon name="star" size={13} />
+              Customize
+            </button>
+          }
+          footer={
+            <div className="flex items-center gap-2">
+              {editing && <IconButton icon="trash" label="Delete" onClick={remove} className="!min-h-[44px] !w-11" size={14} />}
+              <span className="flex-1" />
+              {/* a mara pops up behind it after a few seconds, to point it out */}
+              <MaraNudge
+                message={
+                  <>
+                    Psst!
+                    <br />
+                    Invite friends
+                  </>
+                }
+              >
+                <Button variant="dark" icon="send" onClick={() => save(true)} disabled={busy}>
+                  Invite
+                </Button>
+              </MaraNudge>
+              <Button type="submit" form={`${ids}-form`} variant="join" icon="check" busy={busy}>
+                Save
+              </Button>
+            </div>
+          }
+        >
+          <form id={`${ids}-form`} onSubmit={submit} className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {typeToggle}
+              <span className="bg-black/45 px-2 py-0.5 text-[16px] text-white">{who.label}</span>
+            </div>
+            <CoverPicture value={picture} {...pictureHandlers} className="aspect-[4/3]" />
+            <EventTitle text={form.title} style={form.style} onChange={setTitle} id={`${ids}-title`} />
+            <EventCard>
+              {whenFields}
+              <div>
+                <div className="label">Where</div>
+                {placeField}
+              </div>
+            </EventCard>
+            <EventCard>
+              <label htmlFor={`${ids}-description`} className="label !mb-0">
+                Details
+              </label>
+              <textarea
+                id={`${ids}-description`}
+                className="field"
+                rows={4}
+                value={form.description}
+                maxLength={2000}
+                placeholder="Add a description of your event"
+                onChange={(e) => set("description", e.target.value)}
+              />
+            </EventCard>
+            <EventCard>
+              <div className="label !mb-0">More pictures</div>
+              <GalleryEditor items={form.gallery} onChange={(gallery) => set("gallery", gallery)} />
+            </EventCard>
+            <EventCard>
+              <fieldset>
+                <legend className="label">Who can see it</legend>
+                <div role="radiogroup" aria-label="Who can see it" className="grid gap-2 sm:grid-cols-3">
+                  {VISIBILITY.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={form.visibility === option.value}
+                      onClick={() => set("visibility", option.value)}
+                      className={`btn tile ${form.visibility === option.value ? "tile-join" : "tile-dark"}`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-2 text-[17px] text-ink-faint">{who.hint}</p>
+                {form.visibility === "people" && (
+                  <div className="mt-2">
+                    <AudiencePicker value={form.audience} onChange={(audience) => set("audience", audience)} connections={connections} groups={groups} />
+                  </div>
+                )}
+                {form.visibility !== "people" && (
+                  <p className="mt-1 text-[17px] text-ink-dim">Get the link with Invite.</p>
+                )}
+              </fieldset>
+            </EventCard>
+            {error && (
+              <p className="panel p-3 text-danger" role="alert">
+                {error}
+              </p>
+            )}
+          </form>
+          {editing && (
+            <div className="panel p-3">
+              <EditorChat block={editing.block} occurrence={editing.occurrence} chatTo={editing.chatTo ?? null} focus={Boolean(editing.focusChat)} zone={zone} />
+            </div>
+          )}
+        </EventPageShell>
+        {styling && (
+          <StylePanel
+            value={form.style}
+            onChange={(style) => set("style", style)}
+            pictureSrc={coverSrc}
+            seed={seed}
+            title={form.title}
+            onClose={() => setStyling(false)}
+          />
+        )}
+        <PlacesDialog
+          open={placesOpen !== null}
+          onClose={() => setPlacesOpen(null)}
+          suggestedAddress={placesOpen === "save" ? form.location.trim() : undefined}
+        />
+      </>
     );
   }
 

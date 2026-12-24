@@ -4,7 +4,8 @@
  * path; the address to show is built from it.
  */
 import { getPublicEnv } from "./env";
-import { EVENT_PRESETS, type EventPreset } from "./event-presets";
+import { EVENT_GIFS } from "./event-gifs";
+import { EVENT_PRESETS } from "./event-presets";
 
 export const EVENT_PICTURE_BUCKET = "event-pictures";
 
@@ -19,15 +20,51 @@ export function eventPictureUrl(supabaseUrl: string, path: string): string {
 }
 
 /** A fresh file name in the host's folder, so a changed picture is never served stale from a cache. */
-export function newEventPicturePath(userId: string, now: number = Date.now(), random: string = Math.random().toString(36).slice(2, 8)): string {
-  return `${userId}/${now}-${random.replace(/[^a-z0-9]/gi, "") || "x"}.jpg`;
+export function newEventPicturePath(
+  userId: string,
+  now: number = Date.now(),
+  random: string = Math.random().toString(36).slice(2, 8),
+  extension: "jpg" | "gif" = "jpg",
+): string {
+  return `${userId}/${now}-${random.replace(/[^a-z0-9]/gi, "") || "x"}.${extension}`;
 }
 
 
 /** Where to load a stored picture from, or null if there is none (or Supabase is not set up). */
 export function eventPictureSrc(path: string | null | undefined): string | null {
+  if (!path) return null;
+  // A preset kept by name (the animated ones): served from this site.
+  const preset = presetFromPath(path);
+  if (preset) return presetById(preset) ? presetSrc(preset) : null;
   const env = getPublicEnv();
-  return env && path ? eventPictureUrl(env.supabaseUrl, path) : null;
+  return env ? eventPictureUrl(env.supabaseUrl, path) : null;
+}
+
+/** Animated pictures are tiny pixel art: drawn with sharp pixels at any size. */
+export function isPixelArtSrc(src: string | null | undefined): boolean {
+  return Boolean(src && src.startsWith("/event-presets/anim/"));
+}
+
+// ---------------------------------------------------------------------------
+// Presets kept by name ("preset:confetti-fall"): the animated ones, which
+// would stop moving if they were copied the usual way (every upload is
+// redrawn as a still JPEG). Needs the event pages database file.
+// ---------------------------------------------------------------------------
+
+const PRESET_PREFIX = "preset:";
+
+export function presetPath(id: string): string {
+  return `${PRESET_PREFIX}${id}`;
+}
+
+/** The preset's id, if this path names one. */
+export function presetFromPath(path: string | null | undefined): string | null {
+  return path && path.startsWith(PRESET_PREFIX) ? path.slice(PRESET_PREFIX.length) : null;
+}
+
+/** A path to a file in storage (not a preset kept by name). */
+export function isStoredPicture(path: string | null | undefined): path is string {
+  return Boolean(path) && !presetFromPath(path);
 }
 
 // ---------------------------------------------------------------------------
@@ -35,16 +72,31 @@ export function eventPictureSrc(path: string | null | undefined): string | null 
 // ---------------------------------------------------------------------------
 
 
+export interface PresetPicture {
+  id: string;
+  label: string;
+  group: string;
+  /** A looping pixel-art GIF (public/event-presets/anim), rather than a photo. */
+  animated: boolean;
+}
+
+/** Every preset: the animated pictures first, then the photos. */
+export const ALL_PRESETS: readonly PresetPicture[] = [
+  ...EVENT_GIFS.map((gif) => ({ id: gif.id, label: gif.label, group: "Animated", animated: true })),
+  ...EVENT_PRESETS.map((photo) => ({ id: photo.id, label: photo.label, group: photo.group, animated: false })),
+];
+
 /** The groups the presets are shown in, in order. */
-export const PRESET_GROUPS: readonly string[] = [...new Set(EVENT_PRESETS.map((preset) => preset.group))];
+export const PRESET_GROUPS: readonly string[] = [...new Set(ALL_PRESETS.map((preset) => preset.group))];
+
+export function presetById(id: string | null | undefined): PresetPicture | undefined {
+  return id ? ALL_PRESETS.find((preset) => preset.id === id) : undefined;
+}
 
 /** Where a preset picture is served from (the small one for lists and the calendar). */
 export function presetSrc(id: string, thumb = false): string {
+  if (presetById(id)?.animated) return `/event-presets/anim/${encodeURIComponent(id)}.gif`;
   return `/event-presets/${thumb ? "thumbs/" : ""}${encodeURIComponent(id)}.webp`;
-}
-
-export function presetById(id: string | null | undefined): EventPreset | undefined {
-  return id ? EVENT_PRESETS.find((preset) => preset.id === id) : undefined;
 }
 
 /**

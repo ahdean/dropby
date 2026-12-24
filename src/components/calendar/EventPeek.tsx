@@ -16,6 +16,11 @@ import { useProfiles } from "@/lib/data/profiles";
 import { useSession } from "@/lib/data/session";
 import { nextOccurrence, occurrenceAt, occurrenceExists, type Occurrence } from "@/lib/recurrence";
 import { locationLabel, mapsUrlFor } from "@/lib/maps";
+import { eventPictureSrc } from "@/lib/event-picture";
+import { VISIBILITY, readStyle, readVisibility } from "@/lib/event-style";
+import { EventCard, EventPageShell } from "@/components/event/EventPageShell";
+import { EventTitle } from "@/components/event/EventTitle";
+import { GalleryView } from "@/components/event/Gallery";
 import { formatRange, utcToZoned } from "@/lib/time";
 import type { FreeWindow } from "@/lib/activities";
 import type { CalendarBlock, RsvpStatus } from "@/lib/types";
@@ -200,6 +205,95 @@ function Sheet({
       <span className="truncate">{isHost ? "You're free" : `${firstName} is free`}</span>
     </span>
   );
+
+  const answerButtons = isEvent && block.rsvp_enabled && (
+    <div className="space-y-2">
+      {!isHost && (
+        <div className="grid grid-cols-2 gap-3" role="group" aria-label="Your answer">
+          <Button variant={myAnswer === "in" ? "locked" : "dark"} icon="check" aria-pressed={myAnswer === "in"} busy={saving === "in"} onClick={() => answer("in")}>
+            I&apos;m in
+          </Button>
+          <Button variant={myAnswer === "out" ? "stone" : "dark"} icon="x" aria-pressed={myAnswer === "out"} busy={saving === "out"} onClick={() => answer("out")}>
+            Can&apos;t make it
+          </Button>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2 text-[18px] text-ink-dim">
+        {going.length === 0 ? (
+          <span>Nobody has said they&apos;re in yet.</span>
+        ) : (
+          <>
+            <AvatarStack people={going} size={24} max={6} />
+            <span title={going.map((p) => p?.name ?? "Someone").join(", ")}>
+              {going.length} in{notGoing > 0 ? ` · ${notGoing} can't` : ""}
+            </span>
+          </>
+        )}
+      </div>
+    </div>
+  );
+
+  // An event: a whole page, in the look its host chose.
+  if (isEvent) {
+    const style = readStyle(block.style);
+    const cover = eventPictureSrc(block.picture_path);
+    const who = VISIBILITY.find((v) => v.value === readVisibility(block.visibility));
+    return (
+      <EventPageShell
+        label={block.title || "Event"}
+        style={style}
+        pictureSrc={cover}
+        seed={block.id}
+        onBack={onClose}
+        actions={
+          onEdit && (
+            <Button variant="dark" icon="edit" onClick={onEdit}>
+              Edit
+            </Button>
+          )
+        }
+        footer={<ChatBox chat={chat} block={block} to={to} onTo={setTo} autoFocus={focus} />}
+      >
+        {cover && <EventPicture path={block.picture_path} className="slot aspect-[4/3] w-full" />}
+        <EventTitle text={block.title || "Join me"} style={style} />
+        <GalleryView paths={block.gallery_paths ?? []} />
+        <EventCard>
+          <div className="flex items-center gap-3 text-ink-dim">
+            <Avatar person={host} size={26} />
+            <span>{isHost ? "You're hosting" : `Hosted by ${host?.name ?? "a friend"}`}</span>
+            {status === "locked" && <span className="ml-auto font-display text-[8px] uppercase text-locked">Confirmed</span>}
+          </div>
+          <div className="flex items-start gap-3">
+            <span className="mt-1 text-join"><PixelIcon name="clock" size={15} title="When" /></span>
+            <span className="text-ink">
+              {formatRange(occurrence.startIso, occurrence.endIso, zone, "long")}
+              {block.repeat_weekly && <span className="text-ink-faint"> · weekly</span>}
+            </span>
+          </div>
+          {block.location && (
+            <div className="flex items-start gap-3">
+              <span className="mt-1 text-join"><PixelIcon name="pin" size={15} title="Where" /></span>
+              <a href={mapsUrl ?? "#"} target="_blank" rel="noopener noreferrer" className="link min-w-0 break-words" title="Open in Google Maps">
+                {locationLabel(block.location)}
+              </a>
+            </div>
+          )}
+          {isHost && who && <p className="text-[16px] text-ink-faint">{who.label}: {who.hint}</p>}
+        </EventCard>
+        {block.description && (
+          <EventCard>
+            <p className="whitespace-pre-wrap break-words text-ink">{block.description}</p>
+          </EventCard>
+        )}
+        {answerButtons && <EventCard>{answerButtons}</EventCard>}
+        <IdeasVoting block={block} occurrence={occurrence.index} />
+        <section aria-label="Chat" className="panel p-3">
+          <div className="label">Chat</div>
+          <ChatList chat={chat} block={block} zone={zone} />
+        </section>
+      </EventPageShell>
+    );
+  }
 
   return (
     <Dialog open onClose={onClose} title={title} footer={<ChatBox chat={chat} block={block} to={to} onTo={setTo} autoFocus={focus} />}>

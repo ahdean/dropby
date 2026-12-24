@@ -282,13 +282,14 @@ export function CalendarScreen() {
   );
 
   /**
-   * Tapping a block: your own drops its details down from it (title, place,
-   * details; "More" for the whole editor and its chat), or opens the editor if
-   * it isn't on screen; a friend's opens its window, with details and the chat.
+   * Tapping a block: your own event opens as its page (editable); your own
+   * Free time drops its details down from it (or opens its window if it isn't
+   * on screen); a friend's opens its page (an event) or window (Free time).
    */
   const openItem = useCallback((item: CalendarItem) => {
     if (item.mine) {
-      const anchor = document.querySelector<HTMLElement>(`[data-gesture="move"][data-item="${CSS.escape(item.key)}"]`);
+      const anchor =
+        item.block.type === "join" ? null : document.querySelector<HTMLElement>(`[data-gesture="move"][data-item="${CSS.escape(item.key)}"]`);
       setEditor({ mode: "edit", block: item.block, occurrence: item.occurrence, anchor });
     } else setSheet({ blockId: item.block.id, occurrence: item.occurrence.index });
   }, []);

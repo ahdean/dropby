@@ -3,6 +3,7 @@
  * `supabase/migrations`.
  */
 import type { BlockIdea } from "./activities";
+import type { EventStyle, Visibility } from "./event-style";
 
 export type BlockType = "free" | "join";
 export type AudienceMode = "all_connections" | "custom";
@@ -42,6 +43,14 @@ export interface BlockRow {
    * the database file that adds activities has been run.
    */
   ideas?: unknown;
+  /**
+   * How the event's page looks (see lib/event-style.ts), its extra pictures,
+   * and who can see it ("people", "link" or "open"). Missing until the event
+   * pages database file has been run.
+   */
+  style?: unknown;
+  gallery_paths?: string[] | null;
+  visibility?: string | null;
   rsvp_enabled: boolean;
   audience: AudienceMode;
   created_at: string;
@@ -231,6 +240,12 @@ export interface InvitePreview {
     tz: string;
     repeat_weekly: boolean;
     picture_path?: string | null;
+    style?: unknown;
+    gallery_paths?: string[] | null;
+    visibility?: string | null;
+    /** Only for an event open to anyone: its place, and how many are in. */
+    location?: string | null;
+    going?: number | null;
   } | null;
 }
 
@@ -249,6 +264,10 @@ export interface BlockDraft {
   picture_path?: string | null;
   /** Ideas on Free time. Left out (undefined) to leave them as they are. */
   ideas?: BlockIdea[];
+  /** The page's look, extra pictures and who can see it. Each left out (undefined) to leave it as it is. */
+  style?: EventStyle | null;
+  gallery_paths?: string[];
+  visibility?: Visibility;
   rsvp_enabled: boolean;
   audience: AudienceMode;
   shared_user_ids: string[];

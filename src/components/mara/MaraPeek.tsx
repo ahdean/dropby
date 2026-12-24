@@ -2,11 +2,10 @@
 
 import { CURIOUS_HEAD } from "./icon-set";
 import { SpriteGroup } from "./PixelArt";
-import { QUESTION } from "./sprites";
 
 /**
  * A curious mara pops its head up from behind one of the blocks on the
- * calendar, looks one way, then the other, wonders "?", and ducks back down.
+ * calendar, looks one way, then the other, and ducks back down (no "?" bubble).
  * Only decoration: it never covers another block and cannot be tapped.
  * When it appears is up to CalendarMaras.tsx; the timing of one peek is in
  * globals.css (search for "mara-peek").
@@ -40,7 +39,7 @@ export function findPeekSpot(root: HTMLElement, headerHeight: number): PeekSpot 
   const options = beams.filter(
     (rect) =>
       rect.width >= 18 &&
-      rect.top - SHOWN - 12 >= view.top + headerHeight && // not under the hour header (with room for the "?")
+      rect.top - SHOWN - 12 >= view.top + headerHeight && // not under the hour header
       rect.bottom <= view.bottom - 4,
   );
   // Try them in a random order; take the first with nothing in the way above.
@@ -84,15 +83,6 @@ export function MaraPeek({ spot: peek }: { spot: PeekSpot }) {
           </svg>
         </div>
       </div>
-      <svg
-        width={QUESTION.width}
-        height={QUESTION.height}
-        viewBox={`0 0 ${QUESTION.width} ${QUESTION.height}`}
-        shapeRendering="crispEdges"
-        className={`mara-peek-question absolute bottom-full block ${peek.flip ? "left-[-3px]" : "right-[-3px]"}`}
-      >
-        <SpriteGroup art={QUESTION} />
-      </svg>
     </div>
   );
 }

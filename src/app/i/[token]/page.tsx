@@ -10,8 +10,9 @@ import { InviteCard } from "./InviteCard";
 
 /**
  * Public preview of an invite link. Anyone with the link can open it without
- * an account; it shows a deliberately small summary (no location, no guest
- * list) and a button to sign up, which connects them to the sharer.
+ * an account; it shows a deliberately small summary (no guest list; the place
+ * only for an event its host made open to anyone) in the event's own look,
+ * and a button to sign up, which connects them to the sharer.
  */
 
 type Props = { params: Promise<{ token: string }> };
@@ -61,7 +62,8 @@ async function Preview({ params }: Props) {
 
 export default function InvitePage({ params }: Props) {
   return (
-    <main className="flex flex-1 flex-col items-center justify-center px-4 py-10">
+    // "isolate": an event's own background (drawn by InviteCard) stays behind the logo and the card, above the page colour.
+    <main className="isolate flex flex-1 flex-col items-center justify-center px-4 py-10">
       <div className="w-full max-w-md">
         <div className="mb-6 flex justify-center">
           <Logo size="lg" />
