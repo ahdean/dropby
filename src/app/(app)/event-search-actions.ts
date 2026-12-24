@@ -2,6 +2,8 @@
 
 import {
   dayPath,
+  localDays,
+  localPerDay,
   mergeEvents,
   nearSanFrancisco,
   parseDoTheBayDay,
@@ -17,7 +19,7 @@ import {
 import type { LatLng } from "@/lib/places-search";
 import { parseMovies, tmdbRequest } from "@/lib/movies";
 import { createSupabaseServer } from "@/lib/supabase/server";
-import { addDays, todayKey } from "@/lib/time";
+import { todayKey } from "@/lib/time";
 
 /**
  * Upcoming events near a spot, searched together on the server:
@@ -35,9 +37,8 @@ export type EventSearchResult =
 
 const env = (name: string) => process.env[name]?.trim() || null;
 
-/** The local calendars: how many days ahead, and how many events a day from each. */
-const LOCAL_DAYS = 7;
-const LOCAL_PER_DAY = 10;
+/** How many of a local calendar's day pages are asked for at once (they are kept for an hour). */
+const LOCAL_AT_ONCE = 4;
 /** The local calendars are San Francisco's, so their days are San Francisco's. */
 const SF_ZONE = "America/Los_Angeles";
 const USER_AGENT = "Mozilla/5.0 (compatible; wheet-events/1.0)";
@@ -59,15 +60,25 @@ async function getCached(url: string, accept: string): Promise<string> {
   return response.text();
 }
 
-/** One local calendar over the coming days: each day's events within reach, the day's top few. Fails only if every day failed. */
-async function localCalendar(dayEvents: (dayKey: string) => Promise<FoundEvent[]>, near: LatLng, untilIso: string): Promise<FoundEvent[]> {
-  const today = todayKey(SF_ZONE);
-  const days = Array.from({ length: LOCAL_DAYS }, (_, i) => addDays(today, i));
-  const settled = await Promise.allSettled(days.map(dayEvents));
+/**
+ * One local calendar over the days searched (just one day for a stretch of
+ * free time, up to two weeks otherwise): each day's events within reach
+ * that start in the search, all of them for a day or two, the top few a day
+ * for longer. The day pages are asked for a few at a time. Fails only if
+ * every day failed.
+ */
+async function localCalendar(dayEvents: (dayKey: string) => Promise<FoundEvent[]>, near: LatLng, fromIso: string, untilIso: string): Promise<FoundEvent[]> {
+  const days = localDays(fromIso, untilIso);
+  if (days.length === 0) return [];
+  const settled: PromiseSettledResult<FoundEvent[]>[] = [];
+  for (let i = 0; i < days.length; i += LOCAL_AT_ONCE) {
+    settled.push(...(await Promise.allSettled(days.slice(i, i + LOCAL_AT_ONCE).map(dayEvents))));
+  }
   if (settled.every((s) => s.status === "rejected")) throw new Error("every day failed");
-  const now = new Date().toISOString();
+  const start = new Date(Math.max(Date.now(), new Date(fromIso).getTime())).toISOString();
+  const perDay = localPerDay(days.length);
   return settled.flatMap((s) =>
-    s.status === "fulfilled" ? s.value.filter((e) => e.startIso >= now && e.startIso <= untilIso && withinReach(e, near)).slice(0, LOCAL_PER_DAY) : [],
+    s.status === "fulfilled" ? s.value.filter((e) => e.startIso >= start && e.startIso <= untilIso && withinReach(e, near)).slice(0, perDay) : [],
   );
 }
 
@@ -109,12 +120,13 @@ export async function searchEvents(input: { near: LatLng; fromIso: string; toIso
         localCalendar(
           async (day) => parseDoTheBayDay(JSON.parse(await getCached(`${dothebay}/events/${dayPath(day)}.json`, "application/json")), day),
           near,
+          from.toISOString(),
           until,
         ),
     });
     jobs.push({
       source: "funcheap",
-      run: () => localCalendar(async (day) => parseFuncheapDay(await getCached(`${funcheap}/${dayPath(day)}/`, "text/html")), near, until),
+      run: () => localCalendar(async (day) => parseFuncheapDay(await getCached(`${funcheap}/${dayPath(day)}/`, "text/html")), near, from.toISOString(), until),
     });
   }
 

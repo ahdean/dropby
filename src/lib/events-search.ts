@@ -6,7 +6,7 @@
  * the answers into one shape.
  */
 import { SAN_FRANCISCO, distanceKm, type LatLng } from "./places-search";
-import { zonedToUtc } from "./time";
+import { addDays, diffDays, todayKey, zonedToUtc } from "./time";
 
 export type EventSource = "ticketmaster" | "seatgeek" | "funcheap" | "dothebay";
 
@@ -410,3 +410,33 @@ export function parseDoTheBayDay(json: unknown, dayKey: string): FoundEvent[] {
   return events;
 }
 
+
+// ---------------------------------------------------------------------------
+// Which days to ask the local calendars for
+// ---------------------------------------------------------------------------
+
+/** The local calendars (DoTheBay, Funcheap SF) are San Francisco's, so their days are San Francisco's. */
+export const LOCAL_ZONE = "America/Los_Angeles";
+/** At most this many days are asked for in one search (each day is a page on each site). */
+export const LOCAL_MAX_DAYS = 14;
+
+/**
+ * The San Francisco days a search covers, from its start (or now, if that
+ * has passed) to its end, at most LOCAL_MAX_DAYS of them. A search for one
+ * stretch of free time (a few hours on one day, even weeks ahead) is just
+ * that day.
+ */
+export function localDays(fromIso: string, untilIso: string, now: Date = new Date()): string[] {
+  const start = new Date(Math.max(now.getTime(), new Date(fromIso).getTime()));
+  const end = new Date(untilIso);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) return [];
+  const first = todayKey(LOCAL_ZONE, start);
+  const last = todayKey(LOCAL_ZONE, end);
+  const count = Math.min(LOCAL_MAX_DAYS, diffDays(first, last) + 1);
+  return Array.from({ length: count }, (_, i) => addDays(first, i));
+}
+
+/** How many events a day to keep from each local calendar: all of a short search's, the top few of a long one's. */
+export function localPerDay(days: number): number {
+  return days <= 2 ? 60 : 10;
+}

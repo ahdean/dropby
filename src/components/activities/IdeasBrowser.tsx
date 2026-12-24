@@ -41,7 +41,7 @@ import { useSavedPlaces } from "@/lib/data/saved-places";
 import { useSession } from "@/lib/data/session";
 import { iconAsText } from "@/lib/event-icon";
 import { locationLabel } from "@/lib/maps";
-import { formatClock, formatDayKey, formatMinuteRange, formatSpan, utcToZoned, type DayKey } from "@/lib/time";
+import { formatClock, formatDayKey, formatMinuteRange, formatSpan, utcToZoned, zonedToUtc, type DayKey } from "@/lib/time";
 import type { CalendarBlock, Profile } from "@/lib/types";
 
 /** How far ahead to look for friends' free time. */
@@ -228,12 +228,18 @@ function Browser({
   // Upcoming events near Home in the next two weeks (from the events services that are switched on).
   const { spot } = useHome();
   const near = spot ?? SAN_FRANCISCO;
+  // For one stretch of free time: just its hours (on any day up to a month ahead), so every event then is found.
+  const focusRange = focus ? { fromIso: zonedToUtc(focus.dayKey, focus.startMin, zone), toIso: zonedToUtc(focus.dayKey, focus.endMin, zone) } : null;
   const eventSearch = useQuery({
-    queryKey: ["events", near.lat.toFixed(2), near.lng.toFixed(2), today],
+    queryKey: ["events", near.lat.toFixed(2), near.lng.toFixed(2), focusRange ? `${focusRange.fromIso}/${focusRange.toIso}` : today],
     staleTime: 30 * 60_000,
     retry: false,
     queryFn: (): Promise<EventSearchResult> =>
-      searchEvents({ near, fromIso: new Date().toISOString(), toIso: new Date(Date.now() + DAYS_AHEAD * 24 * 3600_000).toISOString() }),
+      searchEvents({
+        near,
+        fromIso: focusRange?.fromIso ?? new Date().toISOString(),
+        toIso: focusRange?.toIso ?? new Date(Date.now() + DAYS_AHEAD * 24 * 3600_000).toISOString(),
+      }),
   });
   const eventResult = eventSearch.data;
 
