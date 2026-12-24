@@ -93,6 +93,8 @@ export interface Rig {
   bustY: number;
   bustR: number;
   full: (y: number) => number;
+  /** The trunk's half-width behind a woman's chest: the back and ribs alone (a man's is `bw`). */
+  back: (y: number) => number;
   /** How far the chest stands out when turned (1 usual). */
   deep: number;
   /** Muscles that show, 0 … 1: chest, stomach, arms, legs, and between neck and shoulder. */
@@ -253,10 +255,11 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP): Rig
   const chest = B.width.chest * (cP.w ?? 1) * give * wk;
   let pit = B.width.armpit * (cP.pit ?? cP.w ?? 1) * give * wk;
   // a chest too big for its shoulders pushes them out
-  const shoulderX = Math.max(B.shoulderX * sw * wk, Math.max(pit, chest) + 1 - cap * 0.1);
+  // (a woman's stands in front of them)
+  const shoulderX = Math.max(B.shoulderX * sw * wk, (sex === "f" ? pit : Math.max(pit, chest)) + 1 - cap * 0.1);
   // the back is never wider than where the arm leaves it
   pit = clamp(pit, shoulderX * (sex === "m" ? 0.74 : 0.68), shoulderX - upper * 0.34);
-  const chestW = Math.min(Math.max(chest, pit * 0.95), shoulderX + 0.5);
+  const chestW = Math.min(Math.max(chest, pit * 0.95), shoulderX + (sex === "f" ? 0.5 + 1.8 * (cP.bust ?? 1) : 0.5));
   // thighs touch at the top, whatever their size; slim hips slim them a little, and hips are as wide as big thighs need
   const thigh = L.thigh * (lP.thigh ?? 1) * wk * (hw < 1 ? lerp(1, hw, 0.6) : lerp(1, hw, 0.25));
   const hipsW = hw * wk;
@@ -270,7 +273,7 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP): Rig
   const woman = sex === "f";
   const bust = cP.bust ?? 1;
   const bustY = m.chest;
-  const bustR = (5.2 + 2.6 * bust) * wk;
+  const bustR = (5 + 2.2 * bust + 1.4 * bust * bust) * wk;
   const full = (y: number) => {
     if (y <= bustY) return smoothstep((y - (bustY - bustR * 1.9)) / (bustR * 1.9));
     const t = (y - bustY) / bustR;
@@ -294,7 +297,8 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP): Rig
     [m.crotch + 14, hip * 1.01],
   ];
   const stands = woman ? Math.max(0, chestW - table(widths, bustY)) : 0;
-  const bw = (y: number) => table(widths, y) + (stands ? stands * full(y) : 0);
+  const back = (y: number) => table(widths, y);
+  const bw = (y: number) => back(y) + (stands ? stands * full(y) : 0);
 
   // the trunk bends between tilted shoulders and tilted hips
   const sway = sex === "f" ? 1.2 : 0.8;
@@ -416,7 +420,7 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP): Rig
   const limbK = (((aP.upper ?? 1) + (aP.fore ?? 1)) / 2) * wk;
   return {
     sex, m, bw, T, F, turn, yaw, pitch: angle.pitch ?? 0, H, headK, headRoll: roll, arms, legs, shoulderX, neckW, nape: H(-6.5 * yaw, 76), napeW: Math.min(neckW, headK * (sex === "m" ? 24 : 20)) * 0.94,
-    bust, bustY, bustR, full, deep: cP.deep ?? 1, pecs: cP.pecs ?? 0, abs: wP.abs ?? 0, armCut: aP.cut ?? 0, legCut: lP.cut ?? 0, trap: sP.trap ?? 0, bone: sP.bone ?? 0, soft, belly, limbK,
+    bust, bustY, bustR, full, back, deep: cP.deep ?? 1, pecs: cP.pecs ?? 0, abs: wP.abs ?? 0, armCut: aP.cut ?? 0, legCut: lP.cut ?? 0, trap: sP.trap ?? 0, bone: sP.bone ?? 0, soft, belly, limbK,
     handK: (aP.hand ?? 1) * wk,
     footK: (lP.foot ?? 1) * wk,
   };
@@ -586,7 +590,7 @@ export function shoulderLine(R: Rig, arm: Arm, lift = 0, ease = 0): P[] {
 export function yoke(R: Rig, arm: Arm, lift = 0, ease = 0): P[] {
   const s = arm.side;
   const m = R.m;
-  return [...shoulderLine(R, arm, lift, ease), on(arm, 0.4, -wide(arm.skin, 0.4, 2) - ease), R.T(s * (R.bw(m.armpit) - 1), m.armpit + 1), R.T(s * R.neckW * 0.2, m.armpit), R.T(s * R.neckW * 0.2, m.neck - 2)];
+  return [...shoulderLine(R, arm, lift, ease), on(arm, 0.4, -wide(arm.skin, 0.4, 2) - ease), R.T(s * (R.back(m.armpit) - 1), m.armpit + 1), R.T(s * R.neckW * 0.2, m.armpit), R.T(s * R.neckW * 0.2, m.neck - 2)];
 }
 
 /** The seam of the shoulder, [y, how far from the middle]: down to where the inside of the arm leaves the trunk. */
@@ -594,9 +598,11 @@ function seamOf(R: Rig, arm: Arm): [number, number][] {
   const m = R.m;
   const sx = R.shoulderX;
   const q = on(arm, 0.37, -wide(arm.skin, 0.37, 2));
-  const pit = Math.max(sx * 0.62, Math.min(R.bw(m.armpit) - 0.6, (q[0] - R.T(0, q[1])[0]) * arm.side + 0.4));
+  const pit = Math.max(sx * 0.62, Math.min(R.back(m.armpit) - 0.6, (q[0] - R.T(0, q[1])[0]) * arm.side + 0.4));
   return [[m.neck, sx * 0.93], [m.shoulder, sx * 0.9], [m.shoulder + 9, lerp(sx * 0.86, pit, 0.3)], [m.armpit, pit], [m.armpit + 6, pit]];
 }
+/** How far from the middle the shoulder's seam is at a height. */
+export const seamAt = (R: Rig, arm: Arm, y: number) => table(seamOf(R, arm), y);
 /** Which side of the shoulder's seam a place is on: true on the arm's. */
 export function onArm(R: Rig, arm: Arm): (x: number, y: number) => boolean {
   const seam = seamOf(R, arm);

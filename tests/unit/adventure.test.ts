@@ -294,7 +294,7 @@ describe("people: looks and the character creator", () => {
     }
   });
 
-  it("draws a curvy woman with a high small waist, a round chest and hips about as wide", () => {
+  it("draws a curvy woman with narrow shoulders and ribs behind a round chest, a high small waist and hips about as wide", () => {
     const rig = (build: string) => {
       const look = lookOfIds("f", { build, pose: "relaxed", angle: "front" });
       const p = <T,>(part: LookPart) => (choiceOf(look, part) as unknown as { p: T }).p;
@@ -308,14 +308,17 @@ describe("people: looks and the character creator", () => {
       expect(y[1]).toBeGreaterThan(y[2]);
       expect(y[2]).toBeGreaterThan(y[3]);
       expect(R.full(R.bustY)).toBe(1);
-      expect(R.full(R.bustY + R.bustR)).toBe(0);
+      expect(R.full(R.bustY + R.bustR)).toBeCloseTo(0, 5);
       expect(R.m.waist).toBeGreaterThan(R.m.under);
     }
     // against the width of the shoulders, with their muscle
     const wide = curvy.shoulderX + 6;
-    expect(curvy.bw(curvy.bustY) / wide).toBeCloseTo(0.79, 1);
-    expect(curvy.bw(curvy.m.waist) / wide).toBeCloseTo(0.51, 1);
-    expect(curvy.bw(curvy.m.hip) / wide).toBeCloseTo(0.89, 1);
+    expect(curvy.bw(curvy.bustY) / wide).toBeCloseTo(0.85, 1);
+    expect(curvy.bw(curvy.m.waist) / wide).toBeCloseTo(0.54, 1);
+    expect(curvy.bw(curvy.m.hip) / wide).toBeCloseTo(0.96, 1);
+    // the trunk stays behind her chest, and her shoulders are narrower than the natural build's
+    expect(curvy.back(curvy.bustY)).toBeLessThan(curvy.bw(curvy.bustY) * 0.8);
+    expect(curvy.shoulderX).toBeLessThan(natural.shoulderX * 0.85);
     // a shorter middle and a bigger head than the natural build's
     expect(curvy.m.waist - curvy.m.shoulder).toBeLessThan((natural.m.waist - natural.m.shoulder) * 0.8);
     expect(curvy.headK).toBeGreaterThan(natural.headK * 1.08);

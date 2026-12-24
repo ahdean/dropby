@@ -36,7 +36,7 @@ import { M, drawArm, drawFoot, drawLeg, drawTrunk, neckShadow } from "./people/b
 import { drawBeard, drawEyes, drawHead, drawMarks, drawMouth, drawNose, makeFace } from "./people/face";
 import { makeHair } from "./people/hair";
 import { makeRig, type Rig } from "./people/rig";
-import { drawBottom, drawCape, drawShoe, drawTop, drawTopBack, intoPocket, makeOutfit, sleeve, type Outfit } from "./people/clothes";
+import { drawBottom, drawCape, drawShoe, chestOver, drawTop, drawTopBack, intoPocket, makeOutfit, sleeve, type Outfit } from "./people/clothes";
 import { drawGlasses, drawEarrings, drawNeckwear, drawWrist } from "./people/extras";
 import { drawHat, drawHatBack, hatFit } from "./people/hats";
 
@@ -198,11 +198,13 @@ function draw(look: Look, view: ViewName, quality: Quality): Person {
   const last = R.arms.filter((a) => a.front && (a.raised || (cloak && Math.abs(a.joints[2][0] - R.T(0, a.joints[2][1])[0]) < R.shoulderX && a.joints[2][1] < R.m.waist)));
   for (const arm of R.arms)
     if (arm.front && !last.includes(arm)) {
-      const under = arm.hand === "pocket" ? g.copy() : null;
+      const under = arm.hand === "pocket" || R.sex === "f" ? g.copy() : null;
       drawArm(g, R, arm);
       sleeve(g, R, fit, arm);
+      // a woman's chest is in front of her upper arms
+      if (under && R.sex === "f") g.restore(chestOver(g, R, fit, arm, under), under);
       drawWrist(g, R, arm, jewel, fit);
-      if (under) intoPocket(g, arm, under);
+      if (under && arm.hand === "pocket") intoPocket(g, arm, under);
     }
   drawCape(g, R, fit);
   const head = drawHead(g, R, F);
@@ -218,8 +220,10 @@ function draw(look: Look, view: ViewName, quality: Quality): Person {
   drawEarrings(g, R, F, jewel);
   drawHat(g, R, F, hat.kind, hair.tieAt);
   for (const arm of last) {
+    const under = R.sex === "f" ? g.copy() : null;
     drawArm(g, R, arm);
     sleeve(g, R, fit, arm);
+    if (under) g.restore(chestOver(g, R, fit, arm, under), under);
     drawWrist(g, R, arm, jewel, fit);
   }
   tidy(g);

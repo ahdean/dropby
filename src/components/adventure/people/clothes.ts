@@ -6,8 +6,8 @@
  */
 import { choiceOf, type BottomP, type Fabric, type Look, type ShoeP, type TopP } from "@/lib/adventure/looks";
 import { BASE, DEEP, LIGHT, LINE, SHADE, SHINE, clamp, hash, lerp, oval, smooth, smoothstep, type Art, type Mask, type P, type Pt } from "./canvas";
-import { M, armLine, armRegion, chestAt, chestOut, footFrame, footShape, trunkLine, trunkRows, trunkShoulders } from "./body";
-import { CX, along, armSeam, hipLine, thighTop, drape, easeBy, limbShape, limbT, on, wide, yoke, type Arm, type Leg, type Profile, type HipLine, type Rig } from "./rig";
+import { M, armLine, armRegion, chestAt, chestOut, footFrame, footShape, makeHand, trunkLine, trunkRows, trunkShoulders } from "./body";
+import { CX, along, armSeam, hipLine, thighTop, drape, easeBy, limbShape, limbT, on, seamAt, wide, yoke, type Arm, type Leg, type Profile, type HipLine, type Rig } from "./rig";
 import { shadeArm, shadeLeg, shadeTrunk } from "./form";
 
 export interface Outfit {
@@ -111,7 +111,7 @@ export function surface(g: Art, m: Mask, mat: number, f: Fabric) {
     case "heather":
       return g.texture(m, mat, (_x, _y, px, py) => {
         const r = hash(px >> 1, py);
-        return r < 0.2 ? -30 : r > 0.84 ? 26 : 0;
+        return r < 0.16 ? -9 : r > 0.88 ? 8 : 0;
       });
     case "fleece":
     case "wool":
@@ -240,22 +240,31 @@ function sideOf(R: Rig, o: Outfit, side: number, hem = o.hem): Pt[] {
   const n = R.neckW + 1.6;
   const slope = m.shoulder - m.neck;
   // the shoulders themselves are added by `shoulders`, from the line they share with the arms
-  const pts: Pt[] = [[n, m.neck - 4 - o.lift], [n + 1.4, m.neck], [R.shoulderX * 0.5, m.neck + slope * 0.7], [Math.min(R.shoulderX * 0.62, R.bw(m.armpit) - 3), m.shoulder + 6], [o.gw(m.armpit, side) - 1, m.armpit - 2]];
+  const pts: Pt[] = [[n, m.neck - 4 - o.lift], [n + 1.4, m.neck], [R.shoulderX * 0.5, m.neck + slope * 0.7], [Math.min(R.shoulderX * 0.62, R.back(m.armpit) - 3), m.shoulder + 6], [o.gw(m.armpit, side) - 1, m.armpit - 2]];
   const rows = trunkRows(R, m.armpit + 1, hem, hem > m.hip ? 7 : 5);
   for (const y of rows) pts.push([o.gw(y, side), y, y === hem ? 1 : 0]);
-  // with no sleeves, a woman's top follows its armhole round to the fullest part of her chest
-  if (R.sex === "f" && armless(o)) for (const p of pts) if (p[1] > m.shoulder + 4 && p[1] < R.bustY) (p as unknown as number[])[0] = Math.min(p[0], armhole(R, o, side, p[1]));
+  // a woman's top follows her chest out from the armpit (or round its armhole) to the fullest place
+  if (R.sex === "f") {
+    const from = chestFrom(R, o);
+    const over = pts.filter((p) => p[1] < from - 1 && p[1] < m.shoulder + 7);
+    const arc = Array.from({ length: 7 }, (_, i): Pt => { const y = lerp(from, R.bustY, i / 7); return [chestSide(R, o, side, y), y]; });
+    return [...over, ...arc, ...pts.filter((p) => p[1] >= R.bustY - 0.5)];
+  }
   return pts;
 }
 
 const armless = (o: Outfit) => ["none", "straps", "offShoulder"].includes(o.p.sleeves);
 
-/** How wide a woman's sleeveless top is at a height: in at the armhole, then out in one arc that ends upright where her chest is fullest. */
-function armhole(R: Rig, o: Outfit, side: number, y: number): number {
-  const cut = R.shoulderX * (has(o, "racer") ? 0.54 : 0.74);
-  const from = Math.min(R.m.shoulder + 7, R.bustY - 9);
+/** Where the side of a woman's chest starts: at the armpit, or up in the armhole of a sleeveless top. */
+const chestFrom = (R: Rig, o: Outfit) => (armless(o) ? Math.min(R.m.shoulder + 2, R.bustY - 12) : R.bustY - 1.2 * R.bustR);
+/** How wide the side of a woman's top is over the fullest place of her chest: in at the armpit (or the armhole), then out in one arc that ends upright. */
+function chestSide(R: Rig, o: Outfit, side: number, y: number): number {
+  const from = chestFrom(R, o);
+  // (with sleeves, from the end of the shoulder's seam)
+  const arm = R.arms.find((a) => a.side === side) ?? R.arms[0];
+  const cut = armless(o) ? R.shoulderX * (has(o, "racer") ? 0.54 : 0.7) : seamAt(R, arm, from);
   const p = clamp((y - from) / (R.bustY - from), 0, 1);
-  return lerp(cut, Math.max(o.gw(R.bustY, side), cut + 1), Math.sin((p * Math.PI) / 2) ** 1.7);
+  return lerp(cut, Math.max(o.gw(R.bustY, side), cut + 1), Math.sin((p * Math.PI) / 2) ** 1.6);
 }
 
 /** A top's shoulders: up to the sleeve's seam, or to the edge of the armhole when it has no sleeves. */
@@ -279,10 +288,27 @@ function shoulders(g: Art, R: Rig, o: Outfit): Mask {
   let all: Mask | null = null;
   for (const arm of R.arms) {
     const hole = holeOn(arm.side);
-    const k = g.mask(yoke(R, arm, o.lift, 0.6)).where((x, y) => Math.abs(g.dx(x) - R.T(0, g.dy(y))[0]) < (woman ? armhole(R, o, arm.side, g.dy(y)) : edge(hole, g.dy(y))) && g.dy(y) < m.armpit + (woman ? 0 : 2));
+    const k = g.mask(yoke(R, arm, o.lift, 0.6)).where((x, y) => Math.abs(g.dx(x) - R.T(0, g.dy(y))[0]) < (woman ? chestSide(R, o, arm.side, g.dy(y)) : edge(hole, g.dy(y))) && g.dy(y) < m.armpit + (woman ? 0 : 2));
     all = all ? all.or(k) : k;
   }
   return all as Mask;
+}
+/** The part of a woman's top that's in front of an arm at her side: her chest, from the armpit down to where it ends (and all of a sleeveless top above it). `was` is the drawing before the arm: where it had nothing, the arm stays. */
+export function chestOver(g: Art, R: Rig, o: Outfit, arm: Arm, was: ReturnType<Art["copy"]>): Mask {
+  const body = g.once("top", () => bodyMask(g, R, o));
+  const [from, to] = [armless(o) ? 0 : chestFrom(R, o), R.bustY + R.bustR + 5];
+  // (a forearm that comes back across it stays in front, whole, with its sleeve and hand)
+  const hand = makeHand(g, R, arm);
+  let fore = g.mask(limbShape(arm, arm.skin, 0.94, 2.03));
+  if (hand) fore = fore.or(hand.shape);
+  if (!armless(o)) {
+    const { end, prof, flat } = sleeveCut(o, arm);
+    if (end > 1) fore = fore.or(g.mask(limbShape(arm, prof, 0.94, flat)));
+  }
+  return body.where((x, y) => {
+    const [X, Y] = [g.dx(x), g.dy(y)];
+    return Y > from && Y < to && (X - R.T(0, Y)[0]) * arm.side > 0 && was.mat[y * g.w + x] !== 0 && !fore.has(x, y);
+  });
 }
 /** All of a top but its sleeves. */
 const bodyMask = (g: Art, R: Rig, o: Outfit, hem = o.hem): Mask => {
@@ -324,6 +350,7 @@ function neckCurve(R: Rig, o: Outfit, kind: TopP["neck"]): Pt[] {
       return [at(-n, y0, 1), at(-n * 0.55 + c * 0.4, m.neck + 9), at(c, m.neck + (R.sex === "m" ? 17 : 22), 1), at(n * 0.55 + c * 0.4, m.neck + 9), at(n, y0, 1)];
     case "scoop":
     case "strap":
+      if (R.sex === "f") return [at(-n - 3.4, y0 + 1, 1), at(-n * 1.22 + c * 0.3, m.neck + 6), at(-n * 0.72 + c * 0.8, m.neck + 13.4), at(c, m.neck + 15.6), at(n * 0.72 + c * 0.8, m.neck + 13.4), at(n * 1.22 + c * 0.3, m.neck + 6), at(n + 3.4, y0 + 1, 1)];
       return [at(-n - 3, y0 + 1, 1), at(-n * 0.98 + c * 0.4, m.neck + 9), at(c, m.neck + (R.sex === "m" ? 14 : 18)), at(n * 0.98 + c * 0.4, m.neck + 9), at(n + 3, y0 + 1, 1)];
     case "square":
       return [at(-n - 4, y0 + 1, 1), at(-n - 2 + c * 0.4, m.neck + 15, 1), at(c, m.neck + 16), at(n + 2 + c * 0.4, m.neck + 15, 1), at(n + 4, y0 + 1, 1)];
@@ -456,7 +483,7 @@ export function drawTop(g: Art, R: Rig, o: Outfit) {
   g.cast(body.where((_x, y) => g.dy(y) > m.hipTop - 8), 0.8, isDress(o) ? 5 : 3);
   let whole = body;
   if (!armless(o)) for (const arm of R.arms) whole = whole.or(sleeveMask(g, R, o, arm));
-  g.paint(body, mat, { line: trunkLine(g, R, g.solid(whole)) });
+  g.paint(body, mat, { line: trunkLine(g, R, g.solid(whole), woman && !armless(o) ? chestFrom(R, o) + 1 : undefined) });
 
   // form: round under the chest, and the side away from the light
   const snug = (p.fit ?? "regular") === "fitted";
@@ -466,7 +493,7 @@ export function drawTop(g: Art, R: Rig, o: Outfit) {
     const lead = R.turn > 0 ? -1 : 1;
     for (const s of [-1, 1]) {
       const big = s === lead;
-      if (!armless(o) && big) fold(g, body, mat, F(s * 1.04, m.armpit - 1), F(s * 0.5, m.under - 1), s * -2.4, 2.6, SHADE, false);
+      if (!woman && !armless(o) && big) fold(g, body, mat, F(s * 1.04, m.armpit - 1), F(s * 0.5, m.under - 1), s * -2.4, 2.6, SHADE, false);
       const y = Math.min(m.waist + 6, o.hem - 6);
       if (o.hem > m.waist && big) {
         fold(g, body, mat, F(s * 1.02, y - 1), F(s * 0.1, y + 3), s * 2.2, snug ? 1.7 : 3, SHADE, false);
@@ -903,16 +930,16 @@ function drawExtras(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: num
     const bm = apron ? M.accent : isDress(o) ? mat : M.bottom;
     if (isDress(o) && !apron) {
       // a shirt under a pinafore
-      const shirt = body.where((x, y) => {
-        const q: P = [g.dx(x), g.dy(y)];
-        return q[1] < m.waist - 2 && !(Math.abs(q[0] - R.T(c, q[1])[0]) < 14 && q[1] > m.chest - 8);
-      });
+      const shirt = body.where((_x, y) => g.dy(y) < m.waist - 2);
       g.recolour(shirt, mat, M.accent);
     }
     const top = m.chest - 9;
     const low = apron ? (isDress(o) ? o.hem - 8 : m.crotch + 26) : isDress(o) ? m.hipTop + 4 : Math.max(m.hipTop + 4, o.hem + 1);
     const hw = R.sex === "f" ? 0.62 : 0.6;
-    const bib = g.mask(smooth([[...F(-hw * 0.84, top), 1], [...F(0, top + 1.4)], [...F(hw * 0.84, top), 1], [...F(hw, m.under)], [...F(0.98, m.waist + 1), 1], [...(apron ? F(0.9, Math.min(low, o.hem)) : F(1, low)), 1], ...(apron && low > o.hem ? [[...R.T(o.gw(o.hem) * 0.86, low), 1], [...R.T(-o.gw(o.hem) * 0.86, low), 1]] : [[...F(0, low + 2)]]), [...(apron ? F(-0.9, Math.min(low, o.hem)) : F(-1, low)), 1], [...F(-0.98, m.waist + 1), 1], [...F(-hw, m.under)]] as unknown as Pt[]));
+    // (over a full chest it's cut wider, and follows it round)
+    const full = R.sex === "f" ? smoothstep((R.bust - 0.9) / 0.6) : 0;
+    const wideAt = full ? ([[lerp(hw * 0.92, 0.8, full), R.bustY], [lerp(hw, 0.93, full), R.bustY + R.bustR * 0.9]] as const) : ([[hw, m.under]] as const);
+    const bib = g.mask(smooth([[...F(-hw * 0.84, top), 1], [...F(0, top + 1.4)], [...F(hw * 0.84, top), 1], ...wideAt.map(([u, y]) => [...F(u, y)]), [...F(0.98, m.waist + 1), 1], [...(apron ? F(0.9, Math.min(low, o.hem)) : F(1, low)), 1], ...(apron && low > o.hem ? [[...R.T(o.gw(o.hem) * 0.86, low), 1], [...R.T(-o.gw(o.hem) * 0.86, low), 1]] : [[...F(0, low + 2)]]), [...(apron ? F(-0.9, Math.min(low, o.hem)) : F(-1, low)), 1], [...F(-0.98, m.waist + 1), 1], ...wideAt.map(([u, y]) => [...F(-u, y)]).reverse()] as unknown as Pt[]));
     g.cast(bib, 0.6, 1.8, [mat, M.bottom, M.accent]);
     for (const s of [-1, 1]) {
       const st = g.stroke([F(s * hw * 0.7, top + 2), R.T(s * (R.neckW + 7), m.neck - 0.6)], apron ? 2.6 : 4);
@@ -920,7 +947,8 @@ function drawExtras(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: num
       if (!apron) button(g, F(s * hw * 0.7, top + 2.6), 1.6, M.metal);
     }
     g.paint(bib, bm);
-    g.shade(g.away(bib, 5, 0), bm, SHADE);
+    if (full) shadeTrunk(g, bib.where((_x, y) => g.dy(y) < m.waist + 2), bm, R, (y, s) => o.gw(Math.max(y, m.armpit), s), { chest: 0.8 });
+    g.shade(g.away(full ? bib.where((_x, y) => g.dy(y) > m.waist) : bib, 5, 0), bm, SHADE);
     if (!isDress(o) && !apron) surface(g, bib, bm, "denim");
     const k0 = F(-0.3, m.chest + 1);
     const k1 = F(0.3, m.chest + 1);
@@ -1040,12 +1068,16 @@ export function sleeve(g: Art, R: Rig, o: Outfit, arm: Arm) {
   const mat = o.sleeveMat;
   const { kind, end, ribbed, prof, flat } = sleeveCut(o, arm);
   const body = g.once("top", () => bodyMask(g, R, o));
-  const m = g.seal(sleeveMask(g, R, o, arm), body);
+  let m = g.seal(sleeveMask(g, R, o, arm), body);
+  // (a forearm folded back up is in front of its own short sleeve)
+  const [up, down] = [0, 1].map((i) => Math.atan2(arm.joints[i + 1][1] - arm.joints[i][1], arm.joints[i + 1][0] - arm.joints[i][0]));
+  if (end < 0.9 && Math.cos(up - down) < -0.5) m = m.minus(g.mask(limbShape(arm, arm.skin, 1.12, 2.03)));
   const whole = m.or(body);
   const line = armLine(g, R, arm, whole);
   // the shadow of the sleeve on the arm, and of the arm on the body
   g.cast(m, 0.2, kind === "long" ? 1 : 2.4, M.skin);
-  if (arm.front) g.cast(m, 1.8, 1.4, [M.top, M.accent, M.inner, M.bottom]);
+  // (a woman's upper arm is behind her chest, so there only the forearm throws one)
+  if (arm.front) g.cast(R.sex === "f" ? m.where((x, y) => limbT(arm, g.dx(x), g.dy(y)) > 0.95) : m, 1.8, 1.4, [M.top, M.accent, M.inner, M.bottom]);
   g.paint(m, mat, { line: kind === "offShoulder" ? true : line });
   shadeArm(g, m, mat, arm, prof, { join: kind !== "offShoulder" });
   const w = (t: number, k: 1 | 2) => wide(prof, t, k);
@@ -1053,7 +1085,7 @@ export function sleeve(g: Art, R: Rig, o: Outfit, arm: Arm) {
 
   // the seam round the shoulder
   if (arm.front && kind !== "offShoulder" && p.pattern !== "raglan") {
-    g.shade(g.stroke(armSeam(R, arm), [0.3, 0.8, 1.1]), [M.top, M.accent, M.inner], DEEP);
+    g.shade(g.stroke(armSeam(R, arm), R.sex === "f" ? 0.6 : [0.3, 0.8, 1.1]), [M.top, M.accent, M.inner], DEEP);
   }
   // folds: one inside the elbow, one dragging down the forearm
   if (p.pattern !== "quilted") {

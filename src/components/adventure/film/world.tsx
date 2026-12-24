@@ -3,7 +3,7 @@
 import { useId, type ReactNode } from "react";
 import { SpriteGroup } from "@/components/mara/PixelArt";
 import type { Sprite } from "@/components/mara/sprites";
-import type { Look } from "@/lib/adventure/looks";
+import { withBuild, type Look } from "@/lib/adventure/looks";
 import { granSmall, lookSmall, rookSmall } from "../hero-art";
 import { FISH, FISH_PALETTE, GOOSE_DOWN, GOOSE_PALETTE, GOOSE_UP, PHONE, PHONE_PALETTE, SHELL, SHELL_PALETTE } from "../story-sprites";
 import { A } from "./engine";
@@ -543,7 +543,9 @@ function Sprite16({ art, palette, size = SIZE, under = 0 }: { art: Sprite; palet
 }
 
 type Who = "hero" | "rook" | "gran";
-const look = (who: Who, hero?: Look | null) => (who === "hero" ? lookSmall(hero ?? null) : who === "rook" ? rookSmall() : granSmall());
+/** The players' characters as the children they are in this chapter: the same faces and clothes on a small, plain build. */
+const asChild = (hero: Look): Look => ({ ...withBuild(hero, hero.body === "f" ? "f.petite" : "m.young"), ...(hero.body === "f" ? { chest: "f.slight" } : {}) });
+const look = (who: Who, hero?: Look | null) => (who === "hero" ? lookSmall(hero ? asChild(hero) : null) : who === "rook" ? rookSmall() : granSmall());
 
 /**
  * Someone in the world, standing on (0, 0): their track `id` moves them;
