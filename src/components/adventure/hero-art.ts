@@ -26,6 +26,37 @@ export function rasterSize(view: ViewName, quality: Quality): [number, number] {
   return [Math.round(v.w * k), Math.round(v.h * k)];
 }
 
+/** A part of a picture, in its pixels. */
+export interface Crop {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The part of full-body pictures with people in it, the same for all of them (so they keep their sizes next to each other), with a little room round it. */
+export function figureCrop(looks: Look[], quality: Quality = "high"): Crop {
+  const [w, h] = rasterSize("full", quality);
+  let [x0, y0, x1, y1] = [w, h, 0, 0];
+  for (const look of looks) {
+    const { data } = lookRaster(look, "full", quality);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++)
+        if (data[(y * w + x) * 4 + 3]) {
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+        }
+  }
+  if (x1 < x0) return { x: 0, y: 0, w, h };
+  const room = 4;
+  // the same room on both sides of the middle, so everyone stands in the middle of their tile
+  const half = Math.min(w / 2, Math.max(w / 2 - x0, x1 + 1 - w / 2) + room);
+  const top = Math.max(0, y0 - room);
+  return { x: Math.floor(w / 2 - half), y: top, w: Math.ceil(half * 2), h: Math.min(h, y1 + 1 + room) - top };
+}
+
 /** A person tiny (29 × 53), as pixel rows and colours, for the films. */
 export function lookSmall(look: Look | null): { art: Sprite; palette: Record<string, string> } {
   return look ? personSmall(look) : personSmall(NOBODY, true);

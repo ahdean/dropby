@@ -26,6 +26,7 @@ import {
   type SavedCharacter,
   type Sex,
 } from "@/lib/adventure/looks";
+import { figureCrop } from "./hero-art";
 import { PersonPicture } from "./PersonPicture";
 
 const COLOURS: Partial<Record<LookPart, ColourChoice[]>> = {
@@ -109,15 +110,29 @@ export function CharacterCreator({
   const [round, setRound] = useState(0);
   const [focus, setFocus] = useState<Focus>("any");
   const [picks, setPicks] = useState<Look[]>([]);
+  /** Who the five shown were made from (its key), to start again when the main picture shows someone else. */
+  const [pickedFrom, setPickedFrom] = useState("");
   /** Earlier rounds, to go back to: the look then, its round and the five shown. */
   const [history, setHistory] = useState<{ look: Look; round: number; picks: Look[] }[]>([]);
   const example = EXAMPLE_BY_KEY.get(lookKey(look));
   const body = look.body as Sex;
 
+  /** Round one of picking, from the person in the main picture. */
+  const pickFrom = (l: Look) => {
+    setRound(1);
+    setHistory([]);
+    setPicks(variations(l, 1, focus));
+    setPickedFrom(lookKey(l));
+  };
+  /** Someone else in the main picture: the five to pick from follow. */
+  const show = (l: Look) => {
+    setLook(l);
+    if (mode === "pick") pickFrom(l);
+  };
   const goTo = (i: number) => {
     const n = (i + EXAMPLES.length) % EXAMPLES.length;
     setAt(n);
-    setLook(EXAMPLES[n].look);
+    show(EXAMPLES[n].look);
     setName(EXAMPLES[n].name);
     setEditing(null);
   };
@@ -127,10 +142,11 @@ export function CharacterCreator({
     goTo(n);
   };
   const set = (part: LookPart, id: string) => setLook((l) => ({ ...l, [part]: id }));
-  const startPicking = (b: Sex = body) => {
+  /** Five people unlike the one in the main picture, to start from someone new. */
+  const newPeople = () => {
+    setHistory((h) => (round === 0 ? h : [...h, { look, round, picks }]));
     setRound(0);
-    setHistory([]);
-    setPicks(firstPicks(b));
+    setPicks(firstPicks(body));
   };
   const choose = (picked: Look) => {
     const next = round + 1;
@@ -138,6 +154,7 @@ export function CharacterCreator({
     setLook(picked);
     setRound(next);
     setPicks(variations(picked, next, focus));
+    setPickedFrom(lookKey(picked));
     setEditing(null);
   };
   const back = () => {
@@ -147,13 +164,16 @@ export function CharacterCreator({
     setLook(prev.look);
     setRound(prev.round);
     setPicks(prev.picks);
+    setPickedFrom(lookKey(prev.look));
   };
   const switchBody = (b: Sex) => {
     if (b === body) return;
-    setLook((l) => withBody(l, b));
+    show(withBody(look, b));
     setName(randomName(b));
-    if (mode === "pick") startPicking(b);
   };
+  /** The picture the five are shown as, and the part of it with people in it. */
+  const pickView = round === 0 ? picture : CLOSE_UP.has(focusOf(focus, round)) ? "portrait" : "full";
+  const pickCrop = useMemo(() => (mode === "pick" && pickView === "full" ? figureCrop(picks) : undefined), [mode, pickView, picks]);
   const editingChar = cast.find((c) => c.id === editing);
 
   return (
@@ -174,10 +194,10 @@ export function CharacterCreator({
         <span className="text-[15px] text-ink-faint">Each shows its own hair, clothes and faces.</span>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-[18rem_1fr]">
+      <div className={`grid gap-4 ${mode === "pick" ? "sm:grid-cols-[12.5rem_1fr]" : "sm:grid-cols-[18rem_1fr]"}`}>
         <div className="flex flex-col items-center gap-2 self-start sm:sticky" style={UNDER_HEADER}>
           <div className={`slot flex w-full justify-center overflow-hidden pt-1 ${backdrop(look)}`}>
-            <PersonPicture look={look} view={picture} size={picture === "full" ? 200 : 273} title={name || "Your character"} />
+            <PersonPicture look={look} view={picture} size={mode === "pick" ? 190 : picture === "full" ? 200 : 273} title={name || "Your character"} />
           </div>
           <div className="flex w-full gap-1" role="radiogroup" aria-label="Picture">
             {(["full", "portrait"] as const).map((v) => (
@@ -197,7 +217,7 @@ export function CharacterCreator({
             </Button>
             <Button size="sm" icon="right" aria-label="Next example" onClick={() => goTo(at + 1)} />
           </div>
-          <Button size="sm" className="w-full" onClick={() => setLook(randomLook(body))}>
+          <Button size="sm" className="w-full" onClick={() => show(randomLook(body))}>
             ✨ Surprise me
           </Button>
         </div>
@@ -212,7 +232,7 @@ export function CharacterCreator({
                 aria-checked={mode === m}
                 onClick={() => {
                   setMode(m);
-                  if (m === "pick" && picks.length === 0) startPicking();
+                  if (m === "pick" && pickedFrom !== lookKey(look)) pickFrom(look);
                 }}
                 className={`btn btn-sm tile ${mode === m ? "tile-join" : ""}`}
               >
@@ -225,9 +245,38 @@ export function CharacterCreator({
             <section aria-label="Pick from five" className="space-y-3">
               <p className="text-ink-dim" aria-live="polite">
                 {round === 0
-                  ? "Tap the one you like best. Then you'll get five more like it, each changing one thing, until it's just right."
-                  : `Round ${round}: tap the one you like best. These change their ${FOCUS_NAMES[focusOf(focus, round)].toLowerCase()}; the rest mostly stays as you picked it.`}
+                  ? "Five new people. Tap your favourite, and the next five will be like them."
+                  : round === 1
+                    ? `The person in the main picture, with changes to their ${FOCUS_NAMES[focusOf(focus, round)].toLowerCase()}. Tap your favourite.`
+                    : `Round ${round}: changes to their ${FOCUS_NAMES[focusOf(focus, round)].toLowerCase()}. Tap your favourite.`}
               </p>
+              <ul className="grid grid-cols-2 gap-2.5 md:grid-cols-3" aria-label="Five to pick from, or five more">
+                {picks.map((pick, i) => (
+                  <li key={lookKey(pick)}>
+                    <button
+                      type="button"
+                      onClick={() => choose(pick)}
+                      aria-label={`Pick number ${i + 1}`}
+                      className={`slot flex h-full w-full items-end justify-center p-1.5 hover:outline hover:outline-2 hover:outline-join ${backdrop(pick)}`}
+                    >
+                      <PersonPicture look={pick} view={pickView} size={170} fluid crop={pickCrop} />
+                    </button>
+                  </li>
+                ))}
+                {/* the sixth place */}
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => setPicks(round === 0 ? firstPicks(body) : variations(look, round, focus))}
+                    className="slot flex h-full min-h-28 w-full flex-col items-center justify-center gap-2 p-2 text-ink hover:outline hover:outline-2 hover:outline-join"
+                  >
+                    <span className="text-[28px]" aria-hidden="true">
+                      🔄
+                    </span>
+                    Five more
+                  </button>
+                </li>
+              </ul>
               {round > 0 && (
                 <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="What to change next">
                   <span className="mr-1 text-[15px] text-ink-faint">Change:</span>
@@ -243,36 +292,19 @@ export function CharacterCreator({
                       }}
                       className={`btn btn-sm tile ${focus === f ? "tile-join" : ""}`}
                     >
-                      {f === "any" ? "Each in turn" : FOCUS_NAMES[f]}
+                      {f === "any" ? "Each in turn" : f === "extras" ? "Extras" : f === "body" ? "Body" : FOCUS_NAMES[f]}
                     </button>
                   ))}
                 </div>
               )}
-              <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5" aria-label="Five to pick from">
-                {picks.map((pick, i) => (
-                  <li key={lookKey(pick)}>
-                    <button
-                      type="button"
-                      onClick={() => choose(pick)}
-                      aria-label={`Pick number ${i + 1}`}
-                      className={`slot flex w-full justify-center p-1.5 hover:outline hover:outline-2 hover:outline-join ${backdrop(pick)}`}
-                    >
-                      <PersonPicture look={pick} view={round === 0 ? picture : CLOSE_UP.has(focusOf(focus, round)) ? "portrait" : "full"} size={110} fluid />
-                    </button>
-                  </li>
-                ))}
-              </ul>
               <div className="flex flex-wrap gap-2">
                 {history.length > 0 && (
                   <Button size="sm" icon="left" onClick={back}>
                     Back
                   </Button>
                 )}
-                <Button size="sm" onClick={() => setPicks(round === 0 ? firstPicks(body) : variations(look, round, focus))}>
-                  🔄 Five more
-                </Button>
-                <Button size="sm" onClick={() => startPicking()}>
-                  🎲 Start over
+                <Button size="sm" onClick={newPeople}>
+                  🎲 Five new people
                 </Button>
                 {round > 0 && (
                   <Button size="sm" onClick={() => setMode("sliders")}>
@@ -345,7 +377,7 @@ export function CharacterCreator({
                       <button
                         type="button"
                         onClick={() => {
-                          setLook(c.look);
+                          show(c.look);
                           setName(c.name);
                           setEditing(c.id);
                         }}

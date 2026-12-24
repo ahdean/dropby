@@ -53,7 +53,7 @@ import {
   readyAll,
   wake,
 } from "@/lib/adventure/village";
-import { lookRaster, lookSmall } from "@/components/adventure/hero-art";
+import { figureCrop, lookRaster, lookSmall } from "@/components/adventure/hero-art";
 import { SMALL, VIEWS, personMaterials, personRamps } from "@/components/adventure/people-art";
 import { BOTTOMS, EXAMPLES, EYES, GLASSES, GRAN_LOOK, HAIRS, LOOK_PARTS, LOOK_PART_IDS, FOCUS_PARTS, NAMES, ROOK_LOOK, TOPS, choicesFor as lookChoices, driftOf, firstPicks, focusOf, lookKey, variations, lookOf, lookOfIds, normalizeCharacter, normalizeLook, randomLook, randomName, townsfolkLook, withBody, type Look } from "@/lib/adventure/looks";
 import { hasStoryArt } from "@/components/adventure/StoryArt";
@@ -105,8 +105,8 @@ describe("people: looks and the character creator", () => {
   });
 
   it("has about five times the choices it had, kept apart for women and men", () => {
-    expect(HAIRS).toHaveLength(105);
-    expect(TOPS).toHaveLength(107);
+    expect(HAIRS).toHaveLength(109);
+    expect(TOPS).toHaveLength(113);
     expect(BOTTOMS).toHaveLength(39);
     expect(EYES).toHaveLength(25);
     expect(GLASSES.length).toBeGreaterThanOrEqual(19);
@@ -153,6 +153,15 @@ describe("people: looks and the character creator", () => {
     const base = EXAMPLES[7].look;
     // a bigger build fills more of the picture than a slim one
     expect(pixels({ ...base, build: "m.big" }, "full").n).toBeGreaterThan(pixels({ ...base, build: "m.slim" }, "full").n * 1.12);
+    // every build is a picture of its own, for women and men
+    for (const body of ["f", "m"] as const) {
+      const builds = lookChoices("build", body);
+      const who = withBody(base, body);
+      expect(new Set(builds.map((b) => Buffer.from(lookRaster({ ...who, build: b.id }, "full", "low").data).toString("base64"))).size, body).toBe(builds.length);
+    }
+    // someone saved with a build that's gone gets the nearest one
+    expect(lookChoices("build", "f").some((b) => b.id === "f.full")).toBe(false);
+    expect(normalizeLook({ ...EXAMPLES[0].look, build: "f.full" }).build).toBe("f.curvy");
     // every head angle is its own picture
     const angles = lookChoices("angle", "m").map((c) => Buffer.from(pixels({ ...base, angle: c.id }, "portrait").r.data).toString("base64"));
     expect(new Set(angles).size).toBe(angles.length);
@@ -202,6 +211,20 @@ describe("people: looks and the character creator", () => {
     expect(old).toMatchObject({ body: "f", skin: "fair", hair: "f.waves", hairColour: "auburn", top: "f.sundress", topColour: "coral" });
   });
 
+  it("crops full-body pictures to the people in them, the same for all shown together", () => {
+    const looks = [EXAMPLES[0].look, EXAMPLES[31].look, EXAMPLES[8].look];
+    const crop = figureCrop(looks);
+    const [w, h] = [VIEWS.full.w, VIEWS.full.h];
+    expect(crop.w).toBeLessThan(w);
+    expect(crop.h).toBeLessThan(h);
+    for (const look of looks) {
+      const r = lookRaster(look, "full");
+      let outside = 0;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (r.data[(y * w + x) * 4 + 3] && (x < crop.x || x >= crop.x + crop.w || y < crop.y || y >= crop.y + crop.h)) outside++;
+      expect(outside).toBe(0);
+    }
+  });
+
   it("narrows down by picking from five: each round changes one area, and the rest less and less", () => {
     let seed = 7;
     const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -209,6 +232,11 @@ describe("people: looks and the character creator", () => {
     expect(first).toHaveLength(5);
     expect(new Set(first.map(lookKey)).size).toBe(5);
     expect(first.every((l) => l.body === "f")).toBe(true);
+    // round one of anyone changes their hair and hardly anything else, so all five are still them
+    const start = EXAMPLES[31].look;
+    let changed = 0;
+    for (const child of variations(start, 1, "any", 20, random)) for (const part of LOOK_PART_IDS) if (!FOCUS_PARTS.hair.includes(part) && child[part] !== start[part]) changed++;
+    expect(changed).toBeLessThan(20);
     // the areas take turns, or stay on one
     expect([1, 2, 3, 4, 5, 6].map((r) => focusOf("any", r))).toEqual(["hair", "clothes", "body", "face", "extras", "hair"]);
     expect(focusOf("face", 3)).toBe("face");

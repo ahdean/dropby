@@ -16,8 +16,8 @@ const HEAD: Record<"f" | "m", [Pt[], Pt[]]> = {
     [[-4, 0], [16, 3], [27.5, 16], [32.4, 36], [30, 51.5], [31.4, 63], [27.6, 77], [21.6, 90], [15, 98.4], [9.4, 100], [3, 98.4], [-10, 91.4], [-23, 79], [-29, 65], [-34, 52], [-39, 37], [-36.5, 16], [-23, 3]],
   ],
   m: [
-    [[0, 0], [20, 4], [33, 18], [36, 38], [35.4, 52], [34.8, 64], [31.6, 78], [23.4, 91], [10.6, 99.4], [0, 100.6], [-10.6, 99.4], [-23.4, 91], [-31.6, 78], [-34.8, 64], [-35.4, 52], [-36, 38], [-33, 18], [-20, 4]],
-    [[-4, 0], [16, 3], [28, 16], [33.2, 36], [30.4, 51.5], [32, 64], [29.4, 78], [25.4, 90], [18.4, 99], [10.4, 100.8], [1, 99.2], [-13, 92], [-27, 79.6], [-31.6, 65], [-35, 52], [-40, 37], [-37, 16], [-23, 3]],
+    [[0, 0], [20, 4], [33, 18], [36, 38], [35.4, 52], [34.2, 64], [30.4, 79], [20.4, 92.4], [10.2, 99.8], [0, 100.8], [-10.2, 99.8], [-20.4, 92.4], [-30.4, 79], [-34.2, 64], [-35.4, 52], [-36, 38], [-33, 18], [-20, 4]],
+    [[-4, 0], [16, 3], [28, 16], [33.2, 36], [30.4, 51.5], [31.6, 64], [28.4, 78], [24, 91], [18, 99.4], [10.4, 100.8], [2, 99.4], [-10.6, 93.4], [-25.4, 80.6], [-31.2, 65], [-35, 52], [-40, 37], [-37, 16], [-23, 3]],
   ],
 };
 
@@ -161,7 +161,7 @@ export function drawEyes(g: Art, R: Rig, F: Face, p: EyeP) {
       g.paint(pupil, M.ink, { line: false, tone: LINE });
       // the shadow of the lid on the eye
       open.each((x, y, i) => {
-        if (g.mat[i] === M.white && !open.has(x, y - g.px(1.9 * R.headK, 1))) g.tone[i] = SHADE;
+        if (F.fine && g.mat[i] === M.white && !open.has(x, y - g.px(1.9 * R.headK, 1))) g.tone[i] = SHADE;
       });
       // glints
       const glint = (x: number, y: number, r: number) => {
@@ -192,7 +192,7 @@ export function drawEyes(g: Art, R: Rig, F: Face, p: EyeP) {
         g.paint(shape(g, F, [[...E(0.6, -0.72)] as unknown as Pt, [E(1.05, -0.3)[0], E(1.05, -0.3)[1]], [E(1.55, -0.95)[0], E(1.55, -0.95)[1], 1], [E(1.06, 0.12)[0], E(1.06, 0.12)[1], 1]]), M.ink, { line: false, tone: LINE });
       }
       // the lower lid: only its outer half
-      if (F.px > 0.35) g.shade(curve(g, R, F, [E(1.03, 0.02), E(0.72, 0.62), E(0.2, 0.96)], [1.3, 0.9, 0.3]), [M.skin, M.white], F.fine ? LINE : DEEP, true);
+      if (F.fine) g.shade(curve(g, R, F, [E(1.03, 0.02), E(0.72, 0.62), E(0.2, 0.96)], [1.3, 0.9, 0.3]), [M.skin, M.white], LINE, true);
       if (F.fine) {
         g.shade(curve(g, R, F, [E(-0.1, 1), E(-0.6, 0.84), E(-1, 0.34)], [0.3, 0.8, 0.9]), [M.skin, M.white], DEEP, true);
         if (p.lower) for (const x of [0.35, 0.62, 0.88]) g.paint(curve(g, R, F, [E(x, 0.96 - x * 0.42), E(x + 0.14, 1.3 - x * 0.42)], 0.8), M.ink, { line: false, tone: LINE });
@@ -218,16 +218,13 @@ export function drawNose(g: Art, R: Rig, F: Face) {
   const y = man ? 75 : 74;
   // which side of the bridge is in shade: always the right, away from the light
   if (F.fine) {
-    // the side of the nose, one clean plane
-    g.shade(shape(g, F, [[1.2, 57, 1], [2.8, 64], [w * 0.62, y - 4], [w * 0.95, y - 0.6], [w * 0.5, y + 1.4], [0.8, y + 0.4], [1.4, y - 5], [0.6, 64]]), M.skin, SHADE);
-    g.shade(curve(g, R, F, [[-1.2, 60], [-1, 68], [-1.4, y - 3.4]], [0.4, 1.3, 1.9]), M.skin, LIGHT);
-    // nostrils and the underside
-    g.shade(curve(g, R, F, [[-w * 0.72, y + 0.6], [-w * 0.35, y + 1.5]], [0.7, 1.3]), M.skin, LINE, true);
-    g.shade(curve(g, R, F, [[w * 0.4, y + 1.5], [w * 0.78, y + 0.5]], [1.3, 0.7]), M.skin, LINE, true);
-    g.shade(curve(g, R, F, [[-w * 0.3, y + 1.9], [0, y + 2.3], [w * 0.34, y + 1.9]], [0.6, 0.9, 0.6]), M.skin, DEEP);
-    g.shade(curve(g, R, F, [[w * 1.02, y - 3], [w * 1.16, y - 1], [w * 0.96, y + 0.6]], 0.8), M.skin, DEEP);
-    // turned, the far side of the bridge shows as a line
-    if (F.t > 0.35) g.shade(curve(g, R, F, [[F.s * 1.9, 58], [F.s * 2.4, 65], [F.s * 4.6, y - 3.4], [F.s * 4, y + 0.4]], [0.5, 0.8, 1.2, 0.9]), M.skin, DEEP);
+    // few marks: the shadow the tip throws, the nostrils, and one short line down the side turned away
+    const f = F.t > 0.2 ? F.s : 1;
+    g.shade(shape(g, F, [[f * 0.6, y - 1.4], [f * w * 0.7, y - 3, 1], [f * w * 1.02, y - 0.4], [f * w * 0.5, y + 2.6], [-f * w * 0.5, y + 2.4, 1], [-f * w * 0.1, y + 0.6]]), M.skin, SHADE);
+    g.shade(curve(g, R, F, [[f * (1.6 + F.t * 1.6), lerp(63, 60, F.t)], [f * (2 + F.t * 1.6), 67], [f * w * 0.86, y - 3], [f * w * 0.94, y - 0.6]], [0.2, 0.8, 1.1, 0.6]), M.skin, DEEP);
+    g.shade(curve(g, R, F, [[-w * 0.62, y + 0.9], [-w * 0.26, y + 1.6]], [0.6, 1.2]), M.skin, LINE, true);
+    g.shade(curve(g, R, F, [[w * 0.3, y + 1.6], [w * 0.66, y + 0.8]], [1.2, 0.6]), M.skin, LINE, true);
+    g.shade(curve(g, R, F, [[-f * 0.9, 65], [-f * 1, y - 4]], [0.3, 1.4, 0.5]), M.skin, LIGHT);
   } else if (F.px > 0.35) {
     g.shade(curve(g, R, F, [[F.s * 2.4, 66], [F.s * (2.8 + F.t * 1.4), y - 2]], [1, 2]), M.skin, SHADE);
     g.shade(curve(g, R, F, [[-1.8, y + 1], [2, y + 1]], 1), M.skin, DEEP);
@@ -375,15 +372,11 @@ export function drawMarks(g: Art, R: Rig, F: Face, p: FaceP) {
     if (mark === "blush" || mark === "rosy" || mark === "sun") {
       const list: [number, number, number, number][] = mark === "sun" ? [[-21, 69, 8, 3.2], [21, 69, 8, 3.2], [0, 70, 5, 2.6]] : [[-22.5, 71, mark === "rosy" ? 8.4 : 7, mark === "rosy" ? 4.4 : 3.2], [22.5, 71, mark === "rosy" ? 8.4 : 7, mark === "rosy" ? 4.4 : 3.2]];
       for (const [x, y, rx, ry] of list) {
-        const m = shape(g, F, oval(x, y, rx, ry, 0, 14).map((q) => [q[0], q[1]] as Pt));
-        // flat colour with slanting gaps, like brush strokes
-        g.paint(
-          skin(m).where((px, py) => !F.fine || mark !== "rosy" || (px + py) % 5 !== 0),
-          M.blush,
-          { line: false, tone: BASE },
-        );
+        const m = shape(g, F, oval(x, y, rx, ry, 0, 20).map((q) => [q[0], q[1]] as Pt));
+        g.paint(skin(m), M.blush, { line: false, tone: BASE });
+        // a softer middle: one deeper patch, no strokes
+        if (F.fine && mark === "rosy") g.shade(shape(g, F, oval(x, y + 0.4, rx * 0.56, ry * 0.5, 0, 12).map((q) => [q[0], q[1]] as Pt)), M.blush, SHADE);
       }
-      if (F.fine && mark !== "sun") for (const s of [-1, 1]) for (const d of [-3, 0, 3]) g.shade(curve(g, R, F, [[s * 22.5 + d + 1, 69.6], [s * 22.5 + d - 0.8, 72.6]], 0.8), M.blush, SHADE);
     } else if (mark === "freckles" || mark === "noseFreckles") {
       const n = mark === "freckles" ? 22 : 12;
       const spread = mark === "freckles" ? 27 : 15;
@@ -406,6 +399,23 @@ export function drawMarks(g: Art, R: Rig, F: Face, p: FaceP) {
       const m = shape(g, F, [[-7, -1, 1], [6, -3.4, 1], [7, 1, 1], [-6, 3.4, 1]], 0, 67);
       g.paint(m, M.pale);
       if (F.fine) g.shade(shape(g, F, [[-2, -1.6, 1], [2, -2.4, 1], [2.4, 1.6, 1], [-1.6, 2.4, 1]], 0, 67), M.pale, SHADE);
+    } else if (mark === "strokes") {
+      // two strokes of a brush down each cheek, in the outfit's trim colour
+      for (const s of [-1, 1]) for (const [x, l] of [[14.4, 11], [20.4, 7.4]] as const) g.paint(skin(curve(g, R, F, [[s * x, 67.4], [s * (x + 0.4), 67.4 + l * 0.6], [s * (x - 0.4), 67.4 + l]], [3.2, 2.8, 0.8])), M.accent, { line: false });
+    } else if (mark === "dots") {
+      // a row of dots under each eye, smaller outwards, and one between the brows
+      for (const s of [-1, 1]) for (const [x, y, r] of [[11, 70.4, 1.6], [17, 71.8, 1.4], [22.6, 71.4, 1.1]] as const) dot(s * x, y, r, M.accent);
+      dot(0, 40, 1.7, M.accent);
+    } else if (mark === "band") {
+      // one band of paint from cheek to cheek over the nose, with a thin line under it
+      g.paint(skin(shape(g, F, [[-31, 64], [-18, 66.4], [0, 63.4], [18, 66.4], [31, 64], [31, 69.4], [18, 71.4], [0, 68.4], [-18, 71.4], [-31, 69.4]])), M.accent, { line: false });
+      if (F.fine) g.paint(skin(curve(g, R, F, [[-30, 72.4], [-18, 74.4], [-7, 73.2]], [1, 1, 0.6]).or(curve(g, R, F, [[30, 72.4], [18, 74.4], [7, 73.2]], [1, 1, 0.6]))), M.accent, { line: false });
+    } else if (mark === "seams") {
+      // thin lit seams, down the cheek and round the jaw
+      for (const s of [-1, 1]) {
+        g.paint(skin(curve(g, R, F, [[s * 20, 67.4], [s * 20.6, 75, 1], [s * 15.4, 82, 1], [s * 14, 92]], [1, 1, 1, 0.8])), M.glow, { line: false });
+        if (F.fine) g.paint(skin(curve(g, R, F, [[s * 28, 70], [s * 25.4, 75, 1], [s * 21, 75]], [0.9, 0.9, 0.9])), M.glow, { line: false });
+      }
     }
   }
 }
@@ -448,7 +458,9 @@ export function drawBeard(g: Art, R: Rig, F: Face, p: BeardP, head: Mask) {
   const paint = (m: Mask, line = true) => {
     const cheek = at(0, 78)[1];
     const area = m.where((x, y, i) => (g.dy(y) > cheek || head.has(x, y)) && ![M.lip, M.mouth, M.white, M.tongue].includes(g.mat[i] as 2) || g.tone[i] === LINE);
-    g.paint(area, M.beard, { line });
+    // a line only where it's the edge of the head; against the cheeks its own colour is edge enough
+    g.paint(area, M.beard, { line: line && ((_x, _y, px, py) => !g.inside(head, px, py)) });
+    if (F.fine && line) g.shade(g.rim(area, 1), M.beard, DEEP);
     g.shade(g.away(area, 3 * R.headK * 2, 2.4 * R.headK), M.beard, SHADE);
     if (F.fine) {
       // hairs, combed down and out

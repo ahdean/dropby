@@ -3,7 +3,7 @@ import type { GlassesP, JewelP } from "@/lib/adventure/looks";
 import { DEEP, LIGHT, LINE, SHADE, SHINE, lerp, oval, smooth, type Art, type P, type Pt } from "./canvas";
 import { M } from "./body";
 import { earLobe, type Face } from "./face";
-import { fold, type Outfit } from "./clothes";
+import { bracer, fold, type Outfit } from "./clothes";
 import { limbShape, on, type Arm, type Profile, type Rig } from "./rig";
 
 /** Outlines of a lens: x outwards from its middle, y down. */
@@ -120,6 +120,15 @@ export function drawEarrings(g: Art, R: Rig, F: Face, p: JewelP) {
         g.paint(g.stroke([[x, y], [x, y + 4]], 0.7), M.metal, { line: false, tone: SHADE });
         g.paint(g.mask(smooth([[x, y + 3, 1], [x + 2.2, y + 8], [x, y + 10.4], [x - 2.2, y + 8]])), M.accent);
         break;
+      case "long": {
+        // a slim bar on a short link, with a bead under it
+        g.paint(g.stroke([[x, y - 1], [x, y + 4]], 0.7), M.metal, { line: false, tone: SHADE });
+        const bar = g.mask([[x - 1.4, y + 4], [x + 1.4, y + 4], [x + 1.7, y + 15], [x - 1.7, y + 15]]);
+        g.paint(bar, M.accent);
+        g.shade(g.away(bar, 1, 0), M.accent, SHADE);
+        g.paint(g.mask(oval(x, y + 17, 1.6, 1.6)), M.metal, { line: g.S > 1.7 });
+        break;
+      }
     }
   }
 }
@@ -186,6 +195,19 @@ export function drawNeckwear(g: Art, R: Rig, p: JewelP, layer: "under" | "over")
       g.paint(g.mask(oval(q[0], q[1], 1.4, 1.8)), M.metal, { line: g.S > 1.7 });
       return;
     }
+    case "stone": {
+      // a cord close round the neck, with a carved stone
+      const at = (u: number, y: number): Pt => [...R.T(u, y)] as unknown as Pt;
+      const s = g.stroke(smooth([at(-n + 0.6, m.neck - 5.4), at(c * 0.6, m.neck - 0.4), at(n - 0.6, m.neck - 5.4)], false), 1.5);
+      g.cast(s, 0, 0.8);
+      g.paint(s, M.leather, { line: false, tone: SHADE });
+      const q = R.T(c * 0.8, m.neck + 1.4);
+      const t = g.mask(oval(q[0], q[1], 2.7, 3.2));
+      g.cast(t, 0.4, 0.8);
+      g.paint(t, M.accent);
+      g.shade(g.stroke([[q[0] - 1, q[1] - 1], [q[0] - 1, q[1]]], 0.8).and(t), M.accent, SHINE);
+      return;
+    }
     case "scarf": {
       // wound once round, one end hanging
       const s = -(Math.sign(R.turn) || 1);
@@ -236,7 +258,9 @@ export function drawNeckwear(g: Art, R: Rig, p: JewelP, layer: "under" | "over")
   }
 }
 
-export function drawWatch(g: Art, R: Rig, arm: Arm, p: JewelP, fit: Outfit) {
+/** A watch on one wrist, or cloth wound round both forearms. */
+export function drawWrist(g: Art, R: Rig, arm: Arm, p: JewelP, fit: Outfit) {
+  if (p.wrist === "wraps") return bracer(g, arm);
   if (p.wrist !== "watch" || arm.side !== (R.turn > 0 ? -1 : 1)) return;
   if (arm.hand === "pocket" || arm.hand === "behind") return;
   void fit;

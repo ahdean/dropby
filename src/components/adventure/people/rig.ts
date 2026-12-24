@@ -10,7 +10,7 @@
  * from −1 (left side) to 1 (right side), turned with the body.
  */
 import type { BuildP, PoseP, AngleP, Sex } from "@/lib/adventure/looks";
-import { add, clamp, lerp, mixP, smoothstep, table, type P } from "./canvas";
+import { add, clamp, lerp, mixP, smooth, smoothstep, table, type P } from "./canvas";
 
 export const GROUND = 362;
 export const CX = 100;
@@ -73,6 +73,9 @@ export interface Rig {
   legs: [Leg, Leg];
   shoulderX: number;
   neckW: number;
+  /** The top of the neck, under the back of the jaw (it follows the head), and half its width there. */
+  nape: P;
+  napeW: number;
   bust: number;
   muscle: number;
   soft: number;
@@ -80,39 +83,39 @@ export interface Rig {
 }
 
 const ARM: Record<Sex, Profile> = {
-  m: [[-0.17, -2.4, 5.4], [-0.13, 2.8, 7.4], [-0.08, 6, 8], [0, 8.6, 8.2], [0.12, 9.8, 8.4], [0.3, 9, 8], [0.55, 7.7, 7.9], [0.85, 6.3, 6], [1, 6.3, 5.6], [1.2, 7.3, 6.2], [1.42, 6.6, 5.6], [1.75, 4.7, 4.3], [2, 4.1, 3.8]],
-  f: [[-0.16, -1.6, 3.8], [-0.12, 2, 5.2], [-0.07, 4.2, 5.6], [0, 5.7, 5.8], [0.12, 6.5, 5.9], [0.3, 5.8, 5.6], [0.55, 5, 5.2], [0.85, 4.3, 4.2], [1, 4.4, 3.9], [1.2, 5, 4.3], [1.42, 4.5, 4], [1.75, 3.3, 3], [2, 2.9, 2.7]],
+  m: [[0, 7.6, 7.4], [0.14, 8.6, 7.4], [0.3, 8.1, 7.2], [0.55, 6.7, 7], [0.85, 5.5, 5.4], [1, 5.6, 5], [1.2, 6.6, 5.6], [1.42, 5.9, 5], [1.75, 4.2, 3.9], [2, 3.7, 3.5]],
+  f: [[0, 5, 5], [0.14, 5.6, 5], [0.3, 5.1, 4.9], [0.55, 4.4, 4.7], [0.85, 3.8, 3.8], [1, 3.9, 3.5], [1.2, 4.5, 3.9], [1.42, 4, 3.6], [1.75, 3, 2.8], [2, 2.7, 2.5]],
 };
 const LEG: Record<Sex, Profile> = {
-  m: [[-0.14, 13.5, 12], [0.1, 15, 14.4], [0.35, 14.2, 12.8], [0.65, 11.4, 10.4], [0.9, 8.9, 8.6], [1, 8.4, 8.4], [1.12, 8.2, 8], [1.34, 10.2, 8.8], [1.55, 8.8, 8.9], [1.8, 5.5, 5.6], [1.95, 4.7, 5], [2.06, 5, 5.4]],
-  f: [[-0.14, 13.4, 12], [0.1, 14.6, 13.6], [0.35, 13, 12.2], [0.65, 9.9, 9.7], [0.9, 7.6, 7.6], [1, 7.2, 7.3], [1.12, 7, 7], [1.34, 8.6, 7.7], [1.55, 7.4, 7.6], [1.8, 4.7, 4.8], [1.95, 3.9, 4.3], [2.06, 4.2, 4.6]],
+  m: [[-0.14, 11.4, 12], [0.1, 12.9, 13.6], [0.35, 12.8, 12.2], [0.65, 10.6, 9.8], [0.9, 8.2, 8], [1, 7.8, 7.8], [1.12, 7.6, 7.4], [1.34, 9.5, 8.2], [1.55, 8.1, 8.2], [1.8, 5, 5.1], [1.95, 4.3, 4.6], [2.06, 4.7, 5.1]],
+  f: [[-0.14, 12, 11.6], [0.1, 13.4, 12.8], [0.35, 12.2, 11.6], [0.65, 9.2, 9.2], [0.9, 7, 7.1], [1, 6.7, 6.8], [1.12, 6.5, 6.5], [1.34, 8, 7.2], [1.55, 6.8, 7], [1.8, 4.3, 4.4], [1.95, 3.6, 4], [2.06, 3.9, 4.3]],
 };
 
 /** Upright bodies: landmarks (y), half widths of the trunk, bones. */
 const BODY = {
   m: {
     top: 44,
-    head: 49,
-    marks: { neck: 104, shoulder: 112, armpit: 134, chest: 136, under: 152, waist: 171, hipTop: 185, hip: 201, crotch: 211, knee: 279, ankle: 351 },
-    width: { neck: 9, shoulder: 30, armpit: 29.5, chest: 30, under: 27, waist: 23.6, hipTop: 24.6, hip: 27.4, crotch: 27.4 },
-    shoulderX: 30.4,
-    hipX: 13.6,
-    hipY: 197,
-    neckW: 8.6,
-    upper: 52,
-    fore: 46,
+    head: 48,
+    marks: { neck: 101, shoulder: 110, armpit: 131, chest: 134, under: 149, waist: 167, hipTop: 181, hip: 196, crotch: 206, knee: 276, ankle: 351 },
+    width: { neck: 9, shoulder: 28, armpit: 26.2, chest: 26.8, under: 24.4, waist: 21, hipTop: 22.4, hip: 25.4, crotch: 25.6 },
+    shoulderX: 29.4,
+    hipX: 12.8,
+    hipY: 192,
+    neckW: 7.9,
+    upper: 51,
+    fore: 45,
   },
   f: {
     top: 58,
-    head: 48,
-    marks: { neck: 116, shoulder: 123, armpit: 142, chest: 147, under: 158, waist: 176, hipTop: 190, hip: 208, crotch: 218, knee: 283, ankle: 352 },
-    width: { neck: 6.5, shoulder: 23, armpit: 21.6, chest: 23.4, under: 20, waist: 16.8, hipTop: 21, hip: 27.2, crotch: 27.4 },
-    shoulderX: 25,
-    hipX: 13.2,
-    hipY: 205,
-    neckW: 6.3,
-    upper: 48,
-    fore: 43,
+    head: 47,
+    marks: { neck: 112, shoulder: 120, armpit: 138, chest: 143, under: 154, waist: 171, hipTop: 185, hip: 202, crotch: 212, knee: 280, ankle: 352 },
+    width: { neck: 6.5, shoulder: 21.4, armpit: 19.6, chest: 21, under: 18.2, waist: 15, hipTop: 19.4, hip: 25.6, crotch: 25.8 },
+    shoulderX: 23,
+    hipX: 12.5,
+    hipY: 199,
+    neckW: 5.9,
+    upper: 47,
+    fore: 42,
   },
 } as const;
 
@@ -122,7 +125,9 @@ const way = (deg: number, side: number, len: number): P => [Math.sin(deg * RAD) 
 export function makeRig(sex: Sex, build: BuildP, pose: PoseP, angle: AngleP): Rig {
   const B = BODY[sex];
   const hf = build.height ?? 1;
-  const up = (y: number) => GROUND - (GROUND - y) * hf;
+  // longer legs lift everything above them
+  const more = ((build.legs ?? 1) - 1) * (B.marks.ankle - B.marks.crotch);
+  const up = (y: number) => GROUND - (GROUND - y + more * clamp((B.marks.ankle - y) / (B.marks.ankle - B.marks.crotch), 0, 1)) * hf;
   const m = Object.fromEntries(Object.entries(B.marks).map(([k, y]) => [k, up(y)])) as unknown as Marks;
   const wk = hf ** 0.6;
   const sh = (build.shoulders ?? 1) * wk;
@@ -157,14 +162,43 @@ export function makeRig(sex: Sex, build: BuildP, pose: PoseP, angle: AngleP): Ri
   const turn = clamp(yaw * 0.8 + (pose.turn ?? 0), -1, 1);
   const F = (a: number, y: number, ease = 0): P => T((bw(y) + ease) * Math.sin(Math.asin(clamp(a, -1, 1)) * (1 - 0.12 * Math.abs(turn)) + turn * 0.3), y);
 
+  const headK = (B.head / 100) * hf ** 0.4 * (build.head ?? 1);
+  const roll = ((angle.roll ?? 0) + (pose.headRoll ?? 0)) * RAD;
+  const nape = T(0, m.neck - 5);
+  const chin: P = [nape[0] + yaw * 1.5 + (pose.headX ?? 0), nape[1] - (sex === "m" ? 3.8 : 3) * hf];
+  const H = (x: number, y: number): P => {
+    const X = x * headK;
+    const Y = (y - 100) * headK;
+    // turns about the top of the neck
+    const Y0 = Y + 8;
+    return [chin[0] + X * Math.cos(roll) - Y0 * Math.sin(roll), chin[1] - 8 + X * Math.sin(roll) + Y0 * Math.cos(roll)];
+  };
+
   const shoulderX = B.shoulderX * sh;
   const arms = ([-1, 1] as const).map((side, i): Arm => {
     const p = pose.arms[i];
     // the shoulder further from us is drawn in a little
     const far = side * turn > 0 ? 1 - 0.09 * Math.abs(turn) : 1;
     const root = T(side * shoulderX * far, m.shoulder + (sex === "m" ? 5.6 : 4) * hf);
-    const elbow = add(root, way(p.up, side, B.upper * hf * (p.kUp ?? 1)));
-    const wrist = add(elbow, way(p.fore, side, B.fore * hf * (p.kFore ?? 1)));
+    // an arm that hangs keeps clear of the hips, however wide they are
+    const reach = Math.sin(p.up * RAD) * B.upper + Math.sin(p.fore * RAD) * B.fore;
+    const short = p.hand === "relaxed" && !p.raised && Math.abs(p.fore) < 12 && p.up < 16 ? B.width.hip * hi + 5.5 * limbK + 3 - (shoulderX * far + reach * hf) : 0;
+    const swing = short > 0 ? Math.min(9, short / (B.upper + B.fore) / hf / RAD) : 0;
+    let elbow = add(root, way(p.up + swing, side, B.upper * hf * (p.kUp ?? 1)));
+    let wrist = add(elbow, way(p.fore + swing, side, B.fore * hf * (p.kFore ?? 1)));
+    // a hand behind the head ends behind it, however big the head and wherever it leans
+    if (p.hand === "behind") wrist = H(side * 16, 44);
+    // a hand in a pocket reaches it on every build, with the elbow out to the side
+    if (p.hand === "pocket") {
+      wrist = T(side * (bw(m.hip) - 7 * (0.5 + 0.5 * limbK)), lerp(m.hipTop, m.hip, 0.85));
+      const d = Math.hypot(wrist[0] - root[0], wrist[1] - root[1]);
+      const k = (d * 1.075) / (B.upper + B.fore);
+      const [u, f] = [B.upper * k, B.fore * k];
+      const a = (u * u - f * f + d * d) / (2 * d);
+      const h = Math.sqrt(Math.max(0, u * u - a * a));
+      const [ux, uy] = [(wrist[0] - root[0]) / d, (wrist[1] - root[1]) / d];
+      elbow = [root[0] + ux * a + uy * h * side, root[1] + uy * a - ux * h * side];
+    }
     return { side, joints: [root, elbow, wrist], skin: ARM[sex].map(([t, o, n]) => [t, o * limbK, n * limbK] as const), front: p.front ?? side * turn <= 0, hand: p.hand, handTurn: (p.handTurn ?? p.fore) * RAD, raised: p.raised ?? false };
   }) as [Arm, Arm];
 
@@ -180,18 +214,9 @@ export function makeRig(sex: Sex, build: BuildP, pose: PoseP, angle: AngleP): Ri
     return { side, joints: [root, knee, ankle], skin: LEG[sex].map(([t, o, n]) => [t, o * legK, n * legK] as const), front: p.front ?? side * turn <= 0, foot: p.foot ?? 0.55 };
   }) as [Leg, Leg];
 
-  const headK = (B.head / 100) * hf ** 0.4 * (build.head ?? 1);
-  const roll = ((angle.roll ?? 0) + (pose.headRoll ?? 0)) * RAD;
-  const nape = T(0, m.neck - 5);
-  const chin: P = [nape[0] + yaw * 1.5 + (pose.headX ?? 0), nape[1] - 6 * hf];
-  const H = (x: number, y: number): P => {
-    const X = x * headK;
-    const Y = (y - 100) * headK;
-    // turns about the top of the neck
-    const Y0 = Y + 8;
-    return [chin[0] + X * Math.cos(roll) - Y0 * Math.sin(roll), chin[1] - 8 + X * Math.sin(roll) + Y0 * Math.cos(roll)];
-  };
-  return { sex, m, bw, T, F, turn, yaw, pitch: angle.pitch ?? 0, H, headK, headRoll: roll, arms, legs, shoulderX, neckW: B.neckW * (0.5 + 0.5 * limbK) * (build.neck ?? 1), bust: build.bust ?? 1, muscle: build.muscle ?? 0, soft: build.soft ?? 0, limbK };
+  // never wider than the jaw above it
+  const neckW = Math.min(B.neckW * (0.5 + 0.5 * limbK) * (build.neck ?? 1), headK * (sex === "m" ? 25.5 : 21));
+  return { sex, m, bw, T, F, turn, yaw, pitch: angle.pitch ?? 0, H, headK, headRoll: roll, arms, legs, shoulderX, neckW, nape: H(-6.5 * yaw, 76), napeW: neckW * 0.94, bust: build.bust ?? 1, muscle: build.muscle ?? 0, soft: build.soft ?? 0, limbK };
 }
 
 /** A place along a limb (0 root, 1 the joint, 2 the end), rounded at the joint. */
@@ -261,4 +286,73 @@ export function limbShape(limb: Limb, prof: Profile, from: number, to: number, o
 export function easeBy(prof: Profile, out: (t: number) => number, inn: (t: number) => number = out): Profile {
   const ts = new Set<number>([...prof.map((r) => r[0]), 0.2, 0.45, 0.75, 1.05, 1.25, 1.6, 1.9]);
   return [...ts].sort((a, b) => a - b).map((t) => [t, read(prof, t, 1) + out(t), read(prof, t, 2) + inn(t)] as const);
+}
+
+// --- where the arm joins the trunk ---------------------------------------------------------------------
+
+/**
+ * The line from the side of the neck, over the shoulder and down the outside
+ * of the arm. Skin, shirts and sleeves all follow it (`lift` above it and
+ * `ease` out from it), so they always meet in one clean curve.
+ */
+export function shoulderLine(R: Rig, arm: Arm, lift = 0, ease = 0): P[] {
+  const s = arm.side;
+  const { m, neckW: n, shoulderX: sx } = R;
+  const slope = m.shoulder - m.neck;
+  const out = (t: number): P => on(arm, t, wide(arm.skin, t, 1) + ease);
+  const high = Math.abs(arm.joints[1][1] - arm.joints[0][1]) < 14 || arm.joints[1][1] < arm.joints[0][1];
+  const pts: P[] = [R.T(s * (n + 0.5), m.neck - 6 - lift), R.T(s * (n + 2.6), m.neck - 1.4 - lift), R.T(s * lerp(n, sx, 0.46), m.neck + slope * (0.3 - R.muscle * 0.12) - lift)];
+  if (!high) pts.push(R.T(s * lerp(n, sx, 0.88), m.shoulder - 3.4 - lift - ease * 0.35));
+  // the round of the shoulder
+  pts.push(on(arm, 0.01, wide(arm.skin, 0.01, 1) * (high ? 0.9 : 0.8) + ease * 0.8));
+  return smooth([...pts, out(0.12), out(0.24), out(0.38)].map((q) => [q[0], q[1]] as const), false);
+}
+
+/** The part of the shoulder under that line, down to the armpit. */
+export function yoke(R: Rig, arm: Arm, lift = 0, ease = 0): P[] {
+  const s = arm.side;
+  const m = R.m;
+  return [...shoulderLine(R, arm, lift, ease), on(arm, 0.38, -wide(arm.skin, 0.38, 2) - ease), R.T(s * (R.bw(m.armpit) - 1), m.armpit + 1), R.T(s * R.neckW * 0.2, m.armpit), R.T(s * R.neckW * 0.2, m.neck - 2)];
+}
+
+/** The seam of the shoulder, [y, how far from the middle]: down to where the inside of the arm leaves the trunk. */
+function seamOf(R: Rig, arm: Arm): [number, number][] {
+  const m = R.m;
+  const sx = R.shoulderX;
+  const q = on(arm, 0.37, -wide(arm.skin, 0.37, 2));
+  const pit = Math.max(sx * 0.62, Math.min(R.bw(m.armpit) - 0.6, (q[0] - R.T(0, q[1])[0]) * arm.side + 0.4));
+  return [[m.neck, sx * 0.93], [m.shoulder, sx * 0.9], [m.shoulder + 9, lerp(sx * 0.86, pit, 0.3)], [m.armpit, pit], [m.armpit + 6, pit]];
+}
+/** Which side of the shoulder's seam a place is on: true on the arm's. */
+export function onArm(R: Rig, arm: Arm): (x: number, y: number) => boolean {
+  const seam = seamOf(R, arm);
+  return (x, y) => (x - R.T(0, y)[0]) * arm.side > table(seam, y);
+}
+/** The seam as a line, from the top of the shoulder to the armpit. */
+export function armSeam(R: Rig, arm: Arm): P[] {
+  const seam = seamOf(R, arm);
+  const m = R.m;
+  return smooth([m.shoulder - 3, m.shoulder + 4, m.shoulder + 11, m.armpit].map((y) => R.T(arm.side * table(seam, y), y)), false);
+}
+
+/** Keeps the top of a leg within the hips, `ease` out from them, so it can't stick out at the side. */
+export function underHip(R: Rig, leg: Leg, ease: number): (x: number, y: number) => boolean {
+  const low = on(leg, 0.12)[1];
+  const from = Math.min(R.m.hip, low) - 12;
+  // it lets go little by little, so the hip runs into the leg in one line
+  return (x, y) => y > low || Math.abs(x - R.T(0, y)[0]) <= R.bw(y) + ease + Math.max(0, (y - from) / (low - from)) ** 2 * 3;
+}
+
+/** How far down a limb a place is (0 root, 1 joint, 2 end). */
+export function limbT(l: Limb, x: number, y: number): number {
+  const [a, b, c] = l.joints;
+  const near = (p: P, q: P) => {
+    const dx = q[0] - p[0];
+    const dy = q[1] - p[1];
+    const t = clamp(((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy || 1), -0.2, 1.1);
+    return { t, d: Math.hypot(x - p[0] - dx * t, y - p[1] - dy * t) };
+  };
+  const u = near(a, b);
+  const v = near(b, c);
+  return u.d <= v.d ? Math.min(1, u.t) : 1 + Math.max(0, v.t);
 }

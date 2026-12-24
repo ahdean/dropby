@@ -176,7 +176,7 @@ export class Mask {
 export interface PaintOptions {
   tone?: number;
   /** Draw the line round it: true (usual), false, or only where this says (in design units). */
-  line?: boolean | ((x: number, y: number) => boolean);
+  line?: boolean | ((x: number, y: number, px: number, py: number) => boolean);
   /** The tone of the line (LINE usually; DEEP for a quiet seam). */
   lineTone?: number;
 }
@@ -262,8 +262,22 @@ export class Art {
     const m = new Mask(this.w, this.h);
     const total = pts.reduce((s, p, i) => (i ? s + dist(p, pts[i - 1]) : 0), 0) || 1;
     let run = 0;
-    let lastX = -99;
-    let lastY = -99;
+    // a thin line is gathered pixel by pixel, then its doubled corners are taken out, so it's even and never breaks into dots
+    let thin: [number, number][] = [];
+    const flush = () => {
+      for (let i = 0; i < thin.length; i++) {
+        const q = thin[i];
+        const p = thin[i - 1];
+        const n = thin[i + 1];
+        if (p && n && (p[0] === q[0]) !== (p[1] === q[1]) && (n[0] === q[0]) !== (n[1] === q[1]) && p[0] !== n[0] && p[1] !== n[1]) {
+          thin.splice(i, 1);
+          i--;
+          continue;
+        }
+        m.set(q[0], q[1]);
+      }
+      thin = [];
+    };
     const widthAt = (t: number) => {
       if (typeof width === "number") return width;
       const f = t * (width.length - 1);
@@ -278,25 +292,23 @@ export class Art {
         const r = (widthAt((run + (len * s) / steps) / total) * this.S) / 2;
         const cx = (p[0] - this.ox) * this.S;
         const cy = (p[1] - this.oy) * this.S;
-        if (r <= 0.05) continue;
+        if (r <= 0.05) {
+          flush();
+          continue;
+        }
         if (r <= 0.75) {
           const x = Math.floor(cx);
           const y = Math.floor(cy);
-          // no doubled pixels at the corners of a thin line
-          if (Math.abs(x - lastX) <= 1 && Math.abs(y - lastY) <= 1 && (x !== lastX) !== (y !== lastY) && s < steps) {
-            const nx = Math.floor(cx + (cx - lastX - 0.5) * 0.6);
-            const ny = Math.floor(cy + (cy - lastY - 0.5) * 0.6);
-            if (nx !== lastX && ny !== lastY && (nx !== x || ny !== y)) continue;
-          }
-          m.set(x, y);
-          lastX = x;
-          lastY = y;
+          const l = thin[thin.length - 1];
+          if (!l || l[0] !== x || l[1] !== y) thin.push([x, y]);
         } else {
+          flush();
           for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++) for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) if ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= r * r) m.set(x, y);
         }
       }
       run += len;
     }
+    flush();
     return m;
   }
 
@@ -312,7 +324,7 @@ export class Art {
     if (line === false) return;
     const lt = o.lineTone ?? LINE;
     this.rim(m, this.lw).each((x, y, i) => {
-      if (line === true || line(this.dx(x), this.dy(y))) this.tone[i] = lt;
+      if (line === true || line(this.dx(x), this.dy(y), x, y)) this.tone[i] = lt;
     });
   }
 
@@ -323,6 +335,48 @@ export class Art {
       if (n > 1) return !m.has(x - 1, y - 1) || !m.has(x + 1, y - 1) || !m.has(x - 1, y + 1) || !m.has(x + 1, y + 1);
       return false;
     });
+  }
+
+  /** A shape with its outline tidied: one-pixel notches filled and one-pixel spikes taken off, as when parts are joined. */
+  neat(m: Mask, times = 1): Mask {
+    let a = m;
+    for (let k = 0; k < times * this.lw; k++) {
+      const b = new Mask(this.w, this.h);
+      const near = (x: number, y: number) => {
+        let n = 0;
+        for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) if ((u || v) && a.has(x + u, y + v)) n++;
+        return n;
+      };
+      for (let y = Math.max(0, a.y0 - 1); y <= Math.min(this.h - 1, a.y1 + 1); y++)
+        for (let x = Math.max(0, a.x0 - 1); x <= Math.min(this.w - 1, a.x1 + 1); x++) {
+          const n = near(x, y);
+          if (a.has(x, y) ? n > 2 : n > 4) b.set(x, y);
+        }
+      a = b;
+    }
+    return a;
+  }
+
+  /** The shaded side of a shape: a band down its right edge, `width(y)` units wide. With `parts`, each separate piece in a row gets its own. */
+  side(m: Mask, width: (y: number) => number, parts = false): Mask {
+    const out = new Mask(this.w, this.h);
+    for (let y = m.y0; y <= m.y1; y++) {
+      const w = width(this.dy(y)) * this.S;
+      if (w <= 0) continue;
+      let edge = -1;
+      for (let x = m.x1; x >= m.x0; x--) {
+        if (!m.has(x, y)) continue;
+        if (edge < 0 || (parts && !m.has(x + 1, y))) edge = x;
+        if (edge - x < w) out.set(x, y);
+      }
+    }
+    return out;
+  }
+
+  /** Whether a pixel is well inside a shape (so a line there would cut across it). */
+  inside(m: Mask, x: number, y: number): boolean {
+    for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) if (!m.has(x + u, y + v)) return false;
+    return true;
   }
 
   /** Give a shape a tone, where it's one of these materials (lines stay). */
@@ -372,6 +426,25 @@ export class Art {
   where(mat: number): Mask {
     const m = new Mask(this.w, this.h);
     for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) if (this.mat[y * this.w + x] === mat) m.set(x, y);
+    return m;
+  }
+
+  /** The picture as it is now, to put parts of it back later with `restore`. */
+  copy(): { mat: Uint8Array; tone: Uint8Array; tex: Int8Array } {
+    return { mat: this.mat.slice(), tone: this.tone.slice(), tex: this.tex.slice() };
+  }
+  /** Put back what was in a shape when the copy was made. */
+  restore(m: Mask, was: ReturnType<Art["copy"]>) {
+    m.each((_x, _y, i) => {
+      this.mat[i] = was.mat[i];
+      this.tone[i] = was.tone[i];
+      this.tex[i] = was.tex[i];
+    });
+  }
+  /** Every pixel where something holds (in design units). */
+  area(keep: (x: number, y: number) => boolean): Mask {
+    const m = new Mask(this.w, this.h);
+    for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) if (keep(this.dx(x), this.dy(y))) m.set(x, y);
     return m;
   }
 

@@ -30,14 +30,14 @@ import {
   type SkinChoice,
   type TopP,
 } from "@/lib/adventure/looks";
-import { Art, LINE, type View } from "./people/canvas";
+import { Art, LINE, SHADE, type View } from "./people/canvas";
 import { LIGHTS, mix, mixC, ramp, rgb, skinRamp, type RGB, type Ramp } from "./people/colours";
 import { M, drawArm, drawFoot, drawLeg, drawTrunk, neckShadow } from "./people/body";
 import { drawBeard, drawEyes, drawHead, drawMarks, drawMouth, drawNose, makeFace } from "./people/face";
 import { makeHair } from "./people/hair";
 import { makeRig, type Rig } from "./people/rig";
-import { drawBottom, drawCape, drawShoe, drawTop, drawTopBack, makeOutfit, sleeve, type Outfit } from "./people/clothes";
-import { drawGlasses, drawEarrings, drawNeckwear, drawWatch } from "./people/extras";
+import { drawBottom, drawCape, drawShoe, drawTop, drawTopBack, intoPocket, makeOutfit, sleeve, type Outfit } from "./people/clothes";
+import { drawGlasses, drawEarrings, drawNeckwear, drawWrist } from "./people/extras";
 import { drawHat, drawHatBack, hatFit } from "./people/hats";
 
 export { mix };
@@ -47,7 +47,7 @@ export type ViewName = "full" | "portrait";
 /** The two pictures: all of someone, and from the chest up, with about as many pixels. A portrait's place is set by where the head is. */
 export const VIEWS: Record<ViewName, View> = {
   full: { x: 0, y: 0, w: 200, h: 374, scale: 1 },
-  portrait: { x: 43.5, y: 24, w: 113, h: 113, scale: 2.42 },
+  portrait: { x: 49, y: 24, w: 102, h: 102, scale: 2.676 },
 };
 
 /** A smaller version, for small places. */
@@ -147,7 +147,7 @@ function draw(look: Look, view: ViewName, quality: "high" | "low"): Person {
   if (view === "portrait") {
     const crown = R.H(0, 0);
     const mid = R.H(0, 60);
-    v = { ...v, x: (mid[0] * 2 + 100) / 3 - v.w / 2, y: crown[1] - (["wizard", "witch", "tophat", "chef"].includes(hat.kind) ? 32 : 21) };
+    v = { ...v, x: (mid[0] * 2 + 100) / 3 - v.w / 2, y: crown[1] - (["wizard", "witch", "tophat", "chef"].includes(hat.kind) ? 30 : 17.5) };
   }
   const g = new Art(v, quality === "low" ? LOW : 1);
   const F = makeFace(g, R);
@@ -164,6 +164,7 @@ function draw(look: Look, view: ViewName, quality: "high" | "low"): Person {
     if (!arm.front) {
       drawArm(g, R, arm);
       sleeve(g, R, fit, arm);
+      drawWrist(g, R, arm, jewel, fit);
     }
   if (full) {
     for (const leg of [...R.legs].sort((a, b) => +a.front - +b.front)) {
@@ -173,7 +174,7 @@ function draw(look: Look, view: ViewName, quality: "high" | "low"): Person {
     }
   }
   drawTrunk(g, R);
-  neckShadow(g, R);
+  neckShadow(g, R, F.outline);
   if (full) {
     // tall boots go over trousers but under a skirt
     const skirt = p<BottomP>(look, "bottom").kind === "skirt";
@@ -184,12 +185,16 @@ function draw(look: Look, view: ViewName, quality: "high" | "low"): Person {
   }
   drawTop(g, R, fit);
   drawNeckwear(g, R, jewel, "under");
-  const last = R.arms.filter((a) => a.front && a.raised);
+  // raised arms go over everything, and arms held in front come out from under a cloak
+  const cloak = p<TopP>(look, "top").extras?.some((x) => x === "cape") ?? false;
+  const last = R.arms.filter((a) => a.front && (a.raised || (cloak && Math.abs(a.joints[2][0] - R.T(0, a.joints[2][1])[0]) < R.shoulderX && a.joints[2][1] < R.m.waist)));
   for (const arm of R.arms)
-    if (arm.front && !arm.raised) {
+    if (arm.front && !last.includes(arm)) {
+      const under = arm.hand === "pocket" ? g.copy() : null;
       drawArm(g, R, arm);
       sleeve(g, R, fit, arm);
-      drawWatch(g, R, arm, jewel, fit);
+      drawWrist(g, R, arm, jewel, fit);
+      if (under) intoPocket(g, arm, under);
     }
   drawCape(g, R, fit);
   const head = drawHead(g, R, F);
@@ -207,9 +212,13 @@ function draw(look: Look, view: ViewName, quality: "high" | "low"): Person {
   for (const arm of last) {
     drawArm(g, R, arm);
     sleeve(g, R, fit, arm);
-    drawWatch(g, R, arm, jewel, fit);
+    drawWrist(g, R, arm, jewel, fit);
   }
   tidy(g);
+  closeSlits(g, R.m.waist);
+  // (a cable knit and tight coils are made of small marks, so they're left alone)
+  const coils = p<HairP>(look, "hair").texture;
+  smoothTones(g, [M.skin, M.bottom, M.inner, M.shoe, ...(p<TopP>(look, "top").pattern === "cable" ? [] : [M.top, M.accent]), ...(coils === "coily" || coils === "locs" ? [] : [M.hair, M.tips])]);
   return { g, R, fit };
 }
 
@@ -235,6 +244,77 @@ function tidy(g: Art) {
       }
     }
     if (part.length < 14) for (const j of part) mat[j] = 0;
+  }
+}
+
+/** Close the slits where skin shows through between a top and its sleeves: small patches of skin with nothing but cloth round them. */
+function closeSlits(g: Art, below: number) {
+  const { w, h, mat, tone, tex } = g;
+  const most = 24 * g.S * g.S;
+  const cloth: number[] = [M.top, M.accent, M.inner];
+  const seen = new Uint8Array(w * h);
+  const stack: number[] = [];
+  for (let i = 0; i < w * h; i++) {
+    if (seen[i] || mat[i] !== M.skin || g.dy(Math.floor(i / w)) > below) continue;
+    const part: number[] = [];
+    const round = new Map<number, number>();
+    let only = true;
+    seen[i] = 1;
+    stack.push(i);
+    while (stack.length) {
+      const j = stack.pop() as number;
+      part.push(j);
+      for (const n of [j - 1, j + 1, j - w, j + w]) {
+        if (n < 0 || n >= w * h) continue;
+        if (mat[n] === M.skin) {
+          if (!seen[n]) {
+            seen[n] = 1;
+            stack.push(n);
+          }
+        } else if (cloth.includes(mat[n])) round.set(mat[n], (round.get(mat[n]) ?? 0) + 1);
+        else only = false;
+      }
+    }
+    if (!only || part.length > most || !round.size) continue;
+    const to = [...round].sort((a, b) => b[1] - a[1])[0][0];
+    for (const j of part) {
+      mat[j] = to;
+      tone[j] = SHADE;
+      tex[j] = 0;
+    }
+  }
+}
+
+/** Smooth out the crumbs of shade and light that are left where shapes only just overlap: a few pixels of another tone in the middle of one material. */
+function smoothTones(g: Art, mats: readonly number[]) {
+  const { w, h, mat, tone } = g;
+  const least = g.S > 1.7 ? 5 : 2;
+  const seen = new Uint8Array(w * h);
+  const stack: number[] = [];
+  for (let i = 0; i < w * h; i++) {
+    if (seen[i] || !mats.includes(mat[i]) || tone[i] === LINE) continue;
+    const part: number[] = [];
+    const round = new Map<number, number>();
+    let alone = true;
+    seen[i] = 1;
+    stack.push(i);
+    while (stack.length) {
+      const j = stack.pop() as number;
+      part.push(j);
+      for (const n of [j - 1, j + 1, j - w, j + w]) {
+        if (n < 0 || n >= w * h) continue;
+        if (mat[n] === mat[i] && tone[n] === tone[i]) {
+          if (!seen[n]) {
+            seen[n] = 1;
+            stack.push(n);
+          }
+        } else if (mat[n] !== mat[i]) alone = false;
+        else if (tone[n] !== LINE) round.set(tone[n], (round.get(tone[n]) ?? 0) + 1);
+      }
+    }
+    if (!alone || part.length > least || !round.size) continue;
+    const to = [...round].sort((a, b) => b[1] - a[1])[0][0];
+    for (const j of part) tone[j] = to;
   }
 }
 
