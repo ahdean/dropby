@@ -6,7 +6,7 @@ import { PixelArt } from "@/components/mara/PixelArt";
 import { sprite } from "@/components/mara/sprites";
 import { CRUNCH_COLS, CRUNCH_LIVES, CRUNCH_ROWS, createCrunch, gobble, goodLeft, move, tick, type Crunch } from "@/lib/adventure/crunch";
 import type { Look } from "@/lib/adventure/looks";
-import { lookBust, lookPalette } from "./hero-art";
+import { PersonPicture } from "./PersonPicture";
 
 /** A Grumble: a cross little purple blob with horns. */
 const GRUMBLE = sprite([
@@ -127,7 +127,7 @@ export function CrunchGame({ look, onDone, onBack, note, busy }: { look: Look | 
                 <span className={cell?.eaten ? "opacity-0" : ""}>{cell?.label ?? ""}</span>
                 {here && look && (
                   <span className={`absolute inset-0 flex items-end justify-center ${game.t < game.safeUntil ? "animate-pulse" : ""}`}>
-                    <PixelArt art={lookBust(look)} palette={lookPalette(look)} size={26} />
+                    <PersonPicture look={look} view="portrait" size={26} />
                   </span>
                 )}
                 {grumble && (

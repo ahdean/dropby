@@ -2,7 +2,6 @@
 
 import { useMemo, useState, type CSSProperties } from "react";
 import { Button } from "@/components/ui/Button";
-import { PixelArt } from "@/components/mara/PixelArt";
 import {
   CLOTH_COLOURS,
   EXAMPLES,
@@ -21,7 +20,7 @@ import {
   type SavedCharacter,
   type Sex,
 } from "@/lib/adventure/looks";
-import { lookBust, lookPalette, lookSprite } from "./hero-art";
+import { PersonPicture } from "./PersonPicture";
 
 const COLOURS: Partial<Record<LookPart, ColourChoice[]>> = {
   eyeColour: EYE_COLOURS,
@@ -81,6 +80,8 @@ export function CharacterCreator({
   const [name, setName] = useState(() => (start ? "" : EXAMPLES[0].name));
   /** The kept character being changed, if any. */
   const [editing, setEditing] = useState<string | null>(null);
+  /** Which picture the preview shows. */
+  const [picture, setPicture] = useState<"full" | "portrait">("full");
   const example = EXAMPLE_BY_KEY.get(lookKey(look));
   const body = look.body as Sex;
 
@@ -125,7 +126,14 @@ export function CharacterCreator({
       <div className="grid gap-4 sm:grid-cols-[13rem_1fr]">
         <div className="flex flex-col items-center gap-2 self-start sm:sticky" style={UNDER_HEADER}>
           <div className="slot flex w-full justify-center bg-gradient-to-b from-sky-100 to-emerald-100 px-3 py-4">
-            <PixelArt art={lookSprite(look)} palette={lookPalette(look)} size={132} title={name || "Your character"} className="pixelated" />
+            <PersonPicture look={look} view={picture} size={picture === "full" ? 150 : 190} title={name || "Your character"} />
+          </div>
+          <div className="flex w-full gap-1" role="radiogroup" aria-label="Picture">
+            {(["full", "portrait"] as const).map((v) => (
+              <button key={v} type="button" role="radio" aria-checked={picture === v} onClick={() => setPicture(v)} className={`btn btn-sm tile flex-1 ${picture === v ? "tile-join" : ""}`}>
+                {v === "full" ? "Full body" : "Portrait"}
+              </button>
+            ))}
           </div>
           <div className="text-center" aria-live="polite">
             <div className="font-display text-[11px] text-ink">{example !== undefined ? EXAMPLES[example].name : editingChar ? editingChar.name : "Your own look"}</div>
@@ -213,7 +221,7 @@ export function CharacterCreator({
                         className="slot flex w-full flex-col items-center gap-1 px-1 py-2 hover:bg-panel-3"
                         aria-label={`Change ${c.name}`}
                       >
-                        <PixelArt art={lookBust(c.look)} palette={lookPalette(c.look)} size={44} className="pixelated" />
+                        <PersonPicture look={c.look} view="portrait" size={56} />
                         <span className="w-full truncate text-center text-[14px] text-ink">{c.name}</span>
                       </button>
                       {onLetGo && (
@@ -241,7 +249,7 @@ export function CharacterCreator({
       <div className="sticky bottom-2 z-10 flex flex-wrap items-center justify-end gap-2 border-2 border-black bg-panel px-3 py-2 shadow-[0_3px_0_#0003]">
         {/* on a phone the big picture scrolls away: this one stays in sight while you change things */}
         <span className="mr-auto flex items-center gap-2 sm:hidden">
-          <PixelArt art={lookSprite(look)} palette={lookPalette(look)} size={40} className="pixelated" />
+          <PersonPicture look={look} view="portrait" size={48} />
         </span>
         {onCancel && (
           <Button variant="dark" onClick={onCancel}>

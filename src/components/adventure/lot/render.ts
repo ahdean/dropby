@@ -1011,11 +1011,11 @@ function drawWalker(ctx: Ctx, h: Walker, rot: Rot) {
   ctx.ellipse(x, y, 7, 3.2, 0, 0, Math.PI * 2);
   ctx.fill();
   if (h.sprite) {
-    // People are 44 × 68 pixels: drawn smaller, standing on the spot.
-    const s = 0.4;
+    // People's small pictures are 88 × 136 pixels: drawn smaller (and smooth), standing on the spot.
+    const s = 0.2;
     const w = h.sprite.width * s;
     const tall = h.sprite.height * s;
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = true;
     ctx.drawImage(h.sprite, x - w / 2, y - tall + 1 - h.bob, w, tall);
   }
   if (h.mine) {

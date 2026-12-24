@@ -53,8 +53,8 @@ import {
   readyAll,
   wake,
 } from "@/lib/adventure/village";
-import { lookSprite } from "@/components/adventure/hero-art";
-import { personPalette } from "@/components/adventure/people-art";
+import { lookRaster, lookSmall } from "@/components/adventure/hero-art";
+import { VIEWS, personLetters, personPalette } from "@/components/adventure/people-art";
 import { BOTTOMS, EXAMPLES, EYES, GLASSES, GRAN_LOOK, HAIRS, LOOK_PARTS, LOOK_PART_IDS, NAMES, ROOK_LOOK, TOPS, choicesFor as lookChoices, lookKey, lookOf, lookOfIds, normalizeCharacter, normalizeLook, randomLook, randomName, townsfolkLook, withBody, type Look } from "@/lib/adventure/looks";
 import { hasStoryArt } from "@/components/adventure/StoryArt";
 import { sample } from "@/components/adventure/film/engine";
@@ -77,18 +77,27 @@ describe("attributes", () => {
 });
 
 describe("people: looks and the character creator", () => {
-  it("has fifty examples, women and men, each a 44 × 68 pixel person with every colour it uses", () => {
+  it("has fifty examples, women and men, each drawn 220 × 340 (and a portrait with as many pixels) in its own colours", () => {
     expect(EXAMPLES).toHaveLength(50);
     expect(new Set(EXAMPLES.map((e) => e.name)).size).toBe(50);
     expect(EXAMPLES.filter((e) => e.look.body === "f")).toHaveLength(25);
     // all different, and of every skin tone
     expect(new Set(EXAMPLES.map((e) => lookKey(e.look))).size).toBe(50);
     expect(new Set(EXAMPLES.map((e) => e.look.skin)).size).toBe(LOOK_PARTS.skin.list.length);
+    // five times the detail of 44 × 68, and a portrait (chest up) with about as many pixels as the whole body
+    const full = lookRaster(EXAMPLES[0].look, "full");
+    const portrait = lookRaster(EXAMPLES[0].look, "portrait");
+    expect([full.w, full.h]).toEqual([220, 340]);
+    expect(Math.abs(portrait.w * portrait.h - full.w * full.h) / (full.w * full.h)).toBeLessThan(0.02);
+    expect(VIEWS.portrait.y + VIEWS.portrait.h).toBeLessThan(40);
+    // every pixel drawn, and none in a colour it doesn't have
+    expect(full.data.length).toBe(220 * 340 * 4);
     for (const { name, look } of [...EXAMPLES, { name: "Rook", look: ROOK_LOOK }, { name: "Gran", look: GRAN_LOOK }]) {
-      const sprite = lookSprite(look);
-      expect([sprite.width, sprite.height], name).toEqual([44, 68]);
+      const { letters } = personLetters(look, "full", "low");
       const palette = personPalette(look);
-      expect([...new Set(sprite.rows.join(""))].filter((c) => c !== "." && !(c in palette)), name).toEqual([]);
+      expect([...letters].filter((c) => c !== "." && !(c in palette)), name).toEqual([]);
+      const small = lookSmall(look);
+      expect([small.art.width, small.art.height], name).toEqual([22, 34]);
       // every example wears only what's made for its body, and a woman's example name is a woman's
       for (const part of LOOK_PART_IDS) expect(lookChoices(part, look.body as "f" | "m").some((c) => c.id === look[part]), `${name} ${part}`).toBe(true);
     }
@@ -121,10 +130,10 @@ describe("people: looks and the character creator", () => {
         if (part === "body") continue;
         for (const ch of lookChoices(part, body)) {
           const look = { ...base, [part]: ch.id } as Look;
-          const sprite = lookSprite(look);
-          expect(sprite.rows.every((r) => r.length === 44), `${part} ${ch.id}`).toBe(true);
+          const { w, letters } = personLetters(look, "full", "low");
+          expect(w, `${part} ${ch.id}`).toBe(88);
           const palette = personPalette(look);
-          expect([...new Set(sprite.rows.join(""))].filter((c) => c !== "." && !(c in palette)), `${part} ${ch.id}`).toEqual([]);
+          expect([...letters].filter((c) => c !== "." && !(c in palette)), `${part} ${ch.id}`).toEqual([]);
         }
       }
     }

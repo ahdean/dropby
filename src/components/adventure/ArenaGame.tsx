@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Button } from "@/components/ui/Button";
-import { spriteRuns } from "@/components/mara/sprites";
 import {
   ARENAS,
   ARENA_LADDER,
@@ -21,7 +20,7 @@ import {
 } from "@/lib/adventure/arena";
 import { lookKey, type Look } from "@/lib/adventure/looks";
 import { activeSkills, type SkillId } from "@/lib/adventure/skills";
-import { lookPalette, lookSprite } from "./hero-art";
+import { lookRaster, rasterCanvas } from "./hero-art";
 import { HeroPortrait } from "./HeroPortrait";
 
 /** The canvas is this many pixels across, whichever arena. */
@@ -34,24 +33,15 @@ function stampOf(look: Look): HTMLCanvasElement {
   const key = lookKey(look);
   let c = STAMPS.get(key);
   if (!c) {
-    const art = lookSprite(look);
-    c = document.createElement("canvas");
-    c.width = art.width;
-    c.height = art.height;
-    const ctx = c.getContext("2d")!;
-    for (const run of spriteRuns(art, lookPalette(look))) {
-      ctx.fillStyle = run.fill;
-      ctx.fillRect(run.x, run.y, run.w, 1);
-    }
+    c = rasterCanvas(lookRaster(look, "full", "low")) ?? document.createElement("canvas");
     STAMPS.set(key, c);
   }
   return c;
 }
 
-/** People are 44 × 68 pixels: drawn this many canvas pixels to one, standing a little below their spot. */
-const STAMP_SCALE = 0.55;
-const STAMP_W = 44 * STAMP_SCALE;
-const STAMP_H = 68 * STAMP_SCALE;
+/** People's small pictures are 88 × 136 pixels: drawn about 24 × 37, standing a little below their spot. */
+const STAMP_W = 24.2;
+const STAMP_H = 37.4;
 
 const CRITTER_COLOURS = ["#6bbf59", "#e9b949", "#7fb3e0"];
 type Ctx = CanvasRenderingContext2D;
@@ -538,7 +528,9 @@ function draw(ctx: Ctx, arena: Arena) {
   // Afterimages: faint copies that catch.
   for (const g of arena.ghosts) {
     ctx.globalAlpha = 0.4;
+    ctx.imageSmoothingEnabled = true;
     ctx.drawImage(stampOf(g.look), W(g.x) - STAMP_W / 2, W(g.y) - STAMP_H * 0.62, STAMP_W, STAMP_H);
+    ctx.imageSmoothingEnabled = false;
     ctx.globalAlpha = 1;
   }
   // Runners: their hero's picture, you and your partner ringed.
@@ -569,7 +561,9 @@ function draw(ctx: Ctx, arena: Arena) {
     ctx.translate(x, y);
     if (r.facing < 0) ctx.scale(-1, 1);
     ctx.globalAlpha = arena.t < r.stunnedUntil ? 0.55 : arena.t < r.hiddenUntil ? (r.you || r.partner ? 0.45 : 0.15) : 1;
+    ctx.imageSmoothingEnabled = true;
     ctx.drawImage(stampOf(r.look), (-STAMP_W / 2) * big, -STAMP_H * 0.62 * big, STAMP_W * big, STAMP_H * big);
+    ctx.imageSmoothingEnabled = false;
     ctx.restore();
     if (arena.t < r.stunnedUntil) {
       ctx.fillStyle = "#f2c94c";

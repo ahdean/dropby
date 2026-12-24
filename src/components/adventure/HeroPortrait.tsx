@@ -1,11 +1,10 @@
 "use client";
 
-import { PixelArt } from "@/components/mara/PixelArt";
 import type { Look } from "@/lib/adventure/looks";
-import { lookBust, lookPalette, lookSprite } from "./hero-art";
+import { PersonPicture } from "./PersonPicture";
 
 /**
- * A person's pixel picture: head and shoulders (or the whole of them, with
+ * A person's picture: the portrait, chest up (or the whole of them, with
  * `full`), or an empty dashed box while they haven't made their character.
  * `size` is the width.
  */
@@ -21,5 +20,5 @@ export function HeroPortrait({ look, size = 48, full = false, title, className =
       </span>
     );
   }
-  return <PixelArt art={full ? lookSprite(look) : lookBust(look)} palette={lookPalette(look)} size={size} title={title} className={`pixelated ${className}`} />;
+  return <PersonPicture look={look} view={full ? "full" : "portrait"} size={size} title={title} className={className} />;
 }

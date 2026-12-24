@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { spriteRuns } from "@/components/mara/sprites";
 import { LOT_H, LOT_W, inLot, type Grid, type Spot } from "@/lib/adventure/home";
 import { lookKey, type Look } from "@/lib/adventure/looks";
-import { lookPalette, lookSprite } from "../hero-art";
+import { lookRaster, rasterCanvas } from "../hero-art";
 import { MAX_ZOOM, MIN_ZOOM, fitCamera, fromCanvas, fromView, levelZ, unproject, type Camera, type Rot } from "./iso";
 import { drawScene, levelDrawables, visibleLevels, type Overlay, type Walker, type WallsMode } from "./render";
 
@@ -51,18 +50,7 @@ export function walkerAt(w: WalkPlan, now: number): { spot: Spot; x: number; y: 
 }
 
 function spriteCanvas(look: Look | null): HTMLCanvasElement | null {
-  if (typeof document === "undefined") return null;
-  const art = lookSprite(look);
-  const c = document.createElement("canvas");
-  c.width = art.width;
-  c.height = art.height;
-  const ctx = c.getContext("2d");
-  if (!ctx) return null;
-  for (const run of spriteRuns(art, lookPalette(look))) {
-    ctx.fillStyle = run.fill;
-    ctx.fillRect(run.x, run.y, run.w, 1);
-  }
-  return c;
+  return rasterCanvas(lookRaster(look, "full", "low"));
 }
 
 const SPRITES = new Map<string, HTMLCanvasElement | null>();

@@ -4,7 +4,7 @@ import { useId, type ReactNode } from "react";
 import { SpriteGroup } from "@/components/mara/PixelArt";
 import type { Sprite } from "@/components/mara/sprites";
 import type { Look } from "@/lib/adventure/looks";
-import { GRAN, GRAN_PALETTE, ROOK, ROOK_PALETTE, lookPalette, lookSmall } from "../hero-art";
+import { granSmall, lookSmall, rookSmall } from "../hero-art";
 import { FISH, FISH_PALETTE, GOOSE_DOWN, GOOSE_PALETTE, GOOSE_UP, PHONE, PHONE_PALETTE, SHELL, SHELL_PALETTE } from "../story-sprites";
 import { A } from "./engine";
 
@@ -542,12 +542,7 @@ function Sprite16({ art, palette, size = SIZE }: { art: Sprite; palette: Record<
 }
 
 type Who = "hero" | "rook" | "gran";
-const look = (who: Who, hero?: Look | null) =>
-  who === "hero"
-    ? { art: lookSmall(hero ?? null), palette: lookPalette(hero ?? null) }
-    : who === "rook"
-      ? { art: ROOK, palette: ROOK_PALETTE }
-      : { art: GRAN, palette: GRAN_PALETTE };
+const look = (who: Who, hero?: Look | null) => (who === "hero" ? lookSmall(hero ?? null) : who === "rook" ? rookSmall() : granSmall());
 
 /**
  * Someone in the world, standing on (0, 0): their track `id` moves them;

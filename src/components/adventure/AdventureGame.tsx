@@ -356,9 +356,11 @@ function PartnerChat({ partnerId, name }: { partnerId: string; name: string }) {
 /** One of the two of you: the whole picture, a name and level, and (on yours) a button to change how you look. */
 function PersonCard({ who, look, level, team, onEdit }: { who: string; look: Look | null; level: number; team?: string; onEdit?: () => void }) {
   return (
-    <div className="slot flex items-center gap-4 px-3 py-3">
-      <div className="shrink-0 bg-gradient-to-b from-sky-100 to-emerald-100 px-2 py-2">
-        <HeroPortrait look={look} size={66} full title={who} />
+    <div className="slot flex flex-wrap items-center gap-3 px-3 py-3">
+      {/* the portrait and the whole of them */}
+      <div className="flex shrink-0 items-end gap-1 bg-gradient-to-b from-sky-100 to-emerald-100 px-2 py-2">
+        <HeroPortrait look={look} size={112} title={`${who}: portrait`} />
+        <HeroPortrait look={look} size={60} full title={`${who}: full body`} />
       </div>
       <div className="min-w-0 flex-1 space-y-1">
         <div className="font-display text-[12px] text-ink">{who}</div>

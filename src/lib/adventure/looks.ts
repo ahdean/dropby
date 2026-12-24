@@ -43,15 +43,33 @@ export interface HairP {
 }
 
 export interface EyeP {
-  /** Rows of the left eye and brow (9 across from x11, from y11); the right eye is its mirror. */
-  rows: string[];
-  /** A different right eye (a wink). */
-  right?: string[];
+  shape?: "round" | "almond" | "narrow";
+  /** Bigger or smaller than usual (1). */
+  size?: number;
+  /** The iris, against the white of the eye (1 usual). */
+  iris?: number;
+  /** How heavy the lashes are (0 none, 1 usual, 2 long). */
+  lash?: number;
+  /** A flick of lashes, or a winged line, at the outer corner. */
+  flick?: "lash" | "wing";
+  /** How far the upper lid comes down (0 open, 0.5 half shut). */
+  lid?: number;
+  /** Shut, smiling (^ ^). */
+  closed?: boolean;
+  /** The right eye shut. */
+  wink?: boolean;
+  glints?: "one" | "two" | "star" | "many";
+  /** Lashes under the eye. */
+  lower?: boolean;
+  /** Tired shadows under the eyes. */
+  bags?: boolean;
+  brow?: "soft" | "straight" | "angled" | "raised" | "thick";
 }
 
 export interface MouthP {
-  /** Rows of the mouth (10 across from x17, from y22). */
-  rows: string[];
+  kind: "smile" | "wide" | "grin" | "open" | "laugh" | "o" | "smirk" | "pout" | "calm" | "soft" | "tongue" | "lips" | "kiss" | "toothy" | "side" | "content" | "cheeky" | "whistle";
+  /** Wider or narrower than usual (1). */
+  w?: number;
   lip?: string;
 }
 
@@ -131,39 +149,33 @@ export const SKINS: SkinChoice[] = [
   { id: "ebony", name: "Ebony", hex: "#5c3823", shade: "#432817" },
 ];
 
-// Eyes: the left eye and its brow, 9 across (x11–19) from row 11; the right eye is the mirror.
-// b brow, e dark, v iris, V iris dark, o iris light, w glint, W white of the eye, S skin shade.
-const E = (...rows: string[]) => rows;
-const F_OPEN = ["...wwVVV.", "...VeeeV.", "...veeev.", "...vvvvv.", "....ooo.."];
-const F_SHUT = ["....bbbb.", "...b.....", "", "", "....eee..", "...e...e.", "..e.....e"];
-const M_OPEN = ["....wVVV.", "....VeeV.", "....veev."];
-const M_SHUT = ["", "...bbbbb.", "...b.....", "", "", ".....ee..", "....e..e.", "...e....e"];
+// Eyes, each drawn from a few settings (see EyeP); brows go with them.
 export const EYES: With<EyeP>[] = [
-  c("f.doe", "Doe", "f", { rows: E("....bbbb.", "...b.....", ".e.......", ".eeeeeee.", ...F_OPEN) }),
-  c("f.bright", "Bright", "f", { rows: E("....bbbb.", "...b.....", "", "..eeeeee.", ...F_OPEN) }),
-  c("f.sparkle", "Sparkly", "f", { rows: E("....bbbb.", "...b.....", ".e.......", ".eeeeeee.", "...wwVVV.", "...VeeeV.", "...veeev.", "...vvvwv.", "....ooo..") }),
-  c("f.lashes", "Long lashes", "f", { rows: E("....bbbb.", "...b.....", "ee.......", ".eeeeeee.", ...F_OPEN, "...e...e.") }),
-  c("f.almond", "Almond", "f", { rows: E("....bbbb.", "...b.....", "", ".eeeeeee.", "...wVeeV.", "...veeev.", "....vvv..") }),
-  c("f.cat", "Winged", "f", { rows: E("....bbbb.", "e........", ".e.......", ".eeeeeee.", ...F_OPEN) }),
-  c("f.sleepy", "Sleepy", "f", { rows: E("....bbbb.", "...b.....", "...SSSSS.", ".eeeeeee.", "...wVeeV.", "...veeev.", "...vvvvv.", "....ooo..") }),
-  c("f.gentle", "Gentle", "f", { rows: E("....bbbb.", "...b.....", "", "..eeeee..", "....wVV..", "....VeV..", "....vvv..", ".....o...") }),
-  c("f.happy", "Happy", "f", { rows: F_SHUT }),
-  c("f.wink", "Wink", "f", { rows: E("....bbbb.", "...b.....", ".e.......", ".eeeeeee.", ...F_OPEN), right: F_SHUT }),
-  c("f.starry", "Starry", "f", { rows: E("....bbbb.", "...b.....", ".e.......", ".eeeeeee.", "...VVVVV.", "...VVwVV.", "...vwwwv.", "...vvwvv.", "....ooo..") }),
-  c("f.soft", "Soft", "f", { rows: E("....bbbb.", "...b.....", "", "..eeeeee.", ...F_OPEN, "...S...S.") }),
-  c("f.dreamy", "Dreamy", "f", { rows: E("....bbbb.", "...b.....", ".e.......", ".eeeeeee.", "...wwVVV.", "...wVeeV.", "...veeeo.", "...vvvoo.", "....oww..") }),
-  c("m.bright", "Bright", "m", { rows: E("", "...bbbbb.", "...bb....", "", "....eeee.", ...M_OPEN) }),
-  c("m.calm", "Calm", "m", { rows: E("", "...bbbbb.", "...b.....", "", "", "....eeee.", ".....wev.", ".....vvv.") }),
-  c("m.sharp", "Sharp", "m", { rows: E("", "...bb....", "....bbbb.", "", "", "...eeeee.", "....wVe..", "....vv...") }),
-  c("m.sleepy", "Sleepy", "m", { rows: E("", "...bbbbb.", "...b.....", "", "....SSSS.", "....eeee.", "....wVeV.", "....veev.") }),
-  c("m.kind", "Kind", "m", { rows: E("", "...bbbbb.", "...b.....", "", "", "....eeee.", "....wVeV.", ".....vv..", "....S..S.") }),
-  c("m.wide", "Wide", "m", { rows: E("", "...bbbbb.", "...b.....", "", "....eeee.", "....WwVW.", "....WVeW.", "....WvvW.", ".....WW..") }),
-  c("m.happy", "Happy", "m", { rows: M_SHUT }),
-  c("m.wink", "Wink", "m", { rows: E("", "...bbbbb.", "...bb....", "", "....eeee.", ...M_OPEN), right: M_SHUT }),
-  c("m.determined", "Determined", "m", { rows: E("", "...b.....", "....bbbbb", "", "....eeee.", "....wVVV.", "....VeeV.", ".....vv..") }),
-  c("m.almond", "Almond", "m", { rows: E("", "...bbbbb.", "...b.....", "", "...eeeee.", "....wVeV.", "....veev.") }),
-  c("m.round", "Round", "m", { rows: E("", "...bbbbb.", "...bb....", "", "....eeee.", ...M_OPEN, ".....oo..") }),
-  c("m.tired", "Tired", "m", { rows: E("", "...bbbbb.", "...b.....", "", "....eeee.", ...M_OPEN, "", "....SSSS.") }),
+  c("f.doe", "Doe", "f", { size: 1.05, lash: 1.2, flick: "lash", glints: "two", brow: "soft" }),
+  c("f.bright", "Bright", "f", { lash: 1, glints: "one", brow: "soft" }),
+  c("f.sparkle", "Sparkly", "f", { lash: 1.1, flick: "lash", glints: "many", brow: "soft" }),
+  c("f.lashes", "Long lashes", "f", { lash: 2, flick: "lash", lower: true, glints: "two", brow: "soft" }),
+  c("f.almond", "Almond", "f", { shape: "almond", lash: 1.2, flick: "lash", glints: "two", brow: "soft" }),
+  c("f.cat", "Winged", "f", { shape: "almond", lash: 1.4, flick: "wing", glints: "two", brow: "angled" }),
+  c("f.sleepy", "Sleepy", "f", { lid: 0.42, lash: 1.2, glints: "one", brow: "soft" }),
+  c("f.gentle", "Gentle", "f", { size: 0.88, iris: 0.9, lash: 0.9, glints: "one", brow: "raised" }),
+  c("f.happy", "Happy", "f", { closed: true, lash: 1.2, brow: "raised" }),
+  c("f.wink", "Wink", "f", { wink: true, lash: 1.2, flick: "lash", glints: "two", brow: "soft" }),
+  c("f.starry", "Starry", "f", { size: 1.05, lash: 1.1, flick: "lash", glints: "star", brow: "soft" }),
+  c("f.soft", "Soft", "f", { lash: 1, lower: true, glints: "one", brow: "raised" }),
+  c("f.dreamy", "Dreamy", "f", { lid: 0.2, iris: 1.08, lash: 1.3, flick: "lash", glints: "many", brow: "soft" }),
+  c("m.bright", "Bright", "m", { lash: 0.6, glints: "one", brow: "thick" }),
+  c("m.calm", "Calm", "m", { lid: 0.18, lash: 0.5, glints: "one", brow: "straight" }),
+  c("m.sharp", "Sharp", "m", { shape: "narrow", lash: 0.6, glints: "one", brow: "angled" }),
+  c("m.sleepy", "Sleepy", "m", { lid: 0.42, lash: 0.5, glints: "one", brow: "straight" }),
+  c("m.kind", "Kind", "m", { lash: 0.5, glints: "two", lower: true, brow: "raised" }),
+  c("m.wide", "Wide", "m", { iris: 0.72, lash: 0.5, glints: "one", brow: "raised" }),
+  c("m.happy", "Happy", "m", { closed: true, lash: 0.6, brow: "raised" }),
+  c("m.wink", "Wink", "m", { wink: true, lash: 0.6, glints: "one", brow: "thick" }),
+  c("m.determined", "Determined", "m", { shape: "narrow", lash: 0.7, glints: "one", brow: "angled" }),
+  c("m.almond", "Almond", "m", { shape: "almond", lash: 0.6, glints: "one", brow: "straight" }),
+  c("m.round", "Round", "m", { size: 1.08, lash: 0.5, glints: "two", brow: "thick" }),
+  c("m.tired", "Tired", "m", { lid: 0.15, lash: 0.5, glints: "one", bags: true, brow: "straight" }),
 ];
 
 export const EYE_COLOURS: ColourChoice[] = [
@@ -181,39 +193,38 @@ export const EYE_COLOURS: ColourChoice[] = [
   { id: "gold", name: "Gold", hex: "#d6a92f" },
 ];
 
-// Mouths: 10 across (x17–26) from row 22. m line, M dark, n teeth, T tongue, L lip, l lower lip,
-// S a shade.
+const mo = (kind: MouthP["kind"], w?: number, lip?: string): MouthP => ({ kind, ...(w ? { w } : {}), ...(lip ? { lip } : {}) });
 export const MOUTHS: With<MouthP>[] = [
-  c("f.smile", "Smile", "f", { rows: E("", "", "...m..m...", "....mm....") }),
-  c("f.wide", "Wide smile", "f", { rows: E("", "", "..m....m..", "...mmmm...") }),
-  c("f.grin", "Grin", "f", { rows: E("", "", "..mnnnnm..", "...mmmm...") }),
-  c("f.open", "Open smile", "f", { rows: E("", "", "...MMMM...", "...MTTM...", "....MM....") }),
-  c("f.laugh", "Laugh", "f", { rows: E("", "...MMMM...", "..MnnnnM..", "..MMTTMM..", "...MMMM...") }),
-  c("f.o", "Oh!", "f", { rows: E("", "", "....MM....", "....MM....") }),
-  c("f.smirk", "Smirk", "f", { rows: E("", "", ".......m..", "....mmm...") }),
-  c("f.pout", "Pout", "f", { rows: E("", "", "....LL....", "...lLLl...") }),
-  c("f.calm", "Calm", "f", { rows: E("", "", "", "....SS....") }),
-  c("f.soft", "Soft smile", "f", { rows: E("", "", "...S..S...", "....mm....") }),
-  c("f.tongue", "Tongue out", "f", { rows: E("", "", "..m....m..", "...mmmm...", ".....TT...") }),
-  c("f.red", "Red lips", "f", { rows: E("", "", "...LLLL...", "...llll..."), lip: "#d23c4e" }),
-  c("f.pink", "Pink lips", "f", { rows: E("", "", "...LLLL...", "...llll..."), lip: "#ef7a9c" }),
-  c("f.berry", "Berry lips", "f", { rows: E("", "", "...LLLL...", "...llll..."), lip: "#9c2f5c" }),
-  c("f.kiss", "Kiss", "f", { rows: E("", "", "....LL....", "....ll....") }),
-  c("m.smile", "Smile", "m", { rows: E("", "", "..m....m..", "...mmmm...") }),
-  c("m.wide", "Big smile", "m", { rows: E("", "", ".m......m.", "..mmmmmm..") }),
-  c("m.grin", "Grin", "m", { rows: E("", "", "..mnnnnm..", "...mmmm...") }),
-  c("m.toothy", "Toothy", "m", { rows: E("", "", ".mnnnnnnm.", "..mmmmmm..") }),
-  c("m.open", "Open smile", "m", { rows: E("", "", "..MMMMMM..", "...MTTM...", "....MM....") }),
-  c("m.laugh", "Laugh", "m", { rows: E("", "..MMMMMM..", "..MnnnnM..", "..MMTTMM..", "...MMMM...") }),
-  c("m.o", "Oh!", "m", { rows: E("", "", "....MM....", "....MM....") }),
-  c("m.smirk", "Smirk", "m", { rows: E("", "", "........m.", "....mmmm..") }),
-  c("m.side", "Side smile", "m", { rows: E("", "", "..m.......", "...mmmm...") }),
-  c("m.calm", "Calm", "m", { rows: E("", "", "", "...mmmm...") }),
-  c("m.soft", "Soft smile", "m", { rows: E("", "", "..S....S..", "...mmmm...") }),
-  c("m.content", "Content", "m", { rows: E("", "", "..S....S..", "...SmmS...") }),
-  c("m.tongue", "Tongue out", "m", { rows: E("", "", "..m....m..", "...mmmm...", ".....TT...") }),
-  c("m.cheeky", "Cheeky", "m", { rows: E("", "", ".......m..", "...mmmm...", "......T...") }),
-  c("m.whistle", "Whistle", "m", { rows: E("", "", ".....MM...", ".....MM...") }),
+  c("f.smile", "Smile", "f", mo("smile")),
+  c("f.wide", "Wide smile", "f", mo("wide")),
+  c("f.grin", "Grin", "f", mo("grin")),
+  c("f.open", "Open smile", "f", mo("open")),
+  c("f.laugh", "Laugh", "f", mo("laugh")),
+  c("f.o", "Oh!", "f", mo("o")),
+  c("f.smirk", "Smirk", "f", mo("smirk")),
+  c("f.pout", "Pout", "f", mo("pout")),
+  c("f.calm", "Calm", "f", mo("calm")),
+  c("f.soft", "Soft smile", "f", mo("soft")),
+  c("f.tongue", "Tongue out", "f", mo("tongue")),
+  c("f.red", "Red lips", "f", mo("lips", 1, "#d23c4e")),
+  c("f.pink", "Pink lips", "f", mo("lips", 1, "#ef7a9c")),
+  c("f.berry", "Berry lips", "f", mo("lips", 1, "#9c2f5c")),
+  c("f.kiss", "Kiss", "f", mo("kiss")),
+  c("m.smile", "Smile", "m", mo("smile")),
+  c("m.wide", "Big smile", "m", mo("wide", 1.15)),
+  c("m.grin", "Grin", "m", mo("grin")),
+  c("m.toothy", "Toothy", "m", mo("toothy", 1.15)),
+  c("m.open", "Open smile", "m", mo("open")),
+  c("m.laugh", "Laugh", "m", mo("laugh")),
+  c("m.o", "Oh!", "m", mo("o")),
+  c("m.smirk", "Smirk", "m", mo("smirk")),
+  c("m.side", "Side smile", "m", mo("side")),
+  c("m.calm", "Calm", "m", mo("calm")),
+  c("m.soft", "Soft smile", "m", mo("soft")),
+  c("m.content", "Content", "m", mo("content")),
+  c("m.tongue", "Tongue out", "m", mo("tongue")),
+  c("m.cheeky", "Cheeky", "m", mo("cheeky")),
+  c("m.whistle", "Whistle", "m", mo("whistle")),
 ];
 
 export const FACES: With<FaceP>[] = [

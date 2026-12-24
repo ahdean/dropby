@@ -1,39 +1,48 @@
 /**
  * Pictures of people for every screen: a look in (src/lib/adventure/looks.ts),
- * its pixel sprite and colours out (drawn by people-art.ts, made once per
- * look). Someone who hasn't made their character yet shows as a grey figure.
- * Rook and Gran, from the story, are people too.
+ * an image out (drawn by people-art.ts, made once per look): the full body or
+ * the portrait, in full detail or smaller, and tiny versions for the films.
+ * Someone who hasn't made their character yet shows as a grey figure. Rook
+ * and Gran, from the story, are people too.
  */
 import type { Sprite } from "@/components/mara/sprites";
 import { EXAMPLES, GRAN_LOOK, ROOK_LOOK, type Look } from "@/lib/adventure/looks";
-import { greyPalette, personBust, personPalette, personSmall, personSprite } from "./people-art";
+import { VIEWS, personRaster, personSmall, type Raster, type ViewName } from "./people-art";
 
 /** The figure shown for someone not made yet (in grey). */
 const NOBODY = EXAMPLES[5].look;
-const NOBODY_PALETTE = greyPalette(personPalette(NOBODY));
 
-/** A person's full-body sprite (44 × 68), or a grey figure for nobody yet. */
-export function lookSprite(look: Look | null): Sprite {
-  return personSprite(look ?? NOBODY);
+export type Quality = "high" | "low";
+
+/** A person's picture: the full body or the portrait, in full detail or smaller. */
+export function lookRaster(look: Look | null, view: ViewName = "full", quality: Quality = "high"): Raster {
+  return look ? personRaster(look, view, quality) : personRaster(NOBODY, view, quality, true);
 }
 
-/** A person at half size (22 × 34), for small pictures (the films). */
-export function lookSmall(look: Look | null): Sprite {
-  return personSmall(look ?? NOBODY);
+/** The size in pixels of a picture. */
+export function rasterSize(view: ViewName, quality: Quality): [number, number] {
+  const v = VIEWS[view];
+  const k = v.scale * (quality === "low" ? 0.4 : 1);
+  return [Math.round(v.w * k), Math.round(v.h * k)];
 }
 
-/** A person's head and shoulders (44 × 44). */
-export function lookBust(look: Look | null): Sprite {
-  return personBust(look ?? NOBODY);
+/** A person tiny (22 × 34), as pixel rows and colours, for the films. */
+export function lookSmall(look: Look | null): { art: Sprite; palette: Record<string, string> } {
+  return look ? personSmall(look) : personSmall(NOBODY, true);
 }
 
-/** The colours for a person's sprite. */
-export function lookPalette(look: Look | null): Record<string, string> {
-  return look ? personPalette(look) : NOBODY_PALETTE;
-}
+/** Rook and Gran, tiny, for the films. */
+export const rookSmall = () => personSmall(ROOK_LOOK);
+export const granSmall = () => personSmall(GRAN_LOOK);
 
-/** Rook and Gran at half size, for the films. */
-export const ROOK = personSmall(ROOK_LOOK);
-export const ROOK_PALETTE = personPalette(ROOK_LOOK);
-export const GRAN = personSmall(GRAN_LOOK);
-export const GRAN_PALETTE = personPalette(GRAN_LOOK);
+/** A picture as a canvas (in the browser), to stamp into a game. */
+export function rasterCanvas(r: Raster): HTMLCanvasElement | null {
+  if (typeof document === "undefined") return null;
+  const c = document.createElement("canvas");
+  c.width = r.w;
+  c.height = r.h;
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(r.data), r.w, r.h), 0, 0);
+  return c;
+}
