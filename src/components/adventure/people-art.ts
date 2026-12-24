@@ -12,7 +12,6 @@ import {
   type AngleP,
   type BeardP,
   type BottomP,
-  type BuildP,
   type ColourChoice,
   type EyeP,
   type FaceP,
@@ -30,6 +29,7 @@ import {
   type SkinChoice,
   type TopP,
 } from "@/lib/adventure/looks";
+import type { ArmsP, BuildP, ChestP, LegsP, ShouldersP, WaistP } from "@/lib/adventure/shapes";
 import { Art, LINE, SHADE, type View } from "./people/canvas";
 import { LIGHTS, mix, mixC, ramp, rgb, skinRamp, type RGB, type Ramp } from "./people/colours";
 import { M, drawArm, drawFoot, drawLeg, drawTrunk, neckShadow } from "./people/body";
@@ -141,7 +141,9 @@ function draw(look: Look, view: ViewName, quality: "high" | "low"): Person {
   const whole = p<PoseP>(look, "pose");
   // a raised arm would be cut off by a portrait's edge, so there it hangs
   const pose = view === "full" ? whole : { ...whole, arms: whole.arms.map((a) => (a.raised ? { up: 9, fore: 0, hand: "relaxed" } : a)) as unknown as PoseP["arms"] };
-  const R = makeRig(sex, p<BuildP>(look, "build"), pose, p<AngleP>(look, "angle"));
+  const build = p<BuildP>(look, "build");
+  const shape = { height: build.height ?? 1, head: build.head ?? 1, shoulders: p<ShouldersP>(look, "shoulders"), chest: p<ChestP>(look, "chest"), waist: p<WaistP>(look, "waist"), arms: p<ArmsP>(look, "arms"), legs: p<LegsP>(look, "legs") };
+  const R = makeRig(sex, shape, pose, p<AngleP>(look, "angle"));
   let v = VIEWS[view];
   const hat = p<HatP>(look, "hat");
   if (view === "portrait") {

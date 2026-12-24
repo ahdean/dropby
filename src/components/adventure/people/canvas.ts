@@ -357,6 +357,35 @@ export class Art {
     return a;
   }
 
+  /** Fills the tiny gaps inside a shape (up to `most` square units), where two pieces of it didn't quite meet. */
+  solid(m: Mask, most = 8): Mask {
+    const w = m.x1 - m.x0 + 1;
+    const h = m.y1 - m.y0 + 1;
+    if (w < 3 || h < 3) return m;
+    const seen = new Uint8Array(w * h);
+    const out = new Mask(this.w, this.h).or(m);
+    for (let i = 0; i < w * h; i++) {
+      if (seen[i] || m.has(m.x0 + (i % w), m.y0 + Math.floor(i / w))) continue;
+      const gap = [i];
+      let open = false;
+      seen[i] = 1;
+      for (let k = 0; k < gap.length; k++) {
+        const x = gap[k] % w;
+        const y = Math.floor(gap[k] / w);
+        if (x === 0 || y === 0 || x === w - 1 || y === h - 1) open = true;
+        for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const [nx, ny] = [x + u, y + v];
+          const n = ny * w + nx;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h || seen[n] || m.has(m.x0 + nx, m.y0 + ny)) continue;
+          seen[n] = 1;
+          gap.push(n);
+        }
+      }
+      if (!open && gap.length <= most * this.S * this.S) for (const n of gap) out.set(m.x0 + (n % w), m.y0 + Math.floor(n / w));
+    }
+    return out;
+  }
+
   /** The shaded side of a shape: a band down its right edge, `width(y)` units wide. With `parts`, each separate piece in a row gets its own. */
   side(m: Mask, width: (y: number) => number, parts = false): Mask {
     const out = new Mask(this.w, this.h);

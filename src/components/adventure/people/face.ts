@@ -46,7 +46,7 @@ export function makeFace(g: Art, R: Rig): Face {
     return R.H(s * X, lift(y));
   };
   const [front, three] = HEAD[R.sex];
-  const round = R.soft * 3;
+  const round = R.soft * 1.5;
   const outline = smooth(
     front.map((p, i) => {
       const q = three[i];

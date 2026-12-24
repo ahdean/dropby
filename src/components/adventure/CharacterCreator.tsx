@@ -10,15 +10,18 @@ import {
   HAIR_COLOURS,
   HAIR_TIPS,
   LOOK_PARTS,
+  SHAPE_PARTS,
   SKINS,
   choicesFor,
   firstPicks,
   focusOf,
+  isPlainBuild,
   lookKey,
   randomLook,
   randomName,
   variations,
   withBody,
+  withBuild,
   type ColourChoice,
   type Focus,
   type Look,
@@ -41,15 +44,28 @@ const COLOURS: Partial<Record<LookPart, ColourChoice[]>> = {
 };
 
 /** The creator's parts, in groups: a slider for each kind of thing, swatches for each colour. */
-const GROUPS: { title: string; parts: LookPart[]; only?: Sex }[] = [
-  { title: "Body & pose", parts: ["build", "pose", "angle", "light"] },
+const GROUPS: { title: string; parts: LookPart[] }[] = [
+  { title: "Body shape", parts: ["build", ...SHAPE_PARTS] },
+  { title: "Pose & light", parts: ["pose", "angle", "light"] },
   { title: "Face", parts: ["skin", "eyes", "eyeColour", "mouth", "face"] },
   { title: "Hair", parts: ["hair", "hairColour", "hairTips", "facialHair"] },
   { title: "Clothes", parts: ["top", "topColour", "accentColour", "bottom", "bottomColour", "shoes", "shoeColour"] },
   { title: "Extras", parts: ["hat", "hatColour", "glasses", "jewellery"] },
 ];
 
+/** The groups that change the whole figure. */
+const BESIDE = new Set(["Body shape", "Pose & light"]);
+/** The part of the full picture people stand in: the same for everyone, so tall looks tall. */
+const STANDING = { x: 16, y: 0, w: 168, h: 374 };
+
 const LABEL: Partial<Record<LookPart, string>> = { angle: "Head turn", face: "Cheeks & marks", accentColour: "Trim & pattern colour" };
+
+/** Close-fitting clothes, to see a body's shape in while changing it. */
+const FITTED: Record<Sex, Partial<Look>> = {
+  f: { top: "f.tank", bottom: "f.runshorts" },
+  m: { top: "m.racer", bottom: "m.runshorts" },
+};
+const WORN = new Set<LookPart>(["top", "topColour", "accentColour", "bottom", "bottomColour"]);
 
 /** Changes best seen close up. */
 const CLOSE_UP = new Set<Focus>(["hair", "face", "extras"]);
@@ -105,6 +121,8 @@ export function CharacterCreator({
   const [editing, setEditing] = useState<string | null>(null);
   /** Which picture the preview shows. */
   const [picture, setPicture] = useState<"full" | "portrait">("full");
+  /** The preview in close-fitting clothes instead of the character's own. */
+  const [fitted, setFitted] = useState(false);
   /** Making the character with sliders, or by picking from five, round after round. */
   const [mode, setMode] = useState<"sliders" | "pick">("sliders");
   const [round, setRound] = useState(0);
@@ -141,7 +159,20 @@ export function CharacterCreator({
     while (n === at) n = Math.floor(Math.random() * EXAMPLES.length);
     goTo(n);
   };
-  const set = (part: LookPart, id: string) => setLook((l) => ({ ...l, [part]: id }));
+  const set = (part: LookPart, id: string) => {
+    // (a build brings its own five shapes, each of which can then be changed)
+    setLook((l) => (part === "build" ? withBuild(l, id) : { ...l, [part]: id }));
+    if (WORN.has(part)) setFitted(false);
+  };
+  const mixShapes = () =>
+    setLook((l) => {
+      const mixed = { ...l };
+      for (const part of SHAPE_PARTS) {
+        const list = choicesFor(part, body);
+        mixed[part] = list[Math.floor(Math.random() * list.length)].id;
+      }
+      return mixed;
+    });
   /** Five people unlike the one in the main picture, to start from someone new. */
   const newPeople = () => {
     setHistory((h) => (round === 0 ? h : [...h, { look, round, picks }]));
@@ -174,6 +205,8 @@ export function CharacterCreator({
   /** The picture the five are shown as, and the part of it with people in it. */
   const pickView = round === 0 ? picture : CLOSE_UP.has(focusOf(focus, round)) ? "portrait" : "full";
   const pickCrop = useMemo(() => (mode === "pick" && pickView === "full" ? figureCrop(picks) : undefined), [mode, pickView, picks]);
+  /** The preview, and the part of it with the person in it. */
+  const shown = fitted && mode === "sliders" ? ({ ...look, ...FITTED[body] } as Look) : look;
   const editingChar = cast.find((c) => c.id === editing);
 
   return (
@@ -197,7 +230,7 @@ export function CharacterCreator({
       <div className={`grid gap-4 ${mode === "pick" ? "sm:grid-cols-[12.5rem_1fr]" : "sm:grid-cols-[18rem_1fr]"}`}>
         <div className="flex flex-col items-center gap-2 self-start sm:sticky" style={UNDER_HEADER}>
           <div className={`slot flex w-full justify-center overflow-hidden pt-1 ${backdrop(look)}`}>
-            <PersonPicture look={look} view={picture} size={mode === "pick" ? 190 : picture === "full" ? 200 : 273} title={name || "Your character"} />
+            <PersonPicture look={shown} view={picture} size={mode === "pick" ? 190 : picture === "full" ? 200 : 273} title={name || "Your character"} />
           </div>
           <div className="flex w-full gap-1" role="radiogroup" aria-label="Picture">
             {(["full", "portrait"] as const).map((v) => (
@@ -316,8 +349,24 @@ export function CharacterCreator({
           )}
 
           {mode === "sliders" && GROUPS.map((g) => (
-            <section key={g.title} aria-label={g.title} className="space-y-2.5">
+            <section key={g.title} aria-label={g.title} className={BESIDE.has(g.title) ? "grid grid-cols-[1fr_7.25rem] gap-x-3 sm:block" : ""}>
+              <div className="min-w-0 space-y-2.5">
               <h3 className="font-display text-[10px] text-ink">{g.title}</h3>
+              {g.title === "Body shape" && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button type="button" aria-pressed={fitted} onClick={() => setFitted((f) => !f)} className={`btn btn-sm tile ${fitted ? "tile-join" : ""}`}>
+                    🎽 Fitted clothes
+                  </button>
+                  <Button size="sm" onClick={mixShapes}>
+                    🎲 Mix shapes
+                  </Button>
+                  {!isPlainBuild(look) && (
+                    <Button size="sm" onClick={() => setLook((l) => withBuild(l, l.build))}>
+                      Reset to build
+                    </Button>
+                  )}
+                </div>
+              )}
               {g.parts
                 .filter((part) => !(part === "facialHair" && body === "f"))
                 .map((part) =>
@@ -327,6 +376,15 @@ export function CharacterCreator({
                     <Slider key={`${part}-${body}`} part={part} body={body} value={look[part]} onChange={(id) => set(part, id)} />
                   ),
                 )}
+              </div>
+              {/* on a phone the big picture has scrolled away by now: the whole figure, next to the sliders that change it */}
+              {BESIDE.has(g.title) && (
+                <div className="sm:hidden">
+                  <div className={`slot sticky flex justify-center overflow-hidden ${backdrop(look)}`} style={UNDER_HEADER}>
+                    <PersonPicture look={shown} size={104} fluid crop={STANDING} />
+                  </div>
+                </div>
+              )}
             </section>
           ))}
 
@@ -412,7 +470,7 @@ export function CharacterCreator({
       <div className="sticky bottom-2 z-10 flex flex-wrap items-center justify-end gap-2 border-2 border-black bg-panel px-3 py-2 shadow-[0_3px_0_#0003]">
         {/* on a phone the big picture scrolls away: this one stays in sight while you change things */}
         <span className="mr-auto flex items-center gap-2 sm:hidden">
-          <PersonPicture look={look} view="portrait" size={48} />
+          <PersonPicture look={shown} view="portrait" size={48} />
         </span>
         {onCancel && (
           <Button variant="dark" onClick={onCancel}>

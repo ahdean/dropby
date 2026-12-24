@@ -55,7 +55,7 @@ import {
 } from "@/lib/adventure/village";
 import { figureCrop, lookRaster, lookSmall } from "@/components/adventure/hero-art";
 import { SMALL, VIEWS, personMaterials, personRamps } from "@/components/adventure/people-art";
-import { BOTTOMS, EXAMPLES, EYES, GLASSES, GRAN_LOOK, HAIRS, LOOK_PARTS, LOOK_PART_IDS, FOCUS_PARTS, NAMES, ROOK_LOOK, TOPS, choicesFor as lookChoices, driftOf, firstPicks, focusOf, lookKey, variations, lookOf, lookOfIds, normalizeCharacter, normalizeLook, randomLook, randomName, townsfolkLook, withBody, type Look } from "@/lib/adventure/looks";
+import { BOTTOMS, EXAMPLES, EYES, GLASSES, GRAN_LOOK, HAIRS, LOOK_PARTS, SHAPE_PARTS, LOOK_PART_IDS, FOCUS_PARTS, NAMES, ROOK_LOOK, TOPS, choicesFor as lookChoices, driftOf, firstPicks, focusOf, isPlainBuild, lookKey, shapesOf, variations, lookOf, lookOfIds, normalizeCharacter, normalizeLook, randomLook, randomName, townsfolkLook, withBody, withBuild, type Look, type LookPart } from "@/lib/adventure/looks";
 import { hasStoryArt } from "@/components/adventure/StoryArt";
 import { sample } from "@/components/adventure/film/engine";
 import { FILMS } from "@/components/adventure/film/films";
@@ -152,12 +152,12 @@ describe("people: looks and the character creator", () => {
     };
     const base = EXAMPLES[7].look;
     // a bigger build fills more of the picture than a slim one
-    expect(pixels({ ...base, build: "m.big" }, "full").n).toBeGreaterThan(pixels({ ...base, build: "m.slim" }, "full").n * 1.12);
+    expect(pixels(withBuild(base, "m.big"), "full").n).toBeGreaterThan(pixels(withBuild(base, "m.slim"), "full").n * 1.12);
     // every build is a picture of its own, for women and men
     for (const body of ["f", "m"] as const) {
       const builds = lookChoices("build", body);
       const who = withBody(base, body);
-      expect(new Set(builds.map((b) => Buffer.from(lookRaster({ ...who, build: b.id }, "full", "low").data).toString("base64"))).size, body).toBe(builds.length);
+      expect(new Set(builds.map((b) => Buffer.from(lookRaster(withBuild(who, b.id), "full", "low").data).toString("base64"))).size, body).toBe(builds.length);
     }
     // someone saved with a build that's gone gets the nearest one
     expect(lookChoices("build", "f").some((b) => b.id === "f.full")).toBe(false);
@@ -188,6 +188,75 @@ describe("people: looks and the character creator", () => {
       }
       expect(reached, pose.id).toBe(n);
     }
+  });
+
+  it("has ten shapes each of shoulders, chest, waist, arms and legs, different for women and men, that fit together in any mix", () => {
+    const fitted = {
+      f: { top: "f.tank", bottom: "f.runshorts", hair: "f.pixie", hat: "none", pose: "relaxed" },
+      m: { top: "m.racer", bottom: "m.runshorts", hair: "m.buzz", hat: "none", pose: "relaxed" },
+    };
+    const print = (look: Look) => Buffer.from(lookRaster(look, "full", "low").data).toString("base64");
+    /** How many separate pieces a picture is in. */
+    const pieces = (look: Look) => {
+      const { w, h, data } = lookRaster(look, "full", "low");
+      const seen = new Uint8Array(w * h);
+      let n = 0;
+      for (let s = 0; s < w * h; s++) {
+        if (seen[s] || !data[s * 4 + 3]) continue;
+        n++;
+        const stack = [s];
+        seen[s] = 1;
+        while (stack.length) {
+          const i = stack.pop() as number;
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+            const x = (i % w) + dx;
+            const y = Math.floor(i / w) + dy;
+            const j = y * w + x;
+            if (x < 0 || y < 0 || x >= w || y >= h || seen[j] || !data[j * 4 + 3]) continue;
+            seen[j] = 1;
+            stack.push(j);
+          }
+        }
+      }
+      return n;
+    };
+    for (const body of ["f", "m"] as const) {
+      const base = { ...withBuild(randomLook(body, () => 0), `${body}.average`), ...fitted[body] } as Look;
+      for (const part of SHAPE_PARTS) {
+        const list = lookChoices(part, body);
+        expect(list, `${part} ${body}`).toHaveLength(10);
+        expect(new Set(list.map((c) => c.name)).size).toBe(10);
+        // each is a body of its own
+        expect(new Set(list.map((c) => print({ ...base, [part]: c.id } as Look))).size, `${part} ${body}`).toBe(10);
+      }
+      // the i-th of one with the (3i)th, (7i)th … of the others: one whole person every time, however they stand
+      const poses = lookChoices("pose", body);
+      for (let i = 0; i < 10; i++) {
+        const mix = { ...base, pose: poses[(i * 7) % poses.length].id } as Look;
+        SHAPE_PARTS.forEach((part, k) => (mix[part] = lookChoices(part, body)[(i * [1, 3, 7, 9, 3][k] + k) % 10].id));
+        expect(pieces(mix), `${body} mix ${i} ${mix.pose}`).toBe(1);
+      }
+    }
+  });
+
+  it("sets all five shapes with a build, lets each be changed, and gives looks from before their build's", () => {
+    const look = withBuild(EXAMPLES[3].look, "m.swimmer");
+    expect(isPlainBuild(look)).toBe(true);
+    expect(SHAPE_PARTS.map((part) => look[part])).toEqual(Object.values(shapesOf("m.swimmer")));
+    const own = { ...look, arms: lookChoices("arms", "m").find((c) => c.id !== look.arms)!.id } as Look;
+    expect(isPlainBuild(own)).toBe(false);
+    // kept as it is when saved
+    expect(normalizeLook(own)).toEqual(own);
+    // a look saved before there were shapes
+    const before = Object.fromEntries(Object.entries(look).filter(([part]) => !(SHAPE_PARTS as readonly string[]).includes(part)));
+    expect(normalizeLook(before)).toEqual(look);
+    // the other body's own shapes, never this one's
+    const her = withBody(own, "f");
+    for (const part of SHAPE_PARTS) expect(her[part].startsWith("f."), part).toBe(true);
+    expect(isPlainBuild(withBody(look, "f"))).toBe(true);
+    // every build is made of real shapes, and the builds aren't alike
+    for (const b of LOOK_PARTS.build.list) for (const [part, id] of Object.entries(shapesOf(b.id))) expect(lookChoices(part as LookPart, b.for as "f" | "m").some((c) => c.id === id), `${b.id} ${part}`).toBe(true);
+    expect(new Set(LOOK_PARTS.build.list.map((b) => Object.values(shapesOf(b.id)).join())).size).toBe(LOOK_PARTS.build.list.length);
   });
 
   it("keeps any saved or sent look real, and turns a woman's look into a man's", () => {
