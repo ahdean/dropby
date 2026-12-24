@@ -34,12 +34,14 @@ export interface SkinChoice extends Choice {
 
 export interface HairP {
   crown?: "round" | "volume" | "flat" | "spiky" | "quiff" | "pomp" | "messy" | "curly" | "coily" | "buzz" | "bald" | "slick" | "mohawk" | "fauxhawk" | "fade" | "balding";
-  fringe?: "open" | "blunt" | "side" | "curtain" | "middle" | "wispy" | "longSide" | "short" | "parted" | "slick" | "receding" | "none";
+  fringe?: "open" | "blunt" | "side" | "curtain" | "middle" | "wispy" | "longSide" | "short" | "parted" | "slick" | "receding" | "choppy" | "none";
   length?: "crop" | "ear" | "chin" | "shoulder" | "chest" | "waist";
   texture?: "straight" | "wavy" | "curly" | "coily" | "locs";
   tie?: "ponyHigh" | "ponyLow" | "ponySide" | "bunTop" | "bunLow" | "spaceBuns" | "twin" | "twinLow" | "braidSide" | "braids" | "halfUp" | "manBun" | "topKnot" | "puff" | "mullet";
   /** Smaller or bigger than usual. */
   vol?: number;
+  /** How the ends are cut: uneven points, straight cheek-length sides, layers that flick out; box: small plaits instead of locs. */
+  cut?: "choppy" | "hime" | "layers" | "box";
 }
 
 export interface EyeP {
@@ -75,25 +77,34 @@ export interface MouthP {
 
 export interface TopP {
   sleeves: "none" | "straps" | "cap" | "short" | "elbow" | "long" | "puff" | "rolled" | "offShoulder";
-  neck: "crew" | "v" | "scoop" | "square" | "collar" | "turtle" | "hood" | "boat" | "henley" | "polo" | "wrap" | "sailor";
+  neck: "stand" | "strap" | "cowl" | "crew" | "v" | "scoop" | "square" | "collar" | "turtle" | "hood" | "boat" | "henley" | "polo" | "wrap" | "sailor";
   len: "crop" | "waist" | "hip" | "tunic" | "dress" | "midi" | "maxi" | "coat" | "longcoat";
   open?: "cardigan" | "jacket" | "zip" | "blazer" | "shirt";
   pattern?: "stripes" | "thin" | "plaid" | "gingham" | "dots" | "floral" | "hearts" | "stars" | "cable" | "raglan" | "quilted" | "denim" | "tiers" | "rib";
-  extras?: ("buttons" | "pocket" | "pockets" | "belt" | "bow" | "tie" | "ruffle" | "apron" | "bib" | "vest" | "star" | "laces" | "drawstrings" | "doubleButtons" | "cuffs" | "hem" | "sash" | "patch" | "lapels" | "innerAccent" | "sleevesInner")[];
+  extras?: ("halfZip" | "thumbholes" | "panels" | "strap" | "glow" | "wrapSash" | "cape" | "furCollar" | "bracers" | "tuck" | "racer" | "colourBlock" | "buttons" | "pocket" | "pockets" | "belt" | "bow" | "tie" | "ruffle" | "apron" | "bib" | "vest" | "star" | "laces" | "drawstrings" | "doubleButtons" | "cuffs" | "hem" | "sash" | "patch" | "lapels" | "innerAccent" | "sleevesInner")[];
   /** How much a dress or coat spreads out below the waist. */
   flare?: number;
+  /** How close it's cut. */
+  fit?: "fitted" | "regular" | "relaxed" | "oversized";
+  /** What it's made of: how it folds, shines and what its surface is like. */
+  fabric?: Fabric;
+  /** The colour of what's worn under it, when it isn't the trim colour. */
+  inner?: string;
 }
+
+export type Fabric = "jersey" | "heather" | "fleece" | "knit" | "denim" | "woven" | "linen" | "nylon" | "leather" | "wool" | "twill";
 
 export interface BottomP {
   kind: "trousers" | "shorts" | "skirt";
-  cut?: "slim" | "straight" | "wide" | "flare" | "leggings" | "jogger" | "cargo" | "suit" | "rolled" | "ripped" | "culottes" | "board";
-  /** The hem of a skirt or shorts (a row). */
+  cut?: "performance" | "tech" | "track" | "wrapped" | "slim" | "straight" | "wide" | "flare" | "leggings" | "jogger" | "cargo" | "suit" | "rolled" | "ripped" | "culottes" | "board";
+  /** Where the hem is: of a skirt, from the top of the legs (0) to the ankle (1); of shorts, from the hip (0) to the knee (1). */
   hem?: number;
-  style?: "aline" | "pleated" | "tiered" | "pencil" | "denim";
+  style?: "aline" | "pleated" | "tiered" | "pencil" | "denim" | "tennis";
+  fabric?: Fabric;
 }
 
 export interface ShoeP {
-  kind: "sneakers" | "flats" | "maryjanes" | "ankleboots" | "kneeboots" | "sandals" | "heels" | "slipons" | "hightops" | "boots" | "workboots" | "loafers" | "dress";
+  kind: "sneakers" | "flats" | "maryjanes" | "ankleboots" | "kneeboots" | "sandals" | "heels" | "slipons" | "hightops" | "boots" | "workboots" | "loafers" | "dress" | "runners" | "techboots" | "wraps" | "slides";
 }
 
 export interface HatP {
@@ -101,7 +112,7 @@ export interface HatP {
 }
 
 export interface GlassesP {
-  kind: "round" | "oval" | "cateye" | "biground" | "square" | "rect" | "rimless" | "halfrim" | "thick" | "aviators" | "wayfarers" | "heart" | "sport" | "monocle";
+  kind: "round" | "oval" | "cateye" | "biground" | "square" | "rect" | "rimless" | "halfrim" | "thick" | "aviators" | "wayfarers" | "heart" | "sport" | "monocle" | "visor";
   frame: string;
   /** Dark lenses (sunglasses), in this colour. */
   lens?: string;
@@ -121,6 +132,63 @@ export interface BeardP {
   kind: string;
 }
 
+/** A build: how the body differs from the usual one (1 each). */
+export interface BuildP {
+  height?: number;
+  shoulders?: number;
+  chest?: number;
+  waist?: number;
+  hips?: number;
+  limbs?: number;
+  neck?: number;
+  head?: number;
+  bust?: number;
+  /** Muscle that shows (0 none … 1). */
+  muscle?: number;
+  /** Softness: a rounder tummy and face (0 none … 1). */
+  soft?: number;
+}
+
+/** A way of standing: angles are degrees from straight down, outwards; the left of the picture first. */
+export interface PoseP {
+  shoulders?: number;
+  hips?: number;
+  leanX?: number;
+  hipX?: number;
+  headRoll?: number;
+  headX?: number;
+  turn?: number;
+  arms: [ArmPose, ArmPose];
+  legs: [LegPose, LegPose];
+}
+export interface ArmPose {
+  up: number;
+  fore: number;
+  kUp?: number;
+  kFore?: number;
+  front?: boolean;
+  raised?: boolean;
+  hand: "relaxed" | "fist" | "hip" | "pocket" | "open" | "peace" | "behind" | "tucked";
+  handTurn?: number;
+}
+export interface LegPose {
+  up: number;
+  low: number;
+  kUp?: number;
+  kLow?: number;
+  front?: boolean;
+  foot?: number;
+  lift?: number;
+  drop?: number;
+}
+
+/** Which way the head looks: turned (−1 left … 1 right), tilted (degrees), up or down (−1 … 1). */
+export interface AngleP {
+  yaw?: number;
+  roll?: number;
+  pitch?: number;
+}
+
 type With<P> = Choice & { p: P };
 
 const c = <P>(id: string, name: string, forSex: Sex | undefined, p: P): With<P> => ({ id, name, ...(forSex ? { for: forSex } : {}), p });
@@ -130,6 +198,67 @@ const c = <P>(id: string, name: string, forSex: Sex | undefined, p: P): With<P> 
 export const BODIES: Choice[] = [
   { id: "f", name: "Woman" },
   { id: "m", name: "Man" },
+];
+
+export const BUILDS: With<BuildP>[] = [
+  c("f.average", "Average", "f", {}),
+  c("f.slim", "Slim", "f", { shoulders: 0.92, chest: 0.88, waist: 0.88, hips: 0.86, limbs: 0.79, bust: 0.7, neck: 0.95 }),
+  c("f.petite", "Petite", "f", { height: 0.92, shoulders: 0.95, chest: 0.95, waist: 0.96, hips: 0.95, limbs: 0.92, bust: 0.9 }),
+  c("f.tall", "Tall", "f", { height: 1.05, limbs: 0.95, hips: 0.97 }),
+  c("f.athletic", "Athletic", "f", { height: 1.01, shoulders: 1.13, chest: 1.08, waist: 1.02, hips: 0.98, limbs: 1.13, bust: 0.9, muscle: 0.8, neck: 1.06 }),
+  c("f.curvy", "Curvy", "f", { shoulders: 1.03, chest: 1.12, waist: 1.1, hips: 1.21, limbs: 1.16, bust: 1.5, soft: 0.3 }),
+  c("f.full", "Full", "f", { shoulders: 1.13, chest: 1.32, waist: 1.68, hips: 1.4, limbs: 1.36, bust: 1.6, soft: 1, neck: 1.14, head: 1.03 }),
+  c("m.average", "Average", "m", {}),
+  c("m.slim", "Slim", "m", { shoulders: 0.89, chest: 0.84, waist: 0.83, hips: 0.86, limbs: 0.77, neck: 0.9 }),
+  c("m.young", "Young", "m", { height: 0.91, shoulders: 0.87, chest: 0.86, waist: 0.9, hips: 0.9, limbs: 0.82, neck: 0.86, head: 1.05 }),
+  c("m.tall", "Tall", "m", { height: 1.05, shoulders: 0.99, limbs: 0.95, waist: 0.96 }),
+  c("m.athletic", "Athletic", "m", { shoulders: 1.07, chest: 1.08, waist: 0.96, limbs: 1.12, neck: 1.06, muscle: 0.7 }),
+  c("m.muscular", "Muscular", "m", { height: 1.01, shoulders: 1.18, chest: 1.21, waist: 1.05, hips: 1.04, limbs: 1.34, neck: 1.26, muscle: 1 }),
+  c("m.stocky", "Stocky", "m", { height: 0.93, shoulders: 1.1, chest: 1.17, waist: 1.32, hips: 1.17, limbs: 1.24, neck: 1.18, soft: 0.4 }),
+  c("m.big", "Big", "m", { height: 1.01, shoulders: 1.14, chest: 1.3, waist: 1.72, hips: 1.34, limbs: 1.33, neck: 1.3, soft: 1, head: 1.03 }),
+];
+
+const easy: ArmPose = { up: 9, fore: 3, hand: "relaxed" };
+const stand: [LegPose, LegPose] = [{ up: 1, low: -1, foot: 0.4 }, { up: 8, low: 3, foot: 0.72 }];
+export const POSES: With<PoseP>[] = [
+  c("relaxed", "Relaxed", undefined, { shoulders: 1.6, hips: -2.6, hipX: -2.5, arms: [easy, { up: 10, fore: -2, hand: "relaxed" }], legs: stand }),
+  c("hip", "Hand on hip", undefined, { shoulders: 3, hips: -4, hipX: -4, leanX: 1, arms: [{ up: 9, fore: 2, hand: "relaxed" }, { up: 41, fore: -54, kFore: 0.76, hand: "hip", handTurn: -40, front: true }], legs: stand }),
+  c("hips", "Hands on hips", undefined, { hips: -1.5, hipX: -1, arms: [{ up: 41, fore: -54, kFore: 0.76, hand: "hip", handTurn: -40, front: true }, { up: 41, fore: -54, kFore: 0.76, hand: "hip", handTurn: -40, front: true }], legs: [{ up: 5, low: 1, foot: 0.55 }, { up: 7, low: 3, foot: 0.65 }] }),
+  c("pockets", "Hands in pockets", undefined, { shoulders: 1, hips: -2, hipX: -2, arms: [{ up: 21, fore: -21, hand: "pocket", front: true }, { up: 21, fore: -21, hand: "pocket", front: true }], legs: stand }),
+  c("pocket", "One hand in pocket", undefined, { shoulders: 2, hips: -3, hipX: -3, arms: [{ up: 21, fore: -21, hand: "pocket", front: true }, { up: 9, fore: 0, hand: "relaxed" }], legs: stand }),
+  c("wave", "Waving", undefined, { shoulders: -2, hips: -2.6, hipX: -2, headRoll: 2, arms: [easy, { up: 30, fore: 158, kFore: 0.96, hand: "open", handTurn: 170, front: true, raised: true }], legs: stand }),
+  c("peace", "Peace sign", undefined, { shoulders: -2, hips: -3, hipX: -3, headRoll: 3, arms: [{ up: 41, fore: -54, kFore: 0.76, hand: "hip", handTurn: -40, front: true }, { up: 24, fore: 164, kFore: 0.9, hand: "peace", handTurn: 176, front: true, raised: true }], legs: stand }),
+  c("crossed", "Arms crossed", undefined, { shoulders: 1, hips: -2, hipX: -2, arms: [{ up: 13, fore: -101, kUp: 0.86, kFore: 0.98, hand: "tucked", front: true }, { up: 13, fore: -97, kUp: 0.8, kFore: 0.98, hand: "tucked", front: true }], legs: [{ up: 4, low: 1, foot: 0.5 }, { up: 7, low: 3, foot: 0.65 }] }),
+  c("behind", "Hand behind head", undefined, { shoulders: -4, hips: -3, hipX: -3, headRoll: -3, arms: [{ up: 21, fore: -21, hand: "pocket", front: true }, { up: 128, fore: -112, kUp: 0.92, kFore: 0.95, hand: "behind", front: false, raised: true }], legs: stand }),
+  c("ready", "Ready stance", undefined, { shoulders: 2, hips: 1, hipX: 1, arms: [{ up: 33, fore: -113, kFore: 0.96, hand: "fist", front: true }, { up: 34, fore: 142, kUp: 0.92, kFore: 0.82, hand: "fist", front: true }], legs: [{ up: 17, low: -2, foot: 0.8 }, { up: 18, low: 2, foot: 0.85 }] }),
+  c("walk", "Walking", undefined, { shoulders: 2, hips: -3, hipX: 0, arms: [{ up: 20, fore: 6, hand: "relaxed" }, { up: 13, fore: -9, kFore: 0.94, hand: "relaxed", front: true }], legs: [{ up: -3, low: 1, foot: 0.3 }, { up: 9, low: 12, foot: 0.7, lift: 7 }] }),
+];
+
+export const ANGLES: With<AngleP>[] = [
+  c("right", "Turned a little right", undefined, { yaw: 0.5 }),
+  c("left", "Turned a little left", undefined, { yaw: -0.5 }),
+  c("front", "Straight on", undefined, {}),
+  c("right-more", "Three-quarter right", undefined, { yaw: 1 }),
+  c("left-more", "Three-quarter left", undefined, { yaw: -1 }),
+  c("right-tilt", "Right, head tilted", undefined, { yaw: 0.65, roll: 7 }),
+  c("left-tilt", "Left, head tilted", undefined, { yaw: -0.65, roll: -7 }),
+  c("right-up", "Right, chin up", undefined, { yaw: 0.8, pitch: -0.8, roll: -3 }),
+  c("left-up", "Left, chin up", undefined, { yaw: -0.8, pitch: -0.8, roll: 3 }),
+  c("right-down", "Right, looking down", undefined, { yaw: 0.6, pitch: 0.8, roll: 3 }),
+  c("left-down", "Left, looking down", undefined, { yaw: -0.6, pitch: 0.8, roll: -3 }),
+];
+
+/** The light someone stands in (its colours are in people/colours.ts). */
+export interface LightChoice extends Choice {
+  light: string;
+}
+export const LIGHTINGS: LightChoice[] = [
+  { id: "day", name: "Daylight", light: "day" },
+  { id: "golden", name: "Golden hour", light: "golden" },
+  { id: "forest", name: "Forest", light: "forest" },
+  { id: "sunset", name: "Sunset", light: "sunset" },
+  { id: "moon", name: "Moonlight", light: "moon" },
+  { id: "neon", name: "Neon city", light: "neon" },
 ];
 
 export const SKINS: SkinChoice[] = [
@@ -298,6 +427,15 @@ export const HAIRS: With<HairP>[] = [
   c("f.braid", "Side braid", "f", h({ length: "ear", fringe: "side", tie: "braidSide" })),
   c("f.braids", "Two braids", "f", h({ length: "ear", fringe: "middle", tie: "braids" })),
   c("f.half-up", "Half up", "f", h({ length: "chest", fringe: "side", tie: "halfUp" })),
+  c("f.bob-choppy", "Choppy bob", "f", h({ length: "chin", fringe: "choppy", cut: "choppy" })),
+  c("f.pixie-choppy", "Choppy pixie", "f", h({ length: "ear", fringe: "choppy", crown: "messy", cut: "choppy" })),
+  c("f.wolf", "Wolf cut", "f", h({ length: "shoulder", fringe: "choppy", crown: "messy", cut: "layers" })),
+  c("f.layers", "Long layers", "f", h({ length: "chest", fringe: "curtain", cut: "layers" })),
+  c("f.hime", "Straight, cheek-length sides", "f", h({ length: "waist", fringe: "blunt", cut: "hime" })),
+  c("f.box-braids", "Box braids", "f", h({ length: "chest", fringe: "middle", texture: "locs", cut: "box" })),
+  c("f.box-bun", "Box braids, tied up", "f", h({ length: "crop", fringe: "slick", texture: "locs", cut: "box", tie: "bunTop" })),
+  c("f.topknot", "Warrior's topknot", "f", h({ length: "chest", fringe: "wispy", tie: "halfUp", cut: "choppy" })),
+  c("f.sideshave", "Shaved sides", "f", h({ crown: "fade", fringe: "longSide", vol: 1 })),
   // men
   c("m.side", "Side part", "m", h({ length: "crop", fringe: "parted" })),
   c("m.side-wavy", "Wavy side part", "m", h({ length: "crop", fringe: "parted", texture: "wavy", vol: 1 })),
@@ -344,6 +482,12 @@ export const HAIRS: With<HairP>[] = [
   c("m.bald", "Bald", "m", h({ crown: "bald" })),
   c("m.shaved", "Shaved", "m", h({ crown: "buzz", fringe: "open", vol: -1 })),
   c("m.half-up", "Half up", "m", h({ length: "shoulder", fringe: "middle", tie: "halfUp" })),
+  c("m.choppy", "Choppy", "m", h({ length: "ear", fringe: "choppy", crown: "messy", cut: "choppy" })),
+  c("m.wolf", "Wolf cut", "m", h({ length: "shoulder", fringe: "choppy", crown: "messy", cut: "layers" })),
+  c("m.sideshave", "Shaved sides, long top", "m", h({ crown: "fade", fringe: "longSide", vol: 1 })),
+  c("m.box-braids", "Box braids", "m", h({ length: "shoulder", fringe: "middle", texture: "locs", cut: "box" })),
+  c("m.box-up", "Box braids, tied up", "m", h({ length: "crop", fringe: "slick", texture: "locs", cut: "box", tie: "topKnot" })),
+  c("m.long-tied", "Warrior's half knot", "m", h({ length: "chest", fringe: "middle", tie: "halfUp", cut: "choppy" })),
 ];
 
 export const HAIR_COLOURS: ColourChoice[] = [
@@ -371,6 +515,16 @@ export const HAIR_COLOURS: ColourChoice[] = [
   { id: "blue", name: "Blue", hex: "#6fa8e6" },
   { id: "teal", name: "Teal", hex: "#3fa6a0" },
   { id: "mint", name: "Mint", hex: "#86d4b0" },
+];
+
+/** A second colour for the ends of the hair. */
+export const HAIR_TIPS: ColourChoice[] = [
+  { id: "none", name: "None", hex: "" },
+  ...HAIR_COLOURS,
+  { id: "cyan", name: "Neon cyan", hex: "#3fe0e8" },
+  { id: "magenta", name: "Neon pink", hex: "#ff4fa8" },
+  { id: "acid", name: "Acid green", hex: "#b8ec4a" },
+  { id: "ultraviolet", name: "Ultraviolet", hex: "#7d5cf0" },
 ];
 
 const beard = (kind: string): BeardP => ({ kind });
@@ -403,91 +557,141 @@ export const FACIAL_HAIR: With<BeardP>[] = [
 const t = (p: TopP) => p;
 export const TOPS: With<TopP>[] = [
   // women
-  c("f.tee", "T-shirt", "f", t({ sleeves: "short", neck: "crew", len: "waist" })),
-  c("f.vtee", "V-neck tee", "f", t({ sleeves: "short", neck: "v", len: "waist" })),
-  c("f.striped", "Striped tee", "f", t({ sleeves: "short", neck: "boat", len: "waist", pattern: "stripes" })),
-  c("f.crop", "Crop top", "f", t({ sleeves: "short", neck: "crew", len: "crop" })),
-  c("f.tank", "Tank top", "f", t({ sleeves: "none", neck: "scoop", len: "waist" })),
-  c("f.cami", "Camisole", "f", t({ sleeves: "straps", neck: "v", len: "waist", extras: ["hem"] })),
-  c("f.blouse", "Blouse", "f", t({ sleeves: "puff", neck: "collar", len: "waist", extras: ["buttons"] })),
-  c("f.ruffle", "Ruffle blouse", "f", t({ sleeves: "short", neck: "crew", len: "waist", extras: ["ruffle"] })),
-  c("f.peasant", "Peasant top", "f", t({ sleeves: "elbow", neck: "square", len: "waist", extras: ["hem", "bow"] })),
-  c("f.offshoulder", "Off-shoulder top", "f", t({ sleeves: "offShoulder", neck: "boat", len: "waist", extras: ["ruffle"] })),
-  c("f.shirt", "Button-up", "f", t({ sleeves: "long", neck: "collar", len: "waist", extras: ["buttons", "cuffs"] })),
-  c("f.gingham", "Gingham shirt", "f", t({ sleeves: "rolled", neck: "collar", len: "waist", pattern: "gingham", extras: ["buttons"] })),
-  c("f.turtle", "Turtleneck", "f", t({ sleeves: "long", neck: "turtle", len: "waist", pattern: "rib" })),
-  c("f.sweater", "Sweater", "f", t({ sleeves: "long", neck: "crew", len: "hip", extras: ["cuffs", "hem"] })),
-  c("f.cable", "Cable knit", "f", t({ sleeves: "long", neck: "crew", len: "hip", pattern: "cable", extras: ["cuffs", "hem"] })),
-  c("f.cardigan", "Cardigan", "f", t({ sleeves: "long", neck: "crew", len: "hip", open: "cardigan", extras: ["buttons", "cuffs"] })),
-  c("f.crop-cardigan", "Cropped cardigan", "f", t({ sleeves: "long", neck: "v", len: "waist", open: "cardigan", extras: ["buttons", "innerAccent"] })),
-  c("f.hoodie", "Hoodie", "f", t({ sleeves: "long", neck: "hood", len: "hip", extras: ["drawstrings", "pocket", "cuffs"] })),
-  c("f.denim", "Denim jacket", "f", t({ sleeves: "long", neck: "collar", len: "waist", open: "jacket", pattern: "denim", extras: ["pockets", "innerAccent"] })),
-  c("f.blazer", "Blazer", "f", t({ sleeves: "long", neck: "v", len: "hip", open: "blazer", extras: ["lapels", "buttons"] })),
-  c("f.trench", "Trench coat", "f", t({ sleeves: "long", neck: "collar", len: "coat", extras: ["belt", "doubleButtons", "lapels"], flare: 1 })),
-  c("f.raincoat", "Raincoat", "f", t({ sleeves: "long", neck: "hood", len: "coat", extras: ["buttons", "pockets"], flare: 1 })),
-  c("f.puffer", "Puffer jacket", "f", t({ sleeves: "long", neck: "turtle", len: "hip", open: "zip", pattern: "quilted" })),
+  c("f.tee", "T-shirt", "f", t({ sleeves: "short", neck: "crew", len: "waist", fit: "regular" })),
+  c("f.vtee", "V-neck tee", "f", t({ sleeves: "short", neck: "v", len: "waist", fit: "fitted" })),
+  c("f.striped", "Striped tee", "f", t({ sleeves: "short", neck: "boat", len: "waist", pattern: "stripes", fit: "regular" })),
+  c("f.crop", "Crop top", "f", t({ sleeves: "short", neck: "crew", len: "crop", fit: "fitted" })),
+  c("f.tank", "Tank top", "f", t({ sleeves: "none", neck: "scoop", len: "waist", fit: "fitted", fabric: "heather" })),
+  c("f.cami", "Camisole", "f", t({ sleeves: "straps", neck: "v", len: "waist", extras: ["hem"], fit: "fitted", fabric: "nylon" })),
+  c("f.blouse", "Blouse", "f", t({ sleeves: "puff", neck: "collar", len: "waist", extras: ["buttons"], fabric: "woven" })),
+  c("f.ruffle", "Ruffle blouse", "f", t({ sleeves: "short", neck: "crew", len: "waist", extras: ["ruffle"], fabric: "woven" })),
+  c("f.peasant", "Peasant top", "f", t({ sleeves: "elbow", neck: "square", len: "waist", extras: ["hem", "bow"], fit: "relaxed", fabric: "linen" })),
+  c("f.offshoulder", "Off-shoulder top", "f", t({ sleeves: "offShoulder", neck: "boat", len: "waist", extras: ["ruffle"], fabric: "woven" })),
+  c("f.shirt", "Button-up", "f", t({ sleeves: "long", neck: "collar", len: "waist", extras: ["buttons", "cuffs"], fabric: "woven" })),
+  c("f.gingham", "Gingham shirt", "f", t({ sleeves: "rolled", neck: "collar", len: "waist", pattern: "gingham", extras: ["buttons"], fit: "relaxed", fabric: "woven" })),
+  c("f.turtle", "Turtleneck", "f", t({ sleeves: "long", neck: "turtle", len: "waist", pattern: "rib", fit: "fitted", fabric: "jersey" })),
+  c("f.sweater", "Sweater", "f", t({ sleeves: "long", neck: "crew", len: "hip", extras: ["cuffs", "hem"], fit: "relaxed", fabric: "wool" })),
+  c("f.cable", "Cable knit", "f", t({ sleeves: "long", neck: "crew", len: "hip", pattern: "cable", extras: ["cuffs", "hem"], fit: "relaxed", fabric: "knit" })),
+  c("f.cardigan", "Cardigan", "f", t({ sleeves: "long", neck: "crew", len: "hip", open: "cardigan", extras: ["buttons", "cuffs"], fit: "relaxed", fabric: "knit" })),
+  c("f.crop-cardigan", "Cropped cardigan", "f", t({ sleeves: "long", neck: "v", len: "waist", open: "cardigan", extras: ["buttons", "innerAccent"], fabric: "knit" })),
+  c("f.hoodie", "Hoodie", "f", t({ sleeves: "long", neck: "hood", len: "hip", extras: ["drawstrings", "pocket", "cuffs"], fit: "relaxed", fabric: "fleece" })),
+  c("f.denim", "Denim jacket", "f", t({ sleeves: "long", neck: "collar", len: "waist", open: "jacket", pattern: "denim", extras: ["pockets", "innerAccent"], fabric: "denim" })),
+  c("f.blazer", "Blazer", "f", t({ sleeves: "long", neck: "v", len: "hip", open: "blazer", extras: ["lapels", "buttons"], fabric: "wool" })),
+  c("f.trench", "Trench coat", "f", t({ sleeves: "long", neck: "collar", len: "coat", extras: ["belt", "doubleButtons", "lapels"], flare: 1, fabric: "twill" })),
+  c("f.raincoat", "Raincoat", "f", t({ sleeves: "long", neck: "hood", len: "coat", extras: ["buttons", "pockets"], flare: 1, fabric: "nylon" })),
+  c("f.puffer", "Puffer jacket", "f", t({ sleeves: "long", neck: "turtle", len: "hip", open: "zip", pattern: "quilted", fabric: "nylon" })),
   c("f.overalls", "Overalls", "f", t({ sleeves: "short", neck: "crew", len: "waist", extras: ["bib"] })),
-  c("f.pinafore", "Pinafore dress", "f", t({ sleeves: "short", neck: "crew", len: "dress", extras: ["bib", "sleevesInner"], flare: 2 })),
-  c("f.sundress", "Sundress", "f", t({ sleeves: "straps", neck: "scoop", len: "dress", extras: ["sash"], flare: 3 })),
-  c("f.floral", "Floral dress", "f", t({ sleeves: "short", neck: "scoop", len: "dress", pattern: "floral", flare: 3 })),
-  c("f.dots", "Polka-dot dress", "f", t({ sleeves: "puff", neck: "collar", len: "dress", pattern: "dots", extras: ["belt"], flare: 3 })),
-  c("f.wrap", "Wrap dress", "f", t({ sleeves: "elbow", neck: "wrap", len: "midi", extras: ["sash"], flare: 2 })),
-  c("f.sweaterdress", "Sweater dress", "f", t({ sleeves: "long", neck: "turtle", len: "dress", pattern: "rib", flare: 1 })),
-  c("f.maxi", "Maxi dress", "f", t({ sleeves: "straps", neck: "v", len: "maxi", flare: 3 })),
-  c("f.tiered", "Tiered dress", "f", t({ sleeves: "puff", neck: "square", len: "midi", pattern: "tiers", flare: 3 })),
+  c("f.pinafore", "Pinafore dress", "f", t({ sleeves: "short", neck: "crew", len: "dress", extras: ["bib", "sleevesInner"], flare: 2, fabric: "twill" })),
+  c("f.sundress", "Sundress", "f", t({ sleeves: "straps", neck: "scoop", len: "dress", extras: ["sash"], flare: 3, fit: "fitted", fabric: "woven" })),
+  c("f.floral", "Floral dress", "f", t({ sleeves: "short", neck: "scoop", len: "dress", pattern: "floral", flare: 3, fit: "fitted", fabric: "woven" })),
+  c("f.dots", "Polka-dot dress", "f", t({ sleeves: "puff", neck: "collar", len: "dress", pattern: "dots", extras: ["belt"], flare: 3, fit: "fitted", fabric: "woven" })),
+  c("f.wrap", "Wrap dress", "f", t({ sleeves: "elbow", neck: "wrap", len: "midi", extras: ["sash"], flare: 2, fabric: "woven" })),
+  c("f.sweaterdress", "Sweater dress", "f", t({ sleeves: "long", neck: "turtle", len: "dress", pattern: "rib", flare: 1, fabric: "jersey" })),
+  c("f.maxi", "Maxi dress", "f", t({ sleeves: "straps", neck: "v", len: "maxi", flare: 3, fit: "fitted", fabric: "woven" })),
+  c("f.tiered", "Tiered dress", "f", t({ sleeves: "puff", neck: "square", len: "midi", pattern: "tiers", flare: 3, fabric: "linen" })),
   c("f.sailor", "Sailor top", "f", t({ sleeves: "short", neck: "sailor", len: "waist", extras: ["bow"] })),
-  c("f.bodice", "Laced bodice", "f", t({ sleeves: "puff", neck: "square", len: "waist", extras: ["laces", "sleevesInner"] })),
-  c("f.apron", "Apron dress", "f", t({ sleeves: "short", neck: "crew", len: "dress", extras: ["apron"], flare: 2 })),
+  c("f.bodice", "Laced bodice", "f", t({ sleeves: "puff", neck: "square", len: "waist", extras: ["laces", "sleevesInner"], fabric: "linen" })),
+  c("f.apron", "Apron dress", "f", t({ sleeves: "short", neck: "crew", len: "dress", extras: ["apron"], flare: 2, fabric: "linen" })),
+  c("f.perf-tee", "Performance tee", "f", t({ sleeves: "short", neck: "crew", len: "waist", extras: ["panels"], fit: "fitted", fabric: "heather" })),
+  c("f.perf-long", "Performance long-sleeve", "f", t({ sleeves: "long", neck: "crew", len: "hip", extras: ["thumbholes", "panels"], fit: "fitted", fabric: "heather" })),
+  c("f.racer", "Training tank", "f", t({ sleeves: "none", neck: "scoop", len: "hip", extras: ["racer", "panels"], fit: "fitted", fabric: "heather" })),
+  c("f.halfzip", "Half-zip", "f", t({ sleeves: "long", neck: "turtle", len: "hip", extras: ["halfZip", "panels", "thumbholes"], fit: "regular", fabric: "heather" })),
+  c("f.softhoodie", "Soft lounge hoodie", "f", t({ sleeves: "long", neck: "hood", len: "hip", extras: ["drawstrings", "pocket", "cuffs", "hem"], fit: "oversized", fabric: "heather" })),
+  c("f.boxytee", "Boxy tee", "f", t({ sleeves: "short", neck: "crew", len: "hip", fit: "oversized" })),
+  c("f.crewneck", "Oversized sweatshirt", "f", t({ sleeves: "long", neck: "crew", len: "hip", extras: ["cuffs", "hem"], fit: "oversized", fabric: "fleece" })),
+  c("f.linen", "Linen shirt", "f", t({ sleeves: "rolled", neck: "collar", len: "hip", extras: ["buttons", "pocket"], fit: "relaxed", fabric: "linen" })),
+  c("f.overshirt", "Overshirt", "f", t({ sleeves: "long", neck: "collar", len: "hip", open: "shirt", extras: ["pockets", "cuffs"], fit: "relaxed", fabric: "twill" })),
+  c("f.tunic", "Wrap tunic", "f", t({ sleeves: "long", neck: "wrap", len: "tunic", extras: ["wrapSash", "bracers"], flare: 1, fit: "regular", fabric: "linen" })),
+  c("f.robe", "Wide-sleeved robe", "f", t({ sleeves: "elbow", neck: "wrap", len: "coat", extras: ["wrapSash"], flare: 1, fit: "relaxed", fabric: "linen" })),
+  c("f.cloak", "Travelling cloak", "f", t({ sleeves: "long", neck: "wrap", len: "tunic", extras: ["wrapSash", "cape"], flare: 1, fit: "regular", fabric: "linen" })),
+  c("f.furcloak", "Fur-collared cloak", "f", t({ sleeves: "long", neck: "wrap", len: "tunic", extras: ["wrapSash", "bracers", "cape", "furCollar"], flare: 1, fit: "regular", fabric: "wool" })),
+  c("f.tech", "Tech jacket", "f", t({ sleeves: "long", neck: "stand", len: "waist", open: "jacket", extras: ["glow", "panels"], fit: "relaxed", fabric: "nylon", inner: "#2f2d3a" })),
+  c("f.techcoat", "Long tech coat", "f", t({ sleeves: "long", neck: "stand", len: "longcoat", open: "jacket", extras: ["panels", "strap"], flare: 1, fit: "regular", fabric: "nylon", inner: "#2f2d3a" })),
+  c("f.harness", "Strapped top", "f", t({ sleeves: "long", neck: "turtle", len: "hip", extras: ["strap", "panels", "thumbholes"], fit: "fitted", fabric: "nylon" })),
+  c("f.leather", "Leather jacket", "f", t({ sleeves: "long", neck: "collar", len: "waist", open: "jacket", extras: ["lapels", "pockets"], fit: "regular", fabric: "leather" })),
+  c("f.mockneck", "Mock-neck crop", "f", t({ sleeves: "none", neck: "turtle", len: "crop", pattern: "rib", fit: "fitted" })),
+  c("f.slip", "Slip dress", "f", t({ sleeves: "straps", neck: "v", len: "midi", flare: 1, fit: "fitted", fabric: "nylon" })),
+  c("f.varsity", "Varsity jacket", "f", t({ sleeves: "long", neck: "crew", len: "waist", open: "jacket", pattern: "raglan", extras: ["patch", "cuffs", "hem"], fit: "relaxed", fabric: "wool" })),
   // men
-  c("m.tee", "T-shirt", "m", t({ sleeves: "short", neck: "crew", len: "hip" })),
-  c("m.vtee", "V-neck tee", "m", t({ sleeves: "short", neck: "v", len: "hip" })),
+  c("m.tee", "T-shirt", "m", t({ sleeves: "short", neck: "crew", len: "hip", fit: "regular" })),
+  c("m.vtee", "V-neck tee", "m", t({ sleeves: "short", neck: "v", len: "hip", fit: "fitted" })),
   c("m.striped", "Striped tee", "m", t({ sleeves: "short", neck: "crew", len: "hip", pattern: "stripes" })),
-  c("m.henley", "Henley", "m", t({ sleeves: "long", neck: "henley", len: "hip", extras: ["cuffs"] })),
-  c("m.polo", "Polo shirt", "m", t({ sleeves: "short", neck: "polo", len: "hip" })),
-  c("m.tank", "Tank top", "m", t({ sleeves: "none", neck: "scoop", len: "hip" })),
+  c("m.henley", "Henley", "m", t({ sleeves: "long", neck: "henley", len: "hip", extras: ["cuffs"], fabric: "heather" })),
+  c("m.polo", "Polo shirt", "m", t({ sleeves: "short", neck: "polo", len: "hip", fabric: "twill" })),
+  c("m.tank", "Tank top", "m", t({ sleeves: "none", neck: "scoop", len: "hip", fabric: "heather" })),
   c("m.raglan", "Baseball tee", "m", t({ sleeves: "elbow", neck: "crew", len: "hip", pattern: "raglan" })),
   c("m.graphic", "Graphic tee", "m", t({ sleeves: "short", neck: "crew", len: "hip", extras: ["star"] })),
-  c("m.shirt", "Button-up", "m", t({ sleeves: "long", neck: "collar", len: "hip", extras: ["buttons", "cuffs"] })),
-  c("m.rolled", "Rolled-sleeve shirt", "m", t({ sleeves: "rolled", neck: "collar", len: "hip", extras: ["buttons", "pocket"] })),
-  c("m.plaid", "Plaid shirt", "m", t({ sleeves: "long", neck: "collar", len: "hip", pattern: "plaid", extras: ["buttons", "pockets"] })),
-  c("m.denimshirt", "Denim shirt", "m", t({ sleeves: "long", neck: "collar", len: "hip", pattern: "denim", extras: ["buttons", "pockets"] })),
-  c("m.hawaiian", "Hawaiian shirt", "m", t({ sleeves: "short", neck: "v", len: "hip", pattern: "floral", extras: ["buttons"] })),
-  c("m.hoodie", "Hoodie", "m", t({ sleeves: "long", neck: "hood", len: "hip", extras: ["drawstrings", "pocket", "cuffs"] })),
-  c("m.ziphoodie", "Zip hoodie", "m", t({ sleeves: "long", neck: "hood", len: "hip", open: "zip", extras: ["drawstrings", "cuffs"] })),
-  c("m.sweater", "Sweater", "m", t({ sleeves: "long", neck: "crew", len: "hip", extras: ["cuffs", "hem"] })),
-  c("m.turtle", "Turtleneck", "m", t({ sleeves: "long", neck: "turtle", len: "hip", pattern: "rib" })),
-  c("m.sweatervest", "Sweater vest", "m", t({ sleeves: "long", neck: "v", len: "hip", extras: ["vest", "sleevesInner"] })),
-  c("m.cardigan", "Cardigan", "m", t({ sleeves: "long", neck: "v", len: "hip", open: "cardigan", extras: ["buttons", "pockets"] })),
-  c("m.bomber", "Bomber jacket", "m", t({ sleeves: "long", neck: "crew", len: "hip", open: "zip", extras: ["cuffs", "hem", "pockets"] })),
-  c("m.denim", "Denim jacket", "m", t({ sleeves: "long", neck: "collar", len: "hip", open: "jacket", pattern: "denim", extras: ["pockets", "innerAccent"] })),
-  c("m.leather", "Leather jacket", "m", t({ sleeves: "long", neck: "collar", len: "hip", open: "jacket", extras: ["lapels", "pockets", "innerAccent"] })),
-  c("m.varsity", "Varsity jacket", "m", t({ sleeves: "long", neck: "crew", len: "hip", open: "jacket", pattern: "raglan", extras: ["patch", "cuffs", "hem", "innerAccent"] })),
-  c("m.blazer", "Blazer", "m", t({ sleeves: "long", neck: "v", len: "hip", open: "blazer", extras: ["lapels", "buttons"] })),
-  c("m.suit", "Suit & tie", "m", t({ sleeves: "long", neck: "v", len: "hip", open: "blazer", extras: ["lapels", "tie"] })),
-  c("m.waistcoat", "Waistcoat", "m", t({ sleeves: "rolled", neck: "v", len: "hip", extras: ["vest", "sleevesInner", "buttons"] })),
-  c("m.peacoat", "Peacoat", "m", t({ sleeves: "long", neck: "collar", len: "coat", extras: ["doubleButtons", "lapels"] })),
-  c("m.trench", "Trench coat", "m", t({ sleeves: "long", neck: "collar", len: "longcoat", extras: ["belt", "doubleButtons", "lapels"] })),
-  c("m.raincoat", "Raincoat", "m", t({ sleeves: "long", neck: "hood", len: "coat", extras: ["buttons", "pockets"] })),
-  c("m.puffer", "Puffer jacket", "m", t({ sleeves: "long", neck: "turtle", len: "hip", open: "zip", pattern: "quilted" })),
+  c("m.shirt", "Button-up", "m", t({ sleeves: "long", neck: "collar", len: "hip", extras: ["buttons", "cuffs"], fabric: "woven" })),
+  c("m.rolled", "Rolled-sleeve shirt", "m", t({ sleeves: "rolled", neck: "collar", len: "hip", extras: ["buttons", "pocket"], fabric: "woven" })),
+  c("m.plaid", "Plaid shirt", "m", t({ sleeves: "long", neck: "collar", len: "hip", pattern: "plaid", extras: ["buttons", "pockets"], fabric: "woven" })),
+  c("m.denimshirt", "Denim shirt", "m", t({ sleeves: "long", neck: "collar", len: "hip", pattern: "denim", extras: ["buttons", "pockets"], fabric: "denim" })),
+  c("m.hawaiian", "Hawaiian shirt", "m", t({ sleeves: "short", neck: "v", len: "hip", pattern: "floral", extras: ["buttons"], fit: "relaxed", fabric: "woven" })),
+  c("m.hoodie", "Hoodie", "m", t({ sleeves: "long", neck: "hood", len: "hip", extras: ["drawstrings", "pocket", "cuffs"], fit: "relaxed", fabric: "fleece" })),
+  c("m.ziphoodie", "Zip hoodie", "m", t({ sleeves: "long", neck: "hood", len: "hip", open: "zip", extras: ["drawstrings", "cuffs"], fit: "relaxed", fabric: "fleece" })),
+  c("m.sweater", "Sweater", "m", t({ sleeves: "long", neck: "crew", len: "hip", extras: ["cuffs", "hem"], fit: "relaxed", fabric: "wool" })),
+  c("m.turtle", "Turtleneck", "m", t({ sleeves: "long", neck: "turtle", len: "hip", pattern: "rib", fit: "fitted", fabric: "jersey" })),
+  c("m.sweatervest", "Sweater vest", "m", t({ sleeves: "long", neck: "v", len: "hip", extras: ["vest", "sleevesInner"], fabric: "knit" })),
+  c("m.cardigan", "Cardigan", "m", t({ sleeves: "long", neck: "v", len: "hip", open: "cardigan", extras: ["buttons", "pockets"], fit: "relaxed", fabric: "knit" })),
+  c("m.bomber", "Bomber jacket", "m", t({ sleeves: "long", neck: "crew", len: "hip", open: "zip", extras: ["cuffs", "hem", "pockets"], fit: "relaxed", fabric: "nylon" })),
+  c("m.denim", "Denim jacket", "m", t({ sleeves: "long", neck: "collar", len: "hip", open: "jacket", pattern: "denim", extras: ["pockets", "innerAccent"], fabric: "denim" })),
+  c("m.leather", "Leather jacket", "m", t({ sleeves: "long", neck: "collar", len: "hip", open: "jacket", extras: ["lapels", "pockets", "innerAccent"], fabric: "leather" })),
+  c("m.varsity", "Varsity jacket", "m", t({ sleeves: "long", neck: "crew", len: "hip", open: "jacket", pattern: "raglan", extras: ["patch", "cuffs", "hem", "innerAccent"], fit: "relaxed", fabric: "wool" })),
+  c("m.blazer", "Blazer", "m", t({ sleeves: "long", neck: "v", len: "hip", open: "blazer", extras: ["lapels", "buttons"], fabric: "wool" })),
+  c("m.suit", "Suit & tie", "m", t({ sleeves: "long", neck: "v", len: "hip", open: "blazer", extras: ["lapels", "tie"], fabric: "wool" })),
+  c("m.waistcoat", "Waistcoat", "m", t({ sleeves: "rolled", neck: "v", len: "hip", extras: ["vest", "sleevesInner", "buttons"], fabric: "wool" })),
+  c("m.peacoat", "Peacoat", "m", t({ sleeves: "long", neck: "collar", len: "coat", extras: ["doubleButtons", "lapels"], fabric: "wool" })),
+  c("m.trench", "Trench coat", "m", t({ sleeves: "long", neck: "collar", len: "longcoat", extras: ["belt", "doubleButtons", "lapels"], fabric: "twill" })),
+  c("m.raincoat", "Raincoat", "m", t({ sleeves: "long", neck: "hood", len: "coat", extras: ["buttons", "pockets"], fabric: "nylon" })),
+  c("m.puffer", "Puffer jacket", "m", t({ sleeves: "long", neck: "turtle", len: "hip", open: "zip", pattern: "quilted", fabric: "nylon" })),
   c("m.overalls", "Overalls", "m", t({ sleeves: "short", neck: "crew", len: "hip", extras: ["bib"] })),
-  c("m.apron", "Work apron", "m", t({ sleeves: "short", neck: "crew", len: "hip", extras: ["apron"] })),
-  c("m.flannel", "Open flannel", "m", t({ sleeves: "rolled", neck: "collar", len: "hip", open: "shirt", pattern: "plaid", extras: ["innerAccent"] })),
-  c("m.rugby", "Rugby shirt", "m", t({ sleeves: "long", neck: "polo", len: "hip", pattern: "stripes", extras: ["cuffs"] })),
-  c("m.fisherman", "Fisherman sweater", "m", t({ sleeves: "long", neck: "turtle", len: "hip", pattern: "cable", extras: ["cuffs", "hem"] })),
+  c("m.apron", "Work apron", "m", t({ sleeves: "short", neck: "crew", len: "hip", extras: ["apron"], fabric: "jersey" })),
+  c("m.flannel", "Open flannel", "m", t({ sleeves: "rolled", neck: "collar", len: "hip", open: "shirt", pattern: "plaid", extras: ["innerAccent"], fit: "relaxed", fabric: "woven" })),
+  c("m.rugby", "Rugby shirt", "m", t({ sleeves: "long", neck: "polo", len: "hip", pattern: "stripes", extras: ["cuffs"], fit: "relaxed", fabric: "twill" })),
+  c("m.fisherman", "Fisherman sweater", "m", t({ sleeves: "long", neck: "turtle", len: "hip", pattern: "cable", extras: ["cuffs", "hem"], fit: "relaxed", fabric: "knit" })),
+  c("m.perf-tee", "Performance tee", "m", t({ sleeves: "short", neck: "crew", len: "hip", extras: ["panels"], fit: "fitted", fabric: "heather" })),
+  c("m.perf-long", "Performance long-sleeve", "m", t({ sleeves: "long", neck: "crew", len: "hip", extras: ["thumbholes", "panels"], fit: "fitted", fabric: "heather" })),
+  c("m.racer", "Training tank", "m", t({ sleeves: "none", neck: "scoop", len: "hip", extras: ["racer", "panels"], fit: "fitted", fabric: "heather" })),
+  c("m.halfzip", "Half-zip", "m", t({ sleeves: "long", neck: "turtle", len: "hip", extras: ["halfZip", "panels", "thumbholes"], fit: "regular", fabric: "heather" })),
+  c("m.softhoodie", "Soft lounge hoodie", "m", t({ sleeves: "long", neck: "hood", len: "hip", extras: ["drawstrings", "pocket", "cuffs", "hem"], fit: "oversized", fabric: "heather" })),
+  c("m.boxytee", "Boxy tee", "m", t({ sleeves: "short", neck: "crew", len: "hip", fit: "oversized" })),
+  c("m.crewneck", "Oversized sweatshirt", "m", t({ sleeves: "long", neck: "crew", len: "hip", extras: ["cuffs", "hem"], fit: "oversized", fabric: "fleece" })),
+  c("m.linen", "Linen shirt", "m", t({ sleeves: "rolled", neck: "collar", len: "hip", extras: ["buttons", "pocket"], fit: "relaxed", fabric: "linen" })),
+  c("m.overshirt", "Overshirt", "m", t({ sleeves: "long", neck: "collar", len: "hip", open: "shirt", extras: ["pockets", "cuffs"], fit: "relaxed", fabric: "twill" })),
+  c("m.tunic", "Wrap tunic", "m", t({ sleeves: "long", neck: "wrap", len: "tunic", extras: ["wrapSash", "bracers"], flare: 1, fit: "regular", fabric: "linen" })),
+  c("m.robe", "Wide-sleeved robe", "m", t({ sleeves: "elbow", neck: "wrap", len: "coat", extras: ["wrapSash"], flare: 1, fit: "relaxed", fabric: "linen" })),
+  c("m.cloak", "Travelling cloak", "m", t({ sleeves: "long", neck: "wrap", len: "tunic", extras: ["wrapSash", "cape"], flare: 1, fit: "regular", fabric: "linen" })),
+  c("m.furcloak", "Fur-collared cloak", "m", t({ sleeves: "long", neck: "wrap", len: "tunic", extras: ["wrapSash", "bracers", "cape", "furCollar"], flare: 1, fit: "regular", fabric: "wool" })),
+  c("m.tech", "Tech jacket", "m", t({ sleeves: "long", neck: "stand", len: "waist", open: "jacket", extras: ["glow", "panels"], fit: "relaxed", fabric: "nylon", inner: "#2f2d3a" })),
+  c("m.techcoat", "Long tech coat", "m", t({ sleeves: "long", neck: "stand", len: "longcoat", open: "jacket", extras: ["panels", "strap"], flare: 1, fit: "regular", fabric: "nylon", inner: "#2f2d3a" })),
+  c("m.harness", "Strapped top", "m", t({ sleeves: "long", neck: "turtle", len: "hip", extras: ["strap", "panels", "thumbholes"], fit: "fitted", fabric: "nylon" })),
+  c("m.field", "Field jacket", "m", t({ sleeves: "long", neck: "collar", len: "hip", open: "jacket", extras: ["pockets", "cuffs"], fit: "relaxed", fabric: "twill" })),
 ];
 
 const b = (p: BottomP) => p;
 export const BOTTOMS: With<BottomP>[] = [
-  c("f.skirt", "Skirt", "f", b({ kind: "skirt", hem: 55, style: "aline" })),
-  c("f.pleated", "Pleated skirt", "f", b({ kind: "skirt", hem: 54, style: "pleated" })),
-  c("f.denimskirt", "Denim skirt", "f", b({ kind: "skirt", hem: 52, style: "denim" })),
-  c("f.longskirt", "Long skirt", "f", b({ kind: "skirt", hem: 60, style: "aline" })),
-  c("f.tieredskirt", "Tiered skirt", "f", b({ kind: "skirt", hem: 57, style: "tiered" })),
+  c("f.skirt", "Skirt", "f", b({ kind: "skirt", hem: 0.36, style: "aline" })),
+  c("f.pleated", "Pleated skirt", "f", b({ kind: "skirt", hem: 0.27, style: "pleated" })),
+  c("f.denimskirt", "Denim skirt", "f", b({ kind: "skirt", hem: 0.18, style: "denim" })),
+  c("f.longskirt", "Long skirt", "f", b({ kind: "skirt", hem: 0.86, style: "aline" })),
+  c("f.tieredskirt", "Tiered skirt", "f", b({ kind: "skirt", hem: 0.6, style: "tiered" })),
   c("f.jeans", "Jeans", "f", b({ kind: "trousers", cut: "slim" })),
   c("f.flares", "Flared trousers", "f", b({ kind: "trousers", cut: "flare" })),
   c("f.leggings", "Leggings", "f", b({ kind: "trousers", cut: "leggings" })),
-  c("f.shorts", "Shorts", "f", b({ kind: "shorts", hem: 51 })),
+  c("f.shorts", "Shorts", "f", b({ kind: "shorts", hem: 0.44 })),
   c("f.culottes", "Culottes", "f", b({ kind: "trousers", cut: "culottes" })),
+  c("f.straight", "Straight jeans", "f", b({ kind: "trousers", cut: "straight" })),
+  c("f.wide", "Wide-leg trousers", "f", b({ kind: "trousers", cut: "wide" })),
+  c("f.suit", "Tailored trousers", "f", b({ kind: "trousers", cut: "suit" })),
+  c("f.perf", "Stretch joggers", "f", b({ kind: "trousers", cut: "performance" })),
+  c("f.joggers", "Sweatpants", "f", b({ kind: "trousers", cut: "jogger" })),
+  c("f.track", "Track pants", "f", b({ kind: "trousers", cut: "track" })),
+  c("f.runshorts", "Running shorts", "f", b({ kind: "shorts", hem: 0.36, fabric: "nylon" })),
+  c("f.tennis", "Tennis skirt", "f", b({ kind: "skirt", hem: 0.16, style: "tennis" })),
+  c("f.pencil", "Pencil skirt", "f", b({ kind: "skirt", hem: 0.46, style: "pencil", fabric: "wool" })),
+  c("f.cargo", "Cargo trousers", "f", b({ kind: "trousers", cut: "cargo" })),
+  c("f.ripped", "Ripped jeans", "f", b({ kind: "trousers", cut: "ripped" })),
+  c("f.tech", "Tech trousers", "f", b({ kind: "trousers", cut: "tech" })),
+  c("f.wrapped", "Wrapped trousers", "f", b({ kind: "trousers", cut: "wrapped" })),
   c("m.jeans", "Jeans", "m", b({ kind: "trousers", cut: "straight" })),
   c("m.chinos", "Chinos", "m", b({ kind: "trousers", cut: "slim" })),
   c("m.cargo", "Cargo trousers", "m", b({ kind: "trousers", cut: "cargo" })),
@@ -495,9 +699,15 @@ export const BOTTOMS: With<BottomP>[] = [
   c("m.suit", "Suit trousers", "m", b({ kind: "trousers", cut: "suit" })),
   c("m.rolled", "Rolled jeans", "m", b({ kind: "trousers", cut: "rolled" })),
   c("m.ripped", "Ripped jeans", "m", b({ kind: "trousers", cut: "ripped" })),
-  c("m.shorts", "Shorts", "m", b({ kind: "shorts", hem: 53 })),
-  c("m.cargoshorts", "Cargo shorts", "m", b({ kind: "shorts", hem: 54, cut: "cargo" })),
-  c("m.boardshorts", "Board shorts", "m", b({ kind: "shorts", hem: 54, cut: "board" })),
+  c("m.shorts", "Shorts", "m", b({ kind: "shorts", hem: 0.8 })),
+  c("m.cargoshorts", "Cargo shorts", "m", b({ kind: "shorts", hem: 0.88, cut: "cargo" })),
+  c("m.boardshorts", "Board shorts", "m", b({ kind: "shorts", hem: 0.9, cut: "board" })),
+  c("m.perf", "Stretch joggers", "m", b({ kind: "trousers", cut: "performance" })),
+  c("m.track", "Track pants", "m", b({ kind: "trousers", cut: "track" })),
+  c("m.runshorts", "Training shorts", "m", b({ kind: "shorts", hem: 0.66, fabric: "nylon" })),
+  c("m.wide", "Wide-leg trousers", "m", b({ kind: "trousers", cut: "wide" })),
+  c("m.tech", "Tech trousers", "m", b({ kind: "trousers", cut: "tech" })),
+  c("m.wrapped", "Wrapped trousers", "m", b({ kind: "trousers", cut: "wrapped" })),
 ];
 
 const s = (kind: ShoeP["kind"]): ShoeP => ({ kind });
@@ -510,6 +720,12 @@ export const SHOES: With<ShoeP>[] = [
   c("f.sandals", "Sandals", "f", s("sandals")),
   c("f.heels", "Heels", "f", s("heels")),
   c("f.slipons", "Slip-ons", "f", s("slipons")),
+  c("f.runners", "Runners", "f", s("runners")),
+  c("f.slides", "Slides", "f", s("slides")),
+  c("f.wraps", "Wrapped boots", "f", s("wraps")),
+  c("f.techboots", "Tech boots", "f", s("techboots")),
+  c("f.hightops", "High-tops", "f", s("hightops")),
+  c("f.loafers", "Loafers", "f", s("loafers")),
   c("m.sneakers", "Sneakers", "m", s("sneakers")),
   c("m.hightops", "High-tops", "m", s("hightops")),
   c("m.boots", "Boots", "m", s("boots")),
@@ -517,6 +733,10 @@ export const SHOES: With<ShoeP>[] = [
   c("m.loafers", "Loafers", "m", s("loafers")),
   c("m.sandals", "Sandals", "m", s("sandals")),
   c("m.dress", "Dress shoes", "m", s("dress")),
+  c("m.runners", "Runners", "m", s("runners")),
+  c("m.slides", "Slides", "m", s("slides")),
+  c("m.wraps", "Wrapped boots", "m", s("wraps")),
+  c("m.techboots", "Tech boots", "m", s("techboots")),
 ];
 
 const hat = (kind: string): HatP => ({ kind });
@@ -548,6 +768,10 @@ export const HATS: With<HatP>[] = [
   c("f.earmuffs", "Earmuffs", "f", hat("earmuffs")),
   c("f.visor", "Sun visor", "f", hat("visor")),
   c("f.witch", "Witch hat", "f", hat("witch")),
+  c("f.conical", "Traveller's straw hat", "f", hat("conical")),
+  c("f.goggles", "Goggles", "f", hat("goggles")),
+  c("f.headset", "Headset", "f", hat("headset")),
+  c("f.headphones", "Headphones", "f", hat("headphones")),
   c("m.beanie", "Beanie", "m", hat("beanie")),
   c("m.pom", "Pom-pom beanie", "m", hat("pom")),
   c("m.cap", "Cap", "m", hat("cap")),
@@ -574,6 +798,9 @@ export const HATS: With<HatP>[] = [
   c("m.boater", "Boater", "m", hat("boater")),
   c("m.crown", "Crown", "m", hat("crown")),
   c("m.wizard", "Wizard hat", "m", hat("wizard")),
+  c("m.conical", "Traveller's straw hat", "m", hat("conical")),
+  c("m.goggles", "Goggles", "m", hat("goggles")),
+  c("m.headset", "Headset", "m", hat("headset")),
 ];
 
 const BLACK = "#2b2230";
@@ -591,6 +818,7 @@ export const GLASSES: With<GlassesP | null>[] = [
   c("f.heart", "Heart sunglasses", "f", { kind: "heart", frame: "#d64b7a", lens: "#e2557f" }),
   c("f.roundsun", "Round sunglasses", "f", { kind: "biground", frame: GOLD, lens: "#3b3040" }),
   c("f.catsun", "Cat-eye sunglasses", "f", { kind: "cateye", frame: BLACK, lens: "#2f2a38" }),
+  c("f.visor", "Glowing visor", "f", { kind: "visor", frame: "#2f2d3a", lens: "#48e4ec" }),
   c("m.round", "Round", "m", { kind: "round", frame: BLACK }),
   c("m.square", "Square", "m", { kind: "square", frame: TORT }),
   c("m.rect", "Rectangle", "m", { kind: "rect", frame: BLACK }),
@@ -600,6 +828,7 @@ export const GLASSES: With<GlassesP | null>[] = [
   c("m.wayfarers", "Sunglasses", "m", { kind: "wayfarers", frame: BLACK, lens: "#25222c" }),
   c("m.sport", "Sport shades", "m", { kind: "sport", frame: "#3a4a6a", lens: "#3f6fb0" }),
   c("m.monocle", "Monocle", "m", { kind: "monocle", frame: GOLD }),
+  c("m.visor", "Glowing visor", "m", { kind: "visor", frame: "#2f2d3a", lens: "#48e4ec" }),
 ];
 
 export const JEWELLERY: With<JewelP>[] = [
@@ -668,6 +897,10 @@ export const CLOTH_COLOURS: ColourChoice[] = [
 /** Each part of a look, the list it's chosen from, and what the creator calls it. */
 export const LOOK_PARTS = {
   body: { label: "Body", list: BODIES as Choice[] },
+  build: { label: "Build", list: BUILDS as Choice[] },
+  pose: { label: "Pose", list: POSES as Choice[] },
+  angle: { label: "Head", list: ANGLES as Choice[] },
+  light: { label: "Light", list: LIGHTINGS as Choice[] },
   skin: { label: "Skin", list: SKINS as Choice[] },
   eyes: { label: "Eyes", list: EYES as Choice[] },
   eyeColour: { label: "Eye colour", list: EYE_COLOURS as Choice[] },
@@ -675,6 +908,7 @@ export const LOOK_PARTS = {
   face: { label: "Face", list: FACES as Choice[] },
   hair: { label: "Hair", list: HAIRS as Choice[] },
   hairColour: { label: "Hair colour", list: HAIR_COLOURS as Choice[] },
+  hairTips: { label: "Hair ends", list: HAIR_TIPS as Choice[] },
   facialHair: { label: "Beard", list: FACIAL_HAIR as Choice[] },
   top: { label: "Top", list: TOPS as Choice[] },
   topColour: { label: "Top colour", list: CLOTH_COLOURS as Choice[] },
@@ -708,8 +942,8 @@ export function choiceOf<T extends Choice = Choice>(look: Look, part: LookPart):
 }
 
 const DEFAULT_IDS: Record<Sex, Partial<Record<LookPart, string>>> = {
-  f: { skin: "fair", eyes: "f.doe", eyeColour: "brown", mouth: "f.smile", face: "f.blush", hair: "f.long", hairColour: "brown", facialHair: "none", top: "f.tee", topColour: "coral", accentColour: "white", bottom: "f.jeans", bottomColour: "denim", shoes: "f.sneakers", shoeColour: "white", hat: "none", hatColour: "red", glasses: "none", jewellery: "none" },
-  m: { skin: "light", eyes: "m.bright", eyeColour: "brown", mouth: "m.smile", face: "m.plain", hair: "m.side", hairColour: "brown", facialHair: "none", top: "m.tee", topColour: "teal", accentColour: "white", bottom: "m.jeans", bottomColour: "denim", shoes: "m.sneakers", shoeColour: "white", hat: "none", hatColour: "navy", glasses: "none", jewellery: "none" },
+  f: { build: "f.average", pose: "relaxed", angle: "right", light: "day", hairTips: "none", skin: "fair", eyes: "f.doe", eyeColour: "brown", mouth: "f.smile", face: "f.blush", hair: "f.long", hairColour: "brown", facialHair: "none", top: "f.tee", topColour: "coral", accentColour: "white", bottom: "f.jeans", bottomColour: "denim", shoes: "f.sneakers", shoeColour: "white", hat: "none", hatColour: "red", glasses: "none", jewellery: "none" },
+  m: { build: "m.average", pose: "relaxed", angle: "right", light: "day", hairTips: "none", skin: "light", eyes: "m.bright", eyeColour: "brown", mouth: "m.smile", face: "m.plain", hair: "m.side", hairColour: "brown", facialHair: "none", top: "m.tee", topColour: "teal", accentColour: "white", bottom: "m.jeans", bottomColour: "denim", shoes: "m.sneakers", shoeColour: "white", hat: "none", hatColour: "navy", glasses: "none", jewellery: "none" },
 };
 
 /** The same kind of thing for the other body (a woman's T-shirt for a man's), if there is one. */
@@ -851,57 +1085,57 @@ const ex = (name: string, body: Sex, spec: Partial<Record<LookPart, string>>): E
 /** Fifty people to start from: the ten townsfolk, then forty more, women and men, of every skin tone, dressed with colours that go together. */
 export const EXAMPLES: Example[] = [
   // the ten townsfolk (the old animal heroes' people)
-  ex("June", "f", { skin: "fair", eyes: "lashes", eyeColour: "green", face: "both", hair: "waves-curtain", hairColour: "auburn", top: "overalls", topColour: "cream", bottomColour: "forest", hat: "flower", hatColour: "rose", bottom: "jeans", shoes: "sneakers", shoeColour: "white" }),
-  ex("Theo", "m", { skin: "light", eyeColour: "hazel", facialHair: "stubble", hair: "messy", hairColour: "chestnut", hat: "beanie", hatColour: "mustard", top: "fisherman", topColour: "navy", bottom: "jeans", bottomColour: "denim", shoes: "boots", shoeColour: "brown" }),
-  ex("Priya", "f", { skin: "golden", eyes: "cat", eyeColour: "dark", mouth: "berry", hair: "braid", hairColour: "espresso", top: "peasant", topColour: "coral", accentColour: "mustard", bottom: "longskirt", bottomColour: "cream", shoes: "flats", shoeColour: "mustard", jewellery: "hoops" }),
-  ex("Marcus", "m", { skin: "deep", eyeColour: "dark", mouth: "wide", facialHair: "full", hair: "fade", hairColour: "black", top: "plaid", topColour: "red", bottom: "chinos", bottomColour: "khaki", shoes: "workboots", shoeColour: "brown" }),
-  ex("Sofia", "f", { skin: "honey", eyes: "doe", eyeColour: "brown", mouth: "wide", hair: "curls", hairColour: "espresso", top: "denim", topColour: "purple", accentColour: "white", bottom: "pleated", bottomColour: "black", shoes: "maryjanes", shoeColour: "red", jewellery: "hoops" }),
-  ex("Ezra", "m", { skin: "fair", eyes: "kind", eyeColour: "blue", hair: "messy-fringe", hairColour: "honey", glasses: "round", top: "cardigan", topColour: "forest", bottom: "chinos", bottomColour: "brown", shoes: "loafers", shoeColour: "tan" }),
-  ex("Mei", "f", { skin: "ivory", eyes: "sparkle", eyeColour: "dark", hair: "bob", hairColour: "black", top: "hoodie", topColour: "teal", bottom: "shorts", bottomColour: "denim", shoes: "sneakers", shoeColour: "white" }),
-  ex("Hank", "m", { skin: "bronze", eyes: "kind", eyeColour: "brown", mouth: "content", facialHair: "full", hair: "balding", hairColour: "silver", hat: "captain", hatColour: "navy", top: "peacoat", topColour: "navy", bottom: "suit", bottomColour: "charcoal", shoes: "boots", shoeColour: "black" }),
-  ex("Rosa", "f", { skin: "beige", eyeColour: "brown", mouth: "grin", face: "freckles", hair: "pony", hairColour: "chestnut", hat: "bandana", hatColour: "red", top: "overalls", topColour: "white", bottomColour: "denim", shoes: "ankleboots", shoeColour: "brown" }),
-  ex("Kai", "m", { skin: "tan", eyeColour: "dark", mouth: "wide", hair: "half-up", hairColour: "black", top: "hawaiian", topColour: "teal", accentColour: "cream", bottom: "boardshorts", bottomColour: "tan", shoes: "sandals", shoeColour: "brown", jewellery: "pendant" }),
+  ex("June", "f", { pose: "hip", angle: "right-tilt", skin: "fair", eyes: "lashes", eyeColour: "green", face: "both", hair: "waves-curtain", hairColour: "auburn", top: "overalls", topColour: "cream", bottomColour: "forest", hat: "flower", hatColour: "rose", bottom: "jeans", shoes: "sneakers", shoeColour: "white" }),
+  ex("Theo", "m", { build: "average", pose: "pockets", angle: "left", skin: "light", eyeColour: "hazel", facialHair: "stubble", hair: "messy", hairColour: "chestnut", hat: "beanie", hatColour: "mustard", top: "fisherman", topColour: "navy", bottom: "jeans", bottomColour: "denim", shoes: "boots", shoeColour: "brown" }),
+  ex("Priya", "f", { build: "curvy", pose: "relaxed", angle: "left-tilt", light: "golden", skin: "golden", eyes: "cat", eyeColour: "dark", mouth: "berry", hair: "braid", hairColour: "espresso", top: "peasant", topColour: "coral", accentColour: "mustard", bottom: "longskirt", bottomColour: "cream", shoes: "flats", shoeColour: "mustard", jewellery: "hoops" }),
+  ex("Marcus", "m", { build: "muscular", pose: "crossed", angle: "right", skin: "deep", eyeColour: "dark", mouth: "wide", facialHair: "full", hair: "fade", hairColour: "black", top: "flannel", topColour: "red", bottom: "chinos", bottomColour: "khaki", shoes: "workboots", shoeColour: "brown", accentColour: "white" }),
+  ex("Sofia", "f", { build: "athletic", pose: "hips", angle: "left-up", skin: "honey", eyes: "doe", eyeColour: "brown", mouth: "wide", hair: "curls", hairColour: "espresso", top: "denim", topColour: "purple", accentColour: "white", bottom: "pleated", bottomColour: "black", shoes: "maryjanes", shoeColour: "red", jewellery: "hoops" }),
+  ex("Ezra", "m", { build: "slim", pose: "pocket", angle: "right-down", skin: "fair", eyes: "kind", eyeColour: "blue", hair: "messy-fringe", hairColour: "honey", glasses: "round", top: "cardigan", topColour: "forest", bottom: "chinos", bottomColour: "brown", shoes: "loafers", shoeColour: "tan" }),
+  ex("Mei", "f", { build: "petite", pose: "peace", angle: "right-tilt", skin: "ivory", eyes: "sparkle", eyeColour: "dark", hair: "bob-choppy", hairColour: "black", top: "softhoodie", topColour: "teal", bottom: "runshorts", bottomColour: "charcoal", shoes: "runners", shoeColour: "white", hairTips: "cyan" }),
+  ex("Hank", "m", { build: "stocky", pose: "relaxed", angle: "left-more", skin: "bronze", eyes: "kind", eyeColour: "brown", mouth: "content", facialHair: "full", hair: "balding", hairColour: "silver", hat: "captain", hatColour: "navy", top: "peacoat", topColour: "navy", bottom: "suit", bottomColour: "charcoal", shoes: "boots", shoeColour: "black" }),
+  ex("Rosa", "f", { build: "average", pose: "wave", angle: "right", skin: "beige", eyeColour: "brown", mouth: "grin", face: "freckles", hair: "pony", hairColour: "chestnut", hat: "bandana", hatColour: "red", top: "overalls", topColour: "white", bottomColour: "denim", shoes: "ankleboots", shoeColour: "brown" }),
+  ex("Kai", "m", { build: "athletic", pose: "behind", angle: "left-up", light: "sunset", skin: "tan", eyeColour: "dark", mouth: "wide", hair: "half-up", hairColour: "black", top: "hawaiian", topColour: "teal", accentColour: "cream", bottom: "boardshorts", bottomColour: "tan", shoes: "sandals", shoeColour: "brown", jewellery: "pendant" }),
   // forty more
-  ex("Lila", "f", { skin: "porcelain", eyes: "dreamy", eyeColour: "sky", face: "rosy", hair: "verylong", hairColour: "platinum", top: "sundress", topColour: "powder", accentColour: "white", shoes: "sandals", shoeColour: "white", hat: "ribbon", hatColour: "white" }),
-  ex("Omar", "m", { skin: "brown", eyeColour: "dark", facialHair: "short", hair: "side", hairColour: "black", top: "bomber", topColour: "olive", bottom: "joggers", bottomColour: "black", shoes: "sneakers", shoeColour: "white" }),
-  ex("Hana", "f", { skin: "fair", eyes: "starry", eyeColour: "pink", mouth: "open", hair: "twin", hairColour: "pink", hatColour: "white", hat: "bow", top: "sailor", topColour: "white", accentColour: "navy", bottom: "pleated", bottomColour: "navy", shoes: "maryjanes", shoeColour: "black" }),
-  ex("Felix", "m", { skin: "light", eyeColour: "green", face: "freckles", hair: "quiff", hairColour: "ginger", top: "graphic", topColour: "mustard", bottom: "rolled", bottomColour: "denim", shoes: "hightops", shoeColour: "red" }),
-  ex("Zara", "f", { skin: "deep", eyes: "cat", eyeColour: "amber", mouth: "red", hair: "afro", hairColour: "black", top: "offshoulder", topColour: "mustard", bottom: "longskirt", bottomColour: "teal", shoes: "sandals", shoeColour: "tan", jewellery: "hoopsnecklace" }),
-  ex("Leo", "m", { skin: "honey", eyeColour: "hazel", mouth: "grin", hair: "curly-top", hairColour: "brown", top: "hoodie", topColour: "red", bottom: "joggers", bottomColour: "grey", shoes: "sneakers", shoeColour: "black" }),
-  ex("Nia", "f", { skin: "ebony", eyes: "sparkle", eyeColour: "dark", mouth: "wide", hair: "puff", hairColour: "black", top: "floral", topColour: "coral", accentColour: "yellow", shoes: "flats", shoeColour: "cream", jewellery: "studs" }),
-  ex("Ben", "m", { skin: "fair", eyes: "calm", eyeColour: "grey", facialHair: "boxed", hair: "ivy", hairColour: "brown", top: "sweater", topColour: "cream", bottom: "chinos", bottomColour: "navy", shoes: "boots", shoeColour: "brown" }),
-  ex("Ava", "f", { skin: "light", eyes: "lashes", eyeColour: "hazel", hair: "waves", hairColour: "honey", top: "crop-cardigan", topColour: "lilac", accentColour: "white", bottom: "skirt", bottomColour: "cream", shoes: "flats", shoeColour: "brown", hat: "bigbow", hatColour: "lilac" }),
-  ex("Sam", "m", { skin: "peach", eyeColour: "brown", hair: "messy", hairColour: "black", top: "raglan", topColour: "white", accentColour: "navy", bottom: "shorts", bottomColour: "olive", shoes: "sneakers", shoeColour: "white", hat: "backcap", hatColour: "navy" }),
-  ex("Iris", "f", { skin: "porcelain", eyes: "gentle", eyeColour: "violet", hair: "pixie", hairColour: "lavender", top: "blouse", topColour: "white", bottom: "culottes", bottomColour: "purple", shoes: "flats", shoeColour: "black", jewellery: "pearls" }),
-  ex("Jonah", "m", { skin: "golden", eyeColour: "dark", mouth: "wide", hair: "surfer", hairColour: "darkbrown", top: "flannel", topColour: "forest", accentColour: "white", bottom: "jeans", bottomColour: "denim", shoes: "boots", shoeColour: "tan" }),
-  ex("Maya", "f", { skin: "bronze", eyes: "doe", eyeColour: "brown", face: "rosy", hair: "long-middle", hairColour: "espresso", top: "striped", topColour: "navy", accentColour: "white", bottom: "denimskirt", bottomColour: "red", shoes: "sneakers", shoeColour: "navy" }),
-  ex("Luca", "m", { skin: "light", eyeColour: "brown", facialHair: "stubble", hair: "slick", hairColour: "espresso", top: "suit", topColour: "navy", accentColour: "burgundy", bottom: "suit", bottomColour: "navy", shoes: "dress", shoeColour: "black" }),
-  ex("Elena", "f", { skin: "beige", eyes: "almond", eyeColour: "green", mouth: "pink", hair: "half-up", hairColour: "auburn", top: "cable", topColour: "mustard", bottom: "longskirt", bottomColour: "brown", shoes: "kneeboots", shoeColour: "brown" }),
-  ex("Diego", "m", { skin: "olive", eyeColour: "brown", mouth: "grin", facialHair: "moustache", hair: "wavy", hairColour: "black", top: "polo", topColour: "coral", bottom: "chinos", bottomColour: "tan", shoes: "loafers", shoeColour: "brown" }),
-  ex("Chloe", "f", { skin: "fair", eyes: "sparkle", eyeColour: "blue", face: "both", hair: "pony-blunt", hairColour: "strawberry", hatColour: "mint", top: "tee", topColour: "mint", bottom: "pleated", bottomColour: "navy", shoes: "sneakers", shoeColour: "white" }),
-  ex("Ari", "m", { skin: "honey", eyes: "calm", eyeColour: "hazel", hair: "short-curls", hairColour: "black", glasses: "thick", top: "sweatervest", topColour: "sage", bottom: "chinos", bottomColour: "charcoal", shoes: "loafers", shoeColour: "brown" }),
-  ex("Noor", "f", { skin: "brown", eyes: "cat", eyeColour: "dark", mouth: "berry", face: "mark", hair: "long", hairColour: "black", top: "wrap", topColour: "teal", accentColour: "mustard", shoes: "heels", shoeColour: "mustard", jewellery: "drops" }),
-  ex("Finn", "m", { skin: "porcelain", eyeColour: "blue", face: "freckles", hair: "shaggy", hairColour: "ginger", top: "rugby", topColour: "navy", accentColour: "white", bottom: "chinos", bottomColour: "tan", shoes: "sneakers", shoeColour: "navy", hat: "beanie", hatColour: "red" }),
-  ex("Ruby", "f", { skin: "light", eyes: "cat", eyeColour: "brown", mouth: "red", hair: "bob-sleek", hairColour: "auburn", top: "trench", topColour: "red", bottom: "leggings", bottomColour: "black", shoes: "ankleboots", shoeColour: "black", hat: "beret", hatColour: "black" }),
-  ex("Mateo", "m", { skin: "bronze", eyeColour: "dark", mouth: "wide", hair: "curly-top", hairColour: "espresso", top: "denim", topColour: "denim", accentColour: "white", bottom: "jeans", bottomColour: "black", shoes: "sneakers", shoeColour: "white" }),
-  ex("Yuki", "f", { skin: "porcelain", eyes: "sparkle", eyeColour: "dark", face: "rosy", hair: "bun", hairColour: "black", top: "sweater", topColour: "rose", bottom: "pleated", bottomColour: "grey", shoes: "maryjanes", shoeColour: "white" }),
-  ex("Oscar", "m", { skin: "fair", eyes: "kind", eyeColour: "green", facialHair: "lumberjack", hair: "shoulder", hairColour: "strawberry", top: "plaid", topColour: "teal", bottom: "jeans", bottomColour: "brown", shoes: "workboots", shoeColour: "brown" }),
-  ex("Amara", "f", { skin: "deep", eyes: "doe", eyeColour: "brown", mouth: "wide", hair: "curls-middle", hairColour: "black", top: "dots", topColour: "mustard", accentColour: "white", shoes: "heels", shoeColour: "coral", jewellery: "studs" }),
-  ex("Jude", "m", { skin: "ebony", eyeColour: "dark", mouth: "grin", hair: "twists", hairColour: "black", top: "ziphoodie", topColour: "grey", bottom: "joggers", bottomColour: "black", shoes: "hightops", shoeColour: "red" }),
-  ex("Tess", "f", { skin: "fair", eyes: "lashes", eyeColour: "grey", face: "both", hair: "braids", hairColour: "honey", top: "pinafore", topColour: "rose", accentColour: "white", shoes: "kneeboots", shoeColour: "brown", hat: "straw", hatColour: "cream" }),
-  ex("Rafael", "m", { skin: "honey", eyeColour: "brown", facialHair: "vandyke", hair: "pomp", hairColour: "brown", top: "rolled", topColour: "coral", bottom: "chinos", bottomColour: "cream", shoes: "loafers", shoeColour: "brown" }),
-  ex("Lucy", "f", { skin: "light", eyes: "starry", eyeColour: "green", hair: "space-buns", hairColour: "brown", hatColour: "red", top: "tiered", topColour: "red", shoes: "maryjanes", shoeColour: "black" }),
-  ex("Sven", "m", { skin: "porcelain", eyes: "calm", eyeColour: "blue", facialHair: "braided", hair: "long", hairColour: "platinum", top: "fisherman", topColour: "grey", bottom: "jeans", bottomColour: "navy", shoes: "boots", shoeColour: "brown" }),
-  ex("Maeve", "f", { skin: "porcelain", eyes: "doe", eyeColour: "green", face: "freckles", hair: "curls", hairColour: "ginger", top: "cardigan", topColour: "forest", accentColour: "cream", bottom: "longskirt", bottomColour: "cream", shoes: "ankleboots", shoeColour: "brown", hat: "crown" }),
-  ex("Kofi", "m", { skin: "deep", eyeColour: "dark", mouth: "wide", facialHair: "stubble", hair: "fade-curly", hairColour: "black", top: "striped", topColour: "mustard", accentColour: "navy", bottom: "cargo", bottomColour: "navy", shoes: "sneakers", shoeColour: "white" }),
-  ex("Isla", "f", { skin: "fair", eyes: "dreamy", eyeColour: "blue", face: "rosy", hair: "verylong-waves", hairColour: "blue", top: "maxi", topColour: "powder", shoes: "sandals", shoeColour: "white", jewellery: "necklace" }),
-  ex("Tomas", "m", { skin: "beige", eyes: "kind", eyeColour: "brown", hair: "curtains", hairColour: "chestnut", glasses: "square", top: "shirt", topColour: "olive", bottom: "chinos", bottomColour: "tan", shoes: "loafers", shoeColour: "brown" }),
-  ex("Esme", "f", { skin: "golden", eyes: "cat", eyeColour: "hazel", mouth: "red", hair: "pixie", hairColour: "black", top: "blazer", topColour: "black", accentColour: "white", bottom: "denimskirt", bottomColour: "rose", shoes: "ankleboots", shoeColour: "black", jewellery: "studs", glasses: "catsun" }),
-  ex("Hugo", "m", { skin: "light", eyeColour: "hazel", hair: "fauxhawk", hairColour: "mint", top: "leather", topColour: "black", accentColour: "white", bottom: "ripped", bottomColour: "grey", shoes: "boots", shoeColour: "black", jewellery: "chain" }),
-  ex("Leila", "f", { skin: "olive", eyes: "lashes", eyeColour: "brown", face: "mark", hair: "pony-low", hairColour: "darkbrown", top: "cami", topColour: "mustard", bottom: "flares", bottomColour: "denim", shoes: "sandals", shoeColour: "tan", jewellery: "drops" }),
-  ex("Wes", "m", { skin: "brown", eyeColour: "brown", mouth: "calm", facialHair: "horseshoe", hair: "receding", hairColour: "espresso", top: "trench", topColour: "tan", bottom: "suit", bottomColour: "brown", shoes: "dress", shoeColour: "black", hat: "fedora", hatColour: "olive" }),
-  ex("Cora", "f", { skin: "honey", eyes: "sparkle", eyeColour: "green", face: "both", hair: "short-curls", hairColour: "chestnut", top: "crop", topColour: "lilac", bottom: "shorts", bottomColour: "denim", shoes: "sneakers", shoeColour: "white", hat: "headband", hatColour: "mustard" }),
-  ex("Arjun", "m", { skin: "golden", eyeColour: "dark", mouth: "wide", facialHair: "short", hair: "undercut", hairColour: "black", top: "henley", topColour: "teal", bottom: "chinos", bottomColour: "cream", shoes: "sneakers", shoeColour: "brown" }),
+  ex("Lila", "f", { build: "slim", pose: "relaxed", angle: "right-down", skin: "porcelain", eyes: "dreamy", eyeColour: "sky", face: "rosy", hair: "verylong", hairColour: "platinum", top: "sundress", topColour: "powder", accentColour: "white", shoes: "sandals", shoeColour: "white", hat: "ribbon", hatColour: "white" }),
+  ex("Omar", "m", { build: "athletic", pose: "pockets", angle: "right-more", skin: "brown", eyeColour: "dark", facialHair: "short", hair: "side", hairColour: "black", top: "bomber", topColour: "olive", bottom: "perf", bottomColour: "charcoal", shoes: "runners", shoeColour: "white" }),
+  ex("Hana", "f", { build: "petite", pose: "peace", angle: "left-tilt", skin: "fair", eyes: "starry", eyeColour: "pink", mouth: "open", hair: "twin", hairColour: "pink", hatColour: "white", hat: "bow", top: "sailor", topColour: "white", accentColour: "navy", bottom: "pleated", bottomColour: "navy", shoes: "maryjanes", shoeColour: "black", hairTips: "lavender" }),
+  ex("Felix", "m", { build: "slim", pose: "pocket", angle: "left", skin: "light", eyeColour: "green", face: "freckles", hair: "quiff", hairColour: "ginger", top: "graphic", topColour: "mustard", bottom: "rolled", bottomColour: "denim", shoes: "hightops", shoeColour: "red" }),
+  ex("Zara", "f", { build: "tall", pose: "hip", angle: "right-up", light: "golden", skin: "deep", eyes: "cat", eyeColour: "amber", mouth: "red", hair: "afro", hairColour: "black", top: "offshoulder", topColour: "mustard", bottom: "longskirt", bottomColour: "teal", shoes: "sandals", shoeColour: "tan", jewellery: "hoopsnecklace" }),
+  ex("Leo", "m", { build: "average", pose: "walk", angle: "right", skin: "honey", eyeColour: "hazel", mouth: "grin", hair: "curly-top", hairColour: "brown", top: "softhoodie", topColour: "red", bottom: "perf", bottomColour: "grey", shoes: "runners", shoeColour: "black" }),
+  ex("Nia", "f", { build: "curvy", pose: "hips", angle: "left", skin: "ebony", eyes: "sparkle", eyeColour: "dark", mouth: "wide", hair: "puff", hairColour: "black", top: "floral", topColour: "coral", accentColour: "yellow", shoes: "flats", shoeColour: "cream", jewellery: "studs" }),
+  ex("Ben", "m", { build: "tall", pose: "crossed", angle: "left", skin: "fair", eyes: "calm", eyeColour: "grey", facialHair: "boxed", hair: "ivy", hairColour: "brown", top: "sweater", topColour: "cream", bottom: "chinos", bottomColour: "navy", shoes: "boots", shoeColour: "brown" }),
+  ex("Ava", "f", { build: "slim", pose: "relaxed", angle: "right-tilt", skin: "light", eyes: "lashes", eyeColour: "hazel", hair: "waves", hairColour: "honey", top: "crop-cardigan", topColour: "lilac", accentColour: "white", bottom: "skirt", bottomColour: "cream", shoes: "flats", shoeColour: "brown", hat: "bigbow", hatColour: "lilac" }),
+  ex("Sam", "m", { build: "young", pose: "wave", angle: "right", skin: "peach", eyeColour: "brown", hair: "messy", hairColour: "black", top: "raglan", topColour: "white", accentColour: "navy", bottom: "shorts", bottomColour: "olive", shoes: "sneakers", shoeColour: "white", hat: "backcap", hatColour: "navy" }),
+  ex("Iris", "f", { build: "slim", pose: "pocket", angle: "left-more", skin: "porcelain", eyes: "gentle", eyeColour: "violet", hair: "pixie", hairColour: "lavender", top: "linen", topColour: "white", bottom: "wide", bottomColour: "purple", shoes: "flats", shoeColour: "black", jewellery: "pearls", accentColour: "lilac" }),
+  ex("Jonah", "m", { build: "average", pose: "pockets", angle: "right-more", light: "forest", skin: "golden", eyeColour: "dark", mouth: "wide", hair: "surfer", hairColour: "darkbrown", top: "flannel", topColour: "forest", accentColour: "white", bottom: "jeans", bottomColour: "denim", shoes: "boots", shoeColour: "tan" }),
+  ex("Maya", "f", { build: "average", pose: "hip", angle: "front", skin: "bronze", eyes: "doe", eyeColour: "brown", face: "rosy", hair: "long-middle", hairColour: "espresso", top: "striped", topColour: "navy", accentColour: "white", bottom: "denimskirt", bottomColour: "red", shoes: "sneakers", shoeColour: "navy" }),
+  ex("Luca", "m", { build: "tall", pose: "pocket", angle: "left-more", skin: "light", eyeColour: "brown", facialHair: "stubble", hair: "slick", hairColour: "espresso", top: "suit", topColour: "navy", accentColour: "burgundy", bottom: "suit", bottomColour: "navy", shoes: "dress", shoeColour: "black" }),
+  ex("Elena", "f", { build: "full", pose: "relaxed", angle: "left", skin: "beige", eyes: "almond", eyeColour: "green", mouth: "pink", hair: "half-up", hairColour: "auburn", top: "cable", topColour: "mustard", bottom: "longskirt", bottomColour: "brown", shoes: "kneeboots", shoeColour: "brown" }),
+  ex("Diego", "m", { build: "stocky", pose: "hips", angle: "right", skin: "olive", eyeColour: "brown", mouth: "grin", facialHair: "moustache", hair: "wavy", hairColour: "black", top: "polo", topColour: "coral", bottom: "chinos", bottomColour: "tan", shoes: "loafers", shoeColour: "brown" }),
+  ex("Chloe", "f", { build: "athletic", pose: "ready", angle: "right", skin: "fair", eyes: "sparkle", eyeColour: "blue", face: "both", hair: "pony-blunt", hairColour: "strawberry", hatColour: "mint", top: "racer", topColour: "mint", bottom: "tennis", bottomColour: "navy", shoes: "runners", shoeColour: "white", accentColour: "white" }),
+  ex("Ari", "m", { build: "slim", pose: "pocket", angle: "right-down", skin: "honey", eyes: "calm", eyeColour: "hazel", hair: "short-curls", hairColour: "black", glasses: "thick", top: "sweatervest", topColour: "sage", bottom: "chinos", bottomColour: "charcoal", shoes: "loafers", shoeColour: "brown" }),
+  ex("Noor", "f", { build: "tall", pose: "hip", angle: "left-up", skin: "brown", eyes: "cat", eyeColour: "dark", mouth: "berry", face: "mark", hair: "long", hairColour: "black", top: "wrap", topColour: "teal", accentColour: "mustard", shoes: "heels", shoeColour: "mustard", jewellery: "drops" }),
+  ex("Finn", "m", { build: "young", pose: "walk", angle: "left", skin: "porcelain", eyeColour: "blue", face: "freckles", hair: "shaggy", hairColour: "ginger", top: "rugby", topColour: "navy", accentColour: "white", bottom: "chinos", bottomColour: "tan", shoes: "sneakers", shoeColour: "navy", hat: "beanie", hatColour: "red" }),
+  ex("Ruby", "f", { build: "average", pose: "pockets", angle: "right-more", skin: "light", eyes: "cat", eyeColour: "brown", mouth: "red", hair: "bob-sleek", hairColour: "auburn", top: "trench", topColour: "red", bottom: "leggings", bottomColour: "black", shoes: "ankleboots", shoeColour: "black", hat: "beret", hatColour: "black" }),
+  ex("Mateo", "m", { build: "athletic", pose: "crossed", angle: "right-up", skin: "bronze", eyeColour: "dark", mouth: "wide", hair: "curly-top", hairColour: "espresso", top: "denim", topColour: "denim", accentColour: "white", bottom: "jeans", bottomColour: "black", shoes: "sneakers", shoeColour: "white" }),
+  ex("Yuki", "f", { build: "petite", pose: "relaxed", angle: "left-down", light: "forest", skin: "porcelain", eyes: "sparkle", eyeColour: "dark", face: "rosy", hair: "topknot", hairColour: "black", top: "robe", topColour: "rose", bottom: "wrapped", bottomColour: "cream", shoes: "wraps", shoeColour: "brown", accentColour: "burgundy" }),
+  ex("Oscar", "m", { build: "big", pose: "hips", angle: "left", skin: "fair", eyes: "kind", eyeColour: "green", facialHair: "lumberjack", hair: "shoulder", hairColour: "strawberry", top: "plaid", topColour: "teal", bottom: "jeans", bottomColour: "brown", shoes: "workboots", shoeColour: "brown" }),
+  ex("Amara", "f", { build: "full", pose: "wave", angle: "right-tilt", skin: "deep", eyes: "doe", eyeColour: "brown", mouth: "wide", hair: "curls-middle", hairColour: "black", top: "dots", topColour: "mustard", accentColour: "white", shoes: "heels", shoeColour: "coral", jewellery: "studs" }),
+  ex("Jude", "m", { build: "muscular", pose: "behind", angle: "left", skin: "ebony", eyeColour: "dark", mouth: "grin", hair: "box-up", hairColour: "black", top: "racer", topColour: "charcoal", bottom: "runshorts", bottomColour: "red", shoes: "runners", shoeColour: "white", accentColour: "white" }),
+  ex("Tess", "f", { build: "petite", pose: "hips", angle: "right", light: "golden", skin: "fair", eyes: "lashes", eyeColour: "grey", face: "both", hair: "braids", hairColour: "honey", top: "pinafore", topColour: "rose", accentColour: "white", shoes: "kneeboots", shoeColour: "brown", hat: "straw", hatColour: "cream" }),
+  ex("Rafael", "m", { build: "tall", pose: "pocket", angle: "right-up", skin: "honey", eyeColour: "brown", facialHair: "vandyke", hair: "pomp", hairColour: "brown", top: "linen", topColour: "coral", bottom: "chinos", bottomColour: "cream", shoes: "loafers", shoeColour: "brown", accentColour: "cream" }),
+  ex("Lucy", "f", { build: "average", pose: "peace", angle: "left-tilt", skin: "light", eyes: "starry", eyeColour: "green", hair: "space-buns", hairColour: "brown", hatColour: "red", top: "tiered", topColour: "red", shoes: "maryjanes", shoeColour: "black", hairTips: "copper" }),
+  ex("Sven", "m", { build: "muscular", pose: "ready", angle: "right-more", light: "forest", skin: "porcelain", eyes: "calm", eyeColour: "blue", facialHair: "braided", hair: "long-tied", hairColour: "platinum", top: "furcloak", topColour: "grey", bottom: "wrapped", bottomColour: "charcoal", shoes: "wraps", shoeColour: "brown", accentColour: "chocolate" }),
+  ex("Maeve", "f", { build: "curvy", pose: "relaxed", angle: "right-tilt", light: "forest", skin: "porcelain", eyes: "doe", eyeColour: "green", face: "freckles", hair: "curls", hairColour: "ginger", top: "tunic", topColour: "forest", accentColour: "mustard", bottom: "leggings", bottomColour: "brown", shoes: "wraps", shoeColour: "brown", hat: "crown" }),
+  ex("Kofi", "m", { build: "tall", pose: "walk", angle: "left", skin: "deep", eyeColour: "dark", mouth: "wide", facialHair: "stubble", hair: "fade-curly", hairColour: "black", top: "striped", topColour: "mustard", accentColour: "navy", bottom: "cargo", bottomColour: "navy", shoes: "sneakers", shoeColour: "white" }),
+  ex("Isla", "f", { build: "slim", pose: "behind", angle: "left-up", light: "moon", skin: "fair", eyes: "dreamy", eyeColour: "blue", face: "rosy", hair: "verylong-waves", hairColour: "blue", top: "maxi", topColour: "powder", shoes: "sandals", shoeColour: "white", jewellery: "necklace", hairTips: "cyan" }),
+  ex("Tomas", "m", { build: "average", pose: "pocket", angle: "left", skin: "beige", eyes: "kind", eyeColour: "brown", hair: "curtains", hairColour: "chestnut", glasses: "square", top: "overshirt", topColour: "olive", bottom: "chinos", bottomColour: "tan", shoes: "loafers", shoeColour: "brown", accentColour: "cream" }),
+  ex("Esme", "f", { build: "slim", pose: "hip", angle: "right-more", light: "neon", skin: "golden", eyes: "cat", eyeColour: "hazel", mouth: "red", hair: "sideshave", hairColour: "black", top: "tech", topColour: "charcoal", accentColour: "hotpink", bottom: "tech", bottomColour: "black", shoes: "techboots", shoeColour: "black", jewellery: "studs", glasses: "visor", hairTips: "magenta" }),
+  ex("Hugo", "m", { build: "slim", pose: "pocket", angle: "left-more", light: "neon", skin: "light", eyeColour: "hazel", hair: "sideshave", hairColour: "mint", top: "techcoat", topColour: "black", accentColour: "turquoise", bottom: "tech", bottomColour: "charcoal", shoes: "techboots", shoeColour: "black", jewellery: "chain", hairTips: "cyan" }),
+  ex("Leila", "f", { build: "curvy", pose: "hip", angle: "left", skin: "olive", eyes: "lashes", eyeColour: "brown", face: "mark", hair: "pony-low", hairColour: "darkbrown", top: "cami", topColour: "mustard", bottom: "flares", bottomColour: "denim", shoes: "sandals", shoeColour: "tan", jewellery: "drops" }),
+  ex("Wes", "m", { build: "big", pose: "pockets", angle: "right-down", light: "sunset", skin: "brown", eyeColour: "brown", mouth: "calm", facialHair: "horseshoe", hair: "receding", hairColour: "espresso", top: "trench", topColour: "tan", bottom: "suit", bottomColour: "brown", shoes: "dress", shoeColour: "black", hat: "fedora", hatColour: "olive" }),
+  ex("Cora", "f", { build: "athletic", pose: "hips", angle: "right-up", skin: "honey", eyes: "sparkle", eyeColour: "green", face: "both", hair: "short-curls", hairColour: "chestnut", top: "crop", topColour: "lilac", bottom: "perf", bottomColour: "plum", shoes: "runners", shoeColour: "white", hat: "headband", hatColour: "mustard" }),
+  ex("Arjun", "m", { build: "athletic", pose: "relaxed", angle: "right", skin: "golden", eyeColour: "dark", mouth: "wide", facialHair: "short", hair: "undercut", hairColour: "black", top: "halfzip", topColour: "teal", bottom: "perf", bottomColour: "charcoal", shoes: "runners", shoeColour: "white" }),
 ];
 
 /** The ten townsfolk, by the hero id an adventure may have saved (old animal ids included). */
@@ -913,10 +1147,10 @@ export function townsfolkLook(id: HeroId): Look {
 }
 
 /** Rook, the kid from the story: a red cap and a sky-blue tee. */
-export const ROOK_LOOK = lookOfIds("m", { skin: "light", eyeColour: "brown", face: "freckles", mouth: "wide", hair: "messy", hairColour: "brown", hat: "cap", hatColour: "red", top: "tee", topColour: "sky", bottom: "shorts", bottomColour: "tan", shoes: "sneakers", shoeColour: "white" });
+export const ROOK_LOOK = lookOfIds("m", { build: "young", pose: "hips", angle: "right", skin: "light", eyeColour: "brown", face: "freckles", mouth: "wide", hair: "messy", hairColour: "brown", hat: "cap", hatColour: "red", top: "tee", topColour: "sky", bottom: "shorts", bottomColour: "tan", shoes: "sneakers", shoeColour: "white" });
 
 /** Gran, who sails: a silver bob, round glasses and yellow oilskins. */
-export const GRAN_LOOK = lookOfIds("f", { skin: "fair", eyes: "gentle", eyeColour: "blue", mouth: "smile", hair: "bob-sleek", hairColour: "silver", glasses: "round", hat: "bucket", hatColour: "mustard", top: "raincoat", topColour: "mustard", bottom: "jeans", bottomColour: "navy", shoes: "ankleboots", shoeColour: "navy" });
+export const GRAN_LOOK = lookOfIds("f", { build: "full", pose: "hip", angle: "left", skin: "fair", eyes: "gentle", eyeColour: "blue", mouth: "smile", hair: "bob-sleek", hairColour: "silver", glasses: "round", hat: "bucket", hatColour: "mustard", top: "raincoat", topColour: "mustard", bottom: "jeans", bottomColour: "navy", shoes: "ankleboots", shoeColour: "navy" });
 
 /** How a player looks: the look they made, or the townsperson they chose in an older adventure; null before either. */
 export function lookOf(p: { look?: Look | null; hero?: string | null } | null | undefined): Look | null {
@@ -938,6 +1172,8 @@ export function randomLook(body: Sex, random: () => number = Math.random): Look 
   if (random() < 0.7) out.glasses = "none";
   if (random() < 0.6) out.facialHair = "none";
   if (random() < 0.5) out.jewellery = "none";
+  if (random() < 0.8) out.hairTips = "none";
+  if (random() < 0.7) out.light = "day";
   return out;
 }
 
@@ -965,19 +1201,20 @@ export function normalizeCharacter(raw: unknown): SavedCharacter | null {
 // --- Pick from five: narrowing down by choosing ----------------------------------------------
 
 /** What a round of picking changes: one area at a time, or the areas in turn ("any"). */
-export type Focus = "any" | "hair" | "face" | "clothes" | "extras";
+export type Focus = "any" | "hair" | "face" | "body" | "clothes" | "extras";
 
 export const FOCUS_PARTS: Record<Exclude<Focus, "any">, LookPart[]> = {
-  hair: ["hair", "hairColour", "facialHair"],
+  hair: ["hair", "hairColour", "hairTips", "facialHair"],
   face: ["skin", "eyes", "eyeColour", "mouth", "face"],
+  body: ["build", "pose", "angle", "light"],
   clothes: ["top", "topColour", "accentColour", "bottom", "bottomColour", "shoes", "shoeColour"],
   extras: ["hat", "hatColour", "glasses", "jewellery"],
 };
 
-export const FOCUS_NAMES: Record<Focus, string> = { any: "A bit of everything", hair: "Hair", face: "Face", clothes: "Clothes", extras: "Hat, glasses & jewellery" };
+export const FOCUS_NAMES: Record<Focus, string> = { any: "A bit of everything", hair: "Hair", face: "Face", body: "Build & pose", clothes: "Clothes", extras: "Hat, glasses & jewellery" };
 
 /** With "any", the areas take turns, round by round. */
-const TURNS: Exclude<Focus, "any">[] = ["hair", "clothes", "face", "extras"];
+const TURNS: Exclude<Focus, "any">[] = ["hair", "clothes", "body", "face", "extras"];
 
 /** The area a round changes. */
 export function focusOf(focus: Focus, round: number): Exclude<Focus, "any"> {

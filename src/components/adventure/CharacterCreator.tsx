@@ -8,6 +8,7 @@ import {
   EYE_COLOURS,
   FOCUS_NAMES,
   HAIR_COLOURS,
+  HAIR_TIPS,
   LOOK_PARTS,
   SKINS,
   choicesFor,
@@ -30,6 +31,7 @@ import { PersonPicture } from "./PersonPicture";
 const COLOURS: Partial<Record<LookPart, ColourChoice[]>> = {
   eyeColour: EYE_COLOURS,
   hairColour: HAIR_COLOURS,
+  hairTips: HAIR_TIPS,
   topColour: CLOTH_COLOURS,
   accentColour: CLOTH_COLOURS,
   bottomColour: CLOTH_COLOURS,
@@ -39,18 +41,33 @@ const COLOURS: Partial<Record<LookPart, ColourChoice[]>> = {
 
 /** The creator's parts, in groups: a slider for each kind of thing, swatches for each colour. */
 const GROUPS: { title: string; parts: LookPart[]; only?: Sex }[] = [
+  { title: "Body & pose", parts: ["build", "pose", "angle", "light"] },
   { title: "Face", parts: ["skin", "eyes", "eyeColour", "mouth", "face"] },
-  { title: "Hair", parts: ["hair", "hairColour", "facialHair"] },
+  { title: "Hair", parts: ["hair", "hairColour", "hairTips", "facialHair"] },
   { title: "Clothes", parts: ["top", "topColour", "accentColour", "bottom", "bottomColour", "shoes", "shoeColour"] },
   { title: "Extras", parts: ["hat", "hatColour", "glasses", "jewellery"] },
 ];
 
-const LABEL: Partial<Record<LookPart, string>> = { face: "Cheeks & marks", accentColour: "Trim & pattern colour" };
+const LABEL: Partial<Record<LookPart, string>> = { angle: "Head turn", face: "Cheeks & marks", accentColour: "Trim & pattern colour" };
+
+/** Changes best seen close up. */
+const CLOSE_UP = new Set<Focus>(["hair", "face", "extras"]);
 
 const EXAMPLE_BY_KEY = new Map(EXAMPLES.map((e, i) => [lookKey(e.look), i]));
 
 /** Below the app's top bar (it stays at the top of the screen as you scroll). */
 const UNDER_HEADER: CSSProperties = { top: "calc(3.5rem + env(safe-area-inset-top, 0px) + 14px)" };
+
+/** What's behind the person, to go with their light. */
+const BACKDROP: Record<string, string> = {
+  day: "from-sky-100 to-emerald-100",
+  golden: "from-amber-100 to-orange-200",
+  forest: "from-emerald-200 to-lime-100",
+  sunset: "from-orange-200 to-fuchsia-200",
+  moon: "from-indigo-900 to-slate-500",
+  neon: "from-slate-900 to-fuchsia-900",
+};
+const backdrop = (look: Look) => `bg-gradient-to-b ${BACKDROP[look.light] ?? BACKDROP.day}`;
 
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -157,10 +174,10 @@ export function CharacterCreator({
         <span className="text-[15px] text-ink-faint">Each shows its own hair, clothes and faces.</span>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-[13rem_1fr]">
+      <div className="grid gap-4 sm:grid-cols-[18rem_1fr]">
         <div className="flex flex-col items-center gap-2 self-start sm:sticky" style={UNDER_HEADER}>
-          <div className="slot flex w-full justify-center bg-gradient-to-b from-sky-100 to-emerald-100 px-3 py-4">
-            <PersonPicture look={look} view={picture} size={picture === "full" ? 150 : 190} title={name || "Your character"} />
+          <div className={`slot flex w-full justify-center overflow-hidden pt-1 ${backdrop(look)}`}>
+            <PersonPicture look={look} view={picture} size={picture === "full" ? 200 : 273} title={name || "Your character"} />
           </div>
           <div className="flex w-full gap-1" role="radiogroup" aria-label="Picture">
             {(["full", "portrait"] as const).map((v) => (
@@ -214,7 +231,7 @@ export function CharacterCreator({
               {round > 0 && (
                 <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="What to change next">
                   <span className="mr-1 text-[15px] text-ink-faint">Change:</span>
-                  {(["any", "hair", "face", "clothes", "extras"] as const).map((f) => (
+                  {(["any", "hair", "face", "body", "clothes", "extras"] as const).map((f) => (
                     <button
                       key={f}
                       type="button"
@@ -238,9 +255,9 @@ export function CharacterCreator({
                       type="button"
                       onClick={() => choose(pick)}
                       aria-label={`Pick number ${i + 1}`}
-                      className="slot flex w-full justify-center bg-gradient-to-b from-sky-100 to-emerald-100 p-1.5 hover:outline hover:outline-2 hover:outline-join"
+                      className={`slot flex w-full justify-center p-1.5 hover:outline hover:outline-2 hover:outline-join ${backdrop(pick)}`}
                     >
-                      <PersonPicture look={pick} view={round > 0 && focusOf(focus, round) === "face" ? "portrait" : round > 0 && focusOf(focus, round) === "clothes" ? "full" : picture} size={110} fluid />
+                      <PersonPicture look={pick} view={round === 0 ? picture : CLOSE_UP.has(focusOf(focus, round)) ? "portrait" : "full"} size={110} fluid />
                     </button>
                   </li>
                 ))}
@@ -438,7 +455,7 @@ function Swatches({ part, colours, value, onChange }: { part: LookPart; colours:
             title={c.name}
             onClick={() => onChange(c.id)}
             className={`h-7 w-7 border-2 border-black ${c.id === value ? "outline outline-2 outline-offset-1 outline-join" : ""}`}
-            style={{ background: c.hex }}
+            style={{ background: c.hex || "linear-gradient(135deg, #fff 46%, #d9484f 46% 54%, #fff 54%)" }}
           />
         ))}
       </div>

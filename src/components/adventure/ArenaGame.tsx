@@ -39,9 +39,9 @@ function stampOf(look: Look): HTMLCanvasElement {
   return c;
 }
 
-/** People's small pictures are 88 × 136 pixels: drawn about 24 × 37, standing a little below their spot. */
-const STAMP_W = 24.2;
-const STAMP_H = 37.4;
+/** People's small pictures are 100 × 187 pixels, with room above for hats: drawn 22.5 × 42 (the person about 36 tall), standing a little below their spot. */
+const STAMP_W = 22.5;
+const STAMP_H = 42;
 
 const CRITTER_COLOURS = ["#6bbf59", "#e9b949", "#7fb3e0"];
 type Ctx = CanvasRenderingContext2D;
@@ -529,7 +529,7 @@ function draw(ctx: Ctx, arena: Arena) {
   for (const g of arena.ghosts) {
     ctx.globalAlpha = 0.4;
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(stampOf(g.look), W(g.x) - STAMP_W / 2, W(g.y) - STAMP_H * 0.62, STAMP_W, STAMP_H);
+    ctx.drawImage(stampOf(g.look), W(g.x) - STAMP_W / 2, W(g.y) - STAMP_H * 0.65, STAMP_W, STAMP_H);
     ctx.imageSmoothingEnabled = false;
     ctx.globalAlpha = 1;
   }
@@ -562,7 +562,7 @@ function draw(ctx: Ctx, arena: Arena) {
     if (r.facing < 0) ctx.scale(-1, 1);
     ctx.globalAlpha = arena.t < r.stunnedUntil ? 0.55 : arena.t < r.hiddenUntil ? (r.you || r.partner ? 0.45 : 0.15) : 1;
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(stampOf(r.look), (-STAMP_W / 2) * big, -STAMP_H * 0.62 * big, STAMP_W * big, STAMP_H * big);
+    ctx.drawImage(stampOf(r.look), (-STAMP_W / 2) * big, -STAMP_H * 0.65 * big, STAMP_W * big, STAMP_H * big);
     ctx.imageSmoothingEnabled = false;
     ctx.restore();
     if (arena.t < r.stunnedUntil) {

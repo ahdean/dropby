@@ -1011,12 +1011,12 @@ function drawWalker(ctx: Ctx, h: Walker, rot: Rot) {
   ctx.ellipse(x, y, 7, 3.2, 0, 0, Math.PI * 2);
   ctx.fill();
   if (h.sprite) {
-    // People's small pictures are 88 × 136 pixels: drawn smaller (and smooth), standing on the spot.
-    const s = 0.2;
+    // People's small pictures are 100 × 187 pixels (some of it room for hats and under the feet): drawn smaller (and smooth), standing on the spot.
+    const s = 0.17;
     const w = h.sprite.width * s;
     const tall = h.sprite.height * s;
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(h.sprite, x - w / 2, y - tall + 1 - h.bob, w, tall);
+    ctx.drawImage(h.sprite, x - w / 2, y - tall + 2 - h.bob, w, tall);
   }
   if (h.mine) {
     ctx.fillStyle = "#f2c94c";

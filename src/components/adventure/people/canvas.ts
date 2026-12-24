@@ -1,0 +1,386 @@
+/**
+ * The drawing board for people: shapes given as smooth outlines, filled onto
+ * a grid of pixels with no blur, like hand-made pixel art. Each pixel holds a
+ * material (skin, hair, top…), a tone (line, deep shade, shade, base, light,
+ * shine) and a little texture; colours are only worked out at the end. So
+ * shading is cel shading: flat tones with hard edges, and lines in a dark
+ * shade of each thing's own colour.
+ */
+export type P = readonly [number, number];
+/** A point of an outline; a third value of 1 makes it a sharp corner. */
+export type Pt = readonly [number, number, (0 | 1)?];
+
+export interface View {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Pixels for each design unit. */
+  scale: number;
+}
+
+export const LINE = 0;
+export const DEEP = 1;
+export const SHADE = 2;
+export const BASE = 3;
+export const LIGHT = 4;
+export const SHINE = 5;
+
+export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+export const smoothstep = (t: number) => {
+  const k = clamp(t, 0, 1);
+  return k * k * (3 - 2 * k);
+};
+export const mixP = (a: P, b: P, t: number): P => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
+export const add = (a: P, b: P): P => [a[0] + b[0], a[1] + b[1]];
+export const dist = (a: P, b: P) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+/** The same "random" number for the same place, so a picture never changes. */
+export function hash(a: number, b = 0): number {
+  const n = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+  return n - Math.floor(n);
+}
+
+/** A smooth outline (or open curve) through points, as many short lines. */
+export function smooth(pts: readonly Pt[], closed = true, steps = 8): P[] {
+  const n = pts.length;
+  if (n < 3) return pts.map((p) => [p[0], p[1]]);
+  const at = (i: number) => pts[((i % n) + n) % n];
+  const dir = (i: number): P => {
+    if (!closed && (i === 0 || i === n - 1)) return [0, 0];
+    const a = at(i - 1);
+    const b = at(i + 1);
+    const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return [(b[0] - a[0]) / d, (b[1] - a[1]) / d];
+  };
+  const out: P[] = [];
+  const last = closed ? n : n - 1;
+  for (let i = 0; i < last; i++) {
+    const p0 = at(i);
+    const p3 = at(i + 1);
+    const len = Math.hypot(p3[0] - p0[0], p3[1] - p0[1]);
+    const d0 = p0[2] ? [0, 0] : dir(i);
+    const d1 = p3[2] ? [0, 0] : dir(closed ? (i + 1) % n : i + 1);
+    const c1 = [p0[0] + (d0[0] * len) / 3, p0[1] + (d0[1] * len) / 3];
+    const c2 = [p3[0] - (d1[0] * len) / 3, p3[1] - (d1[1] * len) / 3];
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps;
+      const u = 1 - t;
+      const a = u * u * u;
+      const b = 3 * u * u * t;
+      const c = 3 * u * t * t;
+      const d = t * t * t;
+      out.push([a * p0[0] + b * c1[0] + c * c2[0] + d * p3[0], a * p0[1] + b * c1[1] + c * c2[1] + d * p3[1]]);
+    }
+  }
+  if (!closed) out.push([pts[n - 1][0], pts[n - 1][1]]);
+  return out;
+}
+
+/** An ellipse as an outline, turned by `rot` (radians). */
+export function oval(cx: number, cy: number, rx: number, ry: number, rot = 0, n = 28): P[] {
+  const out: P[] = [];
+  const c = Math.cos(rot);
+  const s = Math.sin(rot);
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const x = Math.cos(a) * rx;
+    const y = Math.sin(a) * ry;
+    out.push([cx + x * c - y * s, cy + x * s + y * c]);
+  }
+  return out;
+}
+
+/** A value read from a table of [at, value] rows, smoothly between them. */
+export function table(rows: readonly (readonly [number, number])[], at: number): number {
+  const n = rows.length;
+  if (at <= rows[0][0]) return rows[0][1];
+  if (at >= rows[n - 1][0]) return rows[n - 1][1];
+  let i = 0;
+  while (rows[i + 1][0] < at) i++;
+  const [x0, y0] = rows[i];
+  const [x1, y1] = rows[i + 1];
+  const h = x1 - x0;
+  const slope = (j: number) => {
+    if (j <= 0 || j >= n - 1) return 0;
+    const a = (rows[j][1] - rows[j - 1][1]) / (rows[j][0] - rows[j - 1][0]);
+    const b = (rows[j + 1][1] - rows[j][1]) / (rows[j + 1][0] - rows[j][0]);
+    return a * b <= 0 ? 0 : (2 * a * b) / (a + b);
+  };
+  const t = (at - x0) / h;
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return (2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * h * slope(i) + (-2 * t3 + 3 * t2) * y1 + (t3 - t2) * h * slope(i + 1);
+}
+
+/** Which pixels a shape covers. */
+export class Mask {
+  readonly d: Uint8Array;
+  x0: number;
+  y0: number;
+  x1 = -1;
+  y1 = -1;
+  constructor(
+    readonly w: number,
+    readonly h: number,
+  ) {
+    this.d = new Uint8Array(w * h);
+    this.x0 = w;
+    this.y0 = h;
+  }
+  get empty() {
+    return this.x1 < this.x0;
+  }
+  has(x: number, y: number) {
+    return x >= 0 && y >= 0 && x < this.w && y < this.h && this.d[y * this.w + x] === 1;
+  }
+  set(x: number, y: number) {
+    if (x < 0 || y < 0 || x >= this.w || y >= this.h) return;
+    this.d[y * this.w + x] = 1;
+    if (x < this.x0) this.x0 = x;
+    if (x > this.x1) this.x1 = x;
+    if (y < this.y0) this.y0 = y;
+    if (y > this.y1) this.y1 = y;
+  }
+  each(fn: (x: number, y: number, i: number) => void) {
+    for (let y = this.y0; y <= this.y1; y++) for (let x = this.x0; x <= this.x1; x++) if (this.d[y * this.w + x]) fn(x, y, y * this.w + x);
+  }
+  where(keep: (x: number, y: number, i: number) => boolean): Mask {
+    const m = new Mask(this.w, this.h);
+    this.each((x, y, i) => {
+      if (keep(x, y, i)) m.set(x, y);
+    });
+    return m;
+  }
+  and(o: Mask) {
+    return this.where((_x, _y, i) => o.d[i] === 1);
+  }
+  minus(o: Mask) {
+    return this.where((_x, _y, i) => o.d[i] === 0);
+  }
+  or(o: Mask): Mask {
+    const m = new Mask(this.w, this.h);
+    this.each((x, y) => m.set(x, y));
+    o.each((x, y) => m.set(x, y));
+    return m;
+  }
+  /** The same shape moved by whole pixels. */
+  shift(dx: number, dy: number): Mask {
+    const m = new Mask(this.w, this.h);
+    this.each((x, y) => m.set(x + dx, y + dy));
+    return m;
+  }
+}
+
+export interface PaintOptions {
+  tone?: number;
+  /** Draw the line round it: true (usual), false, or only where this says (in design units). */
+  line?: boolean | ((x: number, y: number) => boolean);
+  /** The tone of the line (LINE usually; DEEP for a quiet seam). */
+  lineTone?: number;
+}
+
+export class Art {
+  readonly w: number;
+  readonly h: number;
+  readonly S: number;
+  readonly mat: Uint8Array;
+  readonly tone: Uint8Array;
+  /** Texture: towards the next darker (−) or lighter (+) tone, in percent. */
+  readonly tex: Int8Array;
+  /** How thick lines are, in pixels. */
+  readonly lw: number;
+  private readonly ox: number;
+  private readonly oy: number;
+
+  constructor(view: View, k = 1) {
+    this.S = view.scale * k;
+    this.w = Math.round(view.w * this.S);
+    this.h = Math.round(view.h * this.S);
+    this.ox = view.x;
+    this.oy = view.y;
+    this.mat = new Uint8Array(this.w * this.h);
+    this.tone = new Uint8Array(this.w * this.h);
+    this.tex = new Int8Array(this.w * this.h);
+    this.lw = this.S >= 1.7 ? 2 : 1;
+  }
+
+  /** Design units of a pixel's middle. */
+  dx = (px: number) => this.ox + (px + 0.5) / this.S;
+  dy = (py: number) => this.oy + (py + 0.5) / this.S;
+  /** A length in whole pixels, at least `min`. */
+  px = (units: number, min = 0) => Math.max(min, Math.round(units * this.S));
+
+  /** The pixels covered by outlines (all of them together). */
+  mask(...polys: (readonly P[])[]): Mask {
+    const m = new Mask(this.w, this.h);
+    for (const poly of polys) this.fill(m, poly);
+    return m;
+  }
+
+  private fill(m: Mask, poly: readonly P[]) {
+    const n = poly.length;
+    if (n < 3) return;
+    const X = new Float64Array(n);
+    const Y = new Float64Array(n);
+    let top = Infinity;
+    let bottom = -Infinity;
+    for (let i = 0; i < n; i++) {
+      X[i] = (poly[i][0] - this.ox) * this.S;
+      Y[i] = (poly[i][1] - this.oy) * this.S;
+      if (Y[i] < top) top = Y[i];
+      if (Y[i] > bottom) bottom = Y[i];
+    }
+    const from = Math.max(0, Math.floor(top - 0.5));
+    const to = Math.min(this.h - 1, Math.ceil(bottom));
+    const hits: [number, number][] = [];
+    for (let py = from; py <= to; py++) {
+      const y = py + 0.5;
+      hits.length = 0;
+      for (let i = 0; i < n; i++) {
+        const j = i + 1 === n ? 0 : i + 1;
+        const a = Y[i];
+        const b = Y[j];
+        if (a <= y === b <= y) continue;
+        hits.push([X[i] + ((y - a) / (b - a)) * (X[j] - X[i]), b > a ? 1 : -1]);
+      }
+      hits.sort((p, q) => p[0] - q[0]);
+      let wind = 0;
+      for (let k = 0; k < hits.length - 1; k++) {
+        wind += hits[k][1];
+        if (wind === 0) continue;
+        const l = Math.max(0, Math.ceil(hits[k][0] - 0.5));
+        const r = Math.min(this.w - 1, Math.ceil(hits[k + 1][0] - 0.5) - 1);
+        for (let px = l; px <= r; px++) m.set(px, py);
+      }
+    }
+  }
+
+  /** The pixels of a line through points, its thickness (units) changing along it; never thinner than a pixel. */
+  stroke(pts: readonly P[], width: number | readonly number[]): Mask {
+    const m = new Mask(this.w, this.h);
+    const total = pts.reduce((s, p, i) => (i ? s + dist(p, pts[i - 1]) : 0), 0) || 1;
+    let run = 0;
+    let lastX = -99;
+    let lastY = -99;
+    const widthAt = (t: number) => {
+      if (typeof width === "number") return width;
+      const f = t * (width.length - 1);
+      const i = Math.min(width.length - 2, Math.floor(f));
+      return lerp(width[i], width[i + 1], f - i);
+    };
+    for (let i = 1; i < pts.length; i++) {
+      const len = dist(pts[i - 1], pts[i]);
+      const steps = Math.max(1, Math.ceil(len * this.S * 2));
+      for (let s = 0; s <= steps; s++) {
+        const p = mixP(pts[i - 1], pts[i], s / steps);
+        const r = (widthAt((run + (len * s) / steps) / total) * this.S) / 2;
+        const cx = (p[0] - this.ox) * this.S;
+        const cy = (p[1] - this.oy) * this.S;
+        if (r <= 0.05) continue;
+        if (r <= 0.75) {
+          const x = Math.floor(cx);
+          const y = Math.floor(cy);
+          // no doubled pixels at the corners of a thin line
+          if (Math.abs(x - lastX) <= 1 && Math.abs(y - lastY) <= 1 && (x !== lastX) !== (y !== lastY) && s < steps) {
+            const nx = Math.floor(cx + (cx - lastX - 0.5) * 0.6);
+            const ny = Math.floor(cy + (cy - lastY - 0.5) * 0.6);
+            if (nx !== lastX && ny !== lastY && (nx !== x || ny !== y)) continue;
+          }
+          m.set(x, y);
+          lastX = x;
+          lastY = y;
+        } else {
+          for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++) for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) if ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= r * r) m.set(x, y);
+        }
+      }
+      run += len;
+    }
+    return m;
+  }
+
+  /** Put a shape down in a material, with a line round it. */
+  paint(m: Mask, mat: number, o: PaintOptions = {}) {
+    const tone = o.tone ?? BASE;
+    m.each((_x, _y, i) => {
+      this.mat[i] = mat;
+      this.tone[i] = tone;
+      this.tex[i] = 0;
+    });
+    const line = o.line ?? true;
+    if (line === false) return;
+    const lt = o.lineTone ?? LINE;
+    this.rim(m, this.lw).each((x, y, i) => {
+      if (line === true || line(this.dx(x), this.dy(y))) this.tone[i] = lt;
+    });
+  }
+
+  /** The outermost pixels of a shape, `n` deep. */
+  rim(m: Mask, n = 1): Mask {
+    return m.where((x, y) => {
+      if (!m.has(x - 1, y) || !m.has(x + 1, y) || !m.has(x, y - 1) || !m.has(x, y + 1)) return true;
+      if (n > 1) return !m.has(x - 1, y - 1) || !m.has(x + 1, y - 1) || !m.has(x - 1, y + 1) || !m.has(x + 1, y + 1);
+      return false;
+    });
+  }
+
+  /** Give a shape a tone, where it's one of these materials (lines stay). */
+  shade(m: Mask, mats: number | readonly number[], tone: number, overLines = false) {
+    const ok = typeof mats === "number" ? (v: number) => v === mats : (v: number) => mats.includes(v);
+    m.each((_x, _y, i) => {
+      if (ok(this.mat[i]) && (overLines || this.tone[i] !== LINE)) this.tone[i] = tone;
+    });
+  }
+
+  /** One tone darker, where it's one of these materials. */
+  darken(m: Mask, mats?: number | readonly number[]) {
+    const ok = mats === undefined ? (v: number) => v !== 0 : typeof mats === "number" ? (v: number) => v === mats : (v: number) => mats.includes(v);
+    m.each((_x, _y, i) => {
+      const t = this.tone[i];
+      if (ok(this.mat[i]) && t !== LINE) this.tone[i] = t >= BASE ? SHADE : DEEP;
+    });
+  }
+
+  /** The part of a shape turned from the light (which comes from the top left): what's left of it when it's moved by (dx, dy) units. */
+  away(m: Mask, dx: number, dy: number): Mask {
+    const ax = Math.round(dx * this.S);
+    const ay = Math.round(dy * this.S);
+    return m.where((x, y) => !m.has(x + ax, y + ay));
+  }
+
+  /** The shadow a shape throws on what's already there. */
+  cast(m: Mask, dx: number, dy: number, mats?: number | readonly number[]) {
+    this.darken(m.shift(this.px(dx), this.px(dy)).minus(m), mats);
+  }
+
+  /** Change the material of part of a shape, keeping its shading (stripes, trims). */
+  recolour(m: Mask, from: number, to: number) {
+    m.each((_x, _y, i) => {
+      if (this.mat[i] === from) this.mat[i] = to;
+    });
+  }
+
+  /** Texture on a material: `fn` gives percent darker (−) or lighter (+), by pixel and design place. */
+  texture(m: Mask, mat: number, fn: (x: number, y: number, px: number, py: number) => number) {
+    m.each((x, y, i) => {
+      if (this.mat[i] === mat && this.tone[i] !== LINE) this.tex[i] = clamp(Math.round(fn(this.dx(x), this.dy(y), x, y)), -100, 100);
+    });
+  }
+
+  /** Where a material is. */
+  where(mat: number): Mask {
+    const m = new Mask(this.w, this.h);
+    for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) if (this.mat[y * this.w + x] === mat) m.set(x, y);
+    return m;
+  }
+
+  /** Take pixels away altogether. */
+  erase(m: Mask) {
+    m.each((_x, _y, i) => {
+      this.mat[i] = 0;
+      this.tone[i] = 0;
+      this.tex[i] = 0;
+    });
+  }
+}

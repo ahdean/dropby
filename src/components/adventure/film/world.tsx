@@ -528,14 +528,15 @@ export function Wash({ id, color }: { id: string; color: string }) {
 
 /** How big people are in the world (their pictures are 16 pixels; this makes them about 10 units tall). */
 const SIZE = 0.65;
-/** People are drawn at half size (22 × 34 pixels, 2 of them headroom for hats): this makes them about 11 units tall. */
-const PERSON = 11 / 32;
+/** People are 29 × 53 pixels: about 45 of them the person, the rest headroom for hats and a little under their feet. This makes them about 11 units tall. */
+const PERSON = 11 / 45;
+const UNDER_FEET = 1.5;
 /** Where a standing person's head is, above their feet. */
-const HEAD = -32 * PERSON;
+const HEAD = -45 * PERSON;
 
-function Sprite16({ art, palette, size = SIZE }: { art: Sprite; palette: Record<string, string>; size?: number }) {
+function Sprite16({ art, palette, size = SIZE, under = 0 }: { art: Sprite; palette: Record<string, string>; size?: number; under?: number }) {
   return (
-    <g transform={`scale(${size}) translate(${-art.width / 2} ${-art.height})`}>
+    <g transform={`scale(${size}) translate(${-art.width / 2} ${under - art.height})`}>
       <SpriteGroup art={art} palette={palette} />
     </g>
   );
@@ -564,7 +565,7 @@ export function Actor({ id, who, hero, holding, children }: { id: string; who: W
     );
   else {
     const { art, palette } = look(who, hero);
-    body = <Sprite16 art={art} palette={palette} size={PERSON} />;
+    body = <Sprite16 art={art} palette={palette} size={PERSON} under={UNDER_FEET} />;
   }
   return (
     <A id={id}>
@@ -583,7 +584,7 @@ export function Seat({ id, x, who, hero, children }: { id: string; x: number; wh
   return (
     <A id={id}>
       <g transform={`translate(${x} -1)`}>
-        <Sprite16 art={art} palette={palette} size={PERSON * 0.85} />
+        <Sprite16 art={art} palette={palette} size={PERSON * 0.85} under={UNDER_FEET} />
         {children}
       </g>
     </A>

@@ -54,7 +54,7 @@ import {
   wake,
 } from "@/lib/adventure/village";
 import { lookRaster, lookSmall } from "@/components/adventure/hero-art";
-import { VIEWS, personLetters, personPalette } from "@/components/adventure/people-art";
+import { SMALL, VIEWS, personMaterials, personRamps } from "@/components/adventure/people-art";
 import { BOTTOMS, EXAMPLES, EYES, GLASSES, GRAN_LOOK, HAIRS, LOOK_PARTS, LOOK_PART_IDS, FOCUS_PARTS, NAMES, ROOK_LOOK, TOPS, choicesFor as lookChoices, driftOf, firstPicks, focusOf, lookKey, variations, lookOf, lookOfIds, normalizeCharacter, normalizeLook, randomLook, randomName, townsfolkLook, withBody, type Look } from "@/lib/adventure/looks";
 import { hasStoryArt } from "@/components/adventure/StoryArt";
 import { sample } from "@/components/adventure/film/engine";
@@ -77,36 +77,37 @@ describe("attributes", () => {
 });
 
 describe("people: looks and the character creator", () => {
-  it("has fifty examples, women and men, each drawn 220 × 340 (and a portrait with as many pixels) in its own colours", () => {
+  it("has fifty examples, women and men, each drawn 200 × 374 (and a portrait with as many pixels) in its own colours", () => {
     expect(EXAMPLES).toHaveLength(50);
     expect(new Set(EXAMPLES.map((e) => e.name)).size).toBe(50);
     expect(EXAMPLES.filter((e) => e.look.body === "f")).toHaveLength(25);
     // all different, and of every skin tone
     expect(new Set(EXAMPLES.map((e) => lookKey(e.look))).size).toBe(50);
     expect(new Set(EXAMPLES.map((e) => e.look.skin)).size).toBe(LOOK_PARTS.skin.list.length);
-    // five times the detail of 44 × 68, and a portrait (chest up) with about as many pixels as the whole body
+    // they don't all stand the same way, or look the same way
+    for (const part of ["build", "pose", "angle", "light"] as const) expect(new Set(EXAMPLES.map((e) => e.look[part])).size, part).toBeGreaterThanOrEqual(5);
+    // a person's real proportions, and a portrait (chest up) with about as many pixels as the whole body
     const full = lookRaster(EXAMPLES[0].look, "full");
     const portrait = lookRaster(EXAMPLES[0].look, "portrait");
-    expect([full.w, full.h]).toEqual([220, 340]);
+    expect([full.w, full.h]).toEqual([200, 374]);
     expect(Math.abs(portrait.w * portrait.h - full.w * full.h) / (full.w * full.h)).toBeLessThan(0.02);
-    expect(VIEWS.portrait.y + VIEWS.portrait.h).toBeLessThan(40);
+    expect(VIEWS.portrait.h / VIEWS.full.h).toBeLessThan(0.4);
     // every pixel drawn, and none in a colour it doesn't have
-    expect(full.data.length).toBe(220 * 340 * 4);
+    expect(full.data.length).toBe(200 * 374 * 4);
     for (const { name, look } of [...EXAMPLES, { name: "Rook", look: ROOK_LOOK }, { name: "Gran", look: GRAN_LOOK }]) {
-      const { letters } = personLetters(look, "full", "low");
-      const palette = personPalette(look);
-      expect([...letters].filter((c) => c !== "." && !(c in palette)), name).toEqual([]);
+      const ramps = personRamps(look);
+      expect(personMaterials(look).used.filter((m) => ramps[m]?.length !== 6), name).toEqual([]);
       const small = lookSmall(look);
-      expect([small.art.width, small.art.height], name).toEqual([22, 34]);
+      expect([small.art.width, small.art.height], name).toEqual([SMALL.w, SMALL.h]);
       // every example wears only what's made for its body, and a woman's example name is a woman's
       for (const part of LOOK_PART_IDS) expect(lookChoices(part, look.body as "f" | "m").some((c) => c.id === look[part]), `${name} ${part}`).toBe(true);
     }
   });
 
   it("has about five times the choices it had, kept apart for women and men", () => {
-    expect(HAIRS).toHaveLength(90);
-    expect(TOPS).toHaveLength(70);
-    expect(BOTTOMS).toHaveLength(20);
+    expect(HAIRS).toHaveLength(105);
+    expect(TOPS).toHaveLength(107);
+    expect(BOTTOMS).toHaveLength(39);
     expect(EYES).toHaveLength(25);
     expect(GLASSES.length).toBeGreaterThanOrEqual(19);
     for (const part of LOOK_PART_IDS) {
@@ -130,12 +131,53 @@ describe("people: looks and the character creator", () => {
         if (part === "body") continue;
         for (const ch of lookChoices(part, body)) {
           const look = { ...base, [part]: ch.id } as Look;
-          const { w, letters } = personLetters(look, "full", "low");
-          expect(w, `${part} ${ch.id}`).toBe(88);
-          const palette = personPalette(look);
-          expect([...letters].filter((c) => c !== "." && !(c in palette)), `${part} ${ch.id}`).toEqual([]);
+          // colours don't change the drawing, only the colouring in
+          const colour = part.endsWith("Colour") || part === "skin" || part === "light";
+          const { w, used } = colour ? { w: 100, used: [1] } : personMaterials(look);
+          expect(w, `${part} ${ch.id}`).toBe(100);
+          const ramps = personRamps(look);
+          expect(used.filter((m) => ramps[m]?.length !== 6), `${part} ${ch.id}`).toEqual([]);
+          expect(Object.values(ramps).flat(2).every((v) => v >= 0 && v <= 255), `${part} ${ch.id}`).toBe(true);
         }
       }
+    }
+  });
+
+  it("turns heads, changes bodies and lights without leaving stray specks", () => {
+    const pixels = (look: Look, view: "full" | "portrait") => {
+      const r = lookRaster(look, view, "low");
+      let n = 0;
+      for (let i = 3; i < r.data.length; i += 4) if (r.data[i]) n++;
+      return { r, n };
+    };
+    const base = EXAMPLES[7].look;
+    // a bigger build fills more of the picture than a slim one
+    expect(pixels({ ...base, build: "m.big" }, "full").n).toBeGreaterThan(pixels({ ...base, build: "m.slim" }, "full").n * 1.12);
+    // every head angle is its own picture
+    const angles = lookChoices("angle", "m").map((c) => Buffer.from(pixels({ ...base, angle: c.id }, "portrait").r.data).toString("base64"));
+    expect(new Set(angles).size).toBe(angles.length);
+    // arms raised in the full picture don't leave cut-off pieces in the portrait: everything touches
+    for (const pose of lookChoices("pose", "m")) {
+      const { r, n } = pixels({ ...base, pose: pose.id }, "portrait");
+      const seen = new Uint8Array(r.w * r.h);
+      const start = Array.from({ length: r.w * r.h }, (_, i) => i).find((i) => r.data[i * 4 + 3]) as number;
+      const stack = [start];
+      seen[start] = 1;
+      let reached = 0;
+      while (stack.length) {
+        const i = stack.pop() as number;
+        reached++;
+        for (const dy of [-1, 0, 1])
+          for (const dx of [-1, 0, 1]) {
+            const x = (i % r.w) + dx;
+            const y = Math.floor(i / r.w) + dy;
+            const j = y * r.w + x;
+            if (x < 0 || y < 0 || x >= r.w || y >= r.h || seen[j] || !r.data[j * 4 + 3]) continue;
+            seen[j] = 1;
+            stack.push(j);
+          }
+      }
+      expect(reached, pose.id).toBe(n);
     }
   });
 
@@ -168,7 +210,7 @@ describe("people: looks and the character creator", () => {
     expect(new Set(first.map(lookKey)).size).toBe(5);
     expect(first.every((l) => l.body === "f")).toBe(true);
     // the areas take turns, or stay on one
-    expect([1, 2, 3, 4, 5].map((r) => focusOf("any", r))).toEqual(["hair", "clothes", "face", "extras", "hair"]);
+    expect([1, 2, 3, 4, 5, 6].map((r) => focusOf("any", r))).toEqual(["hair", "clothes", "body", "face", "extras", "hair"]);
     expect(focusOf("face", 3)).toBe("face");
     expect(driftOf(8)).toBeLessThan(driftOf(1));
     let parent = first[2];

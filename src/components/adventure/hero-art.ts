@@ -7,7 +7,7 @@
  */
 import type { Sprite } from "@/components/mara/sprites";
 import { EXAMPLES, GRAN_LOOK, ROOK_LOOK, type Look } from "@/lib/adventure/looks";
-import { VIEWS, personRaster, personSmall, type Raster, type ViewName } from "./people-art";
+import { LOW, VIEWS, personRaster, personSmall, type Raster, type ViewName } from "./people-art";
 
 /** The figure shown for someone not made yet (in grey). */
 const NOBODY = EXAMPLES[5].look;
@@ -22,11 +22,11 @@ export function lookRaster(look: Look | null, view: ViewName = "full", quality: 
 /** The size in pixels of a picture. */
 export function rasterSize(view: ViewName, quality: Quality): [number, number] {
   const v = VIEWS[view];
-  const k = v.scale * (quality === "low" ? 0.4 : 1);
+  const k = v.scale * (quality === "low" ? LOW : 1);
   return [Math.round(v.w * k), Math.round(v.h * k)];
 }
 
-/** A person tiny (22 × 34), as pixel rows and colours, for the films. */
+/** A person tiny (29 × 53), as pixel rows and colours, for the films. */
 export function lookSmall(look: Look | null): { art: Sprite; palette: Record<string, string> } {
   return look ? personSmall(look) : personSmall(NOBODY, true);
 }
