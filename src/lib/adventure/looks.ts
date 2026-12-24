@@ -961,3 +961,77 @@ export function normalizeCharacter(raw: unknown): SavedCharacter | null {
   const name = typeof r.name === "string" ? r.name.trim().slice(0, 30) : "";
   return { id, name: name || "Someone", look: normalizeLook(r.look) };
 }
+
+// --- Pick from five: narrowing down by choosing ----------------------------------------------
+
+/** What a round of picking changes: one area at a time, or the areas in turn ("any"). */
+export type Focus = "any" | "hair" | "face" | "clothes" | "extras";
+
+export const FOCUS_PARTS: Record<Exclude<Focus, "any">, LookPart[]> = {
+  hair: ["hair", "hairColour", "facialHair"],
+  face: ["skin", "eyes", "eyeColour", "mouth", "face"],
+  clothes: ["top", "topColour", "accentColour", "bottom", "bottomColour", "shoes", "shoeColour"],
+  extras: ["hat", "hatColour", "glasses", "jewellery"],
+};
+
+export const FOCUS_NAMES: Record<Focus, string> = { any: "A bit of everything", hair: "Hair", face: "Face", clothes: "Clothes", extras: "Hat, glasses & jewellery" };
+
+/** With "any", the areas take turns, round by round. */
+const TURNS: Exclude<Focus, "any">[] = ["hair", "clothes", "face", "extras"];
+
+/** The area a round changes. */
+export function focusOf(focus: Focus, round: number): Exclude<Focus, "any"> {
+  return focus === "any" ? TURNS[(Math.max(1, round) - 1) % TURNS.length] : focus;
+}
+
+/** How likely a part outside the round's area is to change too: less each round, as the look settles. */
+export function driftOf(round: number): number {
+  return Math.max(0.01, 0.06 * Math.pow(0.7, Math.max(1, round) - 1));
+}
+
+/** Another choice of a part for a body (a random one, not the one it has). */
+function another(part: LookPart, body: Sex, current: string, random: () => number): string {
+  const list = choicesFor(part, body).filter((c) => c.id !== current);
+  return list.length ? list[Math.floor(random() * list.length)].id : current;
+}
+
+/** Five people to start from: all different, all of the body. */
+export function firstPicks(body: Sex, count = 5, random: () => number = Math.random): Look[] {
+  const out: Look[] = [];
+  const seen = new Set<string>();
+  for (let tries = 0; out.length < count && tries < count * 20; tries++) {
+    const look = randomLook(body, random);
+    if (!seen.has(lookKey(look))) {
+      seen.add(lookKey(look));
+      out.push(look);
+    }
+  }
+  return out;
+}
+
+/**
+ * People like the one picked: each changes one to three things in the round's
+ * area (so the picks show real choices there), and, now and then, something
+ * else (less often each round). All different from each other and from it.
+ */
+export function variations(parent: Look, round: number, focus: Focus = "any", count = 5, random: () => number = Math.random): Look[] {
+  const body = parent.body as Sex;
+  const area = FOCUS_PARTS[focusOf(focus, round)].filter((part) => choicesFor(part, body).length > 1);
+  const drift = driftOf(round);
+  const out: Look[] = [];
+  const seen = new Set([lookKey(parent)]);
+  for (let tries = 0; out.length < count && tries < count * 40; tries++) {
+    const child = { ...parent } as Look;
+    const order = [...area].sort(() => random() - 0.5);
+    const n = 1 + Math.floor(random() * Math.min(3, order.length));
+    for (const part of order.slice(0, n)) child[part] = another(part, body, child[part], random);
+    for (const part of LOOK_PART_IDS) if (part !== "body" && !area.includes(part) && random() < drift) child[part] = another(part, body, child[part], random);
+    const look = normalizeLook(child);
+    const key = lookKey(look);
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(look);
+    }
+  }
+  return out;
+}

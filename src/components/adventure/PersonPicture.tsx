@@ -10,7 +10,23 @@ import type { ViewName } from "./people-art";
  * canvas. Big pictures use every pixel; small ones a lighter version. `size`
  * is the width; someone not made yet shows in grey.
  */
-export function PersonPicture({ look, view = "full", size, title, className = "" }: { look: Look | null; view?: ViewName; size: number; title?: string; className?: string }) {
+export function PersonPicture({
+  look,
+  view = "full",
+  size,
+  fluid = false,
+  title,
+  className = "",
+}: {
+  look: Look | null;
+  view?: ViewName;
+  /** The width it's shown at (or about, with `fluid`). */
+  size: number;
+  /** Fill the width of what it's in. */
+  fluid?: boolean;
+  title?: string;
+  className?: string;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
   const quality = size <= 96 ? "low" : "high";
   const [w, h] = rasterSize(view, quality);
@@ -28,5 +44,5 @@ export function PersonPicture({ look, view = "full", size, title, className = ""
     // the look is known by its key
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, view, quality, size]);
-  return <canvas ref={ref} width={w} height={h} role="img" aria-label={title ?? "A character"} title={title} className={`block shrink-0 ${className}`} style={{ width: size, height: (size * h) / w }} />;
+  return <canvas ref={ref} width={w} height={h} role="img" aria-label={title ?? "A character"} title={title} className={`block shrink-0 ${className}`} style={fluid ? { width: "100%", height: "auto" } : { width: size, height: (size * h) / w }} />;
 }

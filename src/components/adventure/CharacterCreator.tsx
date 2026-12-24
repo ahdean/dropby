@@ -6,15 +6,20 @@ import {
   CLOTH_COLOURS,
   EXAMPLES,
   EYE_COLOURS,
+  FOCUS_NAMES,
   HAIR_COLOURS,
   LOOK_PARTS,
   SKINS,
   choicesFor,
+  firstPicks,
+  focusOf,
   lookKey,
   randomLook,
   randomName,
+  variations,
   withBody,
   type ColourChoice,
+  type Focus,
   type Look,
   type LookPart,
   type SavedCharacter,
@@ -82,6 +87,13 @@ export function CharacterCreator({
   const [editing, setEditing] = useState<string | null>(null);
   /** Which picture the preview shows. */
   const [picture, setPicture] = useState<"full" | "portrait">("full");
+  /** Making the character with sliders, or by picking from five, round after round. */
+  const [mode, setMode] = useState<"sliders" | "pick">("sliders");
+  const [round, setRound] = useState(0);
+  const [focus, setFocus] = useState<Focus>("any");
+  const [picks, setPicks] = useState<Look[]>([]);
+  /** Earlier rounds, to go back to: the look then, its round and the five shown. */
+  const [history, setHistory] = useState<{ look: Look; round: number; picks: Look[] }[]>([]);
   const example = EXAMPLE_BY_KEY.get(lookKey(look));
   const body = look.body as Sex;
 
@@ -98,10 +110,32 @@ export function CharacterCreator({
     goTo(n);
   };
   const set = (part: LookPart, id: string) => setLook((l) => ({ ...l, [part]: id }));
+  const startPicking = (b: Sex = body) => {
+    setRound(0);
+    setHistory([]);
+    setPicks(firstPicks(b));
+  };
+  const choose = (picked: Look) => {
+    const next = round + 1;
+    setHistory((h) => [...h, { look, round, picks }]);
+    setLook(picked);
+    setRound(next);
+    setPicks(variations(picked, next, focus));
+    setEditing(null);
+  };
+  const back = () => {
+    const prev = history[history.length - 1];
+    if (!prev) return;
+    setHistory((h) => h.slice(0, -1));
+    setLook(prev.look);
+    setRound(prev.round);
+    setPicks(prev.picks);
+  };
   const switchBody = (b: Sex) => {
     if (b === body) return;
     setLook((l) => withBody(l, b));
     setName(randomName(b));
+    if (mode === "pick") startPicking(b);
   };
   const editingChar = cast.find((c) => c.id === editing);
 
@@ -152,7 +186,87 @@ export function CharacterCreator({
         </div>
 
         <div className="space-y-4">
-          {GROUPS.map((g) => (
+          <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="How to make it">
+            {(["sliders", "pick"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={mode === m}
+                onClick={() => {
+                  setMode(m);
+                  if (m === "pick" && picks.length === 0) startPicking();
+                }}
+                className={`btn btn-sm tile ${mode === m ? "tile-join" : ""}`}
+              >
+                {m === "sliders" ? "🎛️ Sliders" : "🧬 Pick from 5"}
+              </button>
+            ))}
+          </div>
+
+          {mode === "pick" && (
+            <section aria-label="Pick from five" className="space-y-3">
+              <p className="text-ink-dim" aria-live="polite">
+                {round === 0
+                  ? "Tap the one you like best. Then you'll get five more like it, each changing one thing, until it's just right."
+                  : `Round ${round}: tap the one you like best. These change their ${FOCUS_NAMES[focusOf(focus, round)].toLowerCase()}; the rest mostly stays as you picked it.`}
+              </p>
+              {round > 0 && (
+                <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="What to change next">
+                  <span className="mr-1 text-[15px] text-ink-faint">Change:</span>
+                  {(["any", "hair", "face", "clothes", "extras"] as const).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      role="radio"
+                      aria-checked={focus === f}
+                      onClick={() => {
+                        setFocus(f);
+                        setPicks(variations(look, round, f));
+                      }}
+                      className={`btn btn-sm tile ${focus === f ? "tile-join" : ""}`}
+                    >
+                      {f === "any" ? "Each in turn" : FOCUS_NAMES[f]}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5" aria-label="Five to pick from">
+                {picks.map((pick, i) => (
+                  <li key={lookKey(pick)}>
+                    <button
+                      type="button"
+                      onClick={() => choose(pick)}
+                      aria-label={`Pick number ${i + 1}`}
+                      className="slot flex w-full justify-center bg-gradient-to-b from-sky-100 to-emerald-100 p-1.5 hover:outline hover:outline-2 hover:outline-join"
+                    >
+                      <PersonPicture look={pick} view={round > 0 && focusOf(focus, round) === "face" ? "portrait" : round > 0 && focusOf(focus, round) === "clothes" ? "full" : picture} size={110} fluid />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex flex-wrap gap-2">
+                {history.length > 0 && (
+                  <Button size="sm" icon="left" onClick={back}>
+                    Back
+                  </Button>
+                )}
+                <Button size="sm" onClick={() => setPicks(round === 0 ? firstPicks(body) : variations(look, round, focus))}>
+                  🔄 Five more
+                </Button>
+                <Button size="sm" onClick={() => startPicking()}>
+                  🎲 Start over
+                </Button>
+                {round > 0 && (
+                  <Button size="sm" onClick={() => setMode("sliders")}>
+                    🎛️ Fine-tune with sliders
+                  </Button>
+                )}
+              </div>
+            </section>
+          )}
+
+          {mode === "sliders" && GROUPS.map((g) => (
             <section key={g.title} aria-label={g.title} className="space-y-2.5">
               <h3 className="font-display text-[10px] text-ink">{g.title}</h3>
               {g.parts

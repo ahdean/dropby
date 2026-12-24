@@ -55,7 +55,7 @@ import {
 } from "@/lib/adventure/village";
 import { lookRaster, lookSmall } from "@/components/adventure/hero-art";
 import { VIEWS, personLetters, personPalette } from "@/components/adventure/people-art";
-import { BOTTOMS, EXAMPLES, EYES, GLASSES, GRAN_LOOK, HAIRS, LOOK_PARTS, LOOK_PART_IDS, NAMES, ROOK_LOOK, TOPS, choicesFor as lookChoices, lookKey, lookOf, lookOfIds, normalizeCharacter, normalizeLook, randomLook, randomName, townsfolkLook, withBody, type Look } from "@/lib/adventure/looks";
+import { BOTTOMS, EXAMPLES, EYES, GLASSES, GRAN_LOOK, HAIRS, LOOK_PARTS, LOOK_PART_IDS, FOCUS_PARTS, NAMES, ROOK_LOOK, TOPS, choicesFor as lookChoices, driftOf, firstPicks, focusOf, lookKey, variations, lookOf, lookOfIds, normalizeCharacter, normalizeLook, randomLook, randomName, townsfolkLook, withBody, type Look } from "@/lib/adventure/looks";
 import { hasStoryArt } from "@/components/adventure/StoryArt";
 import { sample } from "@/components/adventure/film/engine";
 import { FILMS } from "@/components/adventure/film/films";
@@ -158,6 +158,39 @@ describe("people: looks and the character creator", () => {
     // a look from before (numbers) becomes one of these
     const old = normalizeLook({ skin: 1, eyes: 1, hair: 8, hairColour: 4, top: 11, topColour: 13, bottom: 2, shoes: 2 });
     expect(old).toMatchObject({ body: "f", skin: "fair", hair: "f.waves", hairColour: "auburn", top: "f.sundress", topColour: "coral" });
+  });
+
+  it("narrows down by picking from five: each round changes one area, and the rest less and less", () => {
+    let seed = 7;
+    const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    const first = firstPicks("f", 5, random);
+    expect(first).toHaveLength(5);
+    expect(new Set(first.map(lookKey)).size).toBe(5);
+    expect(first.every((l) => l.body === "f")).toBe(true);
+    // the areas take turns, or stay on one
+    expect([1, 2, 3, 4, 5].map((r) => focusOf("any", r))).toEqual(["hair", "clothes", "face", "extras", "hair"]);
+    expect(focusOf("face", 3)).toBe("face");
+    expect(driftOf(8)).toBeLessThan(driftOf(1));
+    let parent = first[2];
+    for (let round = 1; round <= 8; round++) {
+      const five = variations(parent, round, "any", 5, random);
+      expect(five, `round ${round}`).toHaveLength(5);
+      expect(new Set(five.map(lookKey)).size).toBe(5);
+      const area = FOCUS_PARTS[focusOf("any", round)];
+      for (const child of five) {
+        expect(lookKey(child)).not.toBe(lookKey(parent));
+        expect(normalizeLook(child)).toEqual(child);
+        expect(area.some((part) => child[part] !== parent[part]), `round ${round}`).toBe(true);
+      }
+      parent = five[0];
+    }
+    // late on, little outside the area changes
+    let outside = 0;
+    for (const child of variations(parent, 12, "hair", 5, random))
+      for (const part of LOOK_PART_IDS) if (!FOCUS_PARTS.hair.includes(part) && child[part] !== parent[part]) outside++;
+    expect(outside).toBeLessThan(6);
+    // a woman's picks never get a beard
+    expect(variations(EXAMPLES[0].look, 1, "hair", 5, random).every((l) => l.facialHair === "none")).toBe(true);
   });
 
   it("keeps saved characters only when they make sense", () => {
