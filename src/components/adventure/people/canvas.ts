@@ -530,8 +530,102 @@ export class Art {
     const ok = mats === undefined ? (v: number) => v !== 0 : typeof mats === "number" ? (v: number) => v === mats : (v: number) => mats.includes(v);
     m.each((_x, _y, i) => {
       const t = this.tone[i];
-      if (ok(this.mat[i]) && t !== LINE) this.tone[i] = t >= BASE ? SHADE : DEEP;
+      if (!ok(this.mat[i]) || t === LINE) return;
+      this.tone[i] = t >= BASE ? SHADE : DEEP;
+      if (this.tex[i] < 0) this.tex[i] = Math.round(this.tex[i] * 0.4);
     });
+  }
+
+  /** Percent darker on one pixel: from its own tone towards the next, and past it into the one after. */
+  private deepen(i: number, percent: number) {
+    if (this.tone[i] === LINE) return;
+    // (what's already in shade takes less)
+    let v = this.tex[i] - (this.tone[i] <= SHADE ? percent * 0.6 : percent);
+    while (v <= -100 && this.tone[i] > SHADE) {
+      this.tone[i]--;
+      v += 100;
+    }
+    this.tex[i] = clamp(Math.round(v), -100, 100);
+  }
+
+  /**
+   * A soft line of shade, the way a brush leaves one: full in the thick of it,
+   * and fading out to nothing at both ends and towards its edges, in a few flat
+   * steps. `percent`: how dark at its darkest (100 is the material's shade).
+   * `lean`: 0 fades both ways; 1 ends crisply along the line and fades out to
+   * its right (walking along it, on the page), −1 to its left. `lift`: percent
+   * of light along the crisp side, where the cloth or skin stands up beside it.
+   * Under 0 percent it's soft light instead.
+   */
+  crease(clip: Mask, mats: number | readonly number[], pts: readonly P[], width: number | readonly number[], percent = 60, o: { lean?: -1 | 0 | 1; lift?: number; from?: number; to?: number } = {}) {
+    const ok = typeof mats === "number" ? (v: number) => v === mats : (v: number) => mats.includes(v);
+    const lean = o.lean ?? 0;
+    const lift = this.S > 1.2 ? (o.lift ?? 0) : 0;
+    const widths = typeof width === "number" ? [width, width] : width;
+    // (points closer than a pixel and a half say nothing new)
+    const q: [number, number][] = [];
+    for (const [i, [x, y]] of pts.entries()) {
+      const p: [number, number] = [(x - this.ox) * this.S, (y - this.oy) * this.S];
+      if (!i || i === pts.length - 1 || Math.hypot(p[0] - q[q.length - 1][0], p[1] - q[q.length - 1][1]) > 1.5) q.push(p);
+    }
+    const at = [0];
+    for (let i = 1; i < q.length; i++) at.push(at[i - 1] + Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]));
+    const total = at[at.length - 1] || 1;
+    const most = Math.max(...widths) * this.S;
+    const reach = Math.max(1.5, lean ? most : most / 2) + 1;
+    const [xs, ys] = [q.map((p) => p[0]), q.map((p) => p[1])];
+    const [x0, x1] = [Math.max(0, clip.x0, Math.floor(Math.min(...xs) - reach)), Math.min(this.w - 1, clip.x1, Math.ceil(Math.max(...xs) + reach))];
+    const [y0, y1] = [Math.max(0, clip.y0, Math.floor(Math.min(...ys) - reach)), Math.min(this.h - 1, clip.y1, Math.ceil(Math.max(...ys) + reach))];
+    if (x1 < x0 || y1 < y0) return;
+    // the nearest place on the line to each pixel: how far off (to its right +), and how far along
+    const bw = x1 - x0 + 1;
+    const offs = new Float32Array(bw * (y1 - y0 + 1)).fill(1e9);
+    const runs = new Float32Array(offs.length);
+    for (let k = 1; k < q.length; k++) {
+      const [ax, ay] = q[k - 1];
+      const [ux, uy] = [q[k][0] - ax, q[k][1] - ay];
+      const l = ux * ux + uy * uy || 1;
+      const [l0, l1] = [Math.max(x0, Math.floor(Math.min(ax, ax + ux) - reach)), Math.min(x1, Math.ceil(Math.max(ax, ax + ux) + reach))];
+      const [t0, t1] = [Math.max(y0, Math.floor(Math.min(ay, ay + uy) - reach)), Math.min(y1, Math.ceil(Math.max(ay, ay + uy) + reach))];
+      for (let y = t0; y <= t1; y++)
+        for (let x = l0; x <= l1; x++) {
+          const px = x + 0.5 - ax;
+          const py = y + 0.5 - ay;
+          const t = Math.max(0, Math.min(1, (px * ux + py * uy) / l));
+          const d = Math.sqrt((px - ux * t) ** 2 + (py - uy * t) ** 2);
+          const o = (y - y0) * bw + x - x0;
+          if (d >= Math.abs(offs[o])) continue;
+          offs[o] = ux * py - uy * px >= 0 ? d : -d;
+          runs[o] = (at[k - 1] + t * (at[k] - at[k - 1])) / total;
+        }
+    }
+    // (how far along each end is before it's full)
+    const [from, to] = [o.from ?? 0.3, o.to ?? 0.45];
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const off = offs[(y - y0) * bw + x - x0];
+        const i = y * this.w + x;
+        if (off > 1e8 || !clip.d[i] || !ok(this.mat[i]) || this.tone[i] === LINE) continue;
+        const run = runs[(y - y0) * bw + x - x0];
+        const f = run * (widths.length - 1);
+        const j = Math.min(widths.length - 2, Math.floor(f));
+        const wide = lerp(widths[j], widths[j + 1], f - j) * this.S;
+        if (wide <= 0.02) continue;
+        // (thinner than a pixel, it's fainter instead)
+        const w = Math.max(wide, 1.3);
+        const ends = Math.min(1, run / from, (1 - run) / to);
+        const full = Math.sin((clamp(ends, 0, 1) * Math.PI) / 2) * Math.min(1, wide / w + 0.1);
+        const a = lean ? off * lean : Math.abs(off) * 2;
+        if (lean && a < 0) {
+          if (lift && a > -Math.max(1.2, w * 0.7) && this.tone[i] === BASE && this.tex[i] >= 0) this.tex[i] = clamp(Math.round(Math.max(this.tex[i], lift * full)), -100, 100);
+          continue;
+        }
+        if (a >= w) continue;
+        const v = percent * full * Math.min(1, (1 - a / w) * 1.5);
+        const step = Math.round(v / 16) * 16;
+        if (step > 0) this.deepen(i, step);
+        else if (step < 0 && this.tone[i] === BASE && this.tex[i] >= 0) this.tex[i] = clamp(this.tex[i] - step, -100, 100);
+      }
   }
 
   /** The part of a shape turned from the light (which comes from the top left): what's left of it when it's moved by (dx, dy) units. */
@@ -541,9 +635,34 @@ export class Art {
     return m.where((x, y) => !m.has(x + ax, y + ay));
   }
 
+  /** Shade a shape's side away from the light, `dx` wide (and `dy` up from its foot), its edge fading out into the light in a few steps. */
+  turn(m: Mask, mats: number | readonly number[], dx: number, dy = 0) {
+    const ok = typeof mats === "number" ? (v: number) => v === mats : (v: number) => mats.includes(v);
+    if (this.S > 0.8)
+      for (const k of [1.6, 1.4, 1.2])
+        this.away(m, dx * k, dy * k).each((_x, _y, i) => {
+          if (ok(this.mat[i]) && this.tone[i] === BASE) this.tex[i] = clamp(this.tex[i] - 24, -100, 100);
+        });
+    // (those steps stay out of the shade itself)
+    this.away(m, dx, dy).each((_x, _y, i) => {
+      if (!ok(this.mat[i]) || this.tone[i] === LINE) return;
+      if (this.tone[i] === BASE && this.S > 0.8) this.tex[i] = clamp(this.tex[i] + 72, -100, 100);
+      this.tone[i] = SHADE;
+    });
+  }
+
   /** The shadow a shape throws on what's already there. */
   cast(m: Mask, dx: number, dy: number, mats?: number | readonly number[]) {
-    this.darken(m.shift(this.px(dx), this.px(dy)).minus(m), mats);
+    const core = m.shift(this.px(dx), this.px(dy)).minus(m);
+    if (this.S > 0.8) {
+      // (its edge is soft: a half-tone just past it)
+      const ok = mats === undefined ? (v: number) => v !== 0 : typeof mats === "number" ? (v: number) => v === mats : (v: number) => mats.includes(v);
+      const more = (v: number) => this.px(v) + Math.sign(v) * Math.max(1, Math.round(Math.abs(v) * this.S * 0.3));
+      m.shift(more(dx), more(dy)).minus(m).minus(core).each((_x, _y, i) => {
+        if (ok(this.mat[i]) && this.tone[i] >= BASE && this.tex[i] > -40) this.tex[i] = -40;
+      });
+    }
+    this.darken(core, mats);
   }
 
   /** Change the material of part of a shape, keeping its shading (stripes, trims). */

@@ -33,11 +33,12 @@ import { MOTION, stanceOf, type MotionId, type Stance } from "@/lib/adventure/mo
 import type { ArmsP, BuildP, ChestP, LegsP, ShouldersP, WaistP } from "@/lib/adventure/shapes";
 import { Art, DEEP, LINE, SHADE, type View } from "./people/canvas";
 import { LIGHTS, mix, mixC, ramp, rgb, skinRamp, type RGB, type Ramp, hairRamp } from "./people/colours";
-import { M, drawArm, drawFoot, drawLeg, drawTrunk, neckShadow } from "./people/body";
+import { M, drawArm, drawLeg, drawTrunk, neckShadow } from "./people/body";
 import { drawBeard, drawEyes, drawHead, drawHeadBack, drawMarks, drawMouth, drawNose, makeFace } from "./people/face";
 import { makeHair } from "./people/hair";
 import { makeRig, type Rig } from "./people/rig";
-import { drawBottom, drawCape, drawShoe, drawCloak, drawHoodDown, drawSeat, drawStraps, drawWaistband, chestInFront, drawTop, drawTopBack, intoPocket, makeOutfit, sleeve, type Outfit } from "./people/clothes";
+import { drawBottom, drawCape, drawCloak, drawHoodDown, drawSeat, drawStraps, drawWaistband, chestInFront, drawTop, drawTopBack, intoPocket, makeOutfit, sleeve, type Outfit } from "./people/clothes";
+import { drawShoe, shoeLift } from "./people/shoes";
 import { drawGlasses, drawEarrings, drawNeckwear, drawWrist } from "./people/extras";
 import { drawHat, drawHatBack, hatFit } from "./people/hats";
 import { propShapes, type PropShape } from "./people/props";
@@ -105,6 +106,9 @@ export function personRamps(look: Look): Record<number, Ramp> {
     [M.bottom]: r(colour(look, "bottomColour")),
     [M.shoe]: r(colour(look, "shoeColour"), { shine: 0.6 }),
     [M.sole]: r("#efeae2"),
+    [M.gum]: r("#cfa06a"),
+    [M.straw]: r("#dcbd86"),
+    [M.wood]: r("#94633c"),
     [M.hat]: r(colour(look, "hatColour")),
     [M.trim]: r(mix(colour(look, "hatColour"), "#ffffff", 0.62)),
     [M.metal]: r("#d9b352", { shine: 0.85, contrast: 1.1 }),
@@ -155,9 +159,12 @@ function rigOf(look: Look, view: ViewName, stance?: Stance): Rig {
   const angle: AngleP = stance ? { yaw: stance.headYaw, pitch: stance.pitch, roll: stance.roll } : p<AngleP>(look, "angle");
   const build = p<BuildP>(look, "build");
   const shape = { height: build.height ?? 1, head: build.head ?? 1, shoulders: p<ShouldersP>(look, "shoulders"), chest: p<ChestP>(look, "chest"), waist: p<WaistP>(look, "waist"), arms: p<ArmsP>(look, "arms"), legs: p<LegsP>(look, "legs") };
-  return makeRig(sex, shape, pose, angle, stance);
+  return makeRig(sex, shape, pose, angle, stance, shoeLift(p<ShoeP>(look, "shoes")));
 }
 const HANG = { up: 0, fore: 0, hand: "relaxed" } as const;
+
+/** Whether something worn on the legs hangs over tall boots, rather than being tucked into them. */
+const hidesBoots = (b: BottomP) => b.kind === "skirt" || (b.kind === "trousers" && ["wide", "flare", "culottes", "suit", "straight", "rolled"].includes(b.cut ?? ""));
 
 /** Draw a look on a board: materials and tones, not yet coloured. */
 function draw(look: Look, view: ViewName, quality: Quality, stance?: Stance): Person {
@@ -190,15 +197,14 @@ function draw(look: Look, view: ViewName, quality: Quality, stance?: Stance): Pe
   if (full) {
     for (const leg of [...R.legs].sort((a, b) => +a.front - +b.front)) {
       drawLeg(g, R, leg);
-      drawFoot(g, R, leg, p<ShoeP>(look, "shoes").kind === "heels");
       drawShoe(g, R, leg, p<ShoeP>(look, "shoes"), "under");
     }
   }
   drawTrunk(g, R);
   neckShadow(g, R, F.outline);
   if (full) {
-    // tall boots go over trousers but under a skirt
-    const skirt = p<BottomP>(look, "bottom").kind === "skirt";
+    // tall boots go over trousers but under a skirt or wide trouser legs
+    const skirt = hidesBoots(p<BottomP>(look, "bottom"));
     const boots = () => R.legs.forEach((leg) => drawShoe(g, R, leg, p<ShoeP>(look, "shoes"), "over"));
     if (skirt) boots();
     drawBottom(g, R, fit, p<BottomP>(look, "bottom"));
@@ -218,7 +224,7 @@ function draw(look: Look, view: ViewName, quality: Quality, stance?: Stance): Pe
       // a woman's chest is in front of her upper arms
       if (under && R.sex === "f") chestInFront(g, R, fit, arm, under);
       drawWrist(g, R, arm, jewel, fit);
-      if (under && arm.hand === "pocket") intoPocket(g, arm, under);
+      if (under && arm.hand === "pocket") intoPocket(g, R, arm, under);
     }
   drawCape(g, R, fit);
   const before = g.copy();
@@ -263,7 +269,6 @@ function drawFromBehind(look: Look, R: Rig, quality: Quality): Person {
   for (const a of R.arms) if (!a.front) arm(a);
   for (const leg of [...R.legs].sort((a, b) => +a.front - +b.front)) {
     drawLeg(g, R, leg);
-    drawFoot(g, R, leg, shoe.kind === "heels");
     drawShoe(g, R, leg, shoe, "under");
   }
   const boots = () => R.legs.forEach((leg) => drawShoe(g, R, leg, shoe, "over"));
@@ -276,9 +281,10 @@ function drawFromBehind(look: Look, R: Rig, quality: Quality): Person {
   drawTrunk(g, R);
   if (seat) drawSeat(g, R, fit, bottom);
   else {
-    if (bottom.kind === "skirt") boots();
+    const hidden = hidesBoots(bottom);
+    if (hidden) boots();
     drawBottom(g, R, fit, bottom);
-    if (bottom.kind !== "skirt") boots();
+    if (!hidden) boots();
   }
   drawTop(g, R, fit);
   if (fit.p.extras?.includes("tuck")) drawWaistband(g, R, fit);
@@ -431,7 +437,7 @@ function closePinholes(g: Art) {
 
 /** Smooth out the crumbs of shade and light that are left where shapes only just overlap: a few pixels of another tone in the middle of one material. */
 function smoothTones(g: Art, mats: readonly number[]) {
-  const { w, h, mat, tone } = g;
+  const { w, h, mat, tone, tex } = g;
   const least = g.S > 1.7 ? 5 : 2;
   const seen = new Uint8Array(w * h);
   const stack: number[] = [];
@@ -439,6 +445,7 @@ function smoothTones(g: Art, mats: readonly number[]) {
     if (seen[i] || !mats.includes(mat[i]) || tone[i] === LINE) continue;
     const part: number[] = [];
     const round = new Map<number, number>();
+    const near = new Map<number, number>();
     let alone = true;
     seen[i] = 1;
     stack.push(i);
@@ -460,12 +467,19 @@ function smoothTones(g: Art, mats: readonly number[]) {
             stack.push(n);
           }
         } else if (mat[n] !== mat[i]) alone = false;
-        else if (tone[n] !== LINE) round.set(tone[n], (round.get(tone[n]) ?? 0) + 1);
+        else if (tone[n] !== LINE) {
+          round.set(tone[n], (round.get(tone[n]) ?? 0) + 1);
+          near.set(tone[n], tex[n]);
+        }
       }
     }
     if (!alone || part.length > least || !round.size) continue;
     const to = [...round].sort((a, b) => b[1] - a[1])[0][0];
-    for (const j of part) tone[j] = to;
+    for (const j of part) {
+      tone[j] = to;
+      // (so it's no hole in the soft shade round it)
+      tex[j] = near.get(to) ?? 0;
+    }
   }
 }
 
@@ -595,7 +609,7 @@ export function personMotion(look: Look, id: MotionId, frame: number, facing: 0 
     w,
     h: y1 - y0 + 1,
     x: px(hips),
-    ground: py(top + leg * (1 - stance.drop) + 9),
+    ground: py(top + leg * (1 - stance.drop) + R.lift + 9),
     seat: py(top + 12),
     crown: py(R.H(0, -6)[1]),
     chin: py(R.H(0, 100)[1]),

@@ -2,9 +2,9 @@
  * Light on round things: limbs are shaded as round bars and the trunk as a
  * flattened one, so shade follows the body whichever way it's bent, wide
  * where it's full and thin where it's slim. Still flat tones with hard edges,
- * with a narrow half-tone where light turns to shade.
+ * with a few narrow half-tones where light turns to shade.
  */
-import { BASE, LIGHT, LINE, SHADE, byRow, clamp, lerp, smooth, smoothstep, type Art, type Mask, type P, type Pt } from "./canvas";
+import { BASE, LIGHT, LINE, SHADE, byRow, clamp, lerp, smooth, smoothstep, type Art, type Mask, type P } from "./canvas";
 import { along, limbT, outward, wide, type Arm, type Leg, type Limb, type Profile, type Rig } from "./rig";
 
 /** Towards the light: from the top left, and the front. */
@@ -23,8 +23,8 @@ interface Lit {
 function tones(g: Art, m: Mask, mats: number | readonly number[], lit: (x: number, y: number) => Lit | null, o: { at?: number; soft?: number; half?: number } = {}) {
   const ok = typeof mats === "number" ? (v: number) => v === mats : (v: number) => mats.includes(v);
   const at = o.at ?? 0.34;
-  const soft = g.S < 0.8 ? 0 : (o.soft ?? 0.13);
-  const half = o.half ?? 46;
+  const soft = g.S < 0.8 ? 0 : (o.soft ?? 0.21);
+  const half = o.half ?? 72;
   m.each((x, y, i) => {
     if (!ok(g.mat[i]) || g.tone[i] === LINE) return;
     const l = lit(g.dx(x), g.dy(y));
@@ -34,7 +34,8 @@ function tones(g: Art, m: Mask, mats: number | readonly number[], lit: (x: numbe
       // (light from behind catches the far edge, so it doesn't sink into its outline)
       if (g.S > 1.2 && l.v < at - 0.64) g.tex[i] = clamp(g.tex[i] + 30, -100, 100);
     } else if (g.tone[i] === BASE) {
-      if (l.v < at + soft) g.tex[i] = clamp(g.tex[i] - half, -100, 100);
+      // (three steps from the shade up into the light)
+      if (l.v < at + soft) g.tex[i] = clamp(g.tex[i] - Math.round((half * Math.ceil((1 - (l.v - at) / soft) * 3)) / 3), -100, 100);
       else if (l.hot) g.tone[i] = LIGHT;
     }
   });
@@ -158,9 +159,6 @@ export function legLight(leg: Leg, prof: Profile, knee = 1): (x: number, y: numb
   return (x, y) => at(x, y).v;
 }
 
-/** Light halfway into the shade: drawn as its soft edge. */
-const HALF = 0.42;
-
 /** One side of a woman's chest: a round form, longer above its fullest place than below. */
 export interface Round {
   side: -1 | 1;
@@ -226,7 +224,9 @@ function onChest(rounds: readonly [Round, Round], full: number, show: number, x:
   const thin = Math.sqrt(1 - u * u);
   const from = end - deep * (u < 0 ? lerp(0.14, 1, thin) : thin);
   if (y > from) return { v: 0, f: 1 };
-  if (y > from - deep * 0.42 * thin) return { v: HALF, f: 1 };
+  // (over it, its soft edge)
+  const soft = deep * 0.56 * thin;
+  if (y > from - soft) return { v: lerp(0.565, 0.365, 1 - (from - y) / soft), f: 1 };
   return { v: 0.9, f: 1 - smoothstep((b.y - y) / b.up - 0.2) };
 }
 
@@ -323,14 +323,10 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
   const deep = Math.max(full, 1.9);
   for (const s of [-1, 1]) {
     const edge: [number, number][] = [[0.97, b - 9.4], [0.84, b - 2.8], [0.54, b], [0.24, b - 0.8], [0.05, b - 4]];
-    const n = edge.length - 1;
-    const back = edge.map(([a, y], i) => F(s * a, y - deep * Math.sin((i / n) * Math.PI) ** 0.7)).reverse();
-    const shape = g.mask(smooth([...edge.map(([a, y], i): Pt => { const q = F(s * a, y); return [q[0], q[1], i === 0 || i === n ? 1 : 0]; }), ...back.slice(1, -1).map((q): Pt => q)])).and(m);
-    for (const mat of all) {
-      if (full > 1.5) g.darken(shape, mat);
-      else g.soften(shape, mat, 24 + full * 20);
-    }
+    const pts = smooth(edge.map(([a, y]) => F(s * a, y)), false);
+    // (crisp along the edge of the muscle, fading out up over it)
+    g.crease(m, all, pts, [deep * 0.3, deep * 1.1, deep * 1.5, deep * 1.2, 0.4], full > 1.5 ? 92 : 30 + full * 22, { lean: s === 1 ? 1 : -1, from: 0.12, to: 0.4 });
   }
   // and the line between, on a strong man
-  if (R.pecs * show > 0.3) for (const mat of all) g.soften(g.stroke(smooth([F(0, cy - 5), F(0, cy + 1), F(0, b - 3)], false), [0.3, 1.4, 0.8]).and(m), mat, 70);
+  if (R.pecs * show > 0.3) g.crease(m, all, smooth([F(0, cy - 6), F(0, cy + 1), F(0, b - 2)], false), [0.4, 2.2, 1], 60);
 }

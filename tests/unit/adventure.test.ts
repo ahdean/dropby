@@ -53,10 +53,12 @@ import {
   readyAll,
   wake,
 } from "@/lib/adventure/village";
-import { HANDS, M } from "@/components/adventure/people/body";
+import { M } from "@/components/adventure/people/body";
+import { FINGERS, HAND_LENGTH, HAND_POSES, THUMB, handJoints } from "@/components/adventure/people/hand";
+import { shoeLift } from "@/components/adventure/people/shoes";
 import { figureCrop, lookRaster, lookSmall, rasterSize } from "@/components/adventure/hero-art";
 import { SMALL, VIEWS, personMaterials, personRamps } from "@/components/adventure/people-art";
-import { BOTTOMS, EXAMPLES, EYES, GLASSES, GRAN_LOOK, HAIRS, LOOK_PARTS, SHAPE_PARTS, choiceOf, LOOK_PART_IDS, FOCUS_PARTS, NAMES, ROOK_LOOK, TOPS, choicesFor as lookChoices, driftOf, firstPicks, focusOf, isPlainBuild, lookKey, shapesOf, variations, lookOf, lookOfIds, normalizeCharacter, normalizeLook, randomLook, randomName, townsfolkLook, withBody, withBuild, type Look, type LookPart } from "@/lib/adventure/looks";
+import { BOTTOMS, EXAMPLES, EYES, GLASSES, GRAN_LOOK, HAIRS, LOOK_PARTS, SHAPE_PARTS, choiceOf, LOOK_PART_IDS, FOCUS_PARTS, NAMES, ROOK_LOOK, SHOES, TOPS, choicesFor as lookChoices, driftOf, firstPicks, focusOf, isPlainBuild, lookKey, shapesOf, variations, lookOf, lookOfIds, normalizeCharacter, normalizeLook, randomLook, randomName, townsfolkLook, withBody, withBuild, type Look, type LookPart, type ShoeP } from "@/lib/adventure/looks";
 import { makeRig } from "@/components/adventure/people/rig";
 import { hasStoryArt } from "@/components/adventure/StoryArt";
 import { sample } from "@/components/adventure/film/engine";
@@ -505,8 +507,59 @@ describe("people: looks and the character creator", () => {
     expect(HEROES).toHaveLength(10);
   });
 
-  it("every hand has four fingers and a thumb", () => {
-    for (const [name, form] of Object.entries(HANDS)) expect(form.digits.length, name).toBe(5);
+  it("every hand has four fingers and a thumb of the same bones, however it's held", () => {
+    const length = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    for (const [name, pose] of Object.entries(HAND_POSES)) {
+      const { fingers, nails } = handJoints(pose);
+      expect(fingers, name).toHaveLength(5);
+      expect(nails, name).toHaveLength(5);
+      for (const [i, f] of fingers.entries()) {
+        const bones = i < 4 ? FINGERS[i].bones : THUMB.bones;
+        bones.forEach((bone, j) => expect(length(f[j], f[j + 1]), `${name} ${i}`).toBeCloseTo(bone, 5));
+      }
+    }
+    // the middle finger is the longest, the little one the shortest, and it's a little under half the hand
+    const long = FINGERS.map((f) => f.bones.reduce((a, b) => a + b));
+    expect(Math.max(...long)).toBe(long[1]);
+    expect(Math.min(...long)).toBe(long[3]);
+    expect(FINGERS[1].at[1] + long[1]).toBeCloseTo(1, 1);
+    // about a tenth of someone's height, a man's a little longer
+    for (const sex of ["f", "m"] as const) {
+      const look = lookOfIds(sex, { build: "average", pose: "relaxed" });
+      const p = <T,>(part: LookPart) => (choiceOf(look, part) as unknown as { p: T }).p;
+      const R = makeRig(sex, { height: 1, head: 1, shoulders: p("shoulders"), chest: p("chest"), waist: p("waist"), arms: p("arms"), legs: p("legs") }, p("pose"), p("angle"));
+      const tall = 366 - R.H(0, 0)[1];
+      expect(HAND_LENGTH[sex] / tall).toBeGreaterThan(0.075);
+      expect(HAND_LENGTH[sex] / tall).toBeLessThan(0.12);
+    }
+    expect(HAND_LENGTH.m).toBeGreaterThan(HAND_LENGTH.f);
+  });
+
+  it("has a big rack of shoes, each drawn in its own way, and stands people up on their heels", () => {
+    expect(lookChoices("shoes", "f").length).toBeGreaterThanOrEqual(50);
+    expect(lookChoices("shoes", "m").length).toBeGreaterThanOrEqual(35);
+    expect(new Set(SHOES.map((x) => x.id)).size).toBe(SHOES.length);
+    for (const body of ["f", "m"] as const) {
+      const start = lookOfIds(body, { build: "average", pose: "relaxed", bottom: body === "f" ? "runshorts" : "shorts", shoeColour: "brown" });
+      const seen = new Set<string>();
+      let floor = 0;
+      for (const shoe of lookChoices("shoes", body)) {
+        const r = lookRaster({ ...start, shoes: shoe.id }, "full", "mid");
+        // from the knees down, no two pairs look the same
+        const from = Math.round(r.h * 0.68) * r.w * 4;
+        seen.add(Buffer.from(r.data.subarray(from)).toString("base64"));
+        // and all of them stand on the ground
+        let low = r.h - 1;
+        while (low > 0 && !Array.from({ length: r.w }, (_, x) => r.data[(low * r.w + x) * 4 + 3]).some(Boolean)) low--;
+        floor ||= low;
+        expect(Math.abs(low - floor), shoe.id).toBeLessThanOrEqual(4);
+      }
+      expect(seen.size).toBe(lookChoices("shoes", body).length);
+    }
+    const lift = (id: string) => shoeLift(choiceOf<{ p: ShoeP } & (typeof SHOES)[number]>(lookOfIds("f", { shoes: id }), "shoes").p);
+    expect(lift("heels")).toBeGreaterThan(lift("kittenheels"));
+    expect(lift("kittenheels")).toBeGreaterThan(lift("flats"));
+    expect(lift("platforms")).toBeGreaterThan(lift("heels"));
   });
 });
 

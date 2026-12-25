@@ -28,7 +28,7 @@ export function propShapes(R: Rig, prop: PropId): PropShape[] {
     const [, e, w] = arm.joints;
     const d = Math.hypot(w[0] - e[0], w[1] - e[1]) || 1;
     const k = Math.min(1, d / 24);
-    return add(w, [((w[0] - e[0]) / d) * 8 * k, ((w[1] - e[1]) / d) * 8 * k]);
+    return add(w, [((w[0] - e[0]) / d) * 10 * k, ((w[1] - e[1]) / d) * 10 * k]);
   };
   const r = hand(right);
   const l = hand(left);

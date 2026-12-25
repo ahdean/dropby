@@ -12,6 +12,7 @@
 import type { ArmPose, PoseP, AngleP, Sex } from "@/lib/adventure/looks";
 import type { Stance } from "@/lib/adventure/motions";
 import type { ArmsP, ChestP, LegsP, ShouldersP, WaistP } from "@/lib/adventure/shapes";
+import { HAND_LENGTH } from "./hand";
 import { byRow, add, clamp, lerp, mixP, smooth, smoothstep, table, type P } from "./canvas";
 
 export const GROUND = 362;
@@ -118,6 +119,8 @@ export interface Rig {
   footK: number;
   /** From the hip to the ankle, straight. */
   legLen: number;
+  /** How much higher their shoes hold them than flat ones. */
+  lift: number;
   /** Seen from behind. */
   rear?: boolean;
   /** Sitting: the legs go out from under the trunk, rather than hang in line with it. */
@@ -233,8 +236,11 @@ function bend(root: P, end: P, u0: number, f0: number, side: number, hangs = fal
   return (hangs ? p[1] > q[1] : (p[0] - q[0]) * side > 0) ? p : q;
 }
 
-/** `stance` puts the arms and legs where a motion has them (instead of the pose's own places). */
-export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP, stance?: Stance): Rig {
+/** The size of someone's feet: units of their shoes to units of the picture. */
+export const footSize = (sex: Sex, footK: number) => (sex === "m" ? 1.14 : 1) * footK;
+
+/** `stance` puts the arms and legs where a motion has them (instead of the pose's own places); `lift` is how much higher their shoes hold their ankles. */
+export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP, stance?: Stance, lift = 0): Rig {
   const B = BODY[sex];
   const L = LIMBS[sex];
   const { shoulders: sP, chest: cP, waist: wP, arms: aP, legs: lP } = shape;
@@ -242,7 +248,8 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP, stan
   // longer legs are most of the way taller, and a little of the trunk's share
   const hf = shape.height / (1 + (len - 1) * 0.18);
   const more = (len - 1) * (B.marks.ankle - B.marks.crotch);
-  const up = (y: number) => GROUND - (GROUND - y + more * clamp((B.marks.ankle - y) / (B.marks.ankle - B.marks.crotch), 0, 1)) * hf;
+  const floor = GROUND - lift * footSize(sex, (lP.foot ?? 1) * hf ** 0.6);
+  const up = (y: number) => floor - (GROUND - y + more * clamp((B.marks.ankle - y) / (B.marks.ankle - B.marks.crotch), 0, 1)) * hf;
   const m = Object.fromEntries(Object.entries(B.marks).map(([k, y]) => [k, up(y)])) as unknown as Marks;
   // a shorter middle: everything over the waist comes down
   const short = (wP.short ?? 0) * hf;
@@ -388,7 +395,9 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP, stan
       wrist = add(elbow, way(p.fore - inn + swing - lats * 0.5, s, FO * (p.kFore ?? 1)));
       // nobody reaches out of the picture: an arm that would points at us instead
       const out = (wrist[0] - CX) * s;
-      const far2 = p.hand === "open" ? 76 : 80;
+      // (there's room for the hand past the wrist)
+      const reachX = HAND_LENGTH[sex] * (aP.hand ?? 1) * wk * (0.3 + 0.7 * Math.abs(Math.sin((p.handTurn ?? p.fore) * RAD)));
+      const far2 = 97 - (p.hand === "fist" ? 0.66 : 1) * reachX;
       if (out > far2) {
         const k = (far2 - (root[0] - CX) * s) / (out - (root[0] - CX) * s);
         elbow = [root[0] + (elbow[0] - root[0]) * k, elbow[1]];
@@ -398,7 +407,7 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP, stan
     // (a raised arm takes the shoulder up with it)
     const rise = clamp((root[1] - elbow[1]) / U, 0, 1);
     if (rise > 0) root = [root[0] - s * rise * 2.4, root[1] - rise * 6.5];
-    return { side: s, joints: [root, elbow, wrist], skin: armProfile(sex, aP, cap, upper, wk), front: stance ? stance.arms[i].front : p.front ?? (s * turn <= 0 || (sex === "m" && p.hand === "relaxed" && Math.abs(turn) < 0.75)), hand: stance ? stance.arms[i].hand : p.hand, handTurn: stance ? Math.atan2((wrist[0] - elbow[0]) * s, wrist[1] - elbow[1]) : p.handTurn !== undefined ? p.handTurn * RAD : Math.atan2((wrist[0] - elbow[0]) * s, wrist[1] - elbow[1]), raised: stance ? stance.arms[i].front && wrist[1] < m.shoulder : p.raised ?? false };
+    return { side: s, joints: [root, elbow, wrist], skin: armProfile(sex, aP, cap, upper, wk), front: stance ? stance.arms[i].front : p.front ?? (s * turn <= 0 || p.hand === "relaxed"), hand: stance ? stance.arms[i].hand : p.hand, handTurn: stance ? Math.atan2((wrist[0] - elbow[0]) * s, wrist[1] - elbow[1]) : p.handTurn !== undefined ? p.handTurn * RAD : Math.atan2((wrist[0] - elbow[0]) * s, wrist[1] - elbow[1]), raised: stance ? stance.arms[i].front && wrist[1] < m.shoulder : p.raised ?? false };
   }) as [Arm, Arm];
   if (stance?.meet !== undefined) {
     // both hands on one thing: they come together halfway, and the elbows follow
@@ -421,9 +430,9 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP, stan
     switch (to) {
       case "pocket":
         // (a man's shirt hangs lower, and his pockets with it)
-        return T(s * (bw(m.hip) - (sex === "m" ? 2 : 4) - hand), sex === "m" ? m.hip + 6 * hf : lerp(m.hipTop, m.hip, 0.85));
+        return T(s * (bw(m.hip) + (sex === "m" ? 2 : 1.6) - hand), sex === "m" ? m.hip : lerp(m.hipTop, m.hip, 0.72));
       case "hip":
-        return T(s * (bw(lerp(m.waist, m.hipTop, 0.75)) + belly(m.waist, s) + 5), lerp(m.waist, m.hipTop, 0.62));
+        return T(s * (bw(lerp(m.waist, m.hipTop, 0.75)) + belly(m.waist, s) + 4), lerp(m.waist, m.hipTop, 0.5));
       case "behind":
         // behind the head, however big it is and wherever it leans
         return H(s * 16, 44);
@@ -436,12 +445,12 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP, stan
       case "back":
         return T(s * 12, m.hipTop);
       case "across":
-        return T(-s * (pit - 3), lerp(m.under, m.waist, 0.5));
+        return T(-s * (pit - 9), lerp(m.under, m.waist, 0.5));
       case "under":
         // under the other arm, out of sight
         return T(-s * shoulderX * 0.74, lerp(m.under, m.waist, 0.32));
       case "tuck":
-        return T(-s * (shoulderX * 0.66), lerp(m.chest, m.under, 0.85));
+        return T(-s * (shoulderX * 0.66 - 6), lerp(m.chest, m.under, 0.85));
       case "guard":
         return T(-s * bw(m.under) * 0.2, lerp(m.under, m.waist, 0.45));
       case "strap":
@@ -482,6 +491,7 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP, stan
     handK: (aP.hand ?? 1) * wk,
     footK: (lP.foot ?? 1) * wk,
     legLen,
+    lift: GROUND - floor,
     ...(stance?.back ? { rear: true } : {}),
     ...(stance?.sits ? { seat: true } : {}),
   };
