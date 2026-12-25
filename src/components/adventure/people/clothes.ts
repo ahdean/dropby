@@ -276,8 +276,15 @@ function pattern(g: Art, m: Mask, mat: number, kind: NonNullable<TopP["pattern"]
 function gloss(g: Art, m: Mask, mat: number, f: Fabric, streaks: readonly (readonly [P, P, number])[]) {
   if (f !== "leather" && f !== "nylon") return;
   for (const [a, b, w] of streaks) {
-    g.shade(g.stroke([a, b], [0.4, w, 0.4]).and(m), mat, f === "leather" ? SHINE : LIGHT);
-    if (f === "leather") g.shade(g.stroke([[a[0] + w, a[1] + 1], [b[0] + w, b[1] - 1]], [0.3, w * 0.8, 0.3]).and(m), mat, LIGHT);
+    // (bowed a little, as the light runs over something round)
+    const bow = (b[1] - a[1]) * 0.07;
+    const mid: P = [(a[0] + b[0]) / 2 - bow, (a[1] + b[1]) / 2];
+    if (f === "nylon") {
+      g.shade(g.stroke(smooth([a, mid, b], false), [0.2, w, 0.2]).and(m), mat, LIGHT);
+      continue;
+    }
+    g.shade(g.stroke(smooth([a, mid, b], false), [0.4, w * 2, 0.4]).and(m), mat, LIGHT);
+    g.shade(g.stroke(smooth([[lerp(a[0], mid[0], 0.45), lerp(a[1], mid[1], 0.45)], mid, [lerp(b[0], mid[0], 0.5), lerp(b[1], mid[1], 0.5)]], false), [0.2, w * 0.8, 0.2]).and(m), mat, SHINE);
   }
 }
 
@@ -359,7 +366,7 @@ export function chestOver(g: Art, R: Rig, o: Outfit, arm: Arm, was: ReturnType<A
   }
   return body.where((x, y) => {
     const [X, Y] = [g.dx(x), g.dy(y)];
-    return Y > from && Y < to && (X - R.T(0, Y)[0]) * arm.side > 0 && was.mat[y * g.w + x] !== 0 && !fore.has(x, y);
+    return Y > from && Y < to && (X - R.T(0, Y)[0]) * arm.side > 0 && ![0, M.hair, M.tips, M.mid].includes(was.mat[y * g.w + x]) && !fore.has(x, y);
   });
 }
 /** All of a top but its sleeves. */
@@ -485,8 +492,9 @@ export function drawTop(g: Art, R: Rig, o: Outfit) {
     return R.T(w * Math.sin(Math.asin(clamp(a, -1, 1)) * (1 - 0.12 * Math.abs(R.turn)) + R.turn * 0.3), y);
   };
   const place = (x: number, y: number): Place => {
-    const w = o.gw(clamp(y, m.armpit, o.hem));
-    const u = clamp((x - CX) / w, -0.99, 0.99);
+    const mid = R.T(0, y)[0];
+    const w = o.gw(clamp(y, m.armpit, o.hem), x < mid ? -1 : 1) + 1.5;
+    const u = clamp((x - mid) / w, -0.97, 0.97);
     return { u: ((Math.asin(u) - R.turn * 0.3) / 1.4) * w * 1.1, v: y - 3.2 * (1 - u * u) };
   };
 
@@ -562,9 +570,8 @@ export function drawTop(g: Art, R: Rig, o: Outfit) {
   }
   if (isDress(o) || p.len === "coat" || p.len === "longcoat" || p.len === "tunic") skirtFolds(g, R, o, body, mat, (a, y) => F(a, y), p.flare ?? 0);
   gloss(g, body, mat, o.fabric, [
-    [F(-0.72, m.neck + 12), F(-0.8, m.under), 1.6],
-    [F(-0.36, m.chest - 6), F(-0.42, m.under + 4), 1.1],
-    [F(0.3, m.chest - 8), F(0.34, m.chest + 8), 1],
+    [F(-0.7, m.shoulder + 2), F(-0.8, m.under - 4), 1.5],
+    [F(-0.72, m.waist - 8), F(-0.74, m.waist + 10), 1],
   ]);
   surface(g, body, mat, o.fabric);
   if (p.pattern && !["denim", "raglan", "quilted", "tiers"].includes(p.pattern)) pattern(g, body, mat, p.pattern, place);
@@ -940,7 +947,28 @@ function drawExtras(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: num
     }
     g.paint(g.mask(oval(q[0], q[1], 1.9, 2.1)), p.neck === "sailor" ? M.petal : M.accent);
   }
-  if (has(o, "ruffle")) {
+  if (has(o, "ruffle") && p.sleeves !== "offShoulder") {
+    // a frill gathered at the neckline, falling in waves over the chest
+    const ring = (rx: number, ry: number, wave: number): Pt[] =>
+      Array.from({ length: 29 }, (_, i) => {
+        const a = lerp(Math.PI * 1.06, -Math.PI * 0.06, i / 28);
+        const r = 1 + wave * Math.sin(i * 1.9);
+        return [...R.T(o.turnX * 0.5 + Math.cos(a) * rx * r, m.neck - 5 + Math.sin(a) * ry * r)] as unknown as Pt;
+      });
+    for (const [rx, ry, wave] of [[R.neckW + 21, 31, 0.035], [R.neckW + 13, 23, 0.04]] as const) {
+      const inner = ring(R.neckW + 3.5, 12.5, 0);
+      const r = g.mask([...smooth(ring(rx, ry, wave), false), ...smooth(inner, false).reverse()]).and(body);
+      g.cast(r, 0.4, 1.8, mat);
+      g.paint(r, mat);
+      ring(rx, ry, wave).forEach((q, i) => {
+        if (i % 3 !== 1) return;
+        const b = inner[i];
+        g.shade(g.stroke([[lerp(q[0], b[0], 0.08), lerp(q[1], b[1], 0.08)], [lerp(q[0], b[0], 0.7), lerp(q[1], b[1], 0.7)]], [1.5, 0.3]).and(r), mat, i > 16 ? DEEP : SHADE);
+      });
+      g.shade(g.away(r, 3, 0).and(r.where((x) => g.dx(x) > R.T(0, m.neck)[0] + R.neckW)), mat, SHADE);
+    }
+  }
+  if (has(o, "ruffle") && p.sleeves === "offShoulder") {
     const y = p.sleeves === "offShoulder" ? m.armpit - 8 : m.neck + 7;
     const wide2 = p.sleeves === "offShoulder" ? 1.02 : 0.52;
     const pts: Pt[] = [];
@@ -1010,8 +1038,12 @@ function drawExtras(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: num
     const legs = g.where(M.bottom);
     g.paint(bib, bm, { line: joined ? (_x, _y, px, py) => !g.inside(legs, px, py) : true });
     if (full) shadeTrunk(g, bib.where((_x, y) => g.dy(y) < m.waist + 2), bm, R, (y, s) => o.gw(Math.max(y, m.armpit), s), { chest: 0.8 });
+    const thighs = R.legs.map((leg) => ({ side: leg.side, v: legLight(leg, easeBy(leg.skin, () => 1.4), 1) }));
     const joinedLow = bib.where((_x, y) => g.dy(y) > m.waist);
-    if (joined) shadeTrunk(g, full ? joinedLow : bib, bm, R, (y, s) => o.gw(Math.max(y, m.armpit), s), { chest: 0 });
+    if (joined) shadeTrunk(g, full ? joinedLow : bib, bm, R, (y, s) => o.gw(Math.max(y, m.armpit), s), {
+        chest: 0,
+        into: { from: m.hipTop - 2, to: low, v: (x, y) => (thighs.find((l) => l.side === (x < R.T(0, y)[0] ? -1 : 1)) ?? thighs[0]).v(x, y) },
+      });
     else g.shade(g.away(full ? joinedLow : bib, 5, 0), bm, SHADE);
     if (!isDress(o) && !apron) surface(g, bib, bm, "denim");
     const k0 = F(-0.3, m.chest + 1);

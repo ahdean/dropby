@@ -150,6 +150,20 @@ describe("people: looks and the character creator", () => {
     // (hundreds of pictures: slow when the machine is busy)
   }, 90_000);
 
+  it("draws every hairstyle with coloured ends and middles, whichever way the head turns", () => {
+    for (const body of ["f", "m"] as const) {
+      const base = randomLook(body, () => 0);
+      const angles = lookChoices("angle", body);
+      const bands = lookChoices("hairBand", body);
+      const colour = (part: "hairTips" | "hairMid") => lookChoices(part, body)[2].id;
+      for (const [i, hair] of lookChoices("hair", body).entries())
+        for (const [j, angle] of angles.entries()) {
+          const look: Look = { ...base, hair: hair.id, angle: angle.id, hairTips: colour("hairTips"), hairMid: j % 2 ? colour("hairMid") : base.hairMid, hairBand: bands[(i + j) % bands.length].id };
+          expect(() => personMaterials(look, "portrait"), `${hair.id} ${angle.id}`).not.toThrow();
+        }
+    }
+  }, 90_000);
+
   it("keeps raised arms whole beside every hairstyle", () => {
     for (const body of ["f", "m"] as const) {
       const base: Look = { ...randomLook(body, () => 0), pose: lookChoices("pose", body).find((p) => p.name === "Casting")!.id };

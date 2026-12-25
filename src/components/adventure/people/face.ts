@@ -459,7 +459,7 @@ export function drawBeard(g: Art, R: Rig, F: Face, p: BeardP, head: Mask) {
   };
   const moustache = (hw: number, th: number, droop: number): Mask =>
     g.mask(smooth([A(0, 78.4), A(hw * 0.5, 77.6), A(hw, 80 + droop), A(hw * 0.96, 81.6 + droop + th * 0.3), A(hw * 0.45, 80.6 + th), A(0, 80 + th * 0.7), A(-hw * 0.45, 80.6 + th), A(-hw * 0.96, 81.6 + droop + th * 0.3), A(-hw, 80 + droop), A(-hw * 0.5, 77.6)] as Pt[]));
-  const chin = (hw: number, top: number, low: number): Mask => g.mask(smooth([A(-hw, top + 2), A(0, top), A(hw, top + 2), A(hw * 0.96, 97), A(hw * 0.5, low), A(0, low + 1.2), A(-hw * 0.5, low), A(-hw * 0.96, 97)] as Pt[]));
+  const chin = (hw: number, top: number, low: number): Mask => g.mask(smooth([A(-hw * 0.96, top + 3.4), A(-hw * 0.42, top + 1.4), A(0, top - 0.8), A(hw * 0.42, top + 1.4), A(hw * 0.96, top + 3.4), A(hw * 0.96, 97), A(hw * 0.5, low), A(0, low + 1.2), A(-hw * 0.5, low), A(-hw * 0.96, 97)] as Pt[]));
   const mouthHole = g.mask(smooth([A(-10.5, 84.6), A(0, 82.6), A(10.5, 84.6), A(8, 89.4), A(0, 91), A(-8, 89.4)] as Pt[]));
   const paint = (m: Mask, line = true) => {
     const cheek = at(0, 78)[1];

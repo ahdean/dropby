@@ -222,10 +222,13 @@ export function drawHat(g: Art, R: Rig, F: Face, kind: string, tieAt: readonly P
       }
       // a stitched badge
       const q = round(7, 20, 39, yaw - 1, yaw + 1, 2)[1];
-      const wide = 6.2 * k * 1.7 * Math.cos((yaw * Math.PI) / 220);
-      const badge = g.mask(oval(q[0], q[1], wide, 5 * k * 1.7));
+      const wide = 7 * k * 1.7 * Math.cos((yaw * Math.PI) / 220);
+      const high = 3.9 * k * 1.7;
+      const badge = g.mask(smooth([[q[0] - wide, q[1] - high * 0.8], [q[0] - wide * 0.8, q[1] - high], [q[0] + wide * 0.8, q[1] - high], [q[0] + wide, q[1] - high * 0.8], [q[0] + wide, q[1] + high * 0.8], [q[0] + wide * 0.8, q[1] + high], [q[0] - wide * 0.8, q[1] + high], [q[0] - wide, q[1] + high * 0.8]]));
       g.paint(badge, M.trim, { lineTone: DEEP });
-      g.paint(g.mask([[q[0] - wide * 0.72, q[1] + 2.4 * k * 1.7], [q[0] - wide * 0.2, q[1] - 2.4 * k * 1.7], [q[0] + wide * 0.12, q[1] + 0.2], [q[0] + wide * 0.32, q[1] - 1 * k * 1.7], [q[0] + wide * 0.76, q[1] + 2.4 * k * 1.7]]).and(badge.minus(g.rim(badge, 1))), H, { line: false, tone: SHADE });
+      // (a leaf on its stalk)
+      const leaf = g.mask(smooth([[q[0] - wide * 0.3, q[1] + high * 0.4, 1], [q[0] - wide * 0.2, q[1] - high * 0.34], [q[0] + wide * 0.44, q[1] - high * 0.56, 1], [q[0] + wide * 0.22, q[1] + high * 0.36]]));
+      g.paint(leaf.or(g.stroke([[q[0] - wide * 0.52, q[1] + high * 0.62], [q[0] - wide * 0.2, q[1] + high * 0.24]], 0.9)).and(badge.minus(g.rim(badge, 1))), H, { line: false, tone: SHADE });
       const bill = g.mask(peak(40, 23, 34, 25, 0.6));
       g.cast(bill, 0.6, 7 * k, ON);
       g.paint(bill, H);
@@ -521,7 +524,7 @@ export function drawHat(g: Art, R: Rig, F: Face, kind: string, tieAt: readonly P
     case "bigbow": {
       const big = kind === "bigbow";
       const at = tieAt.length ? tieAt : [big ? C(away * 6, -9) : C(away * 27, 3)];
-      for (const q of at) bowAt(q, (big ? 23 : 13) * k * (tieAt.length > 1 ? 0.8 : 1), H, big ? 1.7 : 1.2, tieAt.length ? 0 : big ? 0 : away * 0.5);
+      for (const q of at) bowAt(q, (big ? 23 : 13) * k * (tieAt.length > 1 ? 0.8 : 1), H, big && !tieAt.length ? 1.05 : big ? 1.7 : 1.2, tieAt.length ? 0 : big ? 0 : away * 0.5);
       return;
     }
     case "clips":

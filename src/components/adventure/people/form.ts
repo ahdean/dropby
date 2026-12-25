@@ -206,7 +206,9 @@ function onChest(rounds: readonly [Round, Round], full: number, x: number, y: nu
   const top = b.side > 0 ? 0.1 : 0.24;
   const dip = 0.5;
   const arch = u < 0 ? lerp(top, dip, Math.abs(u) ** 1.8) : top + 0.12 * u * u;
-  const thin = u < 0 ? Math.max(0, 1 - (u / 0.86) ** 2) ** 0.7 : lerp(1, 0.5, u * u);
+  // (a small one: a crescent under each side that tapers off before the middle and before the outline; away from the light it runs on into the shade there)
+  const w0 = (u - 0.08) / (u > 0.08 ? (b.side > 0 ? 2 : 0.66) : 0.72);
+  const thin = Math.max(0, 1 - w0 * w0) ** 0.9;
   const from = lerp(end - (1.4 + 3 * full) * (b.side > 0 ? 1.25 : 1) * thin, b.y + b.down * (arch + 0.55 * (1 - full)), big);
   return y > from ? { v: 0, f: 1 } : { v: 0.9, f: 1 - smoothstep((b.y - y) / b.up - 0.2) };
 }
@@ -236,7 +238,7 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
     // the ribs stand over the waist, and the hips turn out again under it; the tops of the shoulders face up
     up: ribs * bump(y, lerp(k.under, k.waist, 0.42), 9) * (woman ? 1 : 0.8) - ribs * bump(y, k.hipTop, 9) - 1.1 * (1 - smoothstep((y - k.neck) / (k.armpit - k.neck))),
     // next to the arms it stays light until under the armpit
-    arm: 0.7 * (1 - smoothstep((y - (o.from ?? k.shoulder + 6)) / 16)),
+    arm: 0.7 * (1 - smoothstep((y - (o.from ?? k.shoulder + (woman ? 6 : 1))) / (woman ? 16 : 30))),
   }));
   tones(
     g,

@@ -344,7 +344,8 @@ function closePinholes(g: Art) {
       }
     }
     // (the ring of an earring is meant to be open)
-    if (gap.length > most || round.has(M.metal)) continue;
+    const metal = round.get(M.metal) ?? 0;
+    if (gap.length > most || (gap.length > most / 8 && metal * 2 > [...round.values()].reduce((x, y) => x + y, 0))) continue;
     const to = [...round].sort((a, b) => b[1] - a[1])[0][0];
     for (const j of gap) {
       mat[j] = to;

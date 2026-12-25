@@ -126,7 +126,7 @@ export function drawEarrings(g: Art, R: Rig, F: Face, p: JewelP) {
         const bar = g.mask([[x - 1.4, y + 4], [x + 1.4, y + 4], [x + 1.7, y + 15], [x - 1.7, y + 15]]);
         g.paint(bar, M.accent);
         g.shade(g.away(bar, 1, 0), M.accent, SHADE);
-        g.paint(g.mask(oval(x, y + 17, 1.6, 1.6)), M.metal, { line: g.S > 1.7 });
+        g.paint(g.mask(oval(x, y + 16, 1.6, 1.6)), M.metal, { line: g.S > 1.7 });
         break;
       }
     }

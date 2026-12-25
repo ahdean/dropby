@@ -281,7 +281,7 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
   const tip = (l: Lock, from = 0.58, below = -1e9) => {
     if (!o.tips) return;
     const n = l.spine.length;
-    let at = Math.floor(n * (from + (hash(l.w[0] + l.w.length, n + l.spine[n - 1][0]) - 0.5) * 0.1));
+    let at = Math.max(0, Math.floor(n * (from + (hash(l.w[0] + l.w.length, n + l.spine[n - 1][0]) - 0.5) * 0.1)));
     while (at < n && l.spine[at][1] < below + (hash(at, 3) - 0.5) * k) at++;
     if (n - at < 3) return;
     const [a, b] = sides(l);
@@ -335,7 +335,7 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
   const capPoly = (): P[] => {
     const low = shaved ? 50 : falls ? 60 : 50;
     // hair cut close can't be seen round the far temple
-    const yOf = (s: number) => (shaved && s * R.yaw > 0 ? lerp(low, 25, Math.min(1, Math.abs(R.yaw) * 3)) : low);
+    const yOf = (s: number) => (shaved && s * R.yaw > 0 ? lerp(low, 25, Math.min(1, Math.abs(R.yaw) * 5)) : low);
     const inset = shaved ? -1.4 : 0;
     const out: Pt[] = [];
     const round = (s: number, i: number) => {
@@ -1110,7 +1110,7 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
     // (under a coloured band the fringe keeps its own colour at the ends, so the band shows)
     if (o.tips) {
       const low = R.H(0, falls ? lerp(60, long, 0.42) : tied ? 40 : 22)[1];
-      for (const l of [...list, ...over]) if (!(o.mid && o.mid !== "low" && falls && bangL.includes(l)) && !(tied && !bangL.includes(l) && !l.dull)) tip(l, falls && !bangL.includes(l) ? 0.56 : 0.62, topL.includes(l) ? -1e9 : bangL.includes(l) ? R.H(0, 24)[1] : low);
+      for (const l of [...list, ...over]) if (!(falls && bangL.includes(l) && l.spine[l.spine.length - 1][1] < R.H(0, 66)[1]) && !(o.mid && o.mid !== "low" && falls && bangL.includes(l)) && !(tied && !bangL.includes(l) && !l.dull)) tip(l, falls && !bangL.includes(l) ? 0.56 : 0.62, topL.includes(l) ? -1e9 : bangL.includes(l) ? (falls ? low : R.H(0, 24)[1]) : low);
     }
     if (tie === "spaceBuns" || tie === "bunTop") tieAt.push(R.H(cx, -6));
 
@@ -1264,7 +1264,7 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
     }
     if (tie === "topKnot") bun(cx + pony * 5, -13, 13.5, true);
     const L: Lock[] = [];
-    if (tie === "topKnot") for (const th of [-52, 52, -34, 35, -16, 18, 0]) L.push(lock([[Q(th, line(th) + 0.6), 3.4], [Q(th * 0.95, line(th) - 7, 1.01), 5], [Q(th * 0.7 + pony * 2, 5, 1.02), 5], [R.H(cx + pony * 5 + th * 0.08, top - 1), 2.2]], 0));
+    if (tie === "topKnot") for (const th of [-52, 52, -34, 35, -16, 18, 0].map((x) => x * (1 - 0.62 * Math.min(1, farOf(x) * 1.6)))) L.push(lock([[Q(th, Math.min(line(th), 25) + 0.6), 3.4], [Q(th * 0.95, Math.min(line(th), 25) - 7, 1.01), 5], [Q(th * 0.7 + pony * 2, 5, 1.02), 5], [R.H(cx + pony * 5 + th * 0.08, top - 1), 2.2]], 0));
     else if (fringe === "slick") for (const [th, a, ta] of [[-44, -0.78, -0.6], [42, 0.74, 0.98], [-29, -0.5, -0.24], [29, 0.52, 0.8], [-14, -0.24, 0.1], [15, 0.26, 0.56], [0, 0.02, 0.32]] as const) L.push({ ...lock([[Q(ft(th), line(ft(th)) + 0.4), 3], [Q(ft(th) * 1.01, line(ft(th)) - 7, 1.05), 5.2], [crownAt(a, lift - 3), 5.4], [crownAt(ta, lift * 0.6 - 2), 2.6]], 0.03), flat: true });
     else if (fringe === "open" && hat === null) for (const [th, a, out, ta, to, w] of [[-44, -0.86, 3, -0.4, 6, 6], [44, 0.84, 4, 1.16, 1, 6], [-26, -0.52, 5, 0.02, 8, 6.4], [28, 0.52, 6, 1, 3.4, 6.4], [-9, -0.16, 7, 0.42, 8, 6.6], [12, 0.18, 7, 0.76, 5.6, 6.6]] as const)
       L.push(lock([[Q(ft(th), line(ft(th)) + 0.6), w * 0.62], [Q(ft(th) * 0.94, line(ft(th)) - 7, 1.03), w * 0.95], [crownAt(a, out * 0.6), w], [crownAt(lerp(a, ta, 0.55), out), w * 0.8], [crownAt(ta, to), 0]], 0.06));
@@ -1421,7 +1421,7 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
     if (up)
       for (const i of [0, 11, 1, 10, 2, 9, 3, 8, 4, 7, 5, 6]) {
         const th = -82 + i * 15;
-        rope(thru([Q(th, line(clamp(th, -62, 62)) + (Math.abs(th) > 62 ? 10 : 0)), Q(th * 0.72, 8), Q(th * 0.3, -3)]), 4.2, false, cut === "box", th > 48);
+        rope(thru([Q(th, line(clamp(th, -62, 62)) + (Math.abs(th) > 62 && th * R.yaw <= 0 ? 10 : 0)), Q(th * 0.72, 8), Q(th * 0.3, -3)]), 4.2, false, cut === "box", th > 48);
       }
     else
       for (const s of [R.yaw < 0 ? -1 : 1, R.yaw < 0 ? 1 : -1]) {
@@ -1434,7 +1434,13 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
         }
       }
     if (tie === "topKnot") {
-      for (const [i, a] of [-1, 1, -0.7, 0.72, -0.4, 0.42, -0.1, 0.14].entries()) rope(thru([R.H(cx, -5), R.H(cx + a * 13, -22 + Math.abs(a) * 5), R.H(cx + a * 27, -13 + Math.abs(a) * 4), R.H(cx + a * 33, 4 + (i % 3) * 3 - (1 - Math.abs(a)) * 12)]), 4, false, cut === "box", a > 0.6);
+      // up through the tie, over, and down all round it like a fountain
+      for (const [i, a] of [-1, 1, -0.72, 0.75, -0.46, 0.5, -0.2, 0.22].entries()) {
+        const u = Math.abs(a);
+        rope(thru([R.H(cx + a * 3, -5), R.H(cx + a * 9, -20 + u * 3), R.H(cx + a * 19, -18 + u * 5), R.H(cx + a * (24 + hash(i, 8) * 3), [1, 7, -5, 0, -10, -6, -14, -11][i])]), 4.4, false, cut === "box", a > 0.3);
+      }
+    }
+    if (tie === "topKnot") {
       band(R.H(cx, -5), 8, 4);
     } else if (tie) bun(cx + pony * 5, -13, 16);
   };
