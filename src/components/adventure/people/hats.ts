@@ -6,7 +6,7 @@
  */
 import { BASE, DEEP, LIGHT, LINE, SHADE, SHINE, Mask, clamp, hash, lerp, oval, smooth, type Art, type P, type Pt } from "./canvas";
 import { M } from "./body";
-import { fold } from "./clothes";
+import { fold, fur } from "./clothes";
 import type { Face } from "./face";
 import type { Rig } from "./rig";
 
@@ -92,7 +92,7 @@ export function drawHatBack(g: Art, R: Rig, F: Face, kind: string) {
 
 export function drawHat(g: Art, R: Rig, F: Face, kind: string, tieAt: readonly P[]) {
   if (kind === "none") return;
-  const { C, round, crown, belt, brim, peak, k, yaw, lift } = frame(R);
+  const { C, round, crown, belt, brim, peak, k, cx, yaw, lift } = frame(R);
   const H = M.hat;
   const away = -Math.sign(R.yaw || 1); // the side of the head nearest us, when it's turned
   const ON = [M.skin, M.hair, M.tips, M.mid, M.brow, M.shorn, M.blush, M.mark] as const;
@@ -102,7 +102,17 @@ export function drawHat(g: Art, R: Rig, F: Face, kind: string, tieAt: readonly P
     g.shade(g.away(m, (o.shade ?? 9) * k, 1.5 * k), mat, SHADE);
     return m;
   };
-  const lit = (m: Mask, a: P, b: P, w: number, mat: number = H, tone = LIGHT) => g.shade(g.stroke([a, b], [0.3, w * k * 2, 0.3]).and(m), mat, tone);
+  /** A patch of light that follows the curve of the crown from `a` to `b`, with a small one after it. */
+  const lit = (m: Mask, a: P, b: P, w: number, mat: number = H, tone = LIGHT) => {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const n: P = [(b[1] - a[1]) / len, -(b[0] - a[0]) / len];
+    const out = (n[0] < 0 ? 1 : -1) * len * 0.16;
+    const on = (t: number): P => { const u = 4 * t * (1 - t) * out; return [lerp(a[0], b[0], t) + n[0] * u, lerp(a[1], b[1], t) + n[1] * u]; };
+    const inner = m.minus(g.rim(m, 2));
+    g.shade(g.stroke(Array.from({ length: 9 }, (_, i) => on(-0.1 + i * 0.1)), [0.3, w * k * 1.9, w * k * 2.2, 0.4]).and(inner), mat, tone);
+    g.shade(g.stroke([on(0.84), on(0.94), on(1.04)], [0.4, w * k * 1.3, 0.3]).and(inner), mat, tone);
+  };
+  const furry = (m: Mask, c: P, mat: number, o: { tuft?: number; seed?: number; cast?: number } = {}) => fur(g, m, c, mat, (o.tuft ?? 2.6) * k * 2, { ...o, on: ON });
   const line = (pts: readonly P[], w: number, m: Mask, mat: number = H, tone = DEEP) => g.shade(g.stroke(pts, w * k * 2).and(m), mat, tone);
   const S = (list: readonly (readonly [number, number])[]) => smooth(list.map(([x, y]) => [...C(x, y)] as unknown as Pt), false);
   const weave = (m: Mask) =>
@@ -167,28 +177,14 @@ export function drawHat(g: Art, R: Rig, F: Face, kind: string, tieAt: readonly P
       const back = away * (kind === "beanie" ? 5 : 0);
       if (kind === "pom") {
         const c = C(0, -21);
-        const ball: Pt[] = [];
-        for (let i = 0; i < 26; i++) {
-          const a = (i / 26) * Math.PI * 2;
-          const r = (i % 2 ? 12.6 : 10.6) * k;
-          ball.push([c[0] + Math.cos(a) * r, c[1] + Math.sin(a) * r]);
-        }
-        const b = g.mask(smooth(ball));
-        g.paint(b, M.trim);
-        g.shade(g.away(b, 4.4 * k * 2, 4 * k * 2), M.trim, SHADE);
-        for (let i = 0; i < 18; i++) {
-          const a = hash(i, 4) * 6.28;
-          const r = hash(i, 5) * 9 * k;
-          const q: P = [c[0] + Math.cos(a) * r, c[1] + Math.sin(a) * r];
-          g.shade(g.stroke([q, [q[0] + Math.cos(a) * 2.4, q[1] + Math.sin(a) * 2.4]], 0.7).and(b), M.trim, i % 3 ? SHADE : LIGHT);
-        }
+        furry(g.mask(oval(c[0], c[1], 11.4 * k, 10.8 * k)), c, M.trim, { tuft: 2.2 });
       }
-      const m = put(g.mask(crown([[40.6, 26 + low], [37.6, 8], [25 + back * 0.6, -8], [back, -13.4 - low * 0.4], [-25 + back * 0.6, -8], [-37.6, 8], [-40.6, 26 + low]], yF - 8, yS - 8, 40.4)), H);
+      const m = put(g.mask(crown([[40.6, 26 + low], [37, 7], [24 + back * 0.7, -9], [back, -15.4 - low * 0.5], [-24 + back * 0.7, -9], [-37, 7], [-40.6, 26 + low]], yF - 8, yS - 8, 40.4)), H);
       knit(m);
       for (let i = 0; i < 9; i++) {
         const a = -80 + i * 20;
         const x = 40 * Math.sin((a * Math.PI) / 180);
-        line(S([[x, 22 + low], [x * 0.92, 6], [x * 0.5 + back, -9]]), 0.7, m, H, i % 2 ? SHADE : DEEP);
+        line(S([[x, 22 + low], [x * 0.9, 6], [x * 0.46 + back * 0.9, -10]]), 0.7, m, H, i % 2 ? SHADE : DEEP);
       }
       lit(m, C(-24, -1), C(-31, 14 + low), 2.6);
       const cuff = put(g.mask(belt([yF - 14, yS - 13, 41.8], [yF, yS, 42.2])), H, { cast: 1.8 });
@@ -203,16 +199,16 @@ export function drawHat(g: Art, R: Rig, F: Face, kind: string, tieAt: readonly P
     case "cap":
     case "backcap": {
       const rear = kind === "backcap";
-      const m = put(g.mask(crown([[39.8, 18], [34.6, -1], [18, -11], [0, -12.6], [-18, -11], [-34.6, -1], [-39.8, 18]], 23, 34, 40)), H, { cast: rear ? 1 : 0 });
+      const m = put(g.mask(crown([[39.8, 18], [34.4, 0], [19, -11], [0, -14.2], [-19, -11], [-34.4, 0], [-39.8, 18]], 23, 34, 40)), H, { cast: rear ? 1 : 0 });
       // the panels meet at the button
       for (const rel of [-62, 0, 62]) {
         const a = rel + yaw * (rear ? 1 : 1);
         if (Math.abs(a) > 88 || (rear && rel === 0)) continue;
         const x = 40 * Math.sin((a * Math.PI) / 180);
-        line(S([[x, 30], [x * 0.96, 8], [x * 0.52, -8], [0, -12]]), 0.7, m);
+        line(S([[x, 30], [x * 0.96, 8], [x * 0.52, -9], [0, -14]]), 0.7, m);
       }
       lit(m, C(-20, -4), C(-29, 10), 2.6);
-      g.paint(g.mask(oval(...(C(0, -12.6) as [number, number]), 2.4, 1.5)), H);
+      g.paint(g.mask(oval(...(C(0, -14) as [number, number]), 2.4, 1.5)), H);
       if (rear) {
         // the gap above the strap, with hair in it
         const gap = g.mask([...round(20.5, 30, 40, yaw - 30, yaw + 30), ...round(8, 30, 40, yaw - 25, yaw + 25).reverse()]).and(m);
@@ -226,21 +222,23 @@ export function drawHat(g: Art, R: Rig, F: Face, kind: string, tieAt: readonly P
       }
       // a stitched badge
       const q = round(7, 20, 39, yaw - 1, yaw + 1, 2)[1];
-      const badge = g.mask(smooth([[q[0] - 4.4, q[1] + 3.4, 1], [q[0], q[1] - 4.4, 1], [q[0] + 4.4, q[1] + 3.4, 1]]));
+      const wide = 6.2 * k * 1.7 * Math.cos((yaw * Math.PI) / 220);
+      const badge = g.mask(oval(q[0], q[1], wide, 5 * k * 1.7));
       g.paint(badge, M.trim, { lineTone: DEEP });
-      const bill = g.mask(peak(40, 23, 34, 24, 0.44));
+      g.paint(g.mask([[q[0] - wide * 0.72, q[1] + 2.4 * k * 1.7], [q[0] - wide * 0.2, q[1] - 2.4 * k * 1.7], [q[0] + wide * 0.12, q[1] + 0.2], [q[0] + wide * 0.32, q[1] - 1 * k * 1.7], [q[0] + wide * 0.76, q[1] + 2.4 * k * 1.7]]).and(badge.minus(g.rim(badge, 1))), H, { line: false, tone: SHADE });
+      const bill = g.mask(peak(40, 23, 34, 25, 0.6));
       g.cast(bill, 0.6, 7 * k, ON);
       g.paint(bill, H);
       g.shade(g.away(bill, 8 * k, 0), H, SHADE);
-      const bend = peak(40, 23, 34, 24, 0.44).slice(17).reverse();
-      for (const t of [0.72, 0.44]) line(bend.map((p, i) => { const a = peak(40, 23, 34, 24, 0.44)[i]; return [lerp(a[0], p[0], t), lerp(a[1], p[1], t)] as P; }).slice(2, -2), 0.6, bill, H, SHADE);
+      const bend = peak(40, 23, 34, 25, 0.6).slice(17).reverse();
+      for (const t of [0.72, 0.44]) line(bend.map((p, i) => { const a = peak(40, 23, 34, 25, 0.6)[i]; return [lerp(a[0], p[0], t), lerp(a[1], p[1], t)] as P; }).slice(2, -2), 0.6, bill, H, SHADE);
       g.shade(g.stroke(bend.slice(3, 9).map(([x, y]) => [x, y - 2.4] as P), [0.4, 1.8, 0.4]).and(bill), H, LIGHT);
       return;
     }
     case "visor": {
       const b = put(g.mask(belt([13, 27, 40.6], [23, 36, 40.8])), H);
       g.shade(g.stroke(round(15.5, 29, 40.6, -80, 80), 0.6).and(b), H, DEEP);
-      const bill = g.mask(peak(40.4, 22, 35, 25, 0.42));
+      const bill = g.mask(peak(40.4, 22, 35, 26, 0.58));
       g.cast(bill, 0.6, 6 * k, ON);
       g.paint(bill, H);
       g.shade(g.away(bill, 9 * k, 0), H, SHADE);
@@ -358,8 +356,8 @@ export function drawHat(g: Art, R: Rig, F: Face, kind: string, tieAt: readonly P
         g.cast(b, 0.8, 7 * k, ON);
         g.paint(b, H);
         g.shade(g.away(b, 12 * k, 0), H, SHADE);
-        const t = put(g.mask(crown([[35, -10], [38, -46, 1], [20, -44.4], [0, -43.6], [-20, -44.4], [-38, -46, 1], [-35, -10]], 24, 18, 35.4)), H);
-        const lid = g.mask(smooth([[...C(-37.6, -46)], [...C(0, -51)], [...C(37.6, -46)], [...C(0, -42)]] as unknown as Pt[]));
+        const t = put(g.mask(crown([[34.6, -10], [38, -45, 1], [0, -45], [-38, -45, 1], [-34.6, -10]], 24, 18, 35.4)), H);
+        const lid = g.mask(oval(...(C(0, -45.6) as [number, number]), 38 * k, 5 * k, R.headRoll));
         g.paint(lid, H, { tone: LIGHT });
         line([C(-24, -38), C(-22, 6)], 2.2, t, H, SHINE);
         line([C(-17, -36), C(-16, 2)], 1, t, H, LIGHT);
@@ -382,10 +380,13 @@ export function drawHat(g: Art, R: Rig, F: Face, kind: string, tieAt: readonly P
       }
       const t = put(g.mask(crown([[42, 14], [37, -7], [20, -17], [0, -19.4], [-20, -17], [-37, -7], [-42, 14]], 21, 25, 42)), H);
       const x0 = 42 * Math.sin((yaw * Math.PI) / 180);
-      const ridge = g.mask(smooth([[...C(x0 - 7, 20)], [...C(x0 * 0.8 - 6, -4)], [...C(-4, -20)], [...C(4, -20)], [...C(x0 * 0.8 + 6, -4)], [...C(x0 + 7, 20)]] as unknown as Pt[])).and(t.or(t.shift(0, -2)));
-      g.paint(ridge, H, { tone: LIGHT, lineTone: DEEP });
+      for (const d of [-1, 1]) line(S([[x0 + d * 17, 19], [x0 * 0.8 + d * 15, -3], [d * 9, -17]]), 1, t, H, DEEP);
+      const ridge = g.mask(smooth([[...C(x0 - 6, 20), 1], [...C(x0 * 0.82 - 5.4, -3)], [...C(-4.4, -21), 1], [...C(4.4, -21), 1], [...C(x0 * 0.82 + 5.4, -3)], [...C(x0 + 6, 20), 1]] as unknown as Pt[]));
+      g.paint(ridge, H, { lineTone: DEEP });
+      g.shade(g.away(ridge, 4 * k, 0), H, SHADE);
+      g.shade(g.stroke(S([[x0 - 3, 17], [x0 * 0.82 - 2.4, -3], [-1.6, -18]]), [0.4, 1.8, 0.4]).and(ridge), H, LIGHT);
       lit(t, C(-24, -7), C(-34, 9), 3, H, SHINE);
-      const bill = g.mask(peak(42, 20, 25, 13, 0.5, 84));
+      const bill = g.mask(peak(42, 20, 25, 18, 0.56, 84));
       g.cast(bill, 0.6, 5 * k, ON);
       g.paint(bill, H);
       g.shade(g.away(bill, 9 * k, 0), H, SHADE);
@@ -428,7 +429,7 @@ export function drawHat(g: Art, R: Rig, F: Face, kind: string, tieAt: readonly P
     case "newsboy": {
       const puff = kind === "newsboy";
       const f = R.yaw * 9;
-      const bill = g.mask(peak(38, 21, 27, puff ? 15 : 13, 0.5, 66));
+      const bill = g.mask(peak(38, 21, 27, puff ? 18 : 17, 0.62, 66));
       g.cast(bill, 0.6, 5 * k, ON);
       g.paint(bill, H, { tone: SHADE });
       const t = g.mask(crown(puff ? [[43, 16], [49, 1], [40, -13], [f, -19], [-40, -13], [-49, 1], [-43, 16]] : [[41, 16], [42, 2], [31, -9], [f, -11.4], [-31, -9], [-42, 2], [-41, 16]], 21, 27, 40));
@@ -474,25 +475,13 @@ export function drawHat(g: Art, R: Rig, F: Face, kind: string, tieAt: readonly P
       for (const s of [-1, 1]) {
         const far = s * R.yaw > 0.2 ? 0.7 : 1;
         const flap = g.mask(smooth([[...C(s * 33, 28)], [...C(s * 44 * (far * 0.1 + 0.9), 34)], [...C(s * 44 * (far * 0.12 + 0.88), 62)], [...C(s * 37, 78)], [...C(s * (29 + (1 - far) * 14), 68)], [...C(s * (31 + (1 - far) * 10), 44)]] as unknown as Pt[]));
-        g.cast(flap, 0.6, 1.4, ON);
-        g.paint(flap, M.fur);
-        g.shade(g.away(flap, 4 * k, 4 * k), M.fur, SHADE);
-        for (let i = 0; i < 9; i++) {
-          const q = C(s * (33 + hash(i, 3) * 9), 34 + i * 4.6);
-          g.shade(g.stroke([q, [q[0] + s, q[1] + 2.6]], 0.8).and(flap), M.fur, i % 3 ? SHADE : DEEP);
-        }
+        furry(flap, C(s * 36, 24), M.fur, { tuft: 2, seed: s + 3, cast: 1.4 });
       }
       const t = put(g.mask(crown([[42, 14], [36, -6], [18, -15], [0, -16.6], [-18, -15], [-36, -6], [-42, 14]], 22, 32, 41)), H);
       lit(t, C(-20, -6), C(-31, 8), 2.8);
       const x0 = 40 * Math.sin((yaw * Math.PI) / 180);
       const f = g.mask(smooth([[...C(x0 - 27, 28)], [...C(x0 * 0.9 - 25, 4)], [...C(x0 * 0.9, -1)], [...C(x0 * 0.9 + 25, 4)], [...C(x0 + (R.yaw > 0.3 ? 14 : 27), 28)], [...C(x0, 31)]] as unknown as Pt[]));
-      g.cast(f, 0.6, 2 * k * 2, ON);
-      g.paint(f, M.fur);
-      g.shade(g.away(f, 6 * k, 5 * k), M.fur, SHADE);
-      for (let i = 0; i < 22; i++) {
-        const q = C(x0 - 23 + hash(i, 6) * 44, 5 + hash(i, 7) * 20);
-        g.shade(g.stroke([q, [q[0] + (hash(i) - 0.5) * 2, q[1] + 3]], 0.8).and(f), M.fur, i % 3 ? SHADE : DEEP);
-      }
+      furry(f, C(x0, -6), M.fur, { tuft: 2.2, cast: 2 * k * 2 });
       return;
     }
     case "headband":
@@ -508,16 +497,22 @@ export function drawHat(g: Art, R: Rig, F: Face, kind: string, tieAt: readonly P
         return;
       }
       const w = kind === "headband" ? 8 : kind === "ribbon" ? 5 : 13;
+      const C = (x: number, y: number): P => R.H(cx + x * (R.sex === "m" ? 0.94 : 1), y + (R.sex === "m" ? 1.4 : 0));
       const b = g.mask([...smooth([[...C(41, 40)], [...C(39.4, 14)], [...C(28, -3)], [...C(0, -9.6)], [...C(-28, -3)], [...C(-39.4, 14)], [...C(-41, 40)]] as unknown as Pt[], false), ...smooth([[...C(-37.4, 42)], [...C(-36.6, 16 + w * 0.4)], [...C(-25, 1 + w * 0.7)], [...C(R.yaw * 5, -8 + w)], [...C(25, 1 + w * 0.7)], [...C(36.6, 16 + w * 0.4)], [...C(37.4, 42)]] as unknown as Pt[], false)]);
       put(b, H, { cast: 0.7, shade: 5 });
       g.shade(g.stroke(S([[-34, 10], [-22, -1 + w * 0.3], [-6, -6 + w * 0.4]]), [0.4, 1.8, 0.4]).and(b), H, LIGHT);
       if (kind === "knotband") {
         const q = C(R.yaw * 7, -4);
-        const knot = g.mask(smooth([[q[0] - 8, q[1] - 4], [q[0] + 2, q[1] - 8], [q[0] + 9, q[1] - 2], [q[0] + 7, q[1] + 6], [q[0] - 3, q[1] + 6], [q[0] - 9, q[1] + 2]]));
-        g.cast(knot, 0.6, 1.4);
-        g.paint(knot, H);
-        g.shade(g.away(knot, 3, 3), H, SHADE);
-        g.shade(g.stroke([[q[0] - 6, q[1] + 3], [q[0] + 4, q[1] - 5]], [0.5, 1.4, 0.4]).and(knot), H, DEEP);
+        // the band tied over itself: one end crosses in front of the other
+        const u = k * 1.75;
+        for (const d of [1, -1]) {
+          const pass = g.mask(smooth(([[-11, 5], [-8, -1], [-1, -7.4], [7, -8.6], [11, -4], [9.4, 1.4], [3, 3], [-3, 7.4], [-8.6, 8.6]] as const).map(([x, y]) => [q[0] + x * d * u, q[1] + y * u] as Pt)));
+          g.cast(pass, 0.6, 1.2);
+          g.paint(pass, H);
+          g.shade(g.away(pass, 3 * u, 2.6 * u), H, SHADE);
+          for (const e of [-1.6, 1.8]) g.shade(g.stroke(smooth(([[-8, 5 + e], [-2, -0.6 + e], [6, -4.4 + e]] as const).map(([x, y]) => [q[0] + x * d * u, q[1] + y * u] as Pt), false), [0.4, 1.1, 0.3]).and(pass), H, DEEP);
+          g.shade(g.stroke(smooth(([[-7, 1.4], [-1, -4.4], [5, -6.4]] as const).map(([x, y]) => [q[0] + x * d * u, q[1] + y * u] as Pt), false), [0.3, 1.5, 0.3]).and(pass), H, LIGHT);
+        }
       }
       if (kind === "ribbon") bowAt(C(-29 * (R.yaw > -0.1 ? 1 : -1), 1), 9.4 * k * 1.6, H, 1.7, -0.5 * (R.yaw > -0.1 ? 1 : -1));
       return;
@@ -602,13 +597,13 @@ export function drawHat(g: Art, R: Rig, F: Face, kind: string, tieAt: readonly P
       const yF = king ? 12 : 10;
       const yS = king ? 18 : 22;
       const r = king ? 37 : 38.6;
-      const n = king ? 6 : 8;
+      const n = king ? 4 : 6;
       const up: Pt[] = [];
       const spread = king ? 90 : 62;
       for (let i = 0; i <= n * 2; i++) {
         const a = lerp(-spread, spread, i / (n * 2)) + (king ? 0 : yaw * 0.7);
         const c = Math.max(0, Math.cos(((a - yaw) * Math.PI) / 180));
-        const tall = king ? (i % 2 ? 4 : 23) : (i % 2 ? 3.4 : 5 + 13 * Math.cos((lerp(-1, 1, i / (n * 2)) * Math.PI) / 2));
+        const tall = king ? (i % 2 ? 6 : 24) : (i % 2 ? 3.4 : 5 + 13 * Math.cos((lerp(-1, 1, i / (n * 2)) * Math.PI) / 2));
         up.push([...C(r * (king ? 1 + (i % 2 ? 0 : 0.08) : 1) * Math.sin((clamp(a, -90, 90) * Math.PI) / 180), yS + (yF + lift - yS) * c - tall), 1] as unknown as Pt);
       }
       const base = round(yF, yS, r, king ? -90 : -spread + yaw * 0.7, king ? 90 : Math.min(90, spread + yaw * 0.7), 12);
@@ -619,11 +614,16 @@ export function drawHat(g: Art, R: Rig, F: Face, kind: string, tieAt: readonly P
       g.shade(g.stroke(round(yF - 2, yS - 2, r, -84, 84), 0.9).and(m), M.metal, DEEP);
       for (let i = 0; i <= n * 2; i += 2) {
         const q = up[i];
-        g.paint(g.mask(oval(q[0], q[1] + (king ? 0 : 1), king ? 2 : 1.4, king ? 2 : 1.4)), king ? H : M.jewel, { lineTone: DEEP });
+        const big = king ? 3.4 : i === n ? 3.4 : 2.4;
+        const ball = g.mask(oval(q[0], q[1] + (king ? 1.4 : 2.2) * k, big * k, big * k * (king ? 1 : 1.2)));
+        g.paint(ball, king ? M.metal : M.jewel, { lineTone: king ? LINE : DEEP });
+        if (king) g.shade(g.stroke([[q[0] - 1.2 * k, q[1] + 0.6 * k], [q[0] - 0.6 * k, q[1]]], 1).and(ball), M.metal, SHINE);
       }
       if (king) for (let i = 0; i < 5; i++) {
         const q = round(yF - 5, yS - 5, r, -66 + i * 33, -65 + i * 33, 2)[1];
-        g.paint(g.mask(oval(q[0], q[1], 1.9, 1.9)), i % 2 ? M.jewel : H, { lineTone: DEEP });
+        const gem = g.mask(oval(q[0], q[1], 1.9, 1.9));
+        g.paint(gem, i % 2 ? M.jewel : H, { lineTone: LINE });
+        g.shade(g.stroke([[q[0] - 0.7, q[1] - 0.2], [q[0] - 0.2, q[1] - 0.7]], 0.8).and(gem), i % 2 ? M.jewel : H, SHINE);
       }
       return;
     }
@@ -642,27 +642,23 @@ export function drawHat(g: Art, R: Rig, F: Face, kind: string, tieAt: readonly P
     case "earmuffs":
     case "headphones": {
       const muffs = kind === "earmuffs";
-      const band = S([[-41, 44], [-41, 12], [-28, -7], [0, -13], [28, -7], [41, 12], [41, 44]]);
+      const close = R.sex === "m" ? 0.95 : 1;
+      const band = S(([[-40, 46], [-39.4, 14], [-27, -4], [0, -10.4], [27, -4], [39.4, 14], [40, 46]] as const).map(([x, y]) => [x * close, y] as const));
       const b = g.stroke(band, (muffs ? 4 : 5.4) * k * 1.4);
       g.cast(b, 0.4, 1.2, [M.hair, M.tips, M.mid]);
       g.paint(b, muffs ? M.metal : M.ink, { tone: muffs ? BASE : SHADE });
-      if (!muffs) g.shade(g.stroke(S([[-39, 8], [-26, -7], [-4, -12.6]]), [0.4, 1.4, 0.4]).and(b), M.ink, LIGHT);
+      if (!muffs) g.shade(g.stroke(S(([[-37.6, 9], [-25, -4.6], [-4, -10.4]] as const).map(([x, y]) => [x * close, y] as const)), [0.4, 1.4, 0.4]).and(b), M.ink, LIGHT);
       for (const s of [-1, 1]) {
         const near = s * R.yaw < -0.2;
         const far = s * R.yaw > 0.2;
         const q = C(s * (far ? 38 : near ? 37 : 41), 56);
         const w = (far ? 5 : near ? 13 : 8.4) * k * 1.1;
         const cup = g.mask(oval(q[0], q[1], w, 14 * k * 1.1));
-        g.cast(cup, 0.8, 1.4);
-        g.paint(cup, muffs ? M.fur : H);
-        g.shade(g.away(cup, 3 * k * 1.6, 3 * k * 1.6), muffs ? M.fur : H, SHADE);
-        if (muffs) for (let i = 0; i < 12; i++) {
-          const a = hash(i, 5 + s) * 6.28;
-          const rr = hash(i, 9) * 0.8;
-          const c: P = [q[0] + Math.cos(a) * w * rr, q[1] + Math.sin(a) * 14 * k * rr];
-          g.shade(g.stroke([c, [c[0] + Math.cos(a) * 2, c[1] + Math.sin(a) * 2]], 0.8).and(cup), M.fur, i % 2 ? SHADE : LIGHT);
-        }
+        if (muffs) furry(cup, q, M.fur, { tuft: 1.8, seed: s + 5, cast: 1.4 });
         else {
+          g.cast(cup, 0.8, 1.4);
+          g.paint(cup, H);
+          g.shade(g.away(cup, 3 * k * 1.6, 3 * k * 1.6), H, SHADE);
           const disc = g.mask(oval(q[0], q[1], w * 0.56, 7.6 * k * 1.1));
           g.paint(disc, H, { tone: LIGHT, lineTone: DEEP });
           g.paint(g.mask(oval(q[0], q[1], w * 0.2, 2.6 * k)), M.glow, { line: false });
@@ -693,7 +689,7 @@ export function drawHat(g: Art, R: Rig, F: Face, kind: string, tieAt: readonly P
       // a slim earpiece with a light and a microphone
       const s = R.yaw > -0.1 ? -1 : 1;
       const q = C(s * (Math.abs(R.yaw) > 0.2 ? 31 : 38), 57);
-      const cup = g.mask(smooth([[q[0] - 4, q[1] - 7], [q[0] + 4, q[1] - 7], [q[0] + 5, q[1] + 1], [q[0] + 2.4, q[1] + 6], [q[0] - 3, q[1] + 6], [q[0] - 5, q[1]]]));
+      const cup = g.mask(smooth([[q[0] - 2.8, q[1] - 6], [q[0] + 2.6, q[1] - 6.4], [q[0] + 3.6, q[1]], [q[0] + 2, q[1] + 5], [q[0] - 2, q[1] + 5.4], [q[0] - 3.6, q[1]]]));
       g.cast(cup, 0.6, 1.4);
       g.paint(cup, H);
       g.shade(g.away(cup, 2, 2), H, SHADE);

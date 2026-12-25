@@ -143,6 +143,12 @@ export function shadeLeg(g: Art, m: Mask, mats: number | readonly number[], leg:
   );
 }
 
+/** The light on a leg at each place, to blend other shapes into it. */
+export function legLight(leg: Leg, prof: Profile, knee = 1): (x: number, y: number) => number {
+  const at = onLimb(leg, prof, legMounds(0, knee));
+  return (x, y) => at(x, y).v;
+}
+
 /** One side of a woman's chest: a round form, longer above its fullest place than below. */
 export interface Round {
   side: -1 | 1;
@@ -200,12 +206,13 @@ function onChest(rounds: readonly [Round, Round], full: number, x: number, y: nu
   const top = b.side > 0 ? 0.1 : 0.24;
   const dip = 0.5;
   const arch = u < 0 ? lerp(top, dip, Math.abs(u) ** 1.8) : top + 0.12 * u * u;
-  const from = lerp(end - (1 + 2.2 * full) * (b.side > 0 ? 1.25 : 1) * (1.2 - 0.6 * u * u), b.y + b.down * (arch + 0.55 * (1 - full)), big);
+  const thin = u < 0 ? Math.max(0, 1 - (u / 0.86) ** 2) ** 0.7 : lerp(1, 0.5, u * u);
+  const from = lerp(end - (1.4 + 3 * full) * (b.side > 0 ? 1.25 : 1) * thin, b.y + b.down * (arch + 0.55 * (1 - full)), big);
   return y > from ? { v: 0, f: 1 } : { v: 0.9, f: 1 - smoothstep((b.y - y) / b.up - 0.2) };
 }
 
 /** The trunk, bare or in a top `w` wide (half): a flattened bar, with the chest standing out of it. */
-export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R: Rig, w: (y: number, side: number) => number, o: { chest?: number; at?: number; from?: number; round?: number } = {}) {
+export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R: Rig, w: (y: number, side: number) => number, o: { chest?: number; at?: number; from?: number; round?: number; into?: { from: number; to: number; v: (x: number, y: number) => number } } = {}) {
   const k = R.m;
   const woman = R.sex === "f";
   const face = R.turn * 0.42;
@@ -265,6 +272,7 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
       let v = (nx * L[0] + ny * L[1] + nz * L[2]) / n;
       v -= sinF * 0.12 * side * (1 - cosF * 0.2);
       v += arm * Math.abs(s);
+      if (o.into) v = lerp(v, o.into.v(x, y), smoothstep((y - o.into.from) / (o.into.to - o.into.from)));
       return { v: lit ? lerp(v, lit.v, lit.f) : v };
     },
     { at: o.at ?? 0.36 },

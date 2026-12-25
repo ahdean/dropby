@@ -5,19 +5,19 @@
  * the crown, 100 at the chin; x from the middle of the face.
  */
 import type { BeardP, EyeP, FaceP, MouthP } from "@/lib/adventure/looks";
-import { BASE, DEEP, LIGHT, LINE, SHADE, SHINE, hash, lerp, oval, smooth, table, type Art, type Mask, type P, type Pt } from "./canvas";
+import { BASE, DEEP, LIGHT, LINE, SHADE, SHINE, hash, lerp, oval, smooth, smoothstep, table, type Art, type Mask, type P, type Pt } from "./canvas";
 import { M } from "./body";
 import type { Rig } from "./rig";
 
 /** Outlines of the head turned right by nothing and by three quarters, clockwise from the crown. */
 const HEAD: Record<"f" | "m", [Pt[], Pt[]]> = {
   f: [
-    [[0, 0], [20, 4], [32.5, 18], [35.5, 38], [34.6, 52], [33.6, 63], [28.6, 77], [17.6, 91], [7, 98.8], [0, 100], [-7, 98.8], [-17.6, 91], [-28.6, 77], [-33.6, 63], [-34.6, 52], [-35.5, 38], [-32.5, 18], [-20, 4]],
-    [[-4, 0], [16, 3], [27.5, 16], [32.4, 36], [30, 51.5], [31.4, 63], [27.6, 77], [21.6, 90], [15, 98.4], [9.4, 100], [3, 98.4], [-10, 91.4], [-23, 79], [-29, 65], [-34, 52], [-39, 37], [-36.5, 16], [-23, 3]],
+    [[0, 0], [19.5, 5.8], [31.6, 19.4], [35.5, 38], [34.6, 52], [33.6, 63], [28.6, 77], [17.6, 91], [7, 98.8], [0, 100], [-7, 98.8], [-17.6, 91], [-28.6, 77], [-33.6, 63], [-34.6, 52], [-35.5, 38], [-31.6, 19.4], [-19.5, 5.8]],
+    [[-4, 0], [15.6, 5.6], [27.2, 18.6], [32.4, 36], [30, 51.5], [31.4, 63], [27.6, 77], [21.6, 90], [15, 98.4], [9.4, 100], [3, 98.4], [-10, 91.4], [-23, 79], [-29, 65], [-34, 52], [-39, 37], [-35.2, 19], [-23, 5.4]],
   ],
   m: [
-    [[0, 0], [20, 4], [33, 18], [36, 38], [35.4, 52], [34.2, 64], [30.4, 79], [20.4, 92.4], [10.2, 99.8], [0, 100.8], [-10.2, 99.8], [-20.4, 92.4], [-30.4, 79], [-34.2, 64], [-35.4, 52], [-36, 38], [-33, 18], [-20, 4]],
-    [[-4, 0], [16, 3], [28, 16], [33.2, 36], [30.4, 51.5], [31.6, 64], [28.4, 78], [24, 91], [18, 99.4], [10.4, 100.8], [2, 99.4], [-10.6, 93.4], [-25.4, 80.6], [-31.2, 65], [-35, 52], [-40, 37], [-37, 16], [-23, 3]],
+    [[0, 0], [19.8, 5.8], [32, 19.4], [36, 38], [35.4, 52], [34.2, 64], [30.4, 79], [20.4, 92.4], [10.2, 99.8], [0, 100.8], [-10.2, 99.8], [-20.4, 92.4], [-30.4, 79], [-34.2, 64], [-35.4, 52], [-36, 38], [-32, 19.4], [-19.8, 5.8]],
+    [[-4, 0], [15.8, 5.6], [27.8, 18.6], [33.2, 36], [30.4, 51.5], [31.6, 64], [28.4, 78], [24, 91], [18, 99.4], [10.4, 100.8], [2, 99.4], [-10.6, 93.4], [-25.4, 80.6], [-31.2, 65], [-35, 52], [-40, 37], [-35.9, 19], [-23.2, 5.4]],
   ],
 };
 
@@ -372,10 +372,13 @@ export function drawMarks(g: Art, R: Rig, F: Face, p: FaceP) {
     if (mark === "blush" || mark === "rosy" || mark === "sun") {
       const list: [number, number, number, number][] = mark === "sun" ? [[-21, 69, 8, 3.2], [21, 69, 8, 3.2], [0, 70, 5, 2.6]] : [[-22.5, 71, mark === "rosy" ? 8.4 : 7, mark === "rosy" ? 4.4 : 3.2], [22.5, 71, mark === "rosy" ? 8.4 : 7, mark === "rosy" ? 4.4 : 3.2]];
       for (const [x, y, rx, ry] of list) {
-        const m = shape(g, F, oval(x, y, rx, ry, 0, 20).map((q) => [q[0], q[1]] as Pt));
-        g.paint(skin(m), M.blush, { line: false, tone: BASE });
-        // a softer middle: one deeper patch, no strokes
-        if (F.fine && mark === "rosy") g.shade(shape(g, F, oval(x, y + 0.4, rx * 0.56, ry * 0.5, 0, 12).map((q) => [q[0], q[1]] as Pt)), M.blush, SHADE);
+        const side = Math.sign(x);
+        const patch = (f: number) => skin(shape(g, F, oval(x, y, rx * f, ry * f, 0, 20).map((q) => [q[0], q[1] - (q[0] - x) * side * 0.16] as Pt)));
+        // fading out at its edge, deeper in its middle
+        if (F.fine) g.paint(patch(1.22), M.blush, { line: false, tone: LIGHT });
+        const m = shape(g, F, oval(x, y, rx, ry, 0, 20).map((q) => [q[0], q[1] - (q[0] - x) * side * 0.16] as Pt));
+        g.paint(m.where((_x, _y, i) => (g.mat[i] === M.skin || g.mat[i] === M.blush) && g.tone[i] !== LINE).minus(F.fine ? g.rim(patch(0.94).or(m), 1) : m.minus(m)), M.blush, { line: false, tone: BASE });
+        if (F.fine && mark === "rosy") g.shade(shape(g, F, oval(x, y + 0.4, rx * 0.56, ry * 0.5, 0, 12).map((q) => [q[0], q[1] - (q[0] - x) * side * 0.16] as Pt)), M.blush, SHADE);
       }
     } else if (mark === "freckles" || mark === "noseFreckles") {
       const n = mark === "freckles" ? 22 : 12;
@@ -391,7 +394,8 @@ export function drawMarks(g: Art, R: Rig, F: Face, p: FaceP) {
     else if (mark === "dimples") for (const s of [-1, 1]) g.shade(curve(g, R, F, [[s * 14.6, 80], [s * 16, 83], [s * 14.8, 86]], [0.5, 1.2, 0.5]), M.skin, DEEP);
     else if (mark === "heart") {
       const m = shape(g, F, [[0, 1.2, 1], [1.6, -0.8], [3.4, 0.2], [2.8, 2.8], [0, 5.6, 1], [-2.8, 2.8], [-3.4, 0.2], [-1.6, -0.8]], 22, 68);
-      g.paint(m, M.petal);
+      g.paint(m, M.petal, { line: false });
+      g.shade(g.away(m, 0.8 * R.headK, 0.8 * R.headK), M.petal, SHADE);
     } else if (mark === "scar") {
       g.shade(curve(g, R, F, [[19, 40], [21.4, 48], [20.6, 68], [18.6, 74]], [0.6, 1.8, 1.8, 0.6]), [M.skin, M.brow], LIGHT, true);
       if (F.fine) g.shade(curve(g, R, F, [[20.3, 41], [22.7, 48], [21.9, 68], [19.9, 74]], [0.4, 0.8, 0.8, 0.4]), M.skin, DEEP);
@@ -435,7 +439,9 @@ export function drawBeard(g: Art, R: Rig, F: Face, p: BeardP, head: Mask) {
       const y = lerp(a[1], b[1], F.t);
       const mid = 4 * F.t;
       const d = Math.hypot(x - mid, y - 62) || 1;
-      return [...R.H(F.s * (x + ((x - mid) / d) * out), y + ((y - 62) / d) * out)] as unknown as Pt;
+      // (close to the face by the ears, fuller towards the chin)
+      const o = out * smoothstep((y - 58) / 26);
+      return [...R.H(F.s * (x + ((x - mid) / d) * o), y + ((y - 62) / d) * o)] as unknown as Pt;
     };
     return [5, 6, 7, 8, 9, 10, 11, 12].map(pick);
   };
@@ -448,7 +454,7 @@ export function drawBeard(g: Art, R: Rig, F: Face, p: BeardP, head: Mask) {
     const o = lerp(-34.2, -26.4, F.t);
     const n = lerp(-28.4, -19.4, F.t);
     return g.mask(
-      smooth([...jaw(out), N(o - out * 0.3, 68), N(o, 60), N(o, side), N(n, side), N(n + 0.6, cheek - 5), A(-22, cheek + 3), A(-15, cheek + 7), A(-9.5, cheek + 8.4), A(0, cheek + 8), A(9.5, cheek + 8.4), A(15, cheek + 7), A(24, cheek + 1), A(29.5, lerp(cheek - 5, cheek - 1, far)), A(30, lerp(side, cheek - 5, far)), A(lerp(36, 30.6, far), lerp(side, cheek - 5, far))] as Pt[]),
+      smooth([...jaw(out), N(o - out * 0.12, 68), N(o, 60), N(o, side), N(lerp(o, n, 0.55), side), N(lerp(o, n, 0.86), lerp(side, cheek - 5, 0.5)), N(n + 0.6, cheek - 5), A(-22, cheek + 3), A(-15, cheek + 7), A(-9.5, cheek + 8.4), A(0, cheek + 8), A(9.5, cheek + 8.4), A(15, cheek + 7), A(24, cheek + 1), A(29.5, lerp(cheek - 5, cheek - 1, far)), A(30, lerp(side, cheek - 5, far)), A(lerp(36, 30.6, far), lerp(side, cheek - 5, far))] as Pt[]),
     );
   };
   const moustache = (hw: number, th: number, droop: number): Mask =>
@@ -463,14 +469,16 @@ export function drawBeard(g: Art, R: Rig, F: Face, p: BeardP, head: Mask) {
     if (F.fine && line) g.shade(g.rim(area, 1), M.beard, DEEP);
     g.shade(g.away(area, 3 * R.headK * 2, 2.4 * R.headK), M.beard, SHADE);
     if (F.fine) {
-      // hairs, combed down and out
-      for (let i = 0; i < 70; i++) {
+      // hairs in clumps, combed down and out, lit on the left and dark on the right
+      for (let i = 0; i < 150; i++) {
         const x = (hash(i, 11) * 2 - 1) * 36;
-        const y = 58 + hash(i, 13) * 52;
+        const y = 58 + hash(i, 13) * 68;
+        const len = 5 + hash(i, 17) * 6;
         const a = at(x, y);
-        const b = at(x * 1.04, y + 4 + hash(i, 17) * 4);
-        const s = g.stroke([a, b], 0.8 * R.headK).and(area);
-        g.shade(s, M.beard, i % 4 === 0 ? LIGHT : i % 3 ? SHADE : DEEP);
+        const b = at(x * 1.03, y + len * 0.5);
+        const c = at(x * (y > 92 ? 0.96 : 1.02), y + len);
+        const s = g.stroke([a, b, c], [0.3 * R.headK, 1.5 * R.headK, 0.3]).and(area).minus(g.rim(area, 1));
+        g.shade(s, M.beard, i % 3 === 0 && x < 8 ? LIGHT : i % 3 === 1 ? SHADE : DEEP);
       }
     }
   };
@@ -481,7 +489,7 @@ export function drawBeard(g: Art, R: Rig, F: Face, p: BeardP, head: Mask) {
     g.where(M.beard).each((x, y, i) => {
       const v = (g.dy(y) - y0) / (y1 - y0);
       if (v >= 1) return;
-      const q = v + ((x + y) % 2 ? 0.09 : -0.09);
+      const q = v + (hash(x, y) - 0.5) * 0.34;
       g.mat[i] = q < 0.26 ? M.skin : q < 0.86 ? M.shorn : M.beard;
       g.tone[i] = q < 0.26 ? BASE : q < 0.56 ? LIGHT : BASE;
     });
@@ -529,8 +537,12 @@ export function drawBeard(g: Art, R: Rig, F: Face, p: BeardP, head: Mask) {
       return;
     case "sideburns":
     case "mutton": {
-      const m = full(0.6, k === "mutton" ? 72 : 60, 46).minus(g.mask(smooth([A(k === "mutton" ? -17 : -25, 58), A(k === "mutton" ? 17 : 25, 58), A(k === "mutton" ? 17 : 25, 116), A(k === "mutton" ? -17 : -25, 116)] as Pt[])));
-      paint(k === "mutton" ? m : m.where((_x, y) => g.dy(y) < at(0, 80)[1]));
+      // muttonchops swell towards the corners of the mouth; sideburns stop at the lobe, cut at a slant
+      const bare = k === "mutton"
+        ? [[-30, 40], [-26, 62], [-18, 75], [-12.6, 83], [-12, 91], [-17, 99], [-20, 112], [20, 112], [17, 99], [12, 91], [12.6, 83], [18, 75], [26, 62], [30, 40]]
+        : [[-28.6, 40], [-26.6, 60], [-24, 74], [-33, 81], [-40, 84], [-40, 116], [40, 116], [40, 84], [33, 81], [24, 74], [26.6, 60], [28.6, 40]];
+      const m = full(0.6, k === "mutton" ? 71 : 60, 46).minus(g.mask(smooth(bare.map(([x, y]) => A(x, y)))));
+      paint(m);
       blend(46, k === "mutton" ? 62 : 56);
       if (k === "mutton") paint(moustache(12, 3.4, 2));
       return;
@@ -543,7 +555,9 @@ export function drawBeard(g: Art, R: Rig, F: Face, p: BeardP, head: Mask) {
     case "long":
     case "braided": {
       const low = k === "lumberjack" ? 118 : 128;
-      const hang = k === "braided" ? chin(9, 91, 112) : g.mask(smooth([A(-29, 80), A(29, 80), A(26, 97), A(13, low - 6), A(4, low + 2), A(-5, low - 1), A(-15, low - 7), A(-26, 97)] as Pt[]));
+      // hanging in locks that come to points, the longest in the middle
+      const hang = k === "braided" ? chin(9, 91, 112) : g.mask(smooth([A(-29, 80), A(29, 80), A(26.5, 97), A(16, low - 11), A(0, low - 5), A(-16, low - 11), A(-26.5, 97)] as Pt[]))
+        .or([[-21, -12, 3.6], [-14, -5.6, 4.2], [-7, -1, 4.2], [0.6, 3, 4.6], [8, 0, 4.2], [15, -6, 4], [21.4, -13, 3.4]].map(([x, d, w]) => g.stroke(smooth([A(x * 1.12, 96), A(x * 1.02, low - 12), A(x * 0.86 + 1.4, low + d)], false), [w * 2 * R.headK, w * 1.7 * R.headK, 0.3])).reduce((a, b) => a.or(b)));
       paint(full(4, 71, 46).or(hang).minus(mouthHole));
       blend(46, 60);
       if (k === "braided")

@@ -326,22 +326,27 @@ export function footShape(R: Rig, leg: Leg, front: readonly Pt[], sideways: read
   );
 }
 
-export function drawFoot(g: Art, R: Rig, leg: Leg) {
+export function drawFoot(g: Art, R: Rig, leg: Leg, arched = false) {
   const m = g.mask(
     footShape(
       R,
       leg,
-      [[-4, -5], [-4.6, 1], [-6, 6], [-5.4, 10], [0, 11.4], [5.4, 10.4], [6.4, 6], [4.8, 1], [4, -5]],
-      [[-4, -5], [-4.8, 2], [-5.2, 7], [-3.6, 10], [4, 10.4], [15, 10.6], [16.6, 8], [7, 1.6], [4, -5]],
+      [[-2.6, -4], [-4.2, 0.6], [-5.8, 6], [-5.2, 10], [0, 11.2], [5.2, 10.2], [6, 6], [4.4, 0.6], [2.6, -4]],
+      arched ? [[-2.6, -4], [-4.6, 0.4], [-5.2, 3.6], [-1, 5.4], [5, 8.6], [15.6, 10.6], [16.8, 8.8], [7.6, 1.8], [2.6, -4]] : [[-2.6, -4], [-4.6, 1.4], [-5.4, 6.6], [-3.8, 10], [4, 10.2], [15, 10.4], [16.6, 8], [7.4, 1.6], [2.6, -4]],
     ),
   );
-  g.paint(m, M.skin, { line: (_x, y) => y > leg.joints[2][1] - 1 });
+  // one outline with the leg: no line where they meet
+  const was = g.where(M.skin);
+  g.paint(m, M.skin, { line: (_x, _y, px, py) => !g.inside(was, px, py) });
   g.shade(g.away(m, 2, 2.4), M.skin, SHADE);
   const f = footFrame(R, leg);
   for (let i = 0; i < 4; i++) {
-    const x = lerp(-3 + i * 2.4, 9 + i * 1.9, f.foot);
-    g.shade(g.stroke([f.at(x, 8), f.at(x + 0.4, 10.4)], 0.6), M.skin, DEEP);
+    const x = lerp(-3 + i * 2.2, 9 + i * 1.9, f.foot);
+    g.shade(g.stroke([f.at(x, 7.8 + i * 0.2), f.at(x + 0.4, 10.2)], 0.7).and(m), M.skin, DEEP);
   }
+  // the ankle bone
+  const q = f.at(lerp(-3.4, 0, f.foot), -0.6);
+  if (g.S > 0.8) g.shade(g.stroke([[q[0] - 1.2, q[1] + 0.4], [q[0], q[1] + 1.2], [q[0] + 1.2, q[1] + 0.4]], [0.3, 0.9, 0.3]).and(m), M.skin, SHADE);
 }
 
 /** The bare trunk between the shoulders' seams, without the shoulders themselves. */

@@ -34,7 +34,8 @@ const LEN: Record<NonNullable<HairP["length"]>, number> = { crop: 52, ear: 72, c
 
 export interface Hair {
   back: () => void;
-  front: () => void;
+  /** `before` is the drawing from before the head: what the head covered. */
+  front: (before: ReturnType<Art["copy"]>) => void;
   /** Where hair is tied up (a bow sits on it). */
   tieAt: P[];
 }
@@ -349,7 +350,11 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
     return smooth(out);
   };
 
-  /** Skin beyond the edges of the hair, row by row, between two heights: the skull or an ear that would stick out of it. */
+  /** The drawing from before the head. */
+  let before: ReturnType<Art["copy"]> | null = null;
+  /** The head's own skin (never a raised arm's), painted over what was there. */
+  const headSkin = (i: number) => g.mat[i] === M.skin && (!before || before.mat[i] !== M.skin || before.tone[i] !== g.tone[i]);
+  /** Skin of the head beyond the edges of the hair, row by row, between two heights: the skull or an ear that would stick out of it. */
   const beyond = (m: Mask, y0: number, y1: number): Mask => {
     const out = new Mask(g.w, g.h);
     const [a, b] = [R.H(0, y0)[1], R.H(0, y1)[1]];
@@ -360,8 +365,8 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
       while (l <= r && !m.has(l, y)) l++;
       while (r >= l && !m.has(r, y)) r--;
       if (l > r) continue;
-      for (let x = 0; x < l; x++) if (g.mat[y * g.w + x] === M.skin) out.set(x, y);
-      for (let x = r + 1; x < g.w; x++) if (g.mat[y * g.w + x] === M.skin) out.set(x, y);
+      for (let x = 0; x < l; x++) if (headSkin(y * g.w + x)) out.set(x, y);
+      for (let x = r + 1; x < g.w; x++) if (headSkin(y * g.w + x)) out.set(x, y);
     }
     return out;
   };
@@ -1099,7 +1104,7 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
     const pulled = (tied && (fringe === "slick" || fringe === "open")) || crown === "slick" || crown === "quiff" || crown === "pomp";
     const all = paintAll(union(solids), list, { gloom, clip, pulled, shine: falls ? [gleam(crown === "quiff" || crown === "pomp" ? -8 : 0), Array.from({ length: 12 }, (_, i) => placeOf(-1)(i / 11, 82 - i))] : [gleam(crown === "quiff" || crown === "pomp" ? -8 : 0)] });
     if (over.length) paintAll(new Mask(g.w, g.h), over, {});
-    if (falls && cut !== "tucked") g.erase(beyond(all, 34, Math.min(76, long - 4)));
+    if (falls && cut !== "tucked" && before) g.restore(beyond(all, 34, Math.min(76, long - 4)), before);
     // the parting
     if (!tied || fringe !== "slick") parting(all);
     // (under a coloured band the fringe keeps its own colour at the ends, so the band shows)
@@ -1147,28 +1152,23 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
       const [a, b] = [R.H(0, -6)[1], R.H(0, 22)[1]];
       const mid = R.H(cx, 20)[0];
       if (Math.abs(R.yaw) >= 0.1) {
-        const ends = new Map<number, number>();
+        // no further out from the skull than cropped hair stands, thinning to nothing as it goes down
+        const reach = Array.from({ length: 10 }, (_, q) => [Math.cos((q * Math.PI) / 18), Math.sin((q * Math.PI) / 18)] as const);
         m = m.where((x, y, i) => {
           if (skin.d[i] || (g.dx(x) - mid) * side < 0) return true;
-          let e = ends.get(y);
-          if (e === undefined) {
-            e = side > 0 ? g.w - 1 : 0;
-            while (e >= 0 && e < g.w && !skin.has(e, y)) e -= side;
-            ends.set(y, e);
-          }
-          // (above the skull there's nothing to keep to)
-          if (e < 0 || e >= g.w) return true;
-          // (thinning to nothing as it goes down)
-          return (x - e) * side <= 8 * k * g.S * (1 - smoothstep((g.dy(y) - a) / (b - a))) + 0.5;
+          const r = 7 * k * g.S * (1 - smoothstep((g.dy(y) - a) / (b - a))) + 0.6;
+          return reach.some(([c, u]) => skin.has(Math.round(x - side * c * r), Math.round(y + u * r)));
         });
       }
     }
     if (crown === "balding") {
       // thin on top, a band of hair round the back and over the ears
-      m = m.minus(g.mask(smooth([[...Q(-74, 17)], [...Q(-66, -14)], [...Q(0, -22)], [...Q(66, -14)], [...Q(74, 17)], [...Q(62, 27)], [...Q(55, 46)], [...Q(-55, 46)], [...Q(-60, 27)]] as unknown as Pt[])));
+      m = m.minus(g.mask(smooth([[...Q(-74, 19)], [...Q(-78, 12, 1.3)], [...Q(-66, -14, 1.4)], [...Q(0, -26)], [...Q(66, -14, 1.4)], [...Q(78, 12, 1.3)], [...Q(74, 19)], [...Q(62, 27)], [...Q(55, 46)], [...Q(-55, 46)], [...Q(-60, 27)]] as unknown as Pt[])));
     }
     const buzz = crown === "buzz" || crown === "balding";
-    g.paint(m, buzz ? M.hair : M.shorn, { tone: buzz ? BASE : SHADE, line: (x, y) => buzz || y < R.H(0, 40)[1] || x < 0 });
+    // (shaved: only a shadow of hair on the scalp)
+    const bare = crown === "buzz" && vol < 0;
+    g.paint(m, buzz && !bare ? M.hair : M.shorn, { tone: buzz ? BASE : SHADE, line: (x, y) => buzz || y < R.H(0, 40)[1] || x < 0 });
     g.shade(g.away(m, 6 * k, 0), [M.hair, M.shorn], buzz ? SHADE : DEEP);
     if (some) {
       const y0 = R.H(0, crown === "buzz" ? 30 : 24)[1];
@@ -1195,7 +1195,7 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
       g.shade(g.stroke(thru([Q(-34, 6), Q(-22, 2), Q(-8, 2)]), fat([1.2, 3.4, 1.2])), M.skin, LIGHT);
       g.shade(g.stroke(thru([Q(-27, 5), Q(-20, 3.4)]), 1.6 * k), M.skin, SHINE);
       // a few strands still combed over
-      if (some) for (const a of [-0.5, -0.1, 0.3]) g.stroke(thru([crownAt(a - 0.5, -6), crownAt(a - 0.1, -1.6), crownAt(a + 0.4, -3)]), fat([0.4, 0.9, 0.3])).each((_x, _y, i) => {
+      if (some) for (const a of [-0.5, -0.1, 0.3]) g.stroke(thru([Q(-58 + a * 16, 12 - a * 5), Q(-34 + a * 12, 7 - a * 5), Q(6 + a * 10, 8 - a * 5)]), fat([1, 1, 0.3])).each((_x, _y, i) => {
         if (g.mat[i] === M.skin && g.tone[i] !== LINE) [g.mat[i], g.tone[i]] = [M.shorn, SHADE];
       });
     }
@@ -1441,7 +1441,8 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
 
   return {
     back,
-    front: () => {
+    front: (was) => {
+      before = was;
       front();
       middle();
     },

@@ -82,11 +82,11 @@ export function personRamps(look: Look): Record<number, Ramp> {
   const shiny = topP.fabric === "leather" ? 0.75 : topP.fabric === "nylon" ? 0.6 : 0.4;
   const r = (hex: string, o?: Parameters<typeof ramp>[2]) => ramp(hex, light, o);
   const skinTones = skinRamp(skin.hex, skin.shade, light);
-  const lips = lip ?? mix(skin.hex, woman ? "#c23c4c" : "#a8503f", woman ? 0.36 : 0.2);
+  const lips = lip ?? mix(skin.hex, woman ? "#d43a4e" : "#a8503f", woman ? 0.4 : 0.2);
   const inner = topP.inner ?? (topP.extras?.includes("innerAccent") || topP.extras?.includes("sleevesInner") ? accent : "#f1eee8");
   return {
     [M.skin]: skinTones,
-    [M.lip]: r(lips, { shine: 0.5 }),
+    [M.lip]: r(lips, { shine: 0.5, contrast: lip ? 1 : woman ? 0.62 : 1 }),
     [M.white]: [rgb("#4a3550"), rgb("#8f86a8"), rgb("#c9c4dc"), rgb("#fbf9f8"), rgb("#ffffff"), rgb("#ffffff")],
     [M.iris]: r(colour(look, "eyeColour"), { contrast: 1.15, shine: 0.6 }),
     [M.pupil]: r("#241a28"),
@@ -108,7 +108,7 @@ export function personRamps(look: Look): Record<number, Ramp> {
     [M.lens]: r(glasses?.lens ?? "#dff0f6", { shine: 0.6 }),
     [M.blush]: ((): Ramp => {
       const t = mixC(skinTones[3], rgb("#ec5a60"), 0.24);
-      return [t, mixC(t, skinTones[1], 0.4), mixC(t, rgb("#d8484f"), 0.24), t, t, t];
+      return [t, mixC(t, skinTones[1], 0.4), mixC(t, rgb("#d8484f"), 0.24), t, mixC(t, skinTones[3], 0.5), t];
     })(),
     [M.mark]: ((): Ramp => {
       const f = mixC(skinTones[3], rgb("#9a4a26"), 0.42);
@@ -177,7 +177,7 @@ function draw(look: Look, view: ViewName, quality: Quality): Person {
   if (full) {
     for (const leg of [...R.legs].sort((a, b) => +a.front - +b.front)) {
       drawLeg(g, R, leg);
-      drawFoot(g, R, leg);
+      drawFoot(g, R, leg, p<ShoeP>(look, "shoes").kind === "heels");
       drawShoe(g, R, leg, p<ShoeP>(look, "shoes"), "under");
     }
   }
@@ -207,6 +207,7 @@ function draw(look: Look, view: ViewName, quality: Quality): Person {
       if (under && arm.hand === "pocket") intoPocket(g, arm, under);
     }
   drawCape(g, R, fit);
+  const before = g.copy();
   const head = drawHead(g, R, F);
   drawMarks(g, R, F, p<FaceP>(look, "face"));
   drawNose(g, R, F);
@@ -216,7 +217,7 @@ function draw(look: Look, view: ViewName, quality: Quality): Person {
   const glasses = p<GlassesP | null>(look, "glasses");
   if (glasses) drawGlasses(g, R, F, glasses);
   drawNeckwear(g, R, jewel, "over");
-  hair.front();
+  hair.front(before);
   drawEarrings(g, R, F, jewel);
   drawHat(g, R, F, hat.kind, hair.tieAt);
   for (const arm of last) {

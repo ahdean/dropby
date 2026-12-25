@@ -150,6 +150,23 @@ describe("people: looks and the character creator", () => {
     // (hundreds of pictures: slow when the machine is busy)
   }, 90_000);
 
+  it("keeps raised arms whole beside every hairstyle", () => {
+    for (const body of ["f", "m"] as const) {
+      const base: Look = { ...randomLook(body, () => 0), pose: lookChoices("pose", body).find((p) => p.name === "Casting")!.id };
+      // what's drawn well out to the sides of the head, where only the arms are
+      const sides = (hair: string) => {
+        const { w, h, data } = lookRaster({ ...base, hair }, "full", "low");
+        let out = "";
+        for (let y = 0; y < h / 2; y++) for (let x = 0; x < w; x++) if (x < w * 0.28 || x > w * 0.72) out += data[(y * w + x) * 4 + 3] ? "#" : ".";
+        return out;
+      };
+      const [first, ...rest] = lookChoices("hair", body).map((c) => c.id);
+      const arms = sides(first);
+      expect(arms.split("#").length, body).toBeGreaterThan(200);
+      for (const hair of rest) expect(sides(hair) === arms, hair).toBe(true);
+    }
+  }, 60_000);
+
   it("turns heads, changes bodies and lights without leaving stray specks", () => {
     const pixels = (look: Look, view: "full" | "portrait") => {
       const r = lookRaster(look, view, "low");
