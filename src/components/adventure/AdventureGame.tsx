@@ -248,7 +248,7 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
           />
         )}
         {tab === "training" && <Training player={mine} busy={busy} onResult={(game, score, extra) => act({ type: "training", game, score, ...extra })} />}
-        {tab === "village" && <Village state={state} me={userId} busy={busy} onAct={act} />}
+        {tab === "village" && <Village state={state} me={userId} friend={partnerName} busy={busy} onAct={act} />}
         {tab === "health" && <Health storageKey={`${row.id}:${userId}`} />}
         {tab === "heroes" && (
           <div className="space-y-6">

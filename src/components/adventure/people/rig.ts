@@ -10,6 +10,7 @@
  * from −1 (left side) to 1 (right side), turned with the body.
  */
 import type { ArmPose, PoseP, AngleP, Sex } from "@/lib/adventure/looks";
+import type { Stance } from "@/lib/adventure/motions";
 import type { ArmsP, ChestP, LegsP, ShouldersP, WaistP } from "@/lib/adventure/shapes";
 import { byRow, add, clamp, lerp, mixP, smooth, smoothstep, table, type P } from "./canvas";
 
@@ -63,6 +64,8 @@ export interface Arm extends Limb {
 export interface Leg extends Limb {
   /** 0 the foot points at you, 1 sideways. */
   foot: number;
+  /** The side the toes point to, when it isn't outwards. */
+  toe?: -1 | 1;
 }
 
 export interface Rig {
@@ -113,6 +116,12 @@ export interface Rig {
   limbK: number;
   handK: number;
   footK: number;
+  /** From the hip to the ankle, straight. */
+  legLen: number;
+  /** Seen from behind. */
+  rear?: boolean;
+  /** Sitting: the legs go out from under the trunk, rather than hang in line with it. */
+  seat?: boolean;
 }
 
 /** The usual body's widths (half, in units): the shoulder's round, upper arm, elbow, forearm, wrist; thigh, knee, calf, ankle. */
@@ -224,7 +233,8 @@ function bend(root: P, end: P, u0: number, f0: number, side: number, hangs = fal
   return (hangs ? p[1] > q[1] : (p[0] - q[0]) * side > 0) ? p : q;
 }
 
-export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP): Rig {
+/** `stance` puts the arms and legs where a motion has them (instead of the pose's own places). */
+export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP, stance?: Stance): Rig {
   const B = BODY[sex];
   const L = LIMBS[sex];
   const { shoulders: sP, chest: cP, waist: wP, arms: aP, legs: lP } = shape;
@@ -352,7 +362,16 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP): Rig
     let root = T(s * shoulderX * far, m.shoulder + (sex === "m" ? 5.6 : 4) * hf);
     let elbow: P;
     let wrist: P;
-    if (p.to) {
+    if (stance) {
+      const q = stance.arms[i];
+      elbow = [root[0] + q.a[0] * U, root[1] + q.a[1] * U];
+      wrist = [elbow[0] + q.b[0] * FO, elbow[1] + q.b[1] * FO];
+      // a hand that hangs keeps clear of the hips
+      const low = smoothstep((wrist[1] - m.waist) / (m.hip - m.waist));
+      const clear = Math.max(0, hip + L.fore * (aP.fore ?? 1) * wk + (sex === "f" ? 4 : 1.5) - (wrist[0] - CX) * s) * low;
+      elbow = [elbow[0] + s * clear * 0.5, elbow[1]];
+      wrist = [wrist[0] + s * clear, wrist[1]];
+    } else if (p.to) {
       wrist = reach(p.to, s);
       // (hands on a woman's hips: the elbows point back a little, so the arms look shorter)
       const back = p.to === "hip" && sex === "f" ? 0.88 : 1;
@@ -379,8 +398,23 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP): Rig
     // (a raised arm takes the shoulder up with it)
     const rise = clamp((root[1] - elbow[1]) / U, 0, 1);
     if (rise > 0) root = [root[0] - s * rise * 2.4, root[1] - rise * 6.5];
-    return { side: s, joints: [root, elbow, wrist], skin: armProfile(sex, aP, cap, upper, wk), front: p.front ?? (s * turn <= 0 || (sex === "m" && p.hand === "relaxed" && Math.abs(turn) < 0.75)), hand: p.hand, handTurn: p.handTurn !== undefined ? p.handTurn * RAD : Math.atan2((wrist[0] - elbow[0]) * s, wrist[1] - elbow[1]), raised: p.raised ?? false };
+    return { side: s, joints: [root, elbow, wrist], skin: armProfile(sex, aP, cap, upper, wk), front: stance ? stance.arms[i].front : p.front ?? (s * turn <= 0 || (sex === "m" && p.hand === "relaxed" && Math.abs(turn) < 0.75)), hand: stance ? stance.arms[i].hand : p.hand, handTurn: stance ? Math.atan2((wrist[0] - elbow[0]) * s, wrist[1] - elbow[1]) : p.handTurn !== undefined ? p.handTurn * RAD : Math.atan2((wrist[0] - elbow[0]) * s, wrist[1] - elbow[1]), raised: stance ? stance.arms[i].front && wrist[1] < m.shoulder : p.raised ?? false };
   }) as [Arm, Arm];
+  if (stance?.meet !== undefined) {
+    // both hands on one thing: they come together halfway, and the elbows follow
+    const [a, b] = arms.map((l) => l.joints[2]);
+    const mid: P = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    for (const l of arms) {
+      const [root, elbow, was] = l.joints;
+      const to: P = [mid[0] + (l.side * stance.meet) / 2, mid[1]];
+      const e: P = [elbow[0] + (to[0] - was[0]) * 0.34, elbow[1] + (to[1] - was[1]) * 0.34];
+      const far = Math.hypot(to[0] - e[0], to[1] - e[1]);
+      // (a forearm is no longer than it is)
+      const over = Math.max(0, 1 - FO / (far || 1));
+      l.joints = [root, [e[0] + (to[0] - e[0]) * over, e[1] + (to[1] - e[1]) * over], to];
+      l.handTurn = Math.atan2((to[0] - l.joints[1][0]) * l.side, to[1] - l.joints[1][1]);
+    }
+  }
   /** Where a hand goes that holds something of the body's own. */
   function reach(to: NonNullable<ArmPose["to"]>, s: -1 | 1): P {
     const hand = LIMBS[sex].wrist * (aP.wrist ?? 1);
@@ -421,6 +455,12 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP): Rig
     const root = T(s * hipX, up(B.hipY));
     const thighLen = m.knee - up(B.hipY);
     const shin = m.ankle - m.knee;
+    if (stance) {
+      const q = stance.legs[i];
+      const k: P = [root[0] + q.a[0] * thighLen, root[1] + q.a[1] * thighLen];
+      const a: P = [k[0] + q.b[0] * shin, k[1] + q.b[1] * shin];
+      return { side: s, joints: [root, k, a], skin: legProfile(sex, lP, hip - hipX, wk, thigh), front: q.front, foot: q.foot, toe: q.toe };
+    }
     const knee = add(root, way(p.up + spread, s, thighLen * (p.kUp ?? 1)));
     const ankleX = add(knee, way(p.low, s, shin * (p.kLow ?? 1)));
     const ankle: P = [ankleX[0], p.lift ? ankleX[1] - p.lift : m.ankle + (p.drop ?? 0)];
@@ -429,12 +469,21 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP): Rig
 
   // never wider than the jaw above it
   const neckW = Math.min(B.neckW * (sP.neck ?? 1) * wk, headK * (sex === "m" ? 29 : 23));
+  const legLen = m.ankle - up(B.hipY);
+  if (stance?.sits) {
+    // skirts and coats end where the legs under them do now
+    m.knee = Math.max(m.crotch + 8, (legs[0].joints[1][1] + legs[1].joints[1][1]) / 2 + 6);
+    m.ankle = Math.max(m.knee + 30, (legs[0].joints[2][1] + legs[1].joints[2][1]) / 2);
+  }
   const limbK = (((aP.upper ?? 1) + (aP.fore ?? 1)) / 2) * wk;
   return {
     sex, m, bw, T, F, turn, yaw, pitch: angle.pitch ?? 0, H, headK, headRoll: roll, arms, legs, shoulderX, neckW, nape: H(-6.5 * yaw, 76), napeW: Math.min(neckW, headK * (sex === "m" ? 24 : 20)) * 0.94,
     bust, bustY, bustR, full, back, deep: cP.deep ?? 1, pecs: cP.pecs ?? 0, abs: wP.abs ?? 0, armCut: aP.cut ?? 0, legCut: lP.cut ?? 0, trap: sP.trap ?? 0, bone: sP.bone ?? 0, soft, belly, limbK,
     handK: (aP.hand ?? 1) * wk,
     footK: (lP.foot ?? 1) * wk,
+    legLen,
+    ...(stance?.back ? { rear: true } : {}),
+    ...(stance?.sits ? { seat: true } : {}),
   };
 }
 
@@ -649,6 +698,8 @@ export interface HipLine {
 export function hipLine(R: Rig, leg: Leg, prof: Profile, ease: number): HipLine {
   const { m } = R;
   const s = leg.side;
+  // (thighs that go forwards have no line in common with the hips)
+  if (R.seat) return { pts: [], x: () => leg.joints[0][0], inside: () => true, near: () => false };
   const side = (y: number): P => R.T(s * (R.bw(y) + ease), y);
   const out = (t: number): P => on(leg, t, wide(prof, t, 1));
   const a = side(m.hipTop);
@@ -672,6 +723,7 @@ export function hipLine(R: Rig, leg: Leg, prof: Profile, ease: number): HipLine 
 }
 /** The top of a thigh, from the hip's line in to the middle of the leg, down to `to` along it (above the end of short shorts). */
 export function thighTop(leg: Leg, line: HipLine, from: number, to = 0.4): P[] {
+  if (!line.pts.length) return [];
   const low = on(leg, to, 0)[1];
   return [...line.pts.filter((q) => q[1] >= from && q[1] <= low), on(leg, to, 0), on(leg, 0.02, 0)];
 }

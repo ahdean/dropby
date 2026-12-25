@@ -25,14 +25,15 @@ function frame(R: Rig) {
   const cx = -3.5 * R.yaw;
   const yaw = R.yaw * 34;
   const k = R.headK;
-  const lift = R.pitch * 3;
+  const lift = R.rear ? 0 : R.pitch * 3;
   const C = (x: number, y: number): P => R.H(cx + x, y);
   /** A line round the front of the head: `yF` in the middle of the forehead, `yS` at the ears, `r` half its width. */
   const round = (yF: number, yS: number, r: number, from = -90, to = 90, n = 12): P[] =>
     Array.from({ length: n + 1 }, (_, i) => {
       const a = lerp(from, to, i / n);
       const c = Math.max(0, Math.cos(((a - yaw) * Math.PI) / 180));
-      return C(r * Math.sin((a * Math.PI) / 180), yS + (yF + lift - yS) * c);
+      // (from behind it runs level, or a little lower)
+      return C(r * Math.sin((a * Math.PI) / 180), yS + (R.rear ? 3 : yF + lift - yS) * c);
     });
   /** A crown: points from right to left over the top, closed along the band. */
   const crown = (over: readonly Pt[], yF: number, yS: number, r: number): P[] => [...smooth([[...C(r, yS), 1] as unknown as Pt, ...over.map(([x, y, q]) => [...C(x, y), q] as unknown as Pt), [...C(-r, yS), 1] as unknown as Pt], false), ...round(yF, yS, r)];
@@ -49,6 +50,8 @@ function frame(R: Rig) {
   const peak = (r: number, yF: number, yS: number, reach: number, drop: number, half = 74): P[] => {
     const inner: P[] = [];
     const outer: P[] = [];
+    // (out of sight from behind)
+    if (R.rear) return Array.from({ length: 34 }, () => C(0, yS));
     for (let i = 0; i <= 16; i++) {
       const rel = lerp(-half, half, i / 16);
       const a = ((rel + yaw) * Math.PI) / 180;

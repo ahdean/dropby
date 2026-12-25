@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { useFeedback } from "@/components/ui/Feedback";
 import { attribute } from "@/lib/adventure/attributes";
@@ -29,15 +29,14 @@ import {
   canPlace,
   defaultLot,
   edgesOf,
-  findPath,
   footprint,
   groundCode,
   hEdge,
+  inLot,
   improvementCounts,
   lotComfort,
   openLot,
   perimeter,
-  spotsBeside,
   standable,
   tileId,
   tilesOf,
@@ -56,8 +55,14 @@ import {
 } from "@/lib/adventure/home";
 import { lookOf } from "@/lib/adventure/looks";
 import { useNow } from "../useNow";
-import { LotCanvas, walkerAt, type LotPoint, type WalkPlan } from "./LotCanvas";
+import { actsOf } from "@/lib/adventure/acts";
+import { useFullWindow } from "../useFullWindow";
+import { useTouch } from "../WalkControls";
+import { calmDown, warmUp } from "../person-sprites";
+import { LiveHud } from "./LiveHud";
+import { LotCanvas, type LotPoint } from "./LotCanvas";
 import type { Rot } from "./iso";
+import { LiveGame } from "./live-game";
 import type { Overlay, WallsMode } from "./render";
 import { Thumb } from "./Thumb";
 import { ColourPicker, OwnPatterns, Workbench } from "./Workbench";
@@ -100,23 +105,8 @@ function rectTiles(a: { x: number; y: number }, b: { x: number; y: number }): nu
   return out;
 }
 
-/** What someone does with a thing when they get to it. */
-function emoteFor(def: ItemDef): string {
-  if (def.workout) return "💪";
-  const t = def.tags ?? [];
-  if (t.includes("bed")) return "💤";
-  if (t.includes("stove") || t.includes("fridge") || t.includes("counter")) return "🍳";
-  if (t.includes("toilet") || t.includes("bath") || t.includes("basin") || t.includes("sink")) return "🫧";
-  if (t.includes("table")) return "🍽️";
-  if (t.includes("seat") || t.includes("chair")) return "😌";
-  if (t.includes("fun")) return "🎵";
-  if (t.includes("nature")) return "🌸";
-  if (t.includes("light")) return "💡";
-  return "👀";
-}
-
 /** Where heroes come in: just outside the front door. */
-function doorstep(g: Grid): Spot {
+export function doorstep(g: Grid): Spot {
   const door = g.items.find((p) => p.lv === GROUND && ITEM[p.item].through === "door" && p.e === "h");
   if (door) {
     for (const y of [door.y, door.y - 1]) if (standable(g, GROUND, door.x, y) && y >= door.y) return { lv: GROUND, x: door.x, y };
@@ -132,24 +122,41 @@ function doorstep(g: Grid): Spot {
  * walls cut down so rooms show. Build mode: put things in (turned, in any
  * colour), lay rooms (a floor with walls all round), draw and repaint walls,
  * lay floors and yard, on four levels (a basement, the ground floor and two
- * upstairs, joined by stairs). Live mode: your hero walks where you tap,
- * through doors and up stairs, and uses what you tap (exercise things train
- * an attribute). Both players can change everything.
+ * upstairs, joined by stairs). Live mode: your hero goes where you push the
+ * movement keys (or the stick on a phone, or where you tap), through doors
+ * and up stairs, and does things with what's in the rooms: sits, eats, reads,
+ * watches TV, plays video games, showers, sleeps, exercises (which trains an
+ * attribute)… while your friend's hero does the same by itself. Both players
+ * can change everything.
  */
 export function LotView({
   state,
   me,
+  friend,
   plot,
   onAct,
   busy,
   onBack,
+  arriving = false,
+  startFull = false,
+  onFull,
+  onLeave,
 }: {
   state: AdventureState;
   me: string;
+  /** What to call your friend. */
+  friend: string;
   plot: number;
   onAct: (action: Action) => Promise<string | null>;
   busy: boolean;
   onBack: () => void;
+  /** Your hero has just walked in: start in live mode. */
+  arriving?: boolean;
+  /** Full screen from the start (walking in from a full-screen village), and hearing when that changes. */
+  startFull?: boolean;
+  onFull?: (full: boolean) => void;
+  /** Walking out to the street. */
+  onLeave: () => void;
 }) {
   const { toast } = useFeedback();
   const now = useNow();
@@ -161,7 +168,7 @@ export function LotView({
   const b0 = building(b);
   const partner = Object.keys(state.players).find((id) => id !== me) ?? me;
 
-  const [mode, setMode] = useState<Mode>("build");
+  const [mode, setMode] = useState<Mode>(arriving ? "live" : "build");
   const [tool, setTool] = useState<Tool>("things");
   const [level, setLevel] = useState(GROUND);
   const [rot, setRot] = useState<Rot>(0);
@@ -197,70 +204,51 @@ export function LotView({
   const wallLook = own(ownWall, "wall") !== null ? wallCode("custom", ownWall!) : wallCode(wallStyle, wallColor);
   const floorLook = own(ownFloor, "floor") !== null ? groundCode("custom", ownFloor!) : groundCode(floor, floorTint);
 
-  // --- Walking about ----------------------------------------------------------------------------
+  // --- Living in it -------------------------------------------------------------------------------
 
-  const [walkers, setWalkers] = useState<WalkPlan[]>(() => {
+  const { box, full, toggle: toggleFull } = useFullWindow<HTMLDivElement>(startFull, onFull);
+  const [mine, theirs] = [lookOf(state.players[me]), lookOf(state.players[partner])];
+  const [game] = useState(() => {
     const start = doorstep(grid);
-    const look = (id: string) => lookOf(state.players[id]);
     const side = standable(grid, GROUND, start.x + 1, start.y) ? { ...start, x: start.x + 1 } : start;
-    return [
-      { key: "me", look: look(me), at: start, path: null, since: 0, mine: true },
-      { key: "friend", look: look(partner), at: side, path: null, since: 0 },
-    ];
+    return new LiveGame(grid, [{ key: "me", name: "You", look: mine, mine: true }, { key: "friend", name: friend, look: theirs, mine: false }], [start, side]);
   });
-  const pending = useRef<{ uid: string } | null>(null);
-
-  const walkTo = (key: string, goal: Spot | ((s: Spot) => boolean)) => {
-    const w = walkers.find((x) => x.key === key);
-    if (!w) return false;
-    const from = walkerAt(w, performance.now()).spot;
-    const path = findPath(grid, from, goal);
-    if (!path) return false;
-    setWalkers((all) => all.map((x) => (x.key === key ? { ...x, at: from, path: path.length > 1 ? path : null, since: performance.now(), emote: undefined } : x)));
-    return true;
-  };
-
-  const say = (key: string, emote: string) => setWalkers((all) => all.map((x) => (x.key === key ? { ...x, emote, emoteUntil: performance.now() + 2600 } : x)));
-
-  const onArrive = async (key: string, at: Spot) => {
-    setWalkers((all) => all.map((x) => (x.key === key ? { ...x, at, path: null } : x)));
-    if (key !== "me") return;
-    if (mode === "live" && at.lv !== level) setLevel(at.lv);
-    const job = pending.current;
-    pending.current = null;
-    if (!job) return;
-    const p = grid.items.find((x) => x.uid === job.uid);
-    if (!p) return;
-    const def = ITEM[p.item];
-    say("me", emoteFor(def));
-    if (def.workout) {
-      const wait = workoutWait(state.players[me], plot, p.uid, Date.now());
-      if (wait > 0) return toast(`Have a rest first: the ${def.name.toLowerCase()} is yours again in ${formatWait(wait)}.`, "error");
-      const line = await onAct({ type: "use", plot, uid: p.uid });
-      if (line) toast(line, "success");
-    }
-  };
-
-  // Your friend's hero wanders about now and then, in live mode.
   useEffect(() => {
-    if (mode !== "live") return;
-    const id = window.setInterval(() => {
-      setWalkers((all) => {
-        const f = all.find((x) => x.key === "friend");
-        if (!f || f.path) return all;
-        const from = f.at;
-        for (let tries = 0; tries < 12; tries++) {
-          const x = Math.max(0, Math.min(LOT_W - 1, from.x + Math.round(Math.random() * 10 - 5)));
-          const y = Math.max(0, Math.min(LOT_H - 1, from.y + Math.round(Math.random() * 10 - 5)));
-          if (!standable(grid, from.lv, x, y)) continue;
-          const path = findPath(grid, from, { lv: from.lv, x, y }, 800);
-          if (path && path.length > 1) return all.map((w) => (w === f ? { ...f, path, since: performance.now() } : w));
-        }
-        return all;
-      });
-    }, 5200);
-    return () => window.clearInterval(id);
-  }, [mode, grid]);
+    game.setGrid(grid);
+  }, [game, grid]);
+  const looks = JSON.stringify([mine, theirs]);
+  useEffect(() => {
+    game.setPeople([
+      { key: "me", name: "You", look: mine, mine: true },
+      { key: "friend", name: friend, look: theirs, mine: false },
+    ]);
+    // (their pictures, ahead of time)
+    warmUp(mine, ["stand", "walk"]);
+    warmUp(theirs, ["stand", "walk"]);
+    return calmDown;
+    // the looks are known by their words
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game, looks, friend]);
+  const live = mode === "live";
+  const touch = useTouch();
+  useEffect(() => {
+    game.play(live);
+    return () => game.play(false);
+  }, [game, live]);
+
+  /** Your hero starts on something: exercise things train you (once every few hours each). */
+  const started = async (uid: string, trains: boolean) => {
+    const p = grid.items.find((x) => x.uid === uid);
+    const def = p && ITEM[p.item];
+    if (!p || !def?.workout || !trains) return;
+    const wait = workoutWait(state.players[me], plot, p.uid, Date.now());
+    if (wait > 0) return toast(`Just for fun: the ${def.name.toLowerCase()} trains you again in ${formatWait(wait)}.`, "info");
+    const line = await onAct({ type: "use", plot, uid: p.uid });
+    if (line) toast(line, "success");
+  };
+  useEffect(() => {
+    game.tell((use) => void started(use.uid, use.act.trains ?? false), (lv) => setLevel(lv));
+  }); // (every time: what starting something does goes by how things are now)
 
   // --- Picking things on the lot -------------------------------------------------------------
 
@@ -273,7 +261,13 @@ export function LotView({
     const id = pt.edge.e === "h" ? hEdge(pt.edge.x, pt.edge.y) : vEdge(pt.edge.x, pt.edge.y);
     return grid.items.find((p) => p.lv === lv && ITEM[p.item].layer === "wall" && edgesOf(p).includes(id) && (ITEM[p.item].through || (p.s ?? 1) === pt.edge.s));
   };
-  const thingAt = (pt: LotPoint) => (pt.inside ? (floorThingAt(level, pt.x, pt.y) ?? wallThingAt(level, pt)) : undefined);
+  /** The thing drawn at a point, or else the one whose tile (or wall) it is. */
+  const thingAt = (pt: LotPoint): PlacedItem | undefined => {
+    const { seen } = pt;
+    if (seen && "uid" in seen) return grid.items.find((p) => p.uid === seen.uid);
+    if (!pt.inside || seen) return undefined;
+    return floorThingAt(level, pt.x, pt.y) ?? wallThingAt(level, pt);
+  };
 
   const choose = (id: ItemId | null) => {
     setChoice(id);
@@ -300,20 +294,21 @@ export function LotView({
 
   const onTap = async (pt: LotPoint) => {
     if (mode === "live") {
-      if (!pt.inside) return;
-      const thing = floorThingAt(level, pt.x, pt.y);
-      if (thing && ITEM[thing.item].layer === "floor" && !ITEM[thing.item].stairs) {
-        const spots = new Set(spotsBeside(grid, thing).map((s) => `${s.lv}:${s.x}:${s.y}`));
-        pending.current = { uid: thing.uid };
-        if (!walkTo("me", (s) => spots.has(`${s.lv}:${s.x}:${s.y}`))) {
-          pending.current = null;
-          toast("You can't get there from here.", "error");
-        }
+      const thing = thingAt(pt);
+      // (a tap on a wall goes to its foot)
+      let to = pt.seen && "foot" in pt.seen ? pt.seen.foot : pt;
+      // (and one on something tall to where it stands, not to the floor behind it)
+      const tiles = thing && ITEM[thing.item].layer === "floor" ? tilesOf(thing) : [];
+      if (tiles.length && !tiles.includes(tileId(to.x, to.y))) to = { x: tiles[0] % LOT_W, y: Math.floor(tiles[0] / LOT_W) };
+      if (!thing && !inLot(to.x, to.y)) return;
+      const act = thing && game.usual(thing);
+      if (act) {
+        if (!game.choose(act)) toast("You can't get there from here.", "error");
         return;
       }
-      if (!standable(grid, level, pt.x, pt.y) && !thing) return toast(level === GROUND ? "Nowhere to stand there." : "There's no floor there.", "error");
-      pending.current = null;
-      if (!walkTo("me", { lv: level, x: pt.x, y: pt.y })) toast("You can't get there from here (stairs lead between floors).", "error");
+      const stairs = thing && ITEM[thing.item].stairs;
+      if (!standable(grid, level, to.x, to.y) && !stairs) return toast(thing ? `There's nothing to do with ${aName(ITEM[thing.item].name)}.` : level === GROUND ? "Nowhere to stand there." : "There's no floor there.", "error");
+      if (!game.walk({ lv: level, x: to.x, y: to.y })) toast("You can't get there from here (stairs lead between floors).", "error");
       return;
     }
     if (tool === "things") setPickedUid(thingAt(pt)?.uid ?? null);
@@ -381,11 +376,22 @@ export function LotView({
       if (tool === "room") overlay.edges = { lv: level, ids: perimeter(tiles), color: COLORS[wallColor].hex };
     }
     if (!drag && hover?.inside && tool !== "things") overlay.hover = { lv: level, x: hover.x, y: hover.y };
-  } else if (hover?.inside) overlay.hover = { lv: level, x: hover.x, y: hover.y };
+  } else if (hover) {
+    const thing = thingAt(hover);
+    const to = hover.seen && "foot" in hover.seen ? hover.seen.foot : hover;
+    if (thing && actsOf(thing.item).length) overlay.aim = thing;
+    else if (inLot(to.x, to.y)) overlay.hover = { lv: level, x: to.x, y: to.y };
+  }
 
+  /** Nothing here but walls, doors and windows. */
+  const bare = !grid.items.some((p) => ITEM[p.item].layer !== "wall" && actsOf(p.item).length > 0);
   const status =
-    mode === "live"
-      ? "Tap where to walk, or tap something to use it. Stairs take you up and down."
+    mode === "live" && bare
+      ? "There's nothing to use in here yet. Add a sofa, a TV, a bed or a shower with Build, then come back and use them."
+      : mode === "live"
+      ? touch
+        ? "Walk with the stick (all the way to run), or tap where to go or what to use."
+        : "Walk with the arrow keys or WASD (Shift runs), and press E to use what's near. Or click where to go, or what to use."
       : tool === "walls"
         ? wallMode === "build"
           ? `Drag along the lines between tiles to build a wall (${describeCost(WALL_COST)} a piece). Doors and windows go on walls.`
@@ -467,6 +473,7 @@ export function LotView({
               aria-selected={mode === id}
               onClick={() => {
                 setMode(id);
+                if (id === "live") setLevel(game.me.lv);
                 setChoice(null);
                 setPickedUid(null);
               }}
@@ -486,6 +493,8 @@ export function LotView({
               onClick={() => {
                 setLevel(lv);
                 setPickedUid(null);
+                // (looking at another floor: your hero stays where they are)
+                game.watch(false);
               }}
               className={`btn btn-sm tile ${level === lv ? "tile-locked" : "tile-dark"}`}
               title={name}
@@ -497,8 +506,17 @@ export function LotView({
       </div>
 
       {/* The lot stays in view (under the app's header) while you look through what's below. */}
-      <div className="sticky z-20 -mx-1 space-y-1 bg-panel px-1 pb-1" style={{ top: "calc(var(--app-header-h, 58px) + env(safe-area-inset-top))" }}>
+      <div
+        ref={box}
+        className={full ? "fixed inset-0 z-[100] flex flex-col gap-1 bg-panel p-1" : "sticky z-20 -mx-1 space-y-1 bg-panel px-1 pb-1"}
+        style={full ? { paddingTop: "max(4px, env(safe-area-inset-top))", paddingBottom: "max(4px, env(safe-area-inset-bottom))" } : { top: "calc(var(--app-header-h, 58px) + env(safe-area-inset-top))" }}
+      >
         <div className="flex flex-wrap items-center gap-1 text-[14px]">
+          {full && (
+            <button type="button" className="btn btn-sm tile tile-dark" onClick={onBack}>
+              ‹ Village
+            </button>
+          )}
           <button type="button" className="btn btn-sm tile tile-dark" title="Turn the view left" aria-label="Turn the view left" onClick={() => setRot((r) => ((r + 3) % 4) as Rot)}>
             ↺
           </button>
@@ -517,14 +535,20 @@ export function LotView({
               {text}
             </button>
           ))}
+          <button type="button" className="btn btn-sm tile tile-dark ml-auto" aria-pressed={full} aria-label={full ? "Leave full screen" : "Full screen"} title={full ? "Leave full screen (Esc)" : "Full screen"} onClick={toggleFull}>
+            {full ? "✕ Close" : <>⛶<span className="hidden sm:inline"> Full screen</span></>}
+          </button>
         </div>
+        <div className={full ? "relative min-h-0 flex-1" : ""}>
         <LotCanvas
           grid={grid}
           level={level}
           rot={rot}
           walls={walls}
           overlay={overlay}
-          walkers={walkers}
+          game={game}
+          playing={live}
+          fill={full}
           drag={drawing ? "draw" : "pan"}
           label={`${isHome ? "The house" : `The ${b0.name.toLowerCase()}`} and its yard, ${LEVELS[level].toLowerCase()}`}
           onTap={(pt) => void onTap(pt)}
@@ -535,10 +559,12 @@ export function LotView({
             setDrag(null);
             if (d) void commit(d.start, pt);
           }}
-          onHover={(pt) => setHover((h) => (pt && h && h.x === pt.x && h.y === pt.y && h.cx === pt.cx && h.cy === pt.cy && h.edge.e === pt.edge.e && h.edge.x === pt.edge.x && h.edge.y === pt.edge.y ? h : pt))}
+          onHover={(pt) => setHover((h) => (pt && h && h.x === pt.x && h.y === pt.y && h.cx === pt.cx && h.cy === pt.cy && h.edge.e === pt.edge.e && h.edge.x === pt.edge.x && h.edge.y === pt.edge.y && JSON.stringify(h.seen) === JSON.stringify(pt.seen) ? h : pt))}
           onCancel={() => setDrag(null)}
-          onArrive={(key, spot) => void onArrive(key, spot)}
-        />
+        >
+          {live && <LiveHud game={game} onStuck={() => toast("You can't get there from here.", "error")} onLeave={onLeave} />}
+        </LotCanvas>
+        </div>
         <p className="min-h-[1.5em] text-center text-[15px] leading-tight text-ink-dim" role="status">
           {status}
         </p>

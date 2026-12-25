@@ -35,10 +35,7 @@ import type { FieldKind } from "@/lib/adventure/village";
 import { WALL_H, levelZ } from "./lot/iso";
 import { drawModel, drawScene, levelDrawables, shade, sortBoxes, type Drawable, type WallsMode } from "./lot/render";
 
-export const GAP = 4;
-/** From one cell to the next, in tiles. */
-export const PITCH_X = LOT_W + GAP;
-export const PITCH_Y = LOT_H + GAP;
+export { GAP, PITCH_X, PITCH_Y } from "@/lib/adventure/stroll";
 /** How tall anything in a cell can be (height units), for the room its picture needs. */
 export const CELL_TOP = 170;
 

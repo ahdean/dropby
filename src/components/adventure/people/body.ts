@@ -440,7 +440,7 @@ export function drawLeg(g: Art, R: Rig, leg: Leg) {
 export function footFrame(R: Rig, leg: Leg) {
   const a = leg.joints[2];
   const k = (R.sex === "m" ? 1.1 : 0.95) * R.footK;
-  return { at: (x: number, y: number): P => [a[0] + x * leg.side * k, a[1] + y * k], k, foot: leg.foot };
+  return { at: (x: number, y: number): P => [a[0] + x * (leg.toe ?? leg.side) * k, a[1] + y * k], k, foot: leg.foot };
 }
 
 /** An outline of a foot or shoe between one pointing at you and one pointing sideways. */

@@ -288,6 +288,7 @@ export const ITEMS = {
   coffeeTable: floor("Coffee table", "living", 2, 1, { timber: 4 }, { comfort: 1, tint: 16 }),
   sideTable: floor("Side table", "living", 1, 1, { timber: 2 }, { comfort: 1, tint: 16 }),
   tv: floor("TV", "living", 2, 1, { timber: 4, crystal: 4 }, { comfort: 3, tags: ["fun"] }),
+  arcade: floor("Arcade machine", "living", 1, 1, { timber: 4, crystal: 5 }, { comfort: 3, tags: ["fun"], tint: 5 }),
   bookshelf: floor("Bookshelf", "living", 2, 1, { timber: 6 }, { comfort: 2, tags: ["fun"], tint: 17 }),
   piano: floor("Piano", "living", 2, 1, { timber: 15, crystal: 5 }, { comfort: 3, tags: ["fun"], ...gym("inventive", 30, "played the piano") }),
   recordPlayer: floor("Record player", "living", 1, 1, { timber: 3, crystal: 2 }, { comfort: 2, tags: ["fun"] }),

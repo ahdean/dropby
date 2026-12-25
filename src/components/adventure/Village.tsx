@@ -1,7 +1,11 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useNow } from "./useNow";
+import { calmDown, warmUp } from "./person-sprites";
+import { StreetGame, type Townsperson } from "./street-game";
+import { EXAMPLES, lookOf } from "@/lib/adventure/looks";
+import type { Streets } from "@/lib/adventure/stroll";
 import { LotView } from "./lot/LotView";
 import { BUILDING_ART, WILD, fieldArt } from "./village-art";
 import { startingLot } from "./village-scene";
@@ -160,13 +164,37 @@ function mapCells(state: AdventureState, now: number): { cells: MapCell[]; open:
   return { cells, open: open.box };
 }
 
+/** The village's streets, from its cells: the land that's open, and the buildings to go into. */
+function streetsOf(cells: MapCell[]): Streets {
+  return {
+    open: new Set(cells.filter((c) => !c.locked).map((c) => `${c.r},${c.c}`)),
+    doors: cells.flatMap((c) => (c.art.kind === "lot" && c.tile.kind === "plot" ? [{ plot: c.tile.index, name: building(c.art.lot.b).name, emoji: c.emoji ?? "🏠", r: c.r, c: c.c }] : [])),
+  };
+}
+
+/** Who's about in the village: you and your friend, the characters you've both saved, and a few townspeople (more as it grows). */
+function townspeople(state: AdventureState, me: string, friend: string): Townsperson[] {
+  const partner = Object.keys(state.players).find((id) => id !== me);
+  const out: Townsperson[] = [{ key: "me", name: "You", look: lookOf(state.players[me]), mine: true }];
+  if (partner) out.push({ key: "friend", name: friend, look: lookOf(state.players[partner]), mine: false });
+  for (const [id, p] of Object.entries(state.players)) for (const c of p.cast.slice(0, 4)) out.push({ key: `${id}:${c.id}`, name: c.name, look: c.look, mine: false });
+  const built = state.town.filter(Boolean).length;
+  const want = Math.min(12, 5 + Math.floor(built / 2));
+  const known = new Set(out.map((p) => p.name));
+  for (let i = 0; out.length < want && i < EXAMPLES.length; i++) {
+    const e = EXAMPLES[(i * 17 + 6) % EXAMPLES.length];
+    if (!known.has(e.name)) out.push({ key: `town${i}`, name: e.name, look: e.look, mine: false });
+  }
+  return out;
+}
+
 /**
  * The village you build together. Fields all around grow timber, wool, honey
  * and crystals, filling up while you're away; Harvest brings in everything
  * ready. Meadows and ponds help the fields beside them. Building plots in the
  * middle; every building can be gone into, to build, decorate and improve.
  */
-export function Village({ state, me, onAct, busy }: { state: AdventureState; me: string; onAct: (action: Action) => Promise<string | null>; busy: boolean }) {
+export function Village({ state, me, friend, onAct, busy }: { state: AdventureState; me: string; /** What to call your friend. */ friend: string; onAct: (action: Action) => Promise<string | null>; busy: boolean }) {
   const now = useNow();
   const [selected, setSelected] = useState<Tile | null>(null);
   const [inside, setInside] = useState<number | null>(null);
@@ -181,8 +209,43 @@ export function Village({ state, me, onAct, busy }: { state: AdventureState; me:
   const minute = Math.floor(now / 60_000);
   const map = useMemo(() => mapCells(state, minute * 60_000), [state, minute]);
 
+  // The people about: the two of you, the characters you've both saved, and townspeople.
+  const streets = useMemo(() => streetsOf(map.cells), [map]);
+  const people = useMemo(() => townspeople(state, me, friend), [state, me, friend]);
+  const [street] = useState(() => new StreetGame(streets, people));
+  /** Your hero walked in (so they're in the building, and come out at its door). */
+  const [arriving, setArriving] = useState(false);
+  /** The map or the building fills the screen: it stays so going in and out. */
+  const [full, setFull] = useState(false);
+  useEffect(() => street.setStreets(streets), [street, streets]);
+  useEffect(() => {
+    street.setPeople(people);
+  }, [street, people]);
+  useEffect(() => {
+    street.tell((plot) => {
+      setArriving(true);
+      setInside(plot);
+    });
+    return () => street.walk(false);
+  }, [street]);
+  const showing = inside === null;
+  useEffect(() => {
+    if (!showing) return;
+    for (const p of people) warmUp(p.look, ["walk"], [1, 3]);
+    return calmDown;
+  }, [showing, people]);
+
+  const leave = () => {
+    // (your hero's outside it now, whichever way you went in)
+    if (inside !== null) street.comeOut(inside);
+    setArriving(false);
+    setInside(null);
+  };
   if (inside !== null && state.town[inside]) {
-    return <LotView state={state} me={me} plot={inside} onAct={onAct} busy={busy} onBack={() => setInside(null)} />;
+    return <LotView state={state} me={me} friend={friend} plot={inside} onAct={onAct} busy={busy} arriving={arriving} startFull={full} onFull={setFull} onBack={leave} onLeave={() => {
+      leave();
+      street.walk(true);
+    }} />;
   }
 
   const homes = comfort(v, state.town);
@@ -203,7 +266,7 @@ export function Village({ state, me, onAct, busy }: { state: AdventureState; me:
         </span>
       </div>
 
-      <VillageMap cells={map.cells} open={map.open} selected={selected} onSelect={setSelected} focus={focus} pins={state.homes} />
+      <VillageMap cells={map.cells} open={map.open} selected={selected} onSelect={setSelected} focus={focus} pins={state.homes} street={street} startFull={full} onFull={setFull} />
       <MapKey cells={map.cells} focus={focus} onFocus={setFocus} />
 
       {selected ? (

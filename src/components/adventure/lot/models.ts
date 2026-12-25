@@ -120,6 +120,9 @@ const tree = (apples: boolean) =>
     apples ? ["s 4.6 9.6 15 0.9 r", "s 11.6 11 14 0.9 r", "s 10 6 19 0.9 r", "s 6 12 12.6 0.9 r", "s 12.4 7.4 16.6 0.9 r"] : [],
   );
 
+/** The weight bench's bar, on its posts (while someone lifts it, it isn't there: busy.ts). */
+export const RACKED = join("b 12.55 -0.6 9 0.5 9.2 0.5 m", "b 11.6 -0.3 7.8 2.4 0.7 2.9 #22222a", "b 11.6 7.6 7.8 2.4 0.7 2.9 #22222a");
+
 export const MODELS: Record<string, string> = {
   // Doors & stairs (on walls: see WALL_ART)
   stairs,
@@ -133,6 +136,7 @@ export const MODELS: Record<string, string> = {
   coffeeTable: join(legs4(1.5, 2, 14.5, 6, 3.5, "W"), "b 1 1.5 3.5 14 4.5 1 T", "b 3 2.4 4.5 3.6 2.4 0.6 o", "b 3.3 2.6 5.1 3 2 0.4 r", "c 11 3.6 4.5 0.8 1.4 b", "e 11 3.6 5.95 0.6 0.6 #6a4428"),
   sideTable: join("c 4 4 0 1.4 0.4 W", "c 4 4 0.4 0.5 4.4 W", "c 4 4 4.8 2.6 0.6 T", "c 4 4.4 5.4 0.8 1.4 i"),
   tv: join("b 1 2 0 14 4.5 4 W", "b 1 2 4 14 4.5 0.5 w", "f 1.6 6.51 0.5 6 3 #4a3020", "f 8.4 6.51 0.5 6 3 #4a3020", "b 7 3.4 4.5 2 1 1 M", "b 2 3 5.5 12 1 7.6 k", "f 2.6 4.01 6.1 10.8 6.4 #2a4a78", "f 3 4.02 10.4 4 1.6 #8cc6f2", "f 9 4.02 7 3 1 #5a8ad0"),
+  arcade: join("b 1 1 0 6 5.6 6.4 T", "b 1 1 6.4 6 3 7.4 T", "b 1 1 13.8 6 5 2.4 D", "f 1.5 6.61 1 5 4.6 D", "f 2.6 6.62 2.4 2.8 2 y", "b 1 4 6.4 6 3 0.8 k", "c 2.6 5.6 7.2 0.3 1.2 m", "s 2.6 5.6 8.6 0.6 r", "c 4.8 5.6 7.2 0.4 0.3 y", "c 6 5.6 7.2 0.4 0.3 b", "f 1.5 4.01 7.6 5 5.8 #1e2a4a", "f 1.9 4.02 8 4.2 5 #2a4a78", "f 2.6 4.03 10.4 1 1 y", "f 4.4 4.03 9 1 1 r", "f 1.4 6.01 14.2 5.2 1.6 y"),
   bookshelf: join(
     "b 0.5 2 0 15 5 16 T",
     "f 1.2 7.01 0.8 13.6 14.4 D",
@@ -248,7 +252,7 @@ export const MODELS: Record<string, string> = {
 
   // Exercise (climbing wall: on walls)
   dumbbells: join("b 0.8 1.2 0 1.2 2 2 M", "b 6 1.2 0 1.2 2 2 M", "b 2 1.95 0.75 4 0.5 0.5 m", "b 0.8 4.8 0 1.2 2 2 M", "b 6 4.8 0 1.2 2 2 M", "b 2 5.55 0.75 4 0.5 0.5 m"),
-  weightBench: join("b 4 3 3.5 9 2.4 1.2 #3a3a44", "b 5 3.6 0 0.8 1.2 3.5 M", "b 11 3.6 0 0.8 1.2 3.5 M", "b 1.5 2 0 0.8 0.8 9 M", "b 13.7 2 0 0.8 0.8 9 M", "b 0.3 2.1 8.6 15.4 0.5 0.5 m", "b 0.4 1.5 7.3 0.8 1.7 3 #22222a", "b 14.8 1.5 7.3 0.8 1.7 3 #22222a"),
+  weightBench: join("b 2 2.7 3.5 11.5 2.6 1.2 #3a3a44", "b 3 3.4 0 0.8 1.2 3.5 M", "b 11 3.4 0 0.8 1.2 3.5 M", "b 12.4 0.9 0 0.8 0.8 9 M", "b 12.4 6.3 0 0.8 0.8 9 M", RACKED),
   jumpRope: join("l 1.5 2 0.3 4 6.5 0.3 T 0.8", "l 4 6.5 0.3 6.5 2 0.3 T 0.8", "b 1 1 0 1 2 0.8 W", "b 6 1 0 1 2 0.8 W"),
   treadmill: join("b 0.5 3 0 7 12.5 1.6 #3a3a44", "b 1.2 3.5 1.6 5.6 11.5 0.2 #22222a", "b 0.5 0.8 0 0.8 3 10 M", "b 6.7 0.8 0 0.8 3 10 M", "b 0.5 0.6 10 7 2.4 2.2 #3a3a44", "f 1.8 3.01 10.4 4.4 1.4 #8cc6f2"),
   bike: join("b 2.5 1 0 3 6 0.8 M", "c 4 2 0.8 0.3 6 T", "b 2.6 1.4 6.8 2.8 1.4 0.8 #22222a", "c 4 5.6 0.8 0.35 7 T", "b 2.5 5 7.8 3 0.6 0.6 #22222a", "b 3.6 2.6 1.2 0.8 3 3 #3a3a44"),
@@ -365,9 +369,9 @@ const parsedModels = new Map<string, Prim[]>();
 /** A thing's model's shapes (parsed once). */
 export const prims = (id: ItemId): Prim[] => parseModel(MODELS[id] ?? "", id);
 
-/** A model's shapes, from its source (parsed once). */
-export function parseModel(src: string, name = "a model"): Prim[] {
-  const cached = parsedModels.get(src);
+/** A model's shapes, from its source (parsed once, unless it's only for a moment: `keep` false). */
+export function parseModel(src: string, name = "a model", keep = true): Prim[] {
+  const cached = keep ? parsedModels.get(src) : undefined;
   if (cached) return cached;
   const out: Prim[] = src
     .split("|")
@@ -404,7 +408,7 @@ export function parseModel(src: string, name = "a model"): Prim[] {
           throw new Error(`Unknown shape "${k}" in ${name}`);
       }
     });
-  parsedModels.set(src, out);
+  if (keep) parsedModels.set(src, out);
   return out;
 }
 

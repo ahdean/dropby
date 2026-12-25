@@ -43,8 +43,13 @@ function legReach(R: Rig, top: number, hem: number, ease: number): (y: number, s
   return (y, side) => sides[side < 0 ? 0 : 1].reduce((w, [ry, rx]) => (ry < y + 3 ? Math.max(w, rx + ease - Math.max(0, y - ry) * 0.05) : w), 0);
 }
 
+/** What of a top shows from behind: no opening, buttons, pockets or collar's leaves. */
+const REAR = new Set<string>(["hem", "cuffs", "belt", "panels", "colourBlock", "bracers", "tuck", "sleevesInner", "cape", "patch", "racer", "furCollar", "thumbholes"]);
+const fromBehind = (p: TopP): TopP => ({ ...p, open: undefined, neck: p.neck === "strap" ? "scoop" : p.neck === "turtle" || p.neck === "stand" ? p.neck : "crew", extras: p.extras?.filter((x) => REAR.has(x)) });
+
 export function makeOutfit(look: Look, R: Rig): Outfit {
-  const own = (choiceOf(look, "top") as unknown as { p: TopP }).p;
+  const worn = (choiceOf(look, "top") as unknown as { p: TopP }).p;
+  const own = R.rear ? fromBehind(worn) : worn;
   const bottom = (choiceOf(look, "bottom") as unknown as { p: BottomP }).p;
   // a close top goes into a skirt's waistband
   const tucked = R.sex === "f" && bottom.kind === "skirt" && own.fit === "fitted" && own.len === "waist" && !own.open && !own.extras?.includes("hem");
@@ -62,15 +67,16 @@ export function makeOutfit(look: Look, R: Rig): Outfit {
     crop: woman ? Math.min(R.bustY + R.bustR + 13, waistband - 5) : lerp(m.under, m.waist, 0.45),
     waist: p.extras?.includes("tuck") ? waistband + 2 : m.hipTop + (woman ? 1 : 3),
     hip: lerp(m.hipTop, m.hip, 0.72),
-    tunic: m.crotch + 16,
-    dress: m.knee - 25,
-    midi: m.knee + 28,
+    tunic: m.crotch + (R.seat ? 9 : 16),
+    // (over a lap, the hem lies along the knees)
+    dress: m.knee - (R.seat ? 1 : 25),
+    midi: m.knee + (R.seat ? 16 : 28),
     maxi: m.ankle - 9,
-    coat: m.knee - 32,
-    longcoat: m.knee + 18,
+    coat: m.knee - (R.seat ? 3 : 32),
+    longcoat: m.knee + (R.seat ? 9 : 18),
   }[p.len];
   const flared = ["dress", "midi", "maxi", "coat", "longcoat", "tunic"].includes(p.len);
-  const flare = p.flare ?? 0;
+  const flare = R.seat ? 0 : (p.flare ?? 0);
   const drape = woman && !(flared && flare >= 2) ? { fitted: 0, regular: 0.16, relaxed: 0.5, oversized: 0.8 }[fit] : 0;
   const legs0 = bottom.kind === "skirt" ? 1.2 : bottom.kind === "shorts" ? (woman ? 3.4 : 2.4) : CUTS[bottom.cut ?? "straight"].room[0] + 0.8;
   const over = !flared && hem > waistband + 3 ? legs0 : 0;
@@ -93,7 +99,7 @@ export function makeOutfit(look: Look, R: Rig): Outfit {
       const end = [legs + 3, legs + 7, legs + 15, legs + 23][Math.min(3, Math.round(flare))] * (hem > m.knee ? 1 + (flare >= 2 ? 0.16 : 0.02) : 1);
       w = Math.max(w, lerp(R.bw(m.hipTop), end, flare >= 2 ? t ** 0.8 : t));
     }
-    if (reach && y > m.hipTop) w = Math.max(w, Math.min(w + 12, side ? reach(y, side) : Math.min(reach(y, -1), reach(y, 1))) - e);
+    if (reach && y > m.hipTop) w = Math.max(w, Math.min(w + (R.seat ? 90 : 12), side ? reach(y, side) : Math.min(reach(y, -1), reach(y, 1))) - e);
     // worn over trousers it goes round them, not behind them
     if (over) w = Math.max(w, lerp(w, body + over - e, smoothstep((y - waistband + 14) / 16)));
     return w + e + (woman ? 0 : out * chestAt(R, y)) + R.belly(y, side);
@@ -435,7 +441,7 @@ function bodyShape(R: Rig, o: Outfit, hem = o.hem): P[] {
   const right = sideOf(R, o, 1, hem);
   const left = sideOf(R, o, -1, hem);
   const pts: Pt[] = right.map(([u, y, k]) => [...R.T(u, y), k] as unknown as Pt);
-  const w = right[right.length - 1][0];
+  const [w, wl] = [right[right.length - 1][0], left[left.length - 1][0]];
   const flare = o.p.flare ?? 0;
   const waves = hem > R.m.crotch && flare >= 2;
   const n = waves ? 12 : 6;
@@ -443,7 +449,7 @@ function bodyShape(R: Rig, o: Outfit, hem = o.hem): P[] {
     const u = lerp(1, -1, i / n);
     const bow = (1 - u * u) * (hem > R.m.crotch ? 3.4 : 2.2);
     const wob = waves ? Math.sin(i * 2.1 + 0.6) * 1.8 : 0;
-    pts.push([...R.T(u * w, hem + bow + wob)] as unknown as Pt);
+    pts.push([...R.T(lerp(w, -wl, i / n), hem + bow + wob)] as unknown as Pt);
   }
   for (const [u, y, k] of left.reverse()) pts.push([...R.T(-u, y), k] as unknown as Pt);
   return smooth(pts);
@@ -1619,7 +1625,7 @@ function drawSkirt(g: Art, R: Rig, o: Outfit, p: BottomP) {
   };
   // never narrower than the legs in it: how far out they reach on each side, from the hip down to the hem
   const reach = legReach(R, top, hem, 1.4);
-  const gs = (y: number, s: number) => Math.max(gw(y), y < from ? 0 : Math.min(gw(y) + 12, reach(y, s)));
+  const gs = (y: number, s: number) => Math.max(gw(y), y < from ? 0 : Math.min(gw(y) + (R.seat ? 90 : 12), reach(y, s)));
   const F = (a: number, y: number): P => {
     const q = Math.sin(Math.asin(clamp(a, -1, 1)) + R.turn * 0.24);
     return R.T(gs(y, q) * q, y);
@@ -1674,6 +1680,51 @@ function drawSkirt(g: Art, R: Rig, o: Outfit, p: BottomP) {
     surface(g, body, mat, p.fabric ?? "jersey");
   }
   if (!has(o, "tuck")) drawWaistband(g, R, o);
+}
+
+/** From behind, sitting: the hips in what's worn on them (the legs are on the far side). */
+export function drawSeat(g: Art, R: Rig, o: Outfit, p: BottomP) {
+  const m = R.m;
+  const dress = isDress(o);
+  const mat = dress ? o.mat : M.bottom;
+  const top = dress ? m.waist : o.waistband;
+  const w = (y: number) => R.bw(Math.min(y, m.hip)) + (p.kind === "skirt" || dress ? 3 : 1.8);
+  const rows = [top, m.hipTop, m.hip, m.crotch + 2];
+  const seat = g.mask(smooth([...rows.map((y) => [...R.T(w(y), y)] as unknown as Pt), [...R.T(w(m.crotch) * 0.8, m.crotch + 9)] as unknown as Pt, [...R.T(-w(m.crotch) * 0.8, m.crotch + 9)] as unknown as Pt, ...[...rows].reverse().map((y) => [...R.T(-w(y), y)] as unknown as Pt)]));
+  g.paint(seat, mat);
+  g.shade(g.away(seat, 6, 2), mat, SHADE);
+  if (p.kind !== "skirt" && !dress) g.shade(g.stroke([R.T(R.turn * -4, top + 6), R.T(R.turn * -4, m.crotch + 6)], 0.9).and(seat), mat, DEEP);
+}
+
+/** From behind: a cloak over the whole back. */
+export function drawCloak(g: Art, R: Rig) {
+  const m = R.m;
+  const w = R.shoulderX;
+  const low = R.seat ? m.crotch + 4 : m.knee - 10;
+  const c = g.mask(smooth([[...R.T(-R.neckW, m.neck - 6)], [...R.T(-w * 0.95, m.shoulder - 6)], [...R.T(-w * 1.3, m.under)], [...R.T(-w * 1.42, m.hip)], [...R.T(-w * 1.5, low)], [...R.T(-w * 0.5, low + 6)], [...R.T(w * 0.5, low + 6)], [...R.T(w * 1.5, low)], [...R.T(w * 1.42, m.hip)], [...R.T(w * 1.3, m.under)], [...R.T(w * 0.95, m.shoulder - 6)], [...R.T(R.neckW, m.neck - 6)]] as unknown as Pt[]));
+  g.paint(c, M.accent);
+  g.shade(g.away(c, 9, 2), M.accent, SHADE);
+  for (let i = 0; i < 5; i++) fold(g, c, M.accent, R.T(w * (-1.1 + i * 0.56), low), R.T(w * (-0.7 + i * 0.36), m.chest), 2, 3, SHADE, false);
+}
+
+/** From behind: the straps of overalls, crossed. */
+export function drawStraps(g: Art, R: Rig, o: Outfit) {
+  const m = R.m;
+  const top = o.waistband - 4;
+  const panel = g.mask(smooth([[...R.F(-0.5, top - 16, 1)], [...R.F(0.5, top - 16, 1)], [...R.F(0.98, top + 8, 1.4), 1], [...R.F(-0.98, top + 8, 1.4), 1]] as unknown as Pt[]));
+  g.paint(panel, M.bottom);
+  g.shade(g.away(panel, 5, 1), M.bottom, SHADE);
+  for (const s of [-1, 1]) g.paint(g.stroke([R.F(s * 0.4, top - 13, 1), R.T(-s * R.shoulderX * 0.62, m.shoulder - 6)], 5), M.bottom);
+}
+
+/** From behind: a hood lying on the shoulders. */
+export function drawHoodDown(g: Art, R: Rig, o: Outfit) {
+  const n = R.neckW;
+  const m = R.m;
+  const h = g.mask(smooth([[...R.T(-n - 10, m.neck - 2)], [...R.T(-n * 0.6, m.neck - 9)], [...R.T(n * 0.6, m.neck - 9)], [...R.T(n + 10, m.neck - 2)], [...R.T(n + 7, m.shoulder + 8)], [...R.T(0, m.shoulder + 19)], [...R.T(-n - 7, m.shoulder + 8)]] as unknown as Pt[]));
+  g.cast(h, 0.8, 3, o.mat);
+  g.paint(h, o.mat);
+  g.shade(g.away(h, 5, 3), o.mat, SHADE);
 }
 
 /** A skirt's waistband: over the end of a top that's tucked in. */

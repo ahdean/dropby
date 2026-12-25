@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 import { LOT_H, LOT_W, type Lot } from "@/lib/adventure/home";
 import { MAP_H, MAP_W, VILLAGE, groundZ } from "@/lib/adventure/sf";
 import { project, unproject } from "./lot/iso";
 import { drawModel, modelTop as modelTopOf, ownStylesKey, shade } from "./lot/render";
+import { PEOPLE_ZOOM, type StreetGame, type StreetHud as Hud } from "./street-game";
+import { useFullWindow } from "./useFullWindow";
+import { PictureButtons, WalkStick, useTouch, useWalkKeys } from "./WalkControls";
 import { CELL_TOP, GAP, PITCH_X, PITCH_Y, built, cellPicture, type CellArt, type CellPicture } from "./village-scene";
 import { buildingsNear, groundSettled, loadGround, lotAt, lotById, onCityData } from "./city/data";
 import { LAND_BOX, MAP_BOX, MAX_LEVEL, MIN_LEVEL, TILE, WATER, drawTile, groundUnder, onBuilding, tileBounds, tileReady, type Piece } from "./city/render";
@@ -46,7 +49,12 @@ export const sameTile = (a: MapTile | null, b: MapTile | null | undefined): bool
 
 const GRASS = "#7fb35a";
 const ROAD = "#bdb8ae";
-const MAX_ZOOM = 1.6;
+const MAX_ZOOM = 2.2;
+/** How close the map is when you walk about. */
+const WALK_ZOOM = 1.7;
+/** The lots in front of people are kept in squares this size (map units before zoom), drawn at twice that. */
+const PATCH = 128;
+const KEEP_PATCHES = 96;
 /** How many tiles of the map to keep (each a TILE × TILE canvas). */
 const KEEP = 56;
 /** How long a frame may spend drawing tiles (ms). */
@@ -145,6 +153,9 @@ export function VillageMap({
   onSelect,
   focus = null,
   pins = [],
+  street,
+  startFull = false,
+  onFull,
 }: {
   cells: MapCell[];
   /** The land open now (the rows and columns it spans, inclusive). */
@@ -155,8 +166,15 @@ export function VillageMap({
   focus?: string | null;
   /** Points of the city to mark with a gold house (homes the two of them own). */
   pins?: { x: number; y: number }[];
+  /** The people about, and your hero to walk. */
+  street: StreetGame;
+  /** Full screen from the start (coming out of a building that was), and hearing when that changes. */
+  startFull?: boolean;
+  onFull?: (full: boolean) => void;
 }) {
-  const wrap = useRef<HTMLDivElement>(null);
+  const { box: wrap, full, toggle: toggleFull } = useFullWindow<HTMLDivElement>(startFull, onFull);
+  const hud = useSyncExternalStore(street.subscribe, street.snapshot, street.snapshot);
+  const touch = useTouch();
   const canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [cam, setCam] = useState<Camera | null>(null);
@@ -191,14 +209,19 @@ export function VillageMap({
     if (!el) return;
     const measure = () => {
       const w = el.clientWidth;
-      const h = Math.round(Math.min(Math.max(280, w * 0.72), window.innerHeight * 0.62));
+      // (taller on a phone while you walk, for the stick and the buttons)
+      const h = full ? window.innerHeight : Math.round(Math.min(Math.max(280, w * (hud.walking && w < 520 ? 1.2 : 0.72)), window.innerHeight * 0.62));
       setSize((s) => (s.w === w && s.h === h ? s : { w, h }));
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+    window.addEventListener("resize", measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [wrap, full, hud.walking]);
 
   // At first, show the plots (the village itself); a button shows the whole city.
   const plots = cells.filter((c) => c.tile.kind === "plot" && !c.locked);
@@ -209,7 +232,8 @@ export function VillageMap({
   const fitKey = `${size.w}x${size.h}:${open.r0},${open.c0},${open.r1},${open.c1}`;
   if (size.w > 0 && fitFor !== fitKey) {
     setFitFor(fitKey);
-    setCam(fitHome());
+    // (walking, the camera's with your hero)
+    if (!hud.walking || !cam) setCam(fitHome());
   }
 
   const clamp = (c: Camera): Camera => {
@@ -261,6 +285,60 @@ export function VillageMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spots, roofsKey, focus]);
   const villageBox = useMemo(() => ({ x0: Math.min(...pieces.map((p) => p.x0)), x1: Math.max(...pieces.map((p) => p.x1)), y0: Math.min(...pieces.map((p) => p.y0)), y1: Math.max(...pieces.map((p) => p.y1)) }), [pieces]);
+
+  // --- The people about ------------------------------------------------------------------------------
+
+  const patches = useRef(new Map<string, HTMLCanvasElement>());
+  useEffect(() => {
+    const kept = patches.current;
+    return () => kept.clear();
+  }, [vkey]);
+  /** How long this frame may still spend on patches. */
+  const patchTime = useRef(0);
+  /** Part of a lot's picture on its own (a PATCH square of it), for what's in front of people. */
+  const patchOf = (s: Spot, px: number, py: number): HTMLCanvasElement | null => {
+    const key = `${s.r},${s.c}|${px},${py}`;
+    const kept = patches.current.get(key);
+    if (kept) {
+      patches.current.delete(key);
+      patches.current.set(key, kept);
+      return kept;
+    }
+    if (patchTime.current <= 0) return null;
+    const start = clock();
+    const el = document.createElement("canvas");
+    el.width = PATCH * 2;
+    el.height = PATCH * 2;
+    const c = el.getContext("2d");
+    if (!c) return null;
+    const [lx, ly] = project(...origin(s.r, s.c), 0);
+    c.setTransform(2, 0, 0, 2, 2 * (lx - px * PATCH), 2 * (ly - py * PATCH));
+    pictureOf(s).draw(c, false);
+    if (patches.current.size >= KEEP_PATCHES) patches.current.delete(patches.current.keys().next().value!);
+    patches.current.set(key, el);
+    patchTime.current -= clock() - start;
+    return el;
+  };
+  /** Put the lots in front of someone (at a point of the village, in tiles) over a canvas showing `box` of the map. */
+  const cover = (c: CanvasRenderingContext2D, at: { x: number; y: number }, box: { x0: number; y0: number; x1: number; y1: number }, k: number): boolean => {
+    let any = false;
+    const [b0, b1, b2, b3] = [box.x0 - VO[0], box.y0 - VO[1], box.x1 - VO[0], box.y1 - VO[1]];
+    for (const s of spotsRef.current) {
+      const [ox, oy] = origin(s.r, s.c);
+      // only the lots next to them, on the near side
+      if (ox > at.x + PITCH_X || oy > at.y + PITCH_Y || ox + LOT_W < at.x || oy + LOT_H < at.y || (ox < at.x && oy < at.y)) continue;
+      const [lx, ly] = project(ox, oy, 0);
+      if (lx + BOX.x1 < b0 || lx + BOX.x0 > b2 || ly + BOX.y1 < b1 || ly + BOX.y0 > b3) continue;
+      for (let py = Math.floor(b1 / PATCH); py <= Math.floor(b3 / PATCH); py++)
+        for (let px = Math.floor(b0 / PATCH); px <= Math.floor(b2 / PATCH); px++) {
+          const p = patchOf(s, px, py);
+          if (!p) continue;
+          any = true;
+          c.drawImage(p, (px * PATCH - b0) * k, (py * PATCH - b1) * k, PATCH * k, PATCH * k);
+        }
+    }
+    return any;
+  };
 
   /** One lot: its ground and the road round it, its picture (darkened if it's not open yet, faded if another group is picked out). */
   function drawLot(c: CanvasRenderingContext2D, level: number, s: Spot) {
@@ -410,6 +488,9 @@ export function VillageMap({
     for (const [p, lv, tx, ty] of over.values()) put(p, lv, tx, ty);
     for (const [p, tx, ty] of exact) put(p, level, tx, ty);
 
+    drawOutlines(ctx, cm, dpr);
+    patchTime.current = 7;
+    street.draw(ctx, VO, (x, y) => [(x - cm.cx) * k + el.width / 2, (y - cm.cy) * k + el.height / 2], k, cm.zoom, dpr, focus ? null : cover);
     drawOverlays(ctx, cm, dpr, !groundSettled() || want.some((w) => !tiles.current.has(tileKey(w.level, w.tx, w.ty)) && !tileReady(w.level, w.tx, w.ty)));
 
     // The coarsest tiles first (they stand in for everything else), then the rest from the middle out.
@@ -458,8 +539,8 @@ export function VillageMap({
     return finished || job.current !== null || queue.some((w) => tileReady(w.level, w.tx, w.ty));
   };
 
-  // Outlines, labels and the marker, over the tiles (drawn every frame, so they stay sharp).
-  function drawOverlays(ctx: CanvasRenderingContext2D, cm: Camera, dpr: number, loading: boolean) {
+  // The lots' outlines, over the tiles and under the people (drawn every frame, so they stay sharp).
+  function drawOutlines(ctx: CanvasRenderingContext2D, cm: Camera, dpr: number) {
     const list = spotsRef.current;
     ctx.setTransform(dpr * cm.zoom, 0, 0, dpr * cm.zoom, dpr * (size.w / 2 - cm.cx * cm.zoom), dpr * (size.h / 2 - cm.cy * cm.zoom));
     ctx.translate(VO[0], VO[1]);
@@ -476,7 +557,7 @@ export function VillageMap({
       ctx.stroke();
     };
     for (const s of list) {
-      if (!s.color || s.locked) continue;
+      if (!s.color || s.locked || street.isWalking) continue;
       ctx.globalAlpha = focus && s.group !== focus ? 0.25 : 0.9;
       ring(s, 0.2, s.color, Math.max(1, Math.min(5, cm.zoom * 16)));
       ctx.globalAlpha = 1;
@@ -488,7 +569,12 @@ export function VillageMap({
       ring(sel, 0.05, "rgba(0,0,0,0.6)", 4.5);
       ring(sel, 0.05, "#ffffff", 2.5);
     }
+  }
 
+  // Labels and the marker, over everything.
+  function drawOverlays(ctx: CanvasRenderingContext2D, cm: Camera, dpr: number, loading: boolean) {
+    const list = spotsRef.current;
+    const sel = selected && list.find((s) => sameTile(selected, s.tile));
     // Labels, bubbles and the marker: the same size whatever the zoom.
     const toCanvas = (x: number, y: number): [number, number] => [(x - cm.cx) * cm.zoom + size.w / 2, (y - cm.cy) * cm.zoom + size.h / 2];
     const inVillage = (vx: number, vy: number, z: number) => {
@@ -616,9 +702,13 @@ export function VillageMap({
   useEffect(() => {
     drawRef.current = drawFrame;
   });
+  /** People are moving, so it's drawn all the time anyway. */
+  const lively = useRef(false);
   useEffect(() => {
+    if (lively.current) return;
     const tick = () => {
       raf.current = 0;
+      if (lively.current) return;
       if (drawRef.current()) raf.current = requestAnimationFrame(tick);
     };
     if (!raf.current) raf.current = requestAnimationFrame(tick);
@@ -633,6 +723,70 @@ export function VillageMap({
     },
     [],
   );
+
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef<{ kind: "tap"; x: number; y: number; cam: Camera; moved: boolean } | { kind: "pinch"; dist: number; mid: { x: number; y: number }; cam: Camera } | { kind: "pan"; x: number; y: number; cam: Camera } | null>(null);
+  // The people about: while the map's on screen and near enough to see them, time goes by.
+  const walking = hud.walking;
+  const near = (cam?.zoom ?? 0) >= PEOPLE_ZOOM;
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const io = new IntersectionObserver((list) => setSeen(list[list.length - 1].isIntersecting));
+    io.observe(el);
+    return () => io.disconnect();
+  }, [wrap]);
+  useEffect(() => {
+    if (!seen || (!walking && (!near || window.matchMedia("(prefers-reduced-motion: reduce)").matches))) return;
+    let id = 0;
+    let before = performance.now();
+    let drawn = 0;
+    lively.current = true;
+    if (walking && (camRef.current?.zoom ?? 0) < 1) street.comeClose(true);
+    const frame = (now: number) => {
+      id = requestAnimationFrame(frame);
+      const c = camRef.current;
+      // (seen from far off, a few pictures a second will do)
+      if (!walking && now - drawn < ((c?.zoom ?? 0) > 0.45 ? 30 : 80) && !job.current) return;
+      const dt = Math.min(0.15, (now - before) / 1000);
+      before = now;
+      drawn = now;
+      street.step(dt);
+      if (c && street.isFollowing && !gesture.current) {
+        const [px, py] = project(street.me.x, street.me.y, 0);
+        const ease = 1 - Math.exp(-dt * (c.zoom < 0.6 ? 3 : 5));
+        const zoom = street.closing ? c.zoom * (WALK_ZOOM / c.zoom) ** Math.min(1, dt * 3.2) : c.zoom;
+        if (zoom > WALK_ZOOM * 0.97) street.comeClose(false);
+        camRef.current = { cx: c.cx + (VO[0] + px - c.cx) * ease, cy: c.cy + (VO[1] + py - 14 - c.cy) * ease, zoom };
+      }
+      drawRef.current();
+    };
+    id = requestAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(id);
+      lively.current = false;
+      // (the camera as the walk left it)
+      setCam((c) => (camRef.current && c ? { ...camRef.current } : c));
+    };
+  }, [seen, near, walking, street]);
+  const startWalk = () => {
+    street.comeClose(true);
+    onSelect(null);
+    street.walk(true);
+  };
+  useWalkKeys(true, wrap, {
+    move: (code, down) => {
+      // WASD sets off by itself; the arrows still scroll the page until you're walking
+      if (!street.isWalking && down) startWalk();
+      street.keys.press(code, down);
+    },
+    run: (down) => street.keys.run(down),
+    use: () => street.use(),
+    clear: () => street.keys.clear(),
+    leave: () => street.walk(false),
+    ready: (code) => street.isWalking || code.startsWith("Key"),
+  });
 
   // --- Pointers ---------------------------------------------------------------------------------
 
@@ -668,13 +822,12 @@ export function VillageMap({
     return { kind: "city", x: Math.round(at.x), y: Math.round(at.y), ...(lot ? { lot: lot.id } : {}) };
   };
 
-  const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const gesture = useRef<{ kind: "tap"; x: number; y: number; cam: Camera; moved: boolean } | { kind: "pinch"; dist: number; mid: { x: number; y: number }; cam: Camera } | { kind: "pan"; x: number; y: number; cam: Camera } | null>(null);
   const local = (e: { clientX: number; clientY: number }) => {
     const r = canvas.current!.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
   const zoomAt = (c: Camera, factor: number, px: number, py: number): Camera => {
+    street.comeClose(false);
     const zoom = Math.max(minZoom, Math.min(MAX_ZOOM, c.zoom * factor));
     const wx = (px - size.w / 2) / c.zoom + c.cx;
     const wy = (py - size.h / 2) / c.zoom + c.cy;
@@ -710,6 +863,7 @@ export function VillageMap({
       setCam(clamp({ ...zoomed, cx: zoomed.cx - (mid.x - g.mid.x) / zoomed.zoom, cy: zoomed.cy - (mid.y - g.mid.y) / zoomed.zoom }));
     } else if (g.kind === "pan" || (g.kind === "tap" && (g.moved || Math.hypot(p.x - g.x, p.y - g.y) > 6))) {
       if (g.kind === "tap") g.moved = true;
+      street.watch(false);
       setCam(clamp({ ...g.cam, cx: g.cam.cx - (p.x - g.x) / g.cam.zoom, cy: g.cam.cy - (p.y - g.y) / g.cam.zoom }));
     }
   };
@@ -719,7 +873,12 @@ export function VillageMap({
     const g = gesture.current;
     if (g?.kind === "tap" && !g.moved) {
       const t = tileAt(p.x, p.y);
-      onSelect(t && !sameTile(selected, t) ? t : null);
+      if (street.isWalking) {
+        // Walking: tap a building to go into it, or a street to go there.
+        const c = camRef.current!;
+        const [vx, vy] = unproject((p.x - size.w / 2) / c.zoom + c.cx - VO[0], (p.y - size.h / 2) / c.zoom + c.cy - VO[1], 0);
+        if (!(t?.kind === "plot" && street.enter(t.index))) street.goTo(vx, vy);
+      } else onSelect(t && !sameTile(selected, t) ? t : null);
     }
     if (pointers.current.size === 0) gesture.current = null;
     else if (g?.kind === "pinch") {
@@ -752,7 +911,7 @@ export function VillageMap({
     return () => el.removeEventListener("wheel", wheel);
   }, []);
 
-  const zoomBy = (f: number) => cam && setCam(zoomAt(cam, f, size.w / 2, size.h / 2));
+  const zoomBy = (f: number) => camRef.current && setCam(zoomAt(camRef.current, f, size.w / 2, size.h / 2));
   /** Bring a cell to the middle (for choosing from the list, with a keyboard or a screen reader). */
   const centerOn = (cell: MapCell) => {
     const [ox, oy] = origin(cell.r, cell.c);
@@ -762,7 +921,7 @@ export function VillageMap({
   const tappable = cells.filter((c) => c.tile.kind !== "wild" || c.locked);
 
   return (
-    <div ref={wrap} className="relative w-full select-none overflow-hidden border-4 border-black" style={{ height: size.h || 300, background: WATER }}>
+    <div ref={wrap} className={`w-full select-none overflow-hidden ${full ? "fixed inset-0 z-[100]" : "relative border-4 border-black"}`} style={{ height: full ? "100dvh" : size.h || 300, background: WATER }}>
       <canvas
         ref={canvas}
         className="block cursor-pointer"
@@ -775,20 +934,15 @@ export function VillageMap({
         onPointerLeave={(e) => e.pointerType === "mouse" && setHover(null)}
         onContextMenu={(e) => e.preventDefault()}
       />
-      <div className="absolute right-1 top-1 flex flex-col gap-1">
-        {(
-          [
-            ["＋", "Zoom in", () => zoomBy(1.4)],
-            ["−", "Zoom out", () => zoomBy(1 / 1.4)],
-            ["⌂", "Show the village", () => setCam(fitHome())],
-            ["⤢", "Show the whole city", () => setCam(fitCity())],
-          ] as [string, string, () => void][]
-        ).map(([text, title, act]) => (
-          <button key={title} type="button" title={title} aria-label={title} onClick={act} className="h-8 w-8 border-2 border-black bg-panel text-[18px] leading-none text-ink hover:bg-panel-2">
-            {text}
-          </button>
-        ))}
-      </div>
+      <PictureButtons
+        buttons={[
+          ["＋", "Zoom in", () => zoomBy(1.4)],
+          ["−", "Zoom out", () => zoomBy(1 / 1.4)],
+          ["⌂", "Show the village", () => (street.watch(false), setCam(fitHome()))],
+          ["⤢", "Show the whole city", () => (street.watch(false), setCam(fitCity()))],
+          [full ? "✕" : "⛶", full ? "Leave full screen" : "Full screen", toggleFull],
+        ]}
+      />
       <button
         type="button"
         aria-pressed={roofs}
@@ -798,7 +952,7 @@ export function VillageMap({
       >
         {roofs ? "🏠 Roofs on" : "🪟 Roofs off"}
       </button>
-      <p className="pointer-events-none absolute bottom-1 left-1 bg-panel/80 px-1 text-[12px] text-ink-faint">Drag to look about · pinch, scroll or ＋/− to zoom</p>
+      <StreetHud street={street} hud={hud} touch={touch} onWalk={startWalk} />
       <ul className="sr-only" aria-label="Fields and village">
         {tappable.map((cell) => (
           <li key={`${cell.r}-${cell.c}`}>
@@ -816,6 +970,47 @@ export function VillageMap({
         ))}
       </ul>
     </div>
+  );
+}
+
+/** Over the map: the button to walk about, and while you do, what's here to do (and a stick on a touch screen). */
+function StreetHud({ street, hud, touch, onWalk }: { street: StreetGame; hud: Hud; touch: boolean; onWalk: () => void }) {
+  const chip = "pointer-events-auto border-2 border-black px-2 py-1 text-[15px] leading-tight text-ink";
+  const key = (k: string) => !touch && <kbd className="mr-1 border border-black/50 px-1 text-[12px]">{k}</kbd>;
+  if (!hud.walking) {
+    return (
+      <div className="pointer-events-none absolute inset-x-1 bottom-1 flex flex-wrap items-end justify-between gap-1">
+        <p className="bg-panel/80 px-1 text-[12px] text-ink-faint">Drag to look about · pinch, scroll or ＋/− to zoom</p>
+        <button type="button" className={`${chip} tile-locked`} onClick={onWalk} title="Walk round the village as your hero">
+          🚶 Walk about
+        </button>
+      </div>
+    );
+  }
+  return (
+    <>
+      <div className={`pointer-events-none absolute inset-x-0 bottom-1 flex flex-wrap items-center justify-center gap-1 px-1 ${touch ? "pl-[124px]" : ""}`} role="group" aria-label="What you can do here">
+        {hud.going && <span className={`${chip} bg-panel`}>On the way…</span>}
+        {hud.door && (
+          <button type="button" className={`${chip} tile-locked`} onClick={() => street.enter(hud.door!.plot)}>
+            {key("E")}
+            {hud.door.emoji} Go in: {hud.door.name}
+          </button>
+        )}
+        {hud.friend && (
+          <button type="button" className={`${chip} bg-panel hover:bg-panel-2`} onClick={() => street.hello()}>
+            {!hud.door && key("E")}👋 Say hello to {hud.friend}
+          </button>
+        )}
+        {!hud.door && !hud.friend && !hud.going && (
+          <span className="bg-panel/85 px-2 py-0.5 text-[14px] text-ink-dim">{touch ? "Push the stick to walk, or tap a building to go in" : "Arrow keys or WASD walk, Shift runs; click a building to go in"}</span>
+        )}
+        <button type="button" className={`${chip} bg-panel hover:bg-panel-2`} onClick={() => street.walk(false)}>
+          {key("Esc")}Stop walking
+        </button>
+      </div>
+      {touch && <WalkStick className="absolute bottom-2 left-2" onTilt={(x, y) => street.keys.tilt(x, y)} />}
+    </>
   );
 }
 

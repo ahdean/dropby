@@ -123,6 +123,22 @@ export function drawHead(g: Art, R: Rig, F: Face): Mask {
   return m;
 }
 
+/** The back of the head, down to the neck, with the ears: hair goes over most of it. */
+export function drawHeadBack(g: Art, R: Rig) {
+  const k = R.headK;
+  const x = -2 * R.yaw;
+  const ears = Math.abs(R.yaw) < 0.25 ? [-37, 37] : [Math.sign(R.yaw) * 27];
+  const skull = g.mask(smooth([[0, -1], [22, 6], [36, 26], [37.4, 46], [33, 66], [24, 80], [17, 96], [-17, 96], [-24, 80], [-33, 66], [-37.4, 46], [-36, 26], [-22, 6]].map(([a, b]) => { const q = R.H(x + a, b); return [q[0], q[1]] as unknown as Pt; })));
+  g.paint(skull, M.skin);
+  g.shade(g.away(skull, 6 * k, 0), M.skin, SHADE);
+  for (const e of ears) {
+    const [ex, ey] = R.H(x + e, 56);
+    const m = g.mask(oval(ex, ey, 4.4 * k, 9 * k, Math.sign(e) * 0.14));
+    g.paint(m, M.skin);
+    g.shade(g.away(m, 1.6 * k, 0), M.skin, SHADE);
+  }
+}
+
 export function drawEyes(g: Art, R: Rig, F: Face, p: EyeP) {
   const woman = R.sex === "f";
   const size = p.size ?? 1;

@@ -12,7 +12,7 @@
  * head units (0 crown, 100 chin).
  */
 import type { HairBandP, HairP } from "@/lib/adventure/looks";
-import { BASE, DEEP, LIGHT, LINE, SHADE, SHINE, Mask, clamp, hash, lerp, oval, smooth, smoothstep, table, type Art, type P, type Pt } from "./canvas";
+import { BASE, DEEP, LIGHT, LINE, SHADE, SHINE, Mask, clamp, hash, lerp, mixP, oval, smooth, smoothstep, table, type Art, type P, type Pt } from "./canvas";
 import { M } from "./body";
 import type { Face } from "./face";
 import type { Rig } from "./rig";
@@ -36,6 +36,8 @@ export interface Hair {
   back: () => void;
   /** `before` is the drawing from before the head: what the head covered. */
   front: (before: ReturnType<Art["copy"]>) => void;
+  /** All of it, seen from behind (over the head and the back). */
+  rear: () => void;
   /** Where hair is tied up (a bow sits on it). */
   tieAt: P[];
 }
@@ -1457,8 +1459,133 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
     } else if (tie) bun(cx + pony * 5, -13, 16);
   };
 
+  /** The whole of it from behind: the back of the head, the lengths down the back, and whatever it's tied into. */
+  const rear = () => {
+    if (crown === "bald") return;
+    const x = cx + 5 * R.yaw;
+    const puffs = tex === "coily" && crown === "coily";
+    if (puffs && !tied) {
+      const list = afro();
+      for (const [y, w] of [[34, 34], [52, 32], [68, 26]] as const) for (let i = 0; i < 5; i++) list.push([cx + w * (i / 2 - 1), y, 13]);
+      coils(list, false);
+      return;
+    }
+    const sideAt = (s: number) => {
+      const place = placeOf(s);
+      return (y: number): P => (falls ? place(0, y) : edge(s, y > 60 ? -0.012 * (y - 60) ** 2 : 0, y));
+    };
+    const [l, r] = [sideAt(-1), sideAt(1)];
+    const at = (u: number, y: number): P => mixP(l(y), r(y), (u + 1) / 2);
+    const dome = Array.from({ length: 13 }, (_, i) => crownAt(lerp(-1.45, 1.45, i / 12)));
+    if (shaved) {
+      // close cut: the shape of the skull, thinning to nothing at the neck
+      const buzz = crown === "buzz" || crown === "balding";
+      const low = woman ? 78 : 74;
+      const m = hatCut(g.mask([...dome, at(0.97, 44), at(0.9, 60), at(0.7, low), at(-0.7, low), at(-0.9, 60), at(-0.97, 44)]));
+      g.paint(m, buzz && vol >= 0 ? M.hair : M.shorn, { tone: buzz ? BASE : SHADE });
+      g.shade(g.away(m, 7 * k, 0), [M.hair, M.shorn], buzz ? SHADE : DEEP);
+      if (crown === "balding") g.paint(hatCut(g.mask(oval(...R.H(x, 14), 25 * k, 21 * k))), M.skin, { lineTone: DEEP });
+      if (crown === "mohawk" || crown === "fauxhawk" || crown === "fade") {
+        const w = crown === "mohawk" ? 8 : crown === "fade" ? 30 : 17;
+        const end = crown === "mohawk" ? 72 : crown === "fade" ? 34 : 56;
+        const list = [-0.7, 0.7, 0].map((u) => lock([[R.H(x + u * w * 0.6, top + 4), w * 0.4], [R.H(x + u * w, 18), w * 0.5], [R.H(x + u * w * 0.8, end), 0]], 0.1));
+        paintAll(g.mask(smooth([R.H(x - w * 0.7, top - (crown === "mohawk" ? 14 : 3)), R.H(x + w * 0.7, top - (crown === "mohawk" ? 14 : 3)), R.H(x + w, 16), R.H(x + w * 0.6, end), R.H(x - w * 0.6, end), R.H(x - w, 16)] as unknown as Pt[])), list, { cast: false });
+      }
+      if (!tie) return;
+    }
+    const up = tie === "ponyHigh" || tie === "bunTop" || tie === "manBun" || tie === "topKnot" || tie === "puff" || tie === "bubble" || tie === "ponyBraid" || tie === "claw" || tie === "spaceBuns" || tie === "twin" || tie === "crownBraid" || tie === "bantu";
+    const low = falls ? long : tied ? (up ? 74 : 78) : woman ? 84 : trim ? 72 : 80;
+    const blunt = cut === "blunt" || cut === "hime";
+    if (!shaved) {
+      const rows = falls ? [40, 60, 84, lerp(84, low, 0.5), low - (low > 120 ? 14 : 5)].filter((y, i, all) => i === 0 || y > all[i - 1]) : [40, 56, low - 10];
+      const solid = [...dome, ...rows.map((y) => r(y)), ...(falls ? [] : [at(0.5, low), at(-0.5, low)]), ...[...rows].reverse().map((y) => l(y))];
+      // strands from the crown down, or drawn in to where it's tied
+      const L: Lock[] = [];
+      const n = falls && low > 110 ? 9 : 7;
+      const to = tied ? R.H(x, up ? 6 : tie === "bunLow" || tie === "ponyLow" ? 68 : 60) : null;
+      for (const i of [...Array(n).keys()].sort((a, b) => Math.abs(b - (n - 1) / 2) - Math.abs(a - (n - 1) / 2))) {
+        const u = lerp(-0.92, 0.92, i / (n - 1));
+        if (to) L.push(lock(up ? [[at(u, low - 2), 3], [at(u * 0.94, 46), 6], [mixP(at(u * 0.7, 20), to, 0.4), 5], [to, 2]] : [[R.H(x + u * 20, top + 3), 4], [at(u * 0.96, 26), 6], [at(u * 0.9, 50), 5.4], [to, 2]], 0));
+        else {
+          const e = low - (blunt ? 0 : hash(i, 23) * (cut === "choppy" ? 12 : 6)) + (falls ? (1 - Math.abs(u)) * 4 : 0);
+          L.push(lock([[R.H(x + u * 12, top + 5), 3], [at(u * 0.86, 24), 6.4], [at(u, lerp(24, low, 0.55)), falls ? 8 : 6.6], [at(u * 1.01, e - 8), falls ? 6.4 : 4.6], [at(u * (i % 2 ? 1.05 : 0.95), e), blunt ? 4 : 0]], 0.1));
+        }
+      }
+      const all = paintAll(g.mask(solid), to ? L.map((q) => ({ ...q, flat: true })) : L, { gloom: (m) => g.away(m, 9 * k, 0), shine: [gleam(6)], pulled: false });
+      if (curly || puffs || tex === "locs") {
+        // curls, coils and locs: rows of them all the way down
+        if (tex === "locs") for (let i = 0; i < 9; i++) { const u = lerp(-0.92, 0.92, i / 8); rope(thru([R.H(x + u * 18, top + 5), at(u, 30), at(u, lerp(30, low, 0.6)), at(u, low + hash(i, 2) * 6)]), 4, false, cut === "box"); }
+        else if (curly) for (const [i, u] of [-0.9, 0.9, -0.55, 0.55, -0.2, 0.24].entries()) drawSpring(spring(thru([R.H(x + u * 16, top + 8), at(u, 36), at(u, lerp(36, low, 0.6)), at(u, low - hash(i, 3) * 6)]), 3, 17 + i, 4, i), all.minus(g.rim(all, g.lw)), null, false);
+      }
+      if (o.tips && !to) for (const q of L) tip(q, 0.62);
+    }
+    switch (tie) {
+      case "ponyHigh":
+      case "halfUp":
+        tail([R.H(x, 8), R.H(x + 2, 26), R.H(x + 7, 66), R.H(x + 3, 108), R.H(x + 8, tie === "halfUp" ? 96 : 146)], [5, 10, 13, 11, 0], 3);
+        band(R.H(x, 9), 6, 4.6);
+        break;
+      case "ponyBraid":
+        plait(thru([R.H(x, 10), R.H(x + 3, 50), R.H(x + 1, 100), R.H(x + 5, 156)]), 10, true);
+        band(R.H(x, 8), 6, 4.6);
+        break;
+      case "bubble":
+        for (const [i, y] of [22, 50, 78, 105, 130].entries()) {
+          g.paint(g.mask(oval(...R.H(x, y), (13 - i) * k, 13 * k)), M.hair);
+          band(R.H(x, y - 14), 5, 3.4);
+        }
+        break;
+      case "ponyLow":
+        tail([R.H(x, 70), R.H(x, 84), R.H(x + 4, 112), R.H(x + 1, 144), R.H(x + 5, 172)], [5, 9, 11, 9, 0], 6);
+        band(R.H(x, 74), 5.4, 4);
+        break;
+      case "braidSide":
+        plait(thru([R.H(x, 62), R.H(x + 8, 88), R.H(x + 5, 126), R.H(x + 8, 172)]), 8.4, true);
+        break;
+      case "braids":
+        for (const s of [-1, 1]) plait(thru([R.H(x + s * 18, 64), R.H(x + s * 24, 96), R.H(x + s * 24, 130), R.H(x + s * 26, 170)]), 8.4, true);
+        break;
+      case "twin":
+      case "twinLow":
+        for (const s of [-1, 1]) {
+          const y = tie === "twin" ? 24 : 64;
+          tail([edge(s, -4, y), edge(s, 12, y), edge(s, 19, y + 32), edge(s, 12, y + 78), edge(s, 16, y + 116)], [3.4, 9.4, 11.8, 9.2, 0], 8 + s);
+          band(edge(s, 0, y), 4, 5.4, s * 0.2);
+        }
+        break;
+      case "bunLow":
+        bun(x, 62, 17);
+        break;
+      case "puff":
+        bun(x, -2, 26);
+        break;
+      case "spaceBuns":
+        for (const s of [-1, 1]) bun(cx + s * 27, 0, 15);
+        break;
+      case "bunTop":
+      case "manBun":
+      case "topKnot":
+        bun(x, tie === "manBun" ? 14 : -6, 16);
+        break;
+      case "claw":
+        bun(x, 34, 17, true);
+        break;
+      case "crownBraid":
+        plait(thru([at(-0.95, 46), at(-0.5, 60), at(0, 64), at(0.5, 60), at(0.95, 46)]), 6.6, true, false);
+        break;
+      case "bantu":
+        for (const [a, b] of [[-22, 10], [20, 12], [-2, -4], [-14, 40], [16, 42]] as const) bun(x + a, b, 9);
+        break;
+      default:
+    }
+  };
+
   return {
     back,
+    rear: () => {
+      rear();
+      middle();
+    },
     front: (was) => {
       before = was;
       front();

@@ -38,6 +38,7 @@ import {
 } from "@/lib/adventure/home";
 import { CUT_H, TH, TW, WALL_H, fromView, levelZ, project, toView, turnVector, viewSize, type Rot } from "./iso";
 import { INK, WALL_ART, parseModel, prims, type Prim } from "./models";
+import { busyLook } from "./busy";
 
 export type WallsMode = "up" | "cut" | "down";
 
@@ -287,6 +288,15 @@ export function placedShapes(p: Pick<PlacedItem, "item" | "x" | "y" | "r" | "lv"
   return order.map((i) => all[i]).filter((s): s is Shape => s !== null);
 }
 
+/** Shapes from a model's source in the place of a thing, in drawing order (for things in use: busy.ts). */
+function shapesOf(src: string, p: Pick<PlacedItem, "item" | "x" | "y" | "r" | "lv">, rot: Rot): Shape[] {
+  const quarter = ((p.r ?? 0) + rot) % 4;
+  const at = placer(p, rot);
+  const z = levelZ(p.lv);
+  const all = parseModel(src, p.item, false).map((s) => placeShape(s, at, quarter, z)).filter((s): s is Shape => s !== null);
+  return [...sortBoxes(all.filter((s) => s.k !== "*")), ...all.filter((s) => s.k === "*")];
+}
+
 /** How tall a thing's model is (height units). */
 const heights = new Map<string, number>();
 export const modelHeight = (id: PlacedItem["item"]): number => primsHeight(id, prims(id));
@@ -416,7 +426,8 @@ function drawShape(ctx: Ctx, s: Shape, tint: string) {
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fillStyle = grad;
       ctx.fill();
-      ctx.stroke();
+      // (steam and smoke have no edge)
+      if (color.length < 9 || color[7] > "8") ctx.stroke();
       return;
     }
     case "e": {
@@ -984,71 +995,173 @@ function thingsOn(g: Grid, w: WallPiece, rot: Rot): WallThing[] {
 
 // --- Heroes --------------------------------------------------------------------------------------
 
+/** Someone's picture: which part of it is where (in its pixels). */
+export interface PersonSprite {
+  canvas: HTMLCanvasElement;
+  /** Turned round, left for right. */
+  mirror: boolean;
+  /** The middle of the hips, the ground, the underside of the lap, the top of the head and the chin. */
+  x: number;
+  ground: number;
+  seat: number;
+  crown: number;
+  chin: number;
+  /** With their back to us: where the lap ends (what's below is behind the seat). */
+  lap: readonly [number, number] | null;
+}
+
 export interface Walker {
   key: string;
-  sprite: HTMLCanvasElement | null;
+  sprite: PersonSprite | null;
   lv: number;
   /** World tile coordinates (the middle of a tile is x + 0.5). */
   x: number;
   y: number;
-  bob: number;
+  /** How high above their floor (height units). */
+  z?: number;
+  /** What holds them up: their feet, a seat, their back (lying, feet towards `dir`), or water up to the chin. */
+  rests?: "feet" | "seat" | "back" | "water";
+  dir?: readonly [number, number];
+  /** On this thing: drawn in among its parts. */
+  on?: string;
+  /** On the stairs: drawn over them. */
+  stairs?: string;
   emote?: string;
   /** Your own hero: drawn with a marker. */
   mine?: boolean;
 }
 
+/** World pixels to a pixel of a person's picture: someone is about 29 high. */
+export const PERSON = 0.17;
+
 function walkerBox(h: Walker, rot: Rot): Box {
   const [vx, vy] = toView(h.x, h.y, rot);
-  const z = levelZ(h.lv);
-  return { x0: vx - 0.2, x1: vx + 0.2, y0: vy - 0.2, y1: vy + 0.2, z0: z, z1: z + 14 };
+  const z = levelZ(h.lv) + (h.z ?? 0);
+  // (a little over what they rest on, so it's drawn first)
+  return { x0: vx - 0.15, x1: vx + 0.15, y0: vy - 0.15, y1: vy + 0.15, z0: z + 0.35, z1: z + 13 };
 }
 
-function drawWalker(ctx: Ctx, h: Walker, rot: Rot) {
+/** Draw someone where they are. `lap`: only down to their knees (the rest is behind what they sit on). */
+function drawWalker(ctx: Ctx, h: Walker, rot: Rot, lap = false) {
   const [vx, vy] = toView(h.x, h.y, rot);
-  const [x, y] = P(vx, vy, levelZ(h.lv));
-  ctx.fillStyle = "rgba(0,0,0,0.25)";
-  ctx.beginPath();
-  ctx.ellipse(x, y, 7, 3.2, 0, 0, Math.PI * 2);
-  ctx.fill();
-  if (h.sprite) {
-    // People's small pictures are 100 × 187 pixels (some of it room for hats and under the feet): drawn smaller (and smooth), standing on the spot.
-    const s = 0.17;
-    const w = h.sprite.width * s;
-    const tall = h.sprite.height * s;
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(h.sprite, x - w / 2, y - tall + 2 - h.bob, w, tall);
-  }
-  if (h.mine) {
-    ctx.fillStyle = "#f2c94c";
+  const [x, y] = P(vx, vy, levelZ(h.lv) + (h.z ?? 0));
+  const s = h.sprite;
+  const rests = h.rests ?? "feet";
+  if (rests === "feet") {
+    ctx.fillStyle = "rgba(0,0,0,0.22)";
     ctx.beginPath();
-    ctx.moveTo(x - 3, y - 29 - h.bob);
-    ctx.lineTo(x + 3, y - 29 - h.bob);
-    ctx.lineTo(x, y - 25.5 - h.bob);
-    ctx.closePath();
+    ctx.ellipse(x, y, 6.4, 3, 0, 0, Math.PI * 2);
     ctx.fill();
   }
+  if (!s) return;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "medium";
+  if (rests === "back") {
+    // lying down: the picture laid along the way they lie
+    const [dx, dy] = turnVector(...(h.dir ?? [0, 1]), rot);
+    const [fx, fy] = P(dx, dy, 0);
+    ctx.rotate(Math.atan2(-fx, fy));
+    ctx.scale(PERSON, PERSON);
+    ctx.drawImage(s.canvas, -s.x, -(s.crown + s.ground) / 2);
+    ctx.restore();
+    return;
+  }
+  ctx.scale(s.mirror ? -PERSON : PERSON, PERSON);
+  const row = rests === "seat" ? s.seat : rests === "water" ? s.chin : s.ground;
+  if (rests === "water") {
+    ctx.beginPath();
+    ctx.rect(-200, -400, 400, 400 + 16);
+    ctx.clip();
+  } else if (lap && s.lap) {
+    const [kx, ky] = s.lap;
+    ctx.beginPath();
+    ctx.moveTo(-200, -400);
+    ctx.lineTo(200, -400);
+    ctx.lineTo(200, ky - row);
+    ctx.lineTo(kx - s.x, ky - row);
+    ctx.lineTo(0, 6);
+    ctx.lineTo(-200, 6);
+    ctx.clip();
+  }
+  ctx.drawImage(s.canvas, -s.x, -row);
+  ctx.restore();
+}
+
+/** What floats over someone: the marker of your own hero, and what they're saying or doing. */
+function drawOverhead(ctx: Ctx, h: Walker, rot: Rot) {
+  const [vx, vy] = toView(h.x, h.y, rot);
+  const [x, base] = P(vx, vy, levelZ(h.lv) + (h.z ?? 0));
+  const s = h.sprite;
+  const rests = h.rests ?? "feet";
+  const row = !s ? 0 : rests === "seat" ? s.seat : rests === "water" ? s.chin : s.ground;
+  const top = base - (rests === "back" ? 12 : s ? (row - s.crown) * PERSON + 2 : 30);
+  if (h.mine) {
+    ctx.fillStyle = "#f2c94c";
+    ctx.strokeStyle = "rgba(60,40,10,0.6)";
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(x - 2.6, top - 4);
+    ctx.lineTo(x + 2.6, top - 4);
+    ctx.lineTo(x, top - 0.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
   if (h.emote) {
-    const bx = x;
-    const by = y - 36 - h.bob;
+    const by = top - (h.mine ? 14 : 10);
     ctx.fillStyle = "#ffffff";
     ctx.strokeStyle = "#2b2321";
-    ctx.lineWidth = 0.8;
+    ctx.lineWidth = 0.7;
     ctx.beginPath();
-    ctx.roundRect(bx - 8, by - 8, 16, 14, 4);
+    ctx.roundRect(x - 7, by - 6.6, 14, 12, 3.6);
     ctx.fill();
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(bx - 2, by + 6);
-    ctx.lineTo(bx + 2, by + 6);
-    ctx.lineTo(bx, by + 9);
+    ctx.moveTo(x - 1.8, by + 5.2);
+    ctx.lineTo(x + 1.8, by + 5.2);
+    ctx.lineTo(x, by + 7.8);
     ctx.closePath();
     ctx.fill();
-    ctx.font = "9px system-ui, sans-serif";
+    ctx.font = "8px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = "#2b2321";
-    ctx.fillText(h.emote, bx, by - 0.5);
+    ctx.fillText(h.emote, x, by - 0.2);
   }
+}
+
+/** A thing with people on it, or being used: people go in among its parts, by which are in front of them. */
+function drawUsed(ctx: Ctx, p: PlacedItem, rot: Rot, scene: Scene) {
+  const busy = scene.busy?.get(p.uid);
+  const people = scene.walkers.filter((h) => h.on === p.uid);
+  const look = busy ? busyLook(p.item, busy.act, busy.t, busy.places) : null;
+  const tint = tintOf(p);
+  const dark = scene.off?.has(p.uid);
+  const shapes = (look?.model === undefined ? placedShapes(p, rot) : look.model ? shapesOf(look.model, p, rot) : []).filter((s) => !dark || s.k !== "*");
+  let list: Drawable[] = shapes.map((s) => ({ box: s.box, draw: (c) => drawShape(c, s, tint) }));
+  // facing away, their legs go out beyond the seat
+  for (const h of people) if (h.sprite?.lap && h.rests === "seat") drawWalker(ctx, h, rot);
+  for (const h of people) {
+    const box = walkerBox(h, rot);
+    let at = 0;
+    if (h.rests === "back" || h.rests === "water") {
+      // on top of all but what's well above them (the upper bunk)
+      const z = levelZ(h.lv) + (h.z ?? 0);
+      list.forEach((d, i) => { if (d.box.z0 < z + 3) at = i + 1; });
+    } else {
+      const [hx0, hy0, hx1, hy1] = screenRect(box);
+      list.forEach((d, i) => {
+        const r = screenRect(d.box);
+        if (r[2] <= hx0 || hx1 <= r[0] || r[3] <= hy0 || hy1 <= r[1]) return;
+        if (compare(d.box, box) < 0) at = i + 1;
+      });
+    }
+    list = [...list.slice(0, at), { box, draw: (c) => drawWalker(c, h, rot, true) }, ...list.slice(at)];
+  }
+  for (const d of list) d.draw(ctx);
+  if (look?.over) for (const s of shapesOf(look.over, p, rot)) drawShape(ctx, s, tint);
 }
 
 // --- The scene ----------------------------------------------------------------------------------
@@ -1060,6 +1173,8 @@ export interface Overlay {
   tiles?: { lv: number; ids: number[]; color: string };
   edges?: { lv: number; ids: number[]; color: string };
   hover?: { lv: number; x: number; y: number };
+  /** The thing under the pointer that can be used. */
+  aim?: PlacedItem;
 }
 
 export interface Scene {
@@ -1069,6 +1184,10 @@ export interface Scene {
   walls: WallsMode;
   walkers: Walker[];
   overlay: Overlay;
+  /** Things being used: the act, for how long (seconds), and which of their places are taken. */
+  busy?: Map<string, { act: string; t: number; places: number[] }>;
+  /** Lights that are switched off. */
+  off?: Set<string>;
   /** Leave off the earth under the lot (when it sits in the village map). */
   bare?: boolean;
   /** Plain floors without their patterns (quicker, for small pictures). */
@@ -1076,7 +1195,7 @@ export interface Scene {
 }
 
 /** Something drawn in its turn: its box (for sorting) and how to draw it. */
-export type Drawable = { box: Box; draw: (ctx: Ctx) => void };
+export type Drawable = { box: Box; draw: (ctx: Ctx) => void; p?: PlacedItem; wall?: { piece: WallPiece; things: WallThing[] } };
 
 /** Grounds' plain colours (those that can be any colour take theirs). */
 const PLAIN: Partial<Record<GroundId, string>> = { grass: "#7fb35a", meadow: "#86b85e", gravel: "#cbb88e", paving: "#bdb8ae", soil: "#7a5236", sand: "#e8d49a", water: "#4f98d4", deck: "#b08050" };
@@ -1096,13 +1215,51 @@ export function levelDrawables(g: Grid, lv: number, rot: Rot, mode: WallsMode, v
   for (const w of wallPieces(g, lv, rot, mode, viewing, earth)) {
     const things = thingsOn(g, w, rot);
     const at = edgeAt(w.id);
-    list.push({ box: pieceSortBox(w), draw: (ctx) => drawWallPiece(ctx, w, things, at.x + at.y) });
+    list.push({ box: pieceSortBox(w), draw: (ctx) => drawWallPiece(ctx, w, things, at.x + at.y), wall: { piece: w, things } });
   }
   for (const p of g.items) {
     if (p.lv !== lv || ITEM[p.item].layer !== "floor") continue;
-    list.push({ box: thingBox(p, rot), draw: (ctx) => drawThing(ctx, p, rot) });
+    list.push({ box: thingBox(p, rot), draw: (ctx) => drawThing(ctx, p, rot), p });
   }
   return sortBoxes(list);
+}
+
+let probe: CanvasRenderingContext2D | null = null;
+/**
+ * What's seen at a point of the picture (before zoom), going by what's drawn
+ * there: a thing (on the floor, or hanging on the wall there), or a bare
+ * wall, with the tile at its foot on the side we see. Null for open floor.
+ */
+export function seenAt(list: readonly Drawable[], rot: Rot, sx: number, sy: number): { uid: string } | { foot: { x: number; y: number } } | null {
+  if (!probe) {
+    const el = document.createElement("canvas");
+    el.width = el.height = 1;
+    probe = el.getContext("2d", { willReadFrequently: true });
+  }
+  if (!probe) return null;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const { box, draw, p, wall } = list[i];
+    const r = screenRect(box);
+    if (sx < r[0] - 6 || sx > r[2] + 6 || sy < r[1] - 8 || sy > r[3] + 6) continue;
+    probe.setTransform(1, 0, 0, 1, 0, 0);
+    probe.clearRect(0, 0, 1, 1);
+    probe.setTransform(4, 0, 0, 4, 0.5 - sx * 4, 0.5 - sy * 4);
+    draw(probe);
+    // (a glow or a shadow isn't the thing itself)
+    if (probe.getImageData(0, 0, 1, 1).data[3] < 160) continue;
+    if (p) return { uid: p.uid };
+    if (!wall) continue;
+    const { piece: w, things } = wall;
+    // (how far across its face: its sides are upright)
+    const { frame } = faceOf(w);
+    const u = (sx - frame[4]) / frame[0];
+    const at = w.along === "x" ? w.a + u / 8 : w.a + 1 - u / 8;
+    const hung = things.find((t) => at >= t.start && at <= t.start + t.len);
+    if (hung) return { uid: hung.p.uid };
+    const [x, y] = w.along === "x" ? worldTile(w.a, w.c, rot) : worldTile(w.c, w.a, rot);
+    return { foot: { x, y } };
+  }
+  return null;
 }
 
 /** Put walkers into an already sorted list, each after everything that must come before it. */
@@ -1113,6 +1270,10 @@ function withWalkers(sorted: Drawable[], walkers: Walker[], rot: Rot): Drawable[
     const [hx0, hy0, hx1, hy1] = screenRect(box);
     let at = 0;
     for (let i = 0; i < out.length; i++) {
+      if (h.stairs && out[i].p?.uid === h.stairs) {
+        at = i + 1;
+        continue;
+      }
       const r = screenRect(out[i].box);
       if (r[2] <= hx0 || hx1 <= r[0] || r[3] <= hy0 || hy1 <= r[1]) continue;
       if (compare(out[i].box, box) < 0) at = i + 1;
@@ -1174,8 +1335,13 @@ export function drawScene(ctx: Ctx, scene: Scene, cache: (lv: number) => Drawabl
     for (const p of g.items) if (p.lv === lv && ITEM[p.item].layer === "rug") drawThing(ctx, p, rot);
     // Walls, things and heroes, back to front.
     const here = scene.walkers.filter((h) => h.lv === lv);
-    for (const d of withWalkers(cache(lv), here, rot)) d.draw(ctx);
+    const used = new Set([...(scene.busy?.keys() ?? []), ...(scene.off ?? []), ...here.flatMap((h) => h.on ?? [])]);
+    for (const d of withWalkers(cache(lv), here.filter((h) => !h.on), rot)) {
+      if (d.p && used.has(d.p.uid)) drawUsed(ctx, d.p, rot, scene);
+      else d.draw(ctx);
+    }
   }
+  for (const h of scene.walkers) if (h.emote || h.mine) drawOverhead(ctx, h, rot);
 
   drawOverlay(ctx, scene);
 }
@@ -1243,6 +1409,7 @@ function drawOverlay(ctx: Ctx, scene: Scene) {
     const { w, h } = footprint(def, p.r);
     for (let y = p.y; y < p.y + h; y++) for (let x = p.x; x < p.x + w; x++) if (inLot(x, y)) tileMark(p.lv, x, y, null, color);
   };
+  if (o.aim) mark(o.aim, "rgba(255,255,255,0.85)");
   if (o.selected) mark(o.selected, "#f2c94c");
   if (o.ghost) {
     const { p, ok } = o.ghost;

@@ -238,10 +238,10 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
   const [cosF, sinF] = [Math.cos(face), Math.sin(face)];
   // the chest: a woman's is two round forms, a man's broad and flat
   const show = o.chest ?? 1;
-  const high = woman ? 0 : show * (0.14 + 0.14 * R.pecs);
+  const high = woman || R.rear ? 0 : show * (0.14 + 0.14 * R.pecs);
   const cy = k.chest - 1;
   const [ru, rd] = [0.47, 9.4];
-  const rounds = woman && show > 0.2 ? chestRounds(R, w) : null;
+  const rounds = woman && show > 0.2 && !R.rear ? chestRounds(R, w) : null;
   const stand = standOf(R, show);
   const ribs = 0.13;
   // what's the same all along a row

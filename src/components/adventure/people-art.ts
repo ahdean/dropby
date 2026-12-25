@@ -29,16 +29,18 @@ import {
   type SkinChoice,
   type TopP,
 } from "@/lib/adventure/looks";
+import { MOTION, stanceOf, type MotionId, type Stance } from "@/lib/adventure/motions";
 import type { ArmsP, BuildP, ChestP, LegsP, ShouldersP, WaistP } from "@/lib/adventure/shapes";
 import { Art, DEEP, LINE, SHADE, type View } from "./people/canvas";
 import { LIGHTS, mix, mixC, ramp, rgb, skinRamp, type RGB, type Ramp, hairRamp } from "./people/colours";
 import { M, drawArm, drawFoot, drawLeg, drawTrunk, neckShadow } from "./people/body";
-import { drawBeard, drawEyes, drawHead, drawMarks, drawMouth, drawNose, makeFace } from "./people/face";
+import { drawBeard, drawEyes, drawHead, drawHeadBack, drawMarks, drawMouth, drawNose, makeFace } from "./people/face";
 import { makeHair } from "./people/hair";
 import { makeRig, type Rig } from "./people/rig";
-import { drawBottom, drawCape, drawShoe, drawWaistband, chestInFront, drawTop, drawTopBack, intoPocket, makeOutfit, sleeve, type Outfit } from "./people/clothes";
+import { drawBottom, drawCape, drawShoe, drawCloak, drawHoodDown, drawSeat, drawStraps, drawWaistband, chestInFront, drawTop, drawTopBack, intoPocket, makeOutfit, sleeve, type Outfit } from "./people/clothes";
 import { drawGlasses, drawEarrings, drawNeckwear, drawWrist } from "./people/extras";
 import { drawHat, drawHatBack, hatFit } from "./people/hats";
+import { propShapes, type PropShape } from "./people/props";
 
 export { mix };
 export type { View };
@@ -49,6 +51,8 @@ export const VIEWS: Record<ViewName, View> = {
   full: { x: 0, y: 0, w: 200, h: 374, scale: 2 },
   portrait: { x: 49, y: 24, w: 102, h: 102, scale: 2.676 },
 };
+/** Someone moving: the same as the full body, with room for arms and legs that reach out. */
+export const MOVING: View = { x: -44, y: -14, w: 288, h: 424, scale: 2 };
 
 /** How finely a picture is drawn: every pixel, about half (while the fine one's on its way), or small, for small places. */
 export type Quality = "high" | "mid" | "low";
@@ -141,16 +145,25 @@ interface Person {
   fit: Outfit;
 }
 
-/** Draw a look on a board: materials and tones, not yet coloured. */
-function draw(look: Look, view: ViewName, quality: Quality): Person {
+/** Someone's skeleton, in their pose or as a motion has them. */
+function rigOf(look: Look, view: ViewName, stance?: Stance): Rig {
   const sex = look.body as Sex;
   const whole = p<PoseP>(look, "pose");
   // a raised arm would be cut off by a portrait's edge, so there it hangs
-  const pose = view === "full" ? whole : { ...whole, arms: whole.arms.map((a) => (a.raised ? { up: 9, fore: 0, hand: "relaxed" } : a)) as unknown as PoseP["arms"] };
+  const still = view === "full" ? whole : { ...whole, arms: whole.arms.map((a) => (a.raised ? { up: 9, fore: 0, hand: "relaxed" } : a)) as unknown as PoseP["arms"] };
+  const pose: PoseP = stance ? { shoulders: stance.shoulders, hips: stance.hips, leanX: stance.lean, arms: [HANG, HANG], legs: [{ up: 0, low: 0 }, { up: 0, low: 0 }] } : still;
+  const angle: AngleP = stance ? { yaw: stance.headYaw, pitch: stance.pitch, roll: stance.roll } : p<AngleP>(look, "angle");
   const build = p<BuildP>(look, "build");
   const shape = { height: build.height ?? 1, head: build.head ?? 1, shoulders: p<ShouldersP>(look, "shoulders"), chest: p<ChestP>(look, "chest"), waist: p<WaistP>(look, "waist"), arms: p<ArmsP>(look, "arms"), legs: p<LegsP>(look, "legs") };
-  const R = makeRig(sex, shape, pose, p<AngleP>(look, "angle"));
-  let v = VIEWS[view];
+  return makeRig(sex, shape, pose, angle, stance);
+}
+const HANG = { up: 0, fore: 0, hand: "relaxed" } as const;
+
+/** Draw a look on a board: materials and tones, not yet coloured. */
+function draw(look: Look, view: ViewName, quality: Quality, stance?: Stance): Person {
+  const R = rigOf(look, view, stance);
+  if (stance?.back) return drawFromBehind(look, R, quality);
+  let v = stance ? MOVING : VIEWS[view];
   const hat = p<HatP>(look, "hat");
   if (view === "portrait") {
     const crown = R.H(0, 0);
@@ -214,7 +227,7 @@ function draw(look: Look, view: ViewName, quality: Quality): Person {
   drawNose(g, R, F);
   drawMouth(g, R, F, p<MouthP>(look, "mouth"));
   drawBeard(g, R, F, p<BeardP>(look, "facialHair"), head);
-  drawEyes(g, R, F, p<EyeP>(look, "eyes"));
+  drawEyes(g, R, F, stance?.shut ? { ...p<EyeP>(look, "eyes"), closed: true } : p<EyeP>(look, "eyes"));
   const glasses = p<GlassesP | null>(look, "glasses");
   if (glasses) drawGlasses(g, R, F, glasses);
   drawNeckwear(g, R, jewel, "over");
@@ -228,13 +241,69 @@ function draw(look: Look, view: ViewName, quality: Quality): Person {
     if (under) chestInFront(g, R, fit, arm, under);
     drawWrist(g, R, arm, jewel, fit);
   }
+  finish(g, look, R);
+  return { g, R, fit };
+}
+
+/** The same person seen from behind: what's in front of them first, then the legs, the back of the clothes, the arms and the hair over it all. */
+function drawFromBehind(look: Look, R: Rig, quality: Quality): Person {
+  const g = new Art(MOVING, FINENESS.full[quality]);
+  const F = makeFace(g, R);
+  const fit = makeOutfit(look, R);
+  const hat = p<HatP>(look, "hat");
+  const shoe = p<ShoeP>(look, "shoes");
+  const bottom = p<BottomP>(look, "bottom");
+  const jewel = p<JewelP>(look, "jewellery");
+  const hair = makeHair(g, R, F, p<HairP>(look, "hair"), { tips: choiceOf<ColourChoice>(look, "hairTips").hex !== "", mid: choiceOf<ColourChoice>(look, "hairMid").hex ? p<HairBandP>(look, "hairBand").band : null, hatLine: hatFit(hat.kind, R).line, tieMat: M.hat });
+  const arm = (a: Rig["arms"][number]) => {
+    drawArm(g, R, a);
+    sleeve(g, R, fit, a);
+    drawWrist(g, R, a, jewel, fit);
+  };
+  for (const a of R.arms) if (!a.front) arm(a);
+  for (const leg of [...R.legs].sort((a, b) => +a.front - +b.front)) {
+    drawLeg(g, R, leg);
+    drawFoot(g, R, leg, shoe.kind === "heels");
+    drawShoe(g, R, leg, shoe, "under");
+  }
+  const boots = () => R.legs.forEach((leg) => drawShoe(g, R, leg, shoe, "over"));
+  // sitting in trousers, the legs are in front of them: behind the hips, seen from here
+  const seat = R.seat && bottom.kind !== "skirt";
+  if (seat) {
+    boots();
+    drawBottom(g, R, fit, bottom);
+  }
+  drawTrunk(g, R);
+  if (seat) drawSeat(g, R, fit, bottom);
+  else {
+    if (bottom.kind === "skirt") boots();
+    drawBottom(g, R, fit, bottom);
+    if (bottom.kind !== "skirt") boots();
+  }
+  drawTop(g, R, fit);
+  if (fit.p.extras?.includes("tuck")) drawWaistband(g, R, fit);
+  if (p<TopP>(look, "top").extras?.includes("bib")) drawStraps(g, R, fit);
+  if (fit.p.extras?.includes("cape")) drawCloak(g, R);
+  const hooded = p<TopP>(look, "top").neck === "hood";
+  for (const a of R.arms) if (a.front && !a.raised) arm(a);
+  drawHeadBack(g, R);
+  if (hooded) drawHoodDown(g, R, fit);
+  hair.rear();
+  drawEarrings(g, R, F, jewel);
+  drawHat(g, R, F, hat.kind, hair.tieAt);
+  for (const a of R.arms) if (a.front && a.raised) arm(a);
+  finish(g, look, R);
+  return { g, R, fit };
+}
+
+/** Clean up the last crumbs of a drawing. */
+function finish(g: Art, look: Look, R: Rig) {
   tidy(g);
   closeSlits(g, R.m.waist);
   closePinholes(g);
   // (a cable knit and tight coils are made of small marks, so they're left alone)
   const coils = p<HairP>(look, "hair").texture;
   smoothTones(g, [M.skin, M.bottom, M.inner, M.shoe, ...(p<TopP>(look, "top").pattern === "cable" ? [] : [M.top, M.accent]), ...(coils === "coily" || coils === "locs" ? [] : [M.hair, M.tips, M.mid])]);
-  return { g, R, fit };
 }
 
 /** Rub out specks: a few pixels that touch nothing else (the end of a hidden ear, a hat's far edge). */
@@ -465,6 +534,96 @@ export function personRaster(look: Look, view: ViewName = "full", quality: Quali
   RASTERS.set(key, r);
   keptBytes += r.data.length;
   return r;
+}
+
+/** A moment of a motion: its picture, and where the ground, the seat and the head are in it (pixels). */
+export interface MotionRaster extends Raster {
+  /** The ground under them, and the middle of the hips, across and down. */
+  x: number;
+  ground: number;
+  /** The underside of the thighs: what they sit on. */
+  seat: number;
+  /** The top of the head and the chin. */
+  crown: number;
+  chin: number;
+  /** Sitting with their back to us: the end of the lap, under the knees (the shins below it are behind the seat). */
+  lap: readonly [number, number];
+  /** Pixels for each unit of the drawing. */
+  scale: number;
+}
+
+const MOVES = new Map<string, MotionRaster>();
+/** How many moments are kept (the oldest go first). */
+const KEEP_MOVES = 1200;
+
+/**
+ * Someone in the middle of a motion (src/lib/adventure/motions.ts), facing
+ * one of five ways (the others are these in a mirror), with what they hold.
+ * Made once and kept.
+ */
+export function personMotion(look: Look, id: MotionId, frame: number, facing: 0 | 1 | 2 | 3 | 4, quality: Quality = "low", grey = false): MotionRaster {
+  const key = `${lookKey(look)}/${id}/${frame}/${facing}/${quality}/${grey ? 1 : 0}`;
+  const kept = MOVES.get(key);
+  if (kept) return kept;
+  const stance = stanceOf(id, frame, facing);
+  const { g, R } = draw(look, "full", quality, stance);
+  const r = colourIn(g, look, grey);
+  const prop = MOTION[id].prop;
+  if (prop) for (const s of propShapes(R, prop)) stamp(g, r, s, stance.back);
+  const [a, b] = R.legs;
+  const hips: number = (a.joints[0][0] + b.joints[0][0]) / 2;
+  const top = (a.joints[0][1] + b.joints[0][1]) / 2;
+  const leg = R.legLen;
+  // only the part with someone in it is kept
+  let [x0, y0, x1, y1] = [r.w, r.h, 0, 0];
+  for (let y = 0; y < r.h; y++)
+    for (let x = 0; x < r.w; x++) {
+      if (!r.data[(y * r.w + x) * 4 + 3]) continue;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  const w = x1 - x0 + 1;
+  const data = new Uint8ClampedArray(w * (y1 - y0 + 1) * 4);
+  for (let y = y0; y <= y1; y++) data.set(r.data.subarray((y * r.w + x0) * 4, (y * r.w + x1 + 1) * 4), (y - y0) * w * 4);
+  const px = (x: number) => (x - MOVING.x) * g.S - x0;
+  const py = (y: number) => (y - MOVING.y) * g.S - y0;
+  const knees = R.legs.map((l) => l.joints[1]);
+  const out: MotionRaster = {
+    data,
+    w,
+    h: y1 - y0 + 1,
+    x: px(hips),
+    ground: py(top + leg * (1 - stance.drop) + 9),
+    seat: py(top + 12),
+    crown: py(R.H(0, -6)[1]),
+    chin: py(R.H(0, 100)[1]),
+    lap: [px(Math.max(knees[0][0], knees[1][0])), py(Math.max(knees[0][1], knees[1][1]) + 9)],
+    scale: g.S,
+  };
+  if (MOVES.size >= KEEP_MOVES) MOVES.delete(MOVES.keys().next().value!);
+  MOVES.set(key, out);
+  return out;
+}
+/** Whether a moment has been drawn already. */
+export const hasMotion = (look: Look, id: MotionId, frame: number, facing: number, quality: Quality = "low", grey = false) => MOVES.has(`${lookKey(look)}/${id}/${frame}/${facing}/${quality}/${grey ? 1 : 0}`);
+
+/** Put something held on a coloured picture: behind whoever's there, if they have their back to us. */
+function stamp(g: Art, r: Raster, s: PropShape, behind: boolean) {
+  const m = s.w ? g.stroke(s.pts, s.w) : g.mask(s.pts);
+  const c = rgb(s.c.slice(0, 7));
+  const a = s.c.length > 7 ? parseInt(s.c.slice(7), 16) / 255 : 1;
+  const line = mixC(c, [30, 16, 38], 0.62);
+  const rim = s.bare || s.w ? null : g.rim(m, 1);
+  m.each((_x, _y, i) => {
+    const o = i * 4;
+    if (behind && g.mat[i]) return;
+    const q = rim?.d[i] ? line : c;
+    const k = r.data[o + 3] ? a : 1;
+    for (let j = 0; j < 3; j++) r.data[o + j] = r.data[o + j] * (1 - k) + q[j] * k;
+    r.data[o + 3] = 255;
+  });
 }
 
 /** Which materials a picture uses (for the tests: each must have its colours). */
