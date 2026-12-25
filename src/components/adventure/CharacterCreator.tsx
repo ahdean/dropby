@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Button } from "@/components/ui/Button";
 import {
   CLOTH_COLOURS,
@@ -75,6 +75,9 @@ const EXAMPLE_BY_KEY = new Map(EXAMPLES.map((e, i) => [lookKey(e.look), i]));
 
 /** Below the app's top bar (it stays at the top of the screen as you scroll). */
 const UNDER_HEADER: CSSProperties = { top: "calc(3.5rem + env(safe-area-inset-top, 0px) + 14px)" };
+
+/** Full screen keeps clear of a phone's notch and home bar. */
+const FULL_STYLE: CSSProperties = { paddingTop: "env(safe-area-inset-top, 0px)", paddingBottom: "env(safe-area-inset-bottom, 0px)", paddingLeft: "env(safe-area-inset-left, 0px)", paddingRight: "env(safe-area-inset-right, 0px)" };
 
 /** What's behind the person, to go with their light. */
 const BACKDROP: Record<string, string> = {
@@ -223,8 +226,57 @@ export function CharacterCreator({
   const shown = fitted && mode === "sliders" ? ({ ...look, ...FITTED[body] } as Look) : look;
   const editingChar = cast.find((c) => c.id === editing);
 
+  // --- full screen: the person big on one side (above, on a phone), everything that changes them on the other ---
+  const top = useRef<HTMLDivElement>(null);
+  const [full, setFull] = useState(false);
+  const leaveFull = () => {
+    setFull(false);
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+  };
+  /** Full screen closes in on the person: the same amount for everyone (so tall looks tall), unless a hat or a hand needs more. */
+  const shownKey = lookKey(shown);
+  const fullCrop = useMemo(() => {
+    if (!full || picture !== "full") return undefined;
+    const { y } = figureCrop([shown]);
+    const from = Math.min(y, 72);
+    return { x: 0, y: from, w: 400, h: 748 - from };
+    // the look is known by its key
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [full, picture, shownKey]);
+  const goFull = () => {
+    setFull(true);
+    const el = top.current as (HTMLDivElement & { webkitRequestFullscreen?: () => void }) | null;
+    try {
+      if (el?.requestFullscreen) void el.requestFullscreen().catch(() => {});
+      else el?.webkitRequestFullscreen?.();
+    } catch {
+      // Filling the window will do.
+    }
+  };
+  useEffect(() => {
+    if (!full) return;
+    const before = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    // Esc leaves it, and leaving the browser's own full screen leaves ours too
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFull(false);
+    };
+    const onChange = () => {
+      if (!document.fullscreenElement) setFull(false);
+    };
+    window.addEventListener("keydown", onKey);
+    document.addEventListener("fullscreenchange", onChange);
+    return () => {
+      document.body.style.overflow = before;
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("fullscreenchange", onChange);
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    };
+  }, [full]);
+
   return (
-    <div className="space-y-4">
+    <div ref={top} className={full ? "fixed inset-0 z-[100] flex flex-col overflow-hidden bg-panel" : "space-y-4"} style={full ? FULL_STYLE : undefined}>
+      <div className={full ? "flex items-center gap-2 border-b-2 border-black px-3 py-2" : "flex flex-wrap items-center gap-2"}>
       <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Body">
         {(["f", "m"] as const).map((b) => (
           <button
@@ -238,38 +290,53 @@ export function CharacterCreator({
             {b === "f" ? "♀ Woman" : "♂ Man"}
           </button>
         ))}
-        <span className="text-[15px] text-ink-faint">Each shows its own hair, clothes and faces.</span>
+        {!full && <span className="text-[15px] text-ink-faint">Each shows its own hair, clothes and faces.</span>}
+      </div>
+        <Button size="sm" className="ml-auto" onClick={full ? leaveFull : goFull} aria-label={full ? "Leave full screen" : "Full screen"} title={full ? "Leave full screen (Esc)" : "Full screen"}>
+          {full ? "✕ Close" : "⛶ Full screen"}
+        </Button>
       </div>
 
-      <div className={`grid gap-4 ${mode === "pick" ? "sm:grid-cols-[12.5rem_1fr]" : "sm:grid-cols-[18rem_1fr]"}`}>
-        <div className="flex flex-col items-center gap-2 self-start sm:sticky" style={UNDER_HEADER}>
-          <div className={`slot flex w-full justify-center overflow-hidden pt-1 ${backdrop(look)}`}>
-            <PersonPicture look={shown} view={picture} size={mode === "pick" ? 190 : picture === "full" ? 200 : 273} title={name || "Your character"} />
+      <div
+        className={
+          full
+            ? `grid min-h-0 flex-1 ${mode === "pick" ? "grid-rows-[minmax(0,34fr)_minmax(0,66fr)] sm:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]" : "grid-rows-[minmax(0,46fr)_minmax(0,54fr)] sm:grid-cols-[minmax(0,1fr)_minmax(20rem,30rem)]"} sm:grid-rows-1`
+            : `grid gap-4 ${mode === "pick" ? "sm:grid-cols-[12.5rem_1fr]" : "sm:grid-cols-[18rem_1fr]"}`
+        }
+      >
+        <div className={full ? "relative flex min-h-0 min-w-0 flex-col gap-2 border-b-2 border-black p-2 sm:border-r-2 sm:border-b-0 sm:p-3" : "flex flex-col items-center gap-2 self-start sm:sticky"} style={full ? undefined : UNDER_HEADER}>
+          <div className={`slot flex w-full justify-center overflow-hidden pt-1 ${full ? "min-h-0 flex-1" : ""} ${backdrop(look)}`}>
+            <PersonPicture look={shown} view={picture} fit={full} crop={fullCrop} size={mode === "pick" ? 190 : picture === "full" ? 200 : 273} title={name || "Your character"} />
           </div>
-          <div className="flex w-full gap-1" role="radiogroup" aria-label="Picture">
+          {/* on a phone's full screen these sit on the picture, either side of the person */}
+          <div className={full ? "absolute inset-x-3.5 bottom-3.5 flex items-end justify-between sm:static sm:flex-wrap sm:items-center sm:justify-center sm:gap-2" : "contents"}>
+          <div className={`flex gap-1 ${full ? "flex-col sm:flex-row" : "w-full"}`} role="radiogroup" aria-label="Picture">
             {(["full", "portrait"] as const).map((v) => (
-              <button key={v} type="button" role="radio" aria-checked={picture === v} onClick={() => setPicture(v)} className={`btn btn-sm tile flex-1 ${picture === v ? "tile-join" : ""}`}>
+              <button key={v} type="button" role="radio" aria-checked={picture === v} onClick={() => setPicture(v)} className={`btn btn-sm tile flex-1 whitespace-nowrap ${picture === v ? "tile-join" : ""}`}>
                 {v === "full" ? "Full body" : "Portrait"}
               </button>
             ))}
           </div>
-          <div className="text-center" aria-live="polite">
+          <div className={full ? "hidden text-center sm:block" : "text-center"} aria-live="polite">
             <div className="font-display text-[11px] text-ink">{example !== undefined ? EXAMPLES[example].name : editingChar ? editingChar.name : "Your own look"}</div>
             <div className="text-[15px] text-ink-faint">{example !== undefined ? `Example ${example + 1} of ${EXAMPLES.length}` : editingChar ? "One of your characters" : `Started from ${EXAMPLES[at].name}`}</div>
           </div>
-          <div className="flex w-full items-center gap-2">
+          <div className={full ? "flex flex-col items-end gap-1 sm:contents" : "contents"}>
+          <div className={`flex items-center ${full ? "gap-1" : "w-full gap-2"}`}>
             <Button size="sm" icon="left" aria-label="Previous example" onClick={() => goTo(at - 1)} />
-            <Button size="sm" className="flex-1" onClick={randomExample}>
-              🎲 Random person
+            <Button size="sm" className="flex-1" aria-label="Random person" onClick={randomExample}>
+              🎲<span className={full ? "hidden sm:inline" : ""}> Random person</span>
             </Button>
             <Button size="sm" icon="right" aria-label="Next example" onClick={() => goTo(at + 1)} />
           </div>
-          <Button size="sm" className="w-full" onClick={() => show(randomLook(body))}>
-            ✨ Surprise me
+          <Button size="sm" className={full ? "" : "w-full"} onClick={() => show(randomLook(body))}>
+            ✨ Surprise<span className={full ? "hidden sm:inline" : ""}> me</span>
           </Button>
+          </div>
+          </div>
         </div>
 
-        <div className="space-y-4">
+        <div className={full ? "min-h-0 min-w-0 space-y-4 overflow-y-auto overscroll-contain p-3" : "space-y-4"}>
           <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="How to make it">
             {(["sliders", "pick"] as const).map((m) => (
               <button
@@ -364,7 +431,7 @@ export function CharacterCreator({
           )}
 
           {mode === "sliders" && GROUPS.map((g) => (
-            <section key={g.title} aria-label={g.title} className={BESIDE.has(g.title) ? "grid grid-cols-[1fr_7.25rem] gap-x-3 sm:block" : ""}>
+            <section key={g.title} aria-label={g.title} className={BESIDE.has(g.title) && !full ? "grid grid-cols-[1fr_7.25rem] gap-x-3 sm:block" : ""}>
               <div className="min-w-0 space-y-2.5">
               <h3 className="font-display text-[10px] text-ink">{g.title}</h3>
               {g.title === "Body shape" && (
@@ -393,7 +460,7 @@ export function CharacterCreator({
                 )}
               </div>
               {/* on a phone the big picture has scrolled away by now: the whole figure, next to the sliders that change it */}
-              {BESIDE.has(g.title) && (
+              {BESIDE.has(g.title) && !full && (
                 <div className="sm:hidden">
                   <div className={`slot sticky flex justify-center overflow-hidden ${backdrop(look)}`} style={UNDER_HEADER}>
                     <PersonPicture look={shown} size={104} fluid crop={STANDING} />
@@ -482,11 +549,13 @@ export function CharacterCreator({
         </div>
       </div>
 
-      <div className="sticky bottom-2 z-10 flex flex-wrap items-center justify-end gap-2 border-2 border-black bg-panel px-3 py-2 shadow-[0_3px_0_#0003]">
+      <div className={full ? "flex flex-wrap items-center justify-end gap-2 border-t-2 border-black px-3 py-2" : "sticky bottom-2 z-10 flex flex-wrap items-center justify-end gap-2 border-2 border-black bg-panel px-3 py-2 shadow-[0_3px_0_#0003]"}>
         {/* on a phone the big picture scrolls away: this one stays in sight while you change things */}
-        <span className="mr-auto flex items-center gap-2 sm:hidden">
-          <PersonPicture look={shown} view="portrait" size={48} />
-        </span>
+        {!full && (
+          <span className="mr-auto flex items-center gap-2 sm:hidden">
+            <PersonPicture look={shown} view="portrait" size={48} />
+          </span>
+        )}
         {onCancel && (
           <Button variant="dark" onClick={onCancel}>
             Cancel

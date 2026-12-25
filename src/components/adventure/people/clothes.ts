@@ -169,13 +169,13 @@ export function surface(g: Art, m: Mask, mat: number, f: Fabric) {
     case "heather":
       return g.texture(m, mat, (_x, _y, px, py) => {
         const r = hash(px >> 1, py);
-        return r < 0.16 ? -9 : r > 0.88 ? 8 : 0;
+        return r < 0.16 ? -6 : r > 0.88 ? 6 : 0;
       });
     case "fleece":
     case "wool":
       return g.texture(m, mat, (_x, _y, px, py) => {
         const r = hash(px, py);
-        return r < 0.14 ? (f === "wool" ? -34 : -18) : r > 0.9 ? 20 : 0;
+        return r < 0.13 ? (f === "wool" ? -17 : -11) : r > 0.9 ? 14 : 0;
       });
     case "denim":
       return g.texture(m, mat, (_x, _y, px, py) => ((px + py) % 3 === 0 ? 14 : 0));
@@ -616,6 +616,7 @@ export function drawTop(g: Art, R: Rig, o: Outfit) {
       } else if (o.hem > m.waist + 4) fold(g, body, mat, F(s * 1.02, y + 3), F(s * 0.5, y + 6), s * 1.4, 1.8, SHADE, false);
     }
   }
+  if (p.pattern !== "quilted") pulls(g, R, o, body, F);
   if (isDress(o) || p.len === "coat" || p.len === "longcoat" || p.len === "tunic") skirtFolds(g, R, o, body, mat, (a, y) => F(a, y), p.flare ?? 0);
   gloss(g, body, mat, o.fabric, [
     [F(-0.7, m.shoulder + 2), F(-0.8, m.under - 4), 1.5],
@@ -624,7 +625,12 @@ export function drawTop(g: Art, R: Rig, o: Outfit) {
   surface(g, body, mat, o.fabric);
   if (p.pattern && !["denim", "raglan", "quilted", "tiers"].includes(p.pattern)) pattern(g, body, mat, p.pattern, place);
   if (p.pattern === "quilted") quilt(g, body, mat, R, (y) => F(-1, y), (y) => F(1, y), m.neck + 7, o.hem);
-  if (p.pattern === "raglan" || has(o, "panels")) for (const s of [-1, 1]) seam(g, body, mat, smooth([[...R.T(s * (R.neckW + 3), m.neck - 1)], [...F(s * 0.76, m.shoulder + 6)], [...F(s * 0.95, m.armpit)]] as unknown as Pt[], false), false);
+  if (p.pattern === "raglan" || has(o, "panels")) for (const s of [-1, 1]) {
+    const line = smooth([[...R.T(s * (R.neckW + 3), m.neck - 1)], [...F(s * 0.76, m.shoulder + 6)], [...F(s * 0.95, m.armpit)]] as unknown as Pt[], false);
+    // (a raglan sleeve goes all the way up to the neck, in its own colour)
+    if (p.pattern === "raglan") g.recolour(g.mask([...line, F(s * 1.5, m.armpit), R.T(s * 80, m.shoulder), R.T(s * 80, m.neck - 24), R.T(s * (R.neckW + 3), m.neck - 24)]).and(body), mat, o.sleeveMat);
+    g.shade(g.stroke(line, 0.8).and(body), [mat, o.sleeveMat], DEEP);
+  }
   if (has(o, "colourBlock") || p.pattern === "raglan") {
     if (has(o, "colourBlock")) g.recolour(g.mask([R.T(-70, m.neck - 20), R.T(70, m.neck - 20), F(1, m.chest - 1), F(0, m.chest + 3), F(-1, m.chest - 1)]).and(body), mat, M.accent);
   }
@@ -922,6 +928,35 @@ function quilt(g: Art, m: Mask, mat: number, R: Rig, l: (y: number) => P, r: (y:
 }
 
 /** Folds of a skirt: long wedges of shade that open towards the hem. */
+/** The small creases where a top is pulled: in from each side under the chest and at the waist, and down from each armpit. A fine line with a sliver of shade under it, a little different on each side. */
+function pulls(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: number) => P) {
+  if (g.S < 1.2) return;
+  const m = R.m;
+  const woman = R.sex === "f";
+  const fit = o.p.fit ?? "regular";
+  const thick = o.fabric === "leather" || o.fabric === "wool" || o.fabric === "fleece" || o.fabric === "knit";
+  const loose = fit === "relaxed" || fit === "oversized";
+  const w = thick ? 1.5 : 1.1;
+  const low = Math.min(o.hem - 4, m.hipTop + 6);
+  const crease = (s: number, a: number, y: number, b: number, z: number, bend: number, wide = w) => {
+    if (y < low && z < low) fold(g, body, o.mat, F(s * a, y), F(s * b, z), s * bend, wide, SHADE, !thick);
+  };
+  const lead = R.turn > 0 ? -1 : 1;
+  const ribs = woman ? R.bustY + R.bustR + 3 : m.under + 1;
+  for (const s of [-1, 1]) {
+    const k = s === lead ? 1 : 0.72;
+    if (loose) {
+      // (loose cloth hangs in a few long folds)
+      crease(s, 0.98, ribs + 2, 1 - 0.42 * k, ribs + 13, -1.8, w * 1.5);
+      continue;
+    }
+    crease(s, 1.02, ribs, 1 - 0.4 * k, ribs + 2.6, 1.1);
+    crease(s, 1.02, m.waist - 4, 1 - 0.62 * k, m.waist - 1.6, 1.4);
+  }
+  // down from the armpit, over the side of the chest
+  if (!armless(o) || !woman) for (const s of [-1, 1]) crease(s, armless(o) ? 0.96 : 1, m.armpit - 1, woman ? 0.72 : 0.66, m.armpit + (woman ? 3.4 : 5), s === lead ? -1.4 : -1, w * 1.2);
+}
+
 function skirtFolds(g: Art, R: Rig, o: Outfit, body: Mask, mat: number, F: (a: number, y: number) => P, flare: number) {
   const m = R.m;
   const from = has(o, "belt") || has(o, "sash") || isDress(o) ? m.waist + 2 : m.hipTop;
@@ -1230,6 +1265,8 @@ export function sleeve(g: Art, R: Rig, o: Outfit, arm: Arm) {
   if (arm.front && kind !== "offShoulder" && p.pattern !== "raglan") {
     g.shade(g.stroke(armSeam(R, arm), R.sex === "f" ? 0.6 : [0.3, 0.8, 1.1]), [M.top, M.accent, M.inner], DEEP);
   }
+  // (a raglan sleeve's own seam ends at it: the rest of the way down, only on the body's colour)
+  if (p.pattern === "raglan") g.shade(g.stroke(armSeam(R, arm), 1), M.top, DEEP);
   // folds: one inside the elbow, one dragging down the forearm
   if (p.pattern !== "quilted") {
     const bends = Math.abs(Math.atan2(arm.joints[1][0] - arm.joints[0][0], arm.joints[1][1] - arm.joints[0][1]) - Math.atan2(arm.joints[2][0] - arm.joints[1][0], arm.joints[2][1] - arm.joints[1][1])) > 0.5;
@@ -1588,7 +1625,7 @@ function drawSkirt(g: Art, R: Rig, o: Outfit, p: BottomP) {
     return R.T(gs(y, q) * q, y);
   };
   const pleats = style === "pleated" || style === "tennis";
-  const n = style === "pleated" ? 9 : pleats ? 11 : 7;
+  const n = style === "pleated" ? 8 : pleats ? 11 : 7;
   const pts: Pt[] = [];
   // (straight down behind the waistband first)
   const rows = [top, top + 5, ...Array.from({ length: 8 }, (_, i) => lerp(top + 5, hem, (i + 1) / 8))];
@@ -1613,7 +1650,8 @@ function drawSkirt(g: Art, R: Rig, o: Outfit, p: BottomP) {
   if (pleats) {
     for (let i = 0; i < n; i++) {
       const a = lerp(-0.96, 0.96, i / (n - 1));
-      const b = a + (style === "pleated" ? 0.06 : 0.075);
+      // (some pleats lie open wider than others)
+      const b = a + (style === "pleated" ? 0.07 + (hash(i, 61) - 0.4) * 0.06 : 0.075);
       const wedge = g.mask([F(a * 0.94, top + 5), F(b * 0.96, top + 5), F(Math.min(1, b + 0.02), hem + 7), F(a, hem + 7)]).and(body);
       g.shade(wedge, mat, SHADE);
       g.shade(g.stroke([F(a * 0.94, top + 5), F(a, hem + 7)], style === "pleated" ? 0.7 : 0.9).and(body), mat, i % 2 || style === "pleated" ? DEEP : LINE);
@@ -1647,8 +1685,20 @@ export function drawWaistband(g: Art, R: Rig, o: Outfit) {
     return R.T((R.bw(y) + 1.2) * q, y);
   };
   const band = g.mask(smooth([[...F(-1, top - 0.8), 1], [...F(0, top + 1.2)], [...F(1, top - 0.8), 1], [...F(1, top + 4.6), 1], [...F(0, top + 6.6)], [...F(-1, top + 4.6), 1]] as unknown as Pt[]));
+  // (it stands out a little: a shadow under it, and small gathers running down from it)
+  const under = g.where(mat).or(band);
+  g.cast(band, 0.4, 1.8, mat);
+  if (g.S > 1.2)
+    for (let i = 0; i < 7; i++) {
+      const a = lerp(-0.84, 0.84, i / 6) + (hash(i, 31) - 0.5) * 0.16;
+      const q = F(a, top + 6.2 - a * a * 1.8);
+      g.shade(g.stroke([q, [q[0] + a * 1.6, q[1] + 3.4 + hash(i, 32) * 4.4]], [0.9, 0.2]).and(under), mat, DEEP);
+    }
   g.paint(band, mat);
   g.shade(g.away(band, 5, 0), mat, SHADE);
+  if (g.S > 1.2) {
+    g.shade(g.stroke(smooth([[...F(-0.76, top + 1)], [...F(-0.52, top + 1.7)], [...F(-0.26, top + 2.2)]] as unknown as Pt[], false), [0.3, 1.1, 0.3]).and(band), mat, LIGHT);
+  }
 }
 
 // --- shoes ------------------------------------------------------------------------------------------------

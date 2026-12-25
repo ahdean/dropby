@@ -31,6 +31,8 @@ function tones(g: Art, m: Mask, mats: number | readonly number[], lit: (x: numbe
     if (!l) return;
     if (l.v < at) {
       if (g.tone[i] >= BASE) g.tone[i] = SHADE;
+      // (light from behind catches the far edge, so it doesn't sink into its outline)
+      if (g.S > 1.2 && l.v < at - 0.64) g.tex[i] = clamp(g.tex[i] + 30, -100, 100);
     } else if (g.tone[i] === BASE) {
       if (l.v < at + soft) g.tex[i] = clamp(g.tex[i] - half, -100, 100);
       else if (l.hot) g.tone[i] = LIGHT;
@@ -111,13 +113,20 @@ export function shadeArm(g: Art, m: Mask, mats: number | readonly number[], arm:
       // the top of the shoulder faces up
       v += 0.34 * (1 - smoothstep((p.t - 0.02) / 0.2));
       // under the round of the shoulder, and past the forearm's muscle, it turns away a little sooner
-      v -= 0.05 * bump(p.t, 0.42, 0.1) - 0.03 * bump(p.t, 0.62, 0.14);
-      v -= 0.04 * bump(p.t, 0.98, 0.1) - 0.03 * bump(p.t, 1.2, 0.14);
+      v -= 0.1 * bump(p.t, 0.4, 0.1) - 0.05 * bump(p.t, 0.64, 0.14);
+      v -= 0.08 * bump(p.t, 0.98, 0.09) - 0.05 * bump(p.t, 1.2, 0.13) + 0.05 * bump(p.t, 1.5, 0.14);
       const hot = Math.max(bump(p.t, 0.17, 0.14), 0.8 * bump(p.t, 1.2, 0.2), cut * bump(p.t, 0.6, 0.14)) * (o.light ?? 0);
       return { v, hot: hot * 0.42 > p.off + 0.06 };
     },
     { at: o.at },
   );
+}
+
+/** Where a limb is brightest at each place along it (across it, −1 inside … 1 outside), for the light that glances off skin. */
+export function brightest(limb: Limb, t: number): number {
+  const [ox, oy] = outward(limb, t);
+  const k = ox * L[0] + oy * L[1];
+  return clamp(k / Math.hypot(k, L[2]), -0.72, 0.72);
 }
 
 /** A leg, bare or in trousers. */
@@ -310,15 +319,16 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
   // under a man's chest, a broad, square crescent of shade on each side, crisper the stronger he is
   const F = (a: number, y: number) => R.T(w(y, a) * Math.sin(Math.asin(clamp(a, -1, 1)) * (1 - 0.12 * Math.abs(R.turn)) + R.turn * 0.3), y);
   const b = cy + 8.6;
-  const deep = show * (0.7 + 2.6 * R.pecs);
+  const full = show * (0.7 + 2.6 * R.pecs);
+  const deep = Math.max(full, 1.9);
   for (const s of [-1, 1]) {
     const edge: [number, number][] = [[0.97, b - 9.4], [0.84, b - 2.8], [0.54, b], [0.24, b - 0.8], [0.05, b - 4]];
     const n = edge.length - 1;
     const back = edge.map(([a, y], i) => F(s * a, y - deep * Math.sin((i / n) * Math.PI) ** 0.7)).reverse();
     const shape = g.mask(smooth([...edge.map(([a, y], i): Pt => { const q = F(s * a, y); return [q[0], q[1], i === 0 || i === n ? 1 : 0]; }), ...back.slice(1, -1).map((q): Pt => q)])).and(m);
     for (const mat of all) {
-      if (deep > 1.5) g.darken(shape, mat);
-      else g.soften(shape, mat, 60);
+      if (full > 1.5) g.darken(shape, mat);
+      else g.soften(shape, mat, 24 + full * 20);
     }
   }
   // and the line between, on a strong man

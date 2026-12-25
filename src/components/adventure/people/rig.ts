@@ -118,7 +118,7 @@ export interface Rig {
 /** The usual body's widths (half, in units): the shoulder's round, upper arm, elbow, forearm, wrist; thigh, knee, calf, ankle. */
 const LIMBS = {
   m: { cap: 9.4, upper: 7.3, elbow: 5.6, fore: 6.5, wrist: 3.9, thigh: 13.6, knee: 7.4, calf: 9.4, ankle: 4.6 },
-  f: { cap: 6, upper: 4.8, elbow: 3.8, fore: 4.4, wrist: 2.6, thigh: 13.2, knee: 6.1, calf: 8, ankle: 3.5 },
+  f: { cap: 6, upper: 4.8, elbow: 3.7, fore: 4.6, wrist: 2.6, thigh: 13.2, knee: 6.1, calf: 8, ankle: 3.5 },
 } as const;
 
 /** Two outlines of a limb, outside and inside, as one table: long, even curves, with no corner where one width gives way to the next. */
@@ -147,8 +147,8 @@ function armProfile(sex: Sex, p: ArmsP, cap: number, U: number, k: number): Prof
   const F = L.fore * (p.fore ?? 1) * k;
   const W = L.wrist * (p.wrist ?? 1) * k;
   return profile(
-    [[0, D * 0.9], [0.15, D], [0.32, lerp(D, U, 0.6)], [0.42, U * (0.98 - 0.06 * b)], [0.62, U * (1 + 0.1 * b)], [0.98, E * (1.02 - 0.03 * b)], [1.24, F * (1.05 + 0.03 * b)], [1.72, lerp(F, W, 0.84)], [2.06, W]],
-    [[0, D * 0.86], [0.15, D * 0.86], [0.34, U * (0.97 - 0.02 * b)], [0.58, U * (1.02 + 0.17 * b)], [0.98, E * (0.95 - 0.04 * b)], [1.22, F * (0.95 + 0.03 * b)], [1.7, lerp(F, W, 0.86)], [2.06, W * 0.98]],
+    [[0, D * 0.9], [0.15, D], [0.32, lerp(D, U, 0.6)], [0.42, U * (0.98 - 0.06 * b)], [0.62, U * (1 + 0.1 * b)], [0.98, E * (1.02 - 0.03 * b)], [1.2, F * (1.07 + 0.03 * b)], [1.46, lerp(F, W, 0.36)], [1.76, lerp(F, W, 0.9)], [2.06, W]],
+    [[0, D * 0.86], [0.15, D * 0.86], [0.34, U * (0.97 - 0.02 * b)], [0.58, U * (1.02 + 0.17 * b)], [0.98, E * (0.95 - 0.04 * b)], [1.26, F * (0.98 + 0.03 * b)], [1.5, lerp(F, W, 0.42)], [1.78, lerp(F, W, 0.92)], [2.06, W * 0.98]],
     0.05,
   );
 }

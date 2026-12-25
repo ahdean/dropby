@@ -91,6 +91,16 @@ export function earLobe(R: Rig, F: Face, side: number): P | null {
 }
 
 /** The head: ears, skull, cheeks and jaw, with their shading. */
+/** The softer turns of a face: a half-tone where the light side runs into the shaded one, the hollow under the far cheekbone (a man's), and light on the cheek, chin and the tip of the nose. */
+function planes(g: Art, R: Rig, F: Face, m: Mask, edge: number) {
+  const man = R.sex === "m";
+  const k = R.headK;
+  g.soften(g.away(m, edge + 1.7 * k, 1.4 * k), M.skin, 44);
+  if (man) g.soften(shape(g, F, [[36, 60], [27, 67], [22, 77], [24, 84], [36, 78]]), M.skin, 26);
+  g.shade(curve(g, R, F, [[-27, 63.4], [-22.6, 65.8], [-17, 66.4]], [0.3, man ? 1.5 : 1.9, 0.3]), M.skin, LIGHT);
+  g.shade(curve(g, R, F, [[-5.4, 94], [-1.6, 95]], [0.4, 1.7, 0.4]), M.skin, LIGHT);
+}
+
 export function drawHead(g: Art, R: Rig, F: Face): Mask {
   const near = -F.s;
   ear(g, R, F, -near);
@@ -101,6 +111,7 @@ export function drawHead(g: Art, R: Rig, F: Face): Mask {
   const k = R.headK;
   const turnedAway = F.s < 0 ? F.t : 0;
   g.shade(g.away(m, (4.6 + turnedAway * 2) * k, 0.8 * k), M.skin, SHADE);
+  if (F.fine) planes(g, R, F, m, (4.6 + turnedAway * 2) * k);
   if (turnedAway > 0.2) {
     const H = (x: number, y: number) => R.H(x, y);
     const a = turnedAway;
@@ -138,6 +149,11 @@ export function drawEyes(g: Art, R: Rig, F: Face, p: EyeP) {
       const lower: Pt[] = [E(0.66, 0.66), E(0.1, 0.94), E(-0.5, 0.8)];
       const open = shape(g, F, [[upper[0][0], upper[0][1], 1], ...upper.slice(1, 4), [upper[4][0], upper[4][1], 1], ...lower]);
       // the hollow between eye and brow, on the side of the nose
+      if (F.fine) {
+        // the socket: deeper towards the nose, and softly round under the lower lid
+        g.soften(shape(g, F, [E(-1.02, 0.5), E(-1.42, 0.2), E(-1.3, -0.9), E(-1.06, -1.9), E(-0.5, -1.5), E(-0.9, -0.5)]), M.skin, side > 0 ? 62 : 46);
+        g.soften(curve(g, R, F, [E(-1.1, 0.8), E(-0.5, 1.36), E(0.2, 1.52), E(0.8, 1.2)], [0.5, 1.6, 1.5, 0.3]), M.skin, woman ? 26 : 18);
+      }
       if (F.fine) g.shade(shape(g, F, [E(-1.08, 0.1), E(-0.7, -1), E(-0.1, -1.52), E(0.5, -1.4), E(1, -0.7), E(0.4, -0.9), E(-0.5, -0.8)]), M.skin, SHADE);
       g.paint(open, M.white, { line: false });
       // the iris looks the way the head is turned
@@ -225,6 +241,9 @@ export function drawNose(g: Art, R: Rig, F: Face) {
     g.shade(curve(g, R, F, [[-w * 0.62, y + 0.9], [-w * 0.26, y + 1.6]], [0.6, 1.2]), M.skin, LINE, true);
     g.shade(curve(g, R, F, [[w * 0.3, y + 1.6], [w * 0.66, y + 0.8]], [1.2, 0.6]), M.skin, LINE, true);
     g.shade(curve(g, R, F, [[-f * 0.9, 65], [-f * 1, y - 4]], [0.3, 1.4, 0.5]), M.skin, LIGHT);
+    // a glint on its tip, and the groove under it
+    g.shade(curve(g, R, F, [[-f * 1.1, y - 2.2], [-f * 0.5, y - 1.6]], 1.1), M.skin, SHINE);
+    g.soften(curve(g, R, F, [[0, y + 4], [0, y + 7]], [0.6, 1.5]), M.skin, 40);
   } else if (F.px > 0.35) {
     g.shade(curve(g, R, F, [[F.s * 2.4, 66], [F.s * (2.8 + F.t * 1.4), y - 2]], [1, 2]), M.skin, SHADE);
     g.shade(curve(g, R, F, [[-1.8, y + 1], [2, y + 1]], 1), M.skin, DEEP);

@@ -53,7 +53,7 @@ import {
   readyAll,
   wake,
 } from "@/lib/adventure/village";
-import { M } from "@/components/adventure/people/body";
+import { HANDS, M } from "@/components/adventure/people/body";
 import { figureCrop, lookRaster, lookSmall, rasterSize } from "@/components/adventure/hero-art";
 import { SMALL, VIEWS, personMaterials, personRamps } from "@/components/adventure/people-art";
 import { BOTTOMS, EXAMPLES, EYES, GLASSES, GRAN_LOOK, HAIRS, LOOK_PARTS, SHAPE_PARTS, choiceOf, LOOK_PART_IDS, FOCUS_PARTS, NAMES, ROOK_LOOK, TOPS, choicesFor as lookChoices, driftOf, firstPicks, focusOf, isPlainBuild, lookKey, shapesOf, variations, lookOf, lookOfIds, normalizeCharacter, normalizeLook, randomLook, randomName, townsfolkLook, withBody, withBuild, type Look, type LookPart } from "@/lib/adventure/looks";
@@ -503,6 +503,10 @@ describe("people: looks and the character creator", () => {
     expect(personId("dragon")).toBeNull();
     expect(isHeroId("mara-ranger")).toBe(false);
     expect(HEROES).toHaveLength(10);
+  });
+
+  it("every hand has four fingers and a thumb", () => {
+    for (const [name, form] of Object.entries(HANDS)) expect(form.digits.length, name).toBe(5);
   });
 });
 

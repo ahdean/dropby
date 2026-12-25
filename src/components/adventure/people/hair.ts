@@ -266,6 +266,18 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
     if (gloom) g.shade(gloom, M.hair, SHADE);
     for (const l of list) drawLock(l, inner, gloom, q.behind);
     for (const [i, along] of (q.shine ?? []).entries()) for (const l of list) glint(l, along, inner, i ? 1.3 : 1);
+    // and a thin line of light just inside the edge at the top of the head, on the side it comes from
+    if (q.shine && F.fine && hat === null) {
+      const o0 = R.H(0, 0);
+      const inside = g.lw + g.px(1.1 * k, 1);
+      for (const [from, to] of [[7.5, 25], [3.2, 6.2]] as const)
+        inner.where((x, y) => {
+          const u = ((g.dy(y) - o0[1]) / k - from) / (to - from);
+          if (u < 0 || u > 1 || g.dx(x) > o0[0]) return false;
+          const wide = inside + Math.round(1.5 * k * g.S * Math.sin(u * Math.PI) ** 0.6);
+          return all.has(x - inside, y - inside) && !all.has(x - wide, y - wide);
+        }).each((_x, _y, i) => { if (HAIR.includes(g.mat[i] as never) && g.tone[i] === BASE) g.tone[i] = LIGHT; });
+    }
     if (was && some) {
       // combed back, it grows straight out of the skin: a soft edge along the forehead, not a cut one
       const low = R.H(0, 40)[1];

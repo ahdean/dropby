@@ -1,7 +1,7 @@
 /** Skin: the trunk, neck, arms, hands, legs and bare feet, drawn on the skeleton. */
-import { BASE, DEEP, Mask, SHADE, add, byRow, clamp, lerp, oval, smooth, type Art, type P, type Pt } from "./canvas";
+import { BASE, DEEP, LIGHT, LINE, Mask, SHADE, SHINE, add, byRow, clamp, lerp, oval, smooth, type Art, type P, type Pt } from "./canvas";
 import { GROUND, along, limbShape, limbT, on, onArm, hipLine, thighTop, wide, yoke, type Arm, type Leg, type Rig } from "./rig";
-import { shadeArm, shadeLeg, shadeTrunk } from "./form";
+import { brightest, shadeArm, shadeLeg, shadeTrunk } from "./form";
 
 /** What each pixel is made of. */
 export const M = {
@@ -104,64 +104,146 @@ export function handFrame(R: Rig, arm: Arm): (x: number, y: number) => P {
   // the thumb's side is the one towards the body
   let nx = dy;
   let ny = -dx;
-  if (nx * arm.side > 0) {
+  // (and on top, when it lies across the body)
+  if (arm.hand === "tucked" && Math.abs(dy) < 0.7 ? ny > 0 : nx * arm.side > 0) {
     nx = -nx;
     ny = -ny;
   }
   return (x, y) => [w[0] + (dx * y + nx * x) * k, w[1] + (dy * y + ny * x) * k];
 }
 
-/** A hand: its shape, to be drawn as one with the arm, and then what's drawn on it. */
-export function makeHand(g: Art, R: Rig, arm: Arm): { shape: Mask; detail: () => void } | null {
-  const at = handFrame(R, arm);
-  const poly = (pts: Pt[]) =>
-    smooth(
-      pts.map(([x, y, c]) => {
-        const p = at(x, y);
-        return [p[0], p[1], c] as Pt;
-      }),
-    );
-  const k = HAND_LEN[R.sex] * R.handK;
-  const lines = (list: [number, number, number, number][], tone = DEEP) => {
-    for (const [x0, y0, x1, y1] of list) g.shade(g.stroke([at(x0, y0), at(x1, y1)], 0.7 * k), M.skin, tone, true);
-  };
+/** A finger or thumb: where it runs (across the hand, + towards the thumb, and along it from the wrist), its width at each point, and how far along the hand its line starts. */
+interface Digit {
+  at: readonly (readonly [number, number])[];
+  w: readonly number[];
+  line: number;
+  /** Its nail shows. */
+  nail?: boolean;
+}
+interface HandForm {
+  /** The palm or the back of the hand, past the wrist, from the little finger's side round to the thumb's. */
+  palm: readonly Pt[];
+  /** From the back to the front: each has a line where it lies on the ones before. */
+  digits: readonly Digit[];
+  /** Creases in the palm. */
+  creases?: readonly (readonly (readonly [number, number])[])[];
+}
+
+/** Every hand has four fingers and a thumb. */
+export const HANDS: Record<"relaxed" | "hip" | "tucked" | "fist" | "open" | "peace", HandForm> = {
+  // hanging: the back of the hand, half turned away, fingers a little curled and each its own length
+  relaxed: {
+    palm: [[-3.9, 5], [-4.3, 9], [-4, 12.4], [2.9, 12.6], [3.6, 9], [3.9, 5]],
+    digits: [
+      { at: [[-3, 10.2], [-3.5, 14.6], [-3.1, 18.2]], w: [2.4, 2.4, 2.2], line: 12, nail: true },
+      { at: [[-1.3, 11], [-1.6, 16.6], [-1.4, 21.2]], w: [2.6, 2.6, 2.4], line: 12.6, nail: true },
+      { at: [[0.5, 11.2], [0.5, 17], [0.5, 22.4]], w: [2.6, 2.7, 2.5], line: 12.8, nail: true },
+      { at: [[2.2, 11], [2.6, 16], [2.4, 20.6]], w: [2.6, 2.6, 2.4], line: 12.6, nail: true },
+      { at: [[2.8, 3], [4.7, 7.2], [5.3, 10.8], [5.2, 14.4]], w: [3.2, 3, 2.7, 2.3], line: 8 },
+    ],
+  },
+  // on a hip: fingers spread over it, the thumb up along the waist
+  hip: {
+    palm: [[-4, 4.4], [-4.5, 8.4], [-4.2, 11.2], [3.4, 11.4], [4.2, 8], [4.1, 4]],
+    digits: [
+      { at: [[-3.2, 8.6], [-4.1, 12.8], [-4.5, 16.2]], w: [2.6, 2.6, 2.3], line: 11, nail: true },
+      { at: [[-1.3, 9.2], [-1.7, 14.4], [-2, 18.6]], w: [2.7, 2.7, 2.5], line: 11.4, nail: true },
+      { at: [[0.6, 9.6], [0.7, 15], [0.6, 19.8]], w: [2.7, 2.8, 2.5], line: 11.6, nail: true },
+      { at: [[2.5, 9.2], [3.2, 14], [3.3, 18.2]], w: [2.7, 2.7, 2.5], line: 11.4, nail: true },
+      { at: [[2.6, 2.6], [5.4, 5.6], [6.9, 8.6], [7.6, 11.6]], w: [3.4, 3.2, 2.8, 2.4], line: 5 },
+    ],
+  },
+  // round the other arm
+  tucked: {
+    palm: [[-4, 4.4], [-4.4, 8.2], [-4, 10.4], [3.4, 10.6], [4.1, 7.8], [4, 4]],
+    digits: [
+      { at: [[-3.2, 8], [-3.6, 11.4], [-3.3, 14]], w: [2.5, 2.5, 2.4], line: 9.8 },
+      { at: [[-1.3, 8.6], [-1.4, 12.8], [-1.3, 15.8]], w: [2.6, 2.6, 2.5], line: 10.2 },
+      { at: [[0.6, 9], [0.7, 13.2], [0.7, 16.4]], w: [2.6, 2.6, 2.5], line: 10.4 },
+      { at: [[2.5, 8.6], [2.8, 12.4], [2.6, 15.4]], w: [2.6, 2.6, 2.5], line: 10.2 },
+      { at: [[2.4, 2.4], [4.5, 5], [5.4, 7.8], [5.3, 10.8]], w: [3.2, 3, 2.7, 2.3], line: 5 },
+    ],
+  },
+  // the fingers folded in and the thumb across them
+  fist: {
+    palm: [[-4.9, 4], [-5.7, 7.4], [-5.4, 11], [-3.2, 12.4], [3.2, 12.6], [5.5, 11.2], [5.9, 7.4], [5, 3.8]],
+    digits: [
+      { at: [[-4.3, 7.4], [-4.3, 10.8]], w: [2.9, 2.9], line: 6.6 },
+      { at: [[-1.6, 7.4], [-1.6, 11.3]], w: [3.1, 3.1], line: 6.6 },
+      { at: [[1.3, 7.4], [1.3, 11.5]], w: [3.2, 3.2], line: 6.6 },
+      { at: [[4.2, 7.4], [4.2, 11.1]], w: [3.2, 3.2], line: 6.6 },
+      { at: [[3.4, 2.8], [4.8, 5.4], [2.6, 7.4], [-0.8, 7.7]], w: [3.2, 3.3, 3.1, 2.6], line: 4.6 },
+    ],
+  },
+  // held up, the palm to us
+  open: {
+    palm: [[-4.2, 3.6], [-4.8, 8], [-4.5, 10.6], [0, 11.6], [4.2, 10.8], [4.6, 7.6], [4.4, 4]],
+    digits: [
+      { at: [[-3.4, 9.4], [-5.5, 14], [-7.2, 18]], w: [2.8, 2.6, 2.3], line: 99 },
+      { at: [[-1.2, 10], [-2.2, 16.4], [-3, 21.8]], w: [2.9, 2.7, 2.4], line: 99 },
+      { at: [[1.1, 10.2], [1.6, 17], [2, 23.2]], w: [2.9, 2.8, 2.5], line: 99 },
+      { at: [[3.3, 9.4], [5, 15.4], [6.5, 20.8]], w: [2.9, 2.7, 2.4], line: 99 },
+      { at: [[2.4, 3.4], [6.8, 6.6], [9.8, 11.8]], w: [4.6, 3.4, 2.6], line: 99 },
+    ],
+    creases: [[[4, 8.4], [1.5, 7], [1.1, 3]], [[-3.8, 7.6], [-0.8, 9], [2, 9.4]]],
+  },
+  // two fingers up, the thumb over the other two
+  peace: {
+    palm: [[-4.8, 3.8], [-5.5, 8], [-4.9, 11], [-1, 12.2], [3.8, 11.8], [5.3, 8.4], [5.1, 4]],
+    digits: [
+      { at: [[0.7, 10.4], [-0.5, 17], [-1.9, 23]], w: [3.1, 2.9, 2.6], line: 10.6 },
+      { at: [[3.3, 10], [4.8, 16], [6.4, 21.4]], w: [3.1, 2.9, 2.6], line: 10.6 },
+      { at: [[-4.2, 7.4], [-4.2, 10]], w: [2.8, 2.8], line: 6.4 },
+      { at: [[-1.7, 7.4], [-1.7, 10.8]], w: [3, 3], line: 6.4 },
+      { at: [[4.6, 2.8], [4.4, 6], [1.2, 7.8], [-2.4, 7.8]], w: [3.4, 3.4, 3, 2.4], line: 4.2 },
+    ],
+  },
+};
+
+/** A hand: its shape, to be drawn as one with the arm, and then what's drawn on it: a line round each finger where it lies on the next, each with its own shade. */
+export function makeHand(g: Art, R: Rig, arm: Arm): { shape: Mask; palm: Mask; detail: () => void } | null {
   if (arm.hand === "pocket" || arm.hand === "behind") return null;
-  // the shade starts past the wrist, where the arm's own ends
-  const dim = (m: Mask, dx: number, dy: number) => g.shade(g.away(m, dx, dy).where((x, y) => limbT(arm, g.dx(x), g.dy(y)) > 2.04), M.skin, SHADE);
-  if (arm.hand === "open" || arm.hand === "peace") {
-    const fingers: [number, number, number, number][] = arm.hand === "open" ? [[-4.1, 8, -7.4, 17.5], [-1.5, 9, -2.8, 21], [1.4, 9, 2.4, 21.4], [4, 8, 6.9, 18.6]] : [[-1.4, 8, -4.4, 21], [2, 8, 4.6, 21.4]];
-    const palm = arm.hand === "open" ? poly([[-3.6, 0], [-5.4, 5], [-5.6, 10], [0, 11.5], [5.4, 10], [5.6, 5], [3.8, 0]]) : poly([[-3.6, 0], [-5.6, 4], [-5.8, 9], [-3, 12.2], [2, 12.2], [5.4, 10], [5.8, 5], [3.8, 0]]);
-    let m = g.mask(palm);
-    for (const [x0, y0, x1, y1] of fingers) m = m.or(g.stroke([at(x0, y0), at(x1, y1)], [3.4 * k, 3.1 * k, 2.7 * k]));
-    if (arm.hand === "open") m = m.or(g.stroke([at(4, 3.5), at(8, 7), at(10.4, 11.4)], [4 * k, 3.4 * k, 2.6 * k]));
-    const all = m;
-    return {
-      shape: all,
-      detail: () => {
-        dim(all, 1.6, 1.6);
-        if (arm.hand === "peace") lines([[-5, 8.4, -1.6, 8.2], [5, 5.2, -1, 8.6]]);
-        else lines([[4.4, 3.6, 2.6, 7.4], [-3.6, 7.4, 1, 6.2]], SHADE);
-      },
-    };
-  }
-  let shape: P[];
+  const form = HANDS[arm.hand];
+  const at = handFrame(R, arm);
+  const k = HAND_LEN[R.sex] * R.handK;
   // (it starts as wide as the wrist, and a woman's is slimmer)
   const w = (wide(arm.skin, 2, 1) + wide(arm.skin, 2, 2)) / 2 / k;
-  const slim = R.sex === "f" ? 0.9 : 1;
-  const from = (rest: Pt[]) => poly([[-w, 0], [-w - 0.2, 1.6], ...rest.map(([x, y]): Pt => [x * slim, y]), [w + 0.2, 1.6], [w, 0]]);
-  if (arm.hand === "fist") shape = from([[-5.7, 5], [-6.2, 8.4], [-5, 12.2], [-0.6, 13.6], [4.2, 12.6], [6.3, 9], [5.8, 4.8]]);
-  else if (arm.hand === "hip") shape = from([[-4.5, 5], [-5, 9.4], [-4.7, 14], [-3, 17], [-0.4, 18.6], [2.4, 18], [4.2, 15.4], [5, 10.4], [4.6, 5]]);
-  else if (arm.hand === "tucked") shape = from([[-4.6, 5], [-4.9, 9.4], [-3.4, 14], [0, 15.4], [3.2, 14.4], [4.9, 10], [5, 5]]);
-  else shape = from([[-4.3, 7], [-4.9, 11.6], [-4.8, 16], [-4.1, 20.4], [-2.8, 23.8], [-1.2, 24.8], [0.2, 23.6], [1.3, 20.4], [2.1, 17], [3, 17.8], [4.2, 16.4], [4.9, 13], [4.7, 9], [3.9, 5]]);
-  const m = g.mask(shape);
+  const slim = R.sex === "f" ? 0.92 : 1;
+  const place = (x: number, y: number) => at(x * slim, y);
+  const line = (pts: readonly (readonly [number, number])[]) => (pts.length > 2 ? smooth(pts.map(([x, y]): Pt => [...place(x, y)] as unknown as Pt), false) : pts.map(([x, y]) => place(x, y)));
+  const edge: Pt[] = [[-w, 0], [-w - 0.2, 1.6], ...form.palm.map(([x, y, c]): Pt => [x * slim, y, c]), [w + 0.2, 1.6], [w, 0]];
+  const palm = g.mask(smooth(edge.map(([x, y, c]): Pt => [...at(x, y), c] as unknown as Pt)));
+  const digits = form.digits.map((d) => ({ ...d, m: g.stroke(line(d.at), d.w.map((v) => v * k * (slim + 1) * 0.5)) }));
+  const shape = digits.reduce((all, d) => all.or(d.m), palm);
+  // how far along the hand a place is
+  const [o, u] = [at(0, 0), at(0, 1)];
+  const [ax, ay] = [(u[0] - o[0]) / (k * k), (u[1] - o[1]) / (k * k)];
+  const down = (x: number, y: number) => (g.dx(x) - o[0]) * ax + (g.dy(y) - o[1]) * ay;
   return {
-    shape: m,
+    shape,
+    palm,
     detail: () => {
-      dim(m, 1.8, 1.4);
-      if (arm.hand === "fist") lines([[-3.2, 9, -2.8, 12.4], [0, 9.4, 0, 12.8], [3, 9, 2.8, 12.4], [5.6, 5.4, 0.4, 7.6]]);
-      else if (arm.hand === "hip") lines([[-2.5, 9.6, -2.2, 16], [0, 9.8, 0, 17.4], [2.5, 9.6, 2.2, 16.6]]);
-      else if (arm.hand === "tucked") lines([[-2.4, 9, -2.2, 14.8], [0.2, 9, 0, 15.6], [2.6, 9, 2.2, 14.4]]);
-      else lines([[-2.7, 15.6, -2.4, 21.4], [-0.5, 15.6, -0.3, 23], [2.5, 9.4, 2.6, 17]]);
+      const skin = (x: number, y: number) => { const i = y * g.w + x; return g.mat[i] === M.skin && g.tone[i] !== LINE; };
+      const past = shape.where((x, y) => down(x, y) > 1.2 && skin(x, y));
+      past.each((_x, _y, i) => { g.tone[i] = BASE; g.tex[i] = 0; });
+      const fine = g.S > 1.2;
+      g.shade(g.away(shape, 1.7, 1.3).and(past), M.skin, SHADE);
+      const n = Math.max(1, Math.round(g.lw));
+      const by = Array.from({ length: n }, (_, i) => [[i + 1, 0], [-i - 1, 0], [0, i + 1], [0, -i - 1]]).flat();
+      for (const d of digits) {
+        const own = d.m.and(past).where((x, y) => down(x, y) > d.line);
+        if (fine) {
+          own.each((_x, _y, i) => { if (g.tone[i] === DEEP) g.tone[i] = BASE; });
+          if (d.w[1] * k * g.S > 6.1) g.shade(g.away(d.m, 0.9, 0.7).and(own), M.skin, SHADE);
+        }
+        const round = past.where((x, y) => !d.m.has(x, y) && down(x, y) > d.line && by.some(([a, b]) => d.m.has(x + a, y + b)));
+        g.shade(round, M.skin, fine ? DEEP : SHADE);
+      }
+      for (const c of form.creases ?? []) g.shade(g.stroke(line(c), 0.5 * k).and(past), M.skin, SHADE);
+      if (g.S > 1.6) for (const d of digits) if (d.nail) {
+        const [p, q] = [d.at[d.at.length - 2], d.at[d.at.length - 1]];
+        g.shade(g.stroke([place(lerp(p[0], q[0], 0.8), lerp(p[1], q[1], 0.8)), place(q[0], q[1])], 1.1 * k).and(past), M.skin, LIGHT);
+      }
     },
   };
 }
@@ -203,7 +285,8 @@ const skinArm = (g: Art, R: Rig, arm: Arm) =>
   g.once(`arm ${R.arms.indexOf(arm)}`, () => {
     const limb = g.mask(limbShape(arm, arm.skin, 0.2, 2.03));
     const hand = makeHand(g, R, arm);
-    return armRegion(g, R, arm, hand ? limb.or(hand.shape) : limb, 0, 0);
+    // (the fingers go on after it's tidied, so the gaps between them stay open)
+    return hand ? armRegion(g, R, arm, limb.or(hand.palm), 0, 0).or(hand.shape) : armRegion(g, R, arm, limb, 0, 0);
   });
 /** The bare trunk and its side of both shoulders. */
 const bareTrunk = (g: Art, R: Rig) => g.once("trunk", () => trunkCore(g, R).or(trunkShoulders(g, R, 0, 0)));
@@ -247,9 +330,7 @@ export function drawArm(g: Art, R: Rig, arm: Arm) {
   g.paint(m, M.skin, { line: (x, y, px, py) => line(x, y, px, py) || edge(px, py) });
   shadeArm(g, m, M.skin, arm, arm.skin, { cut: R.armCut, light: 1 });
   armMuscles(g, R, arm, m);
-  // the inside of the elbow, only where it bends
-  const bend = Math.abs(Math.atan2(arm.joints[1][0] - arm.joints[0][0], arm.joints[1][1] - arm.joints[0][1]) - Math.atan2(arm.joints[2][0] - arm.joints[1][0], arm.joints[2][1] - arm.joints[1][1]));
-  if (bend > 0.6) g.shade(g.stroke([on(arm, 0.98, -wide(arm.skin, 1, 2) * 0.95), on(arm, 1, -wide(arm.skin, 1, 2) * 0.2)], [0.9, 0.4]), M.skin, DEEP);
+  armDetails(g, R, arm, m);
   hand?.detail();
 }
 
@@ -268,6 +349,46 @@ function onSkin(g: Art, limb: Arm | Leg, m: Mask) {
     /** A line that swells and tapers off. */
     streak: (pts: [number, number][], w: number, tone = SHADE) => g.shade(g.stroke(smooth(pts.map(([t, s]) => at(t, s)), false), [0.2, w, w * 0.7, 0.2]).and(m), M.skin, tone),
   };
+}
+
+/** Light glancing off skin: a thin streak along where a limb is brightest, and a short one past its end. */
+function gloss(g: Art, limb: Arm | Leg, m: Mask, from: number, to: number, w: number) {
+  if (g.S < 1.2) return;
+  const at = (t: number) => on(limb, t, brightest(limb, t) * 1.04 * wide(limb.skin, t, brightest(limb, t) < 0 ? 2 : 1));
+  const run = (a: number, b: number, width: readonly number[]) => {
+    const line = g.stroke(smooth([at(a), at((a + b) / 2), at(b)].map((p): Pt => [...p] as unknown as Pt), false), width);
+    g.shade(line.and(m).where((_x, _y, i) => g.tone[i] >= BASE), M.skin, SHINE);
+  };
+  const d = to - from;
+  run(from, from + d * 0.74, [0.4, w, w * 0.8, 0.4]);
+  run(from + d * 0.9, to, [0.5, w * 0.7, 0.4]);
+}
+
+/** The small things that make an arm: the fold at the armpit, the crease and the bone of the elbow, the wrist, and light on the shoulder and forearm. */
+function armDetails(g: Art, R: Rig, arm: Arm, m: Mask) {
+  const { at, crescent, streak } = onSkin(g, arm, m);
+  const [root, elbow, wrist] = arm.joints;
+  const up = Math.atan2((elbow[0] - root[0]) * arm.side, elbow[1] - root[1]);
+  const bend = Math.abs(Math.atan2(elbow[0] - root[0], elbow[1] - root[1]) - Math.atan2(wrist[0] - elbow[0], wrist[1] - elbow[1]));
+  // the armpit: a fold from it up the front of the shoulder, and shade under it on the inside of the arm
+  crescent([[0.36, -1], [0.46, -0.86], [0.6, -0.92]], 0.02);
+  // (strong arms have the edge of the shoulder's muscle there instead)
+  if (up < 1.2 && R.armCut * (R.sex === "f" ? 0.62 : 1) > 0.3) streak([[0.44, -0.98], [0.38, -0.84], [0.3, -0.62]], 0.9);
+  else if (up < 1.2) g.shade(g.stroke(smooth([at(0.44, -0.98), at(0.34, -0.8), at(0.22, -0.42)].map((p): Pt => [...p] as unknown as Pt), false), [1.2, 0.9, 0.2]).and(m), M.skin, DEEP);
+  else {
+    // (held up, its hollow shows)
+    crescent([[0.08, -0.96], [0.24, -0.42], [0.46, -0.94]], 0.05);
+  }
+  if (bend > 0.6) {
+    // the crease inside a bent elbow, and the bone on its outside
+    g.shade(g.stroke(smooth([at(1, -1), at(0.985, -0.4), at(0.95, 0.12)].map((p): Pt => [...p] as unknown as Pt), false), [1.2, 0.9, 0.2]).and(m), M.skin, DEEP);
+    streak([[0.93, 0.5], [0.99, 0.42], [1.06, 0.56]], 1);
+  } else streak([[0.96, -0.62], [1, -0.2], [0.985, 0.24]], 0.9);
+  // the bone of the wrist
+  streak([[1.86, 0.5], [1.91, 0.34], [1.96, 0.46]], 0.8);
+  const k = R.sex === "f" ? 1 : 1.25;
+  gloss(g, arm, m, 0.1, 0.34, 1 * k);
+  gloss(g, arm, m, 1.1, 1.46, 0.9 * k);
 }
 
 /** Strong arms' muscles: shade under the round of the shoulder, behind the biceps, in the bend of the elbow and along the forearm. */
@@ -305,6 +426,14 @@ export function drawLeg(g: Art, R: Rig, leg: Leg) {
   // under the kneecap
   const w = wide(leg.skin, 1, 1);
   g.soften(g.stroke(smooth([on(leg, 0.99, w * 0.5), on(leg, 1.045, 0), on(leg, 0.99, -w * 0.5)], false), [0.8, 1.2, 0.8]).and(m), M.skin, 60);
+  // the sides of the knee, the ankle bones, and light down the thigh and the shin
+  const { streak } = onSkin(g, leg, m);
+  streak([[0.9, -0.62], [0.96, -0.5], [1.04, -0.66]], 0.9);
+  streak([[0.92, 0.62], [0.98, 0.54], [1.05, 0.68]], 0.8);
+  streak([[1.92, 0.5], [1.96, 0.34], [2, 0.5]], 0.9);
+  const k = R.sex === "f" ? 1 : 0.85;
+  gloss(g, leg, m, 0.4, 0.78, 1.3 * k);
+  gloss(g, leg, m, 1.14, 1.5, 1.1 * k);
 }
 
 /** The frame of a foot: from the ankle, x outwards (towards the toes), y down. */
@@ -382,15 +511,18 @@ export function drawTrunk(g: Art, R: Rig) {
   const c = R.turn * 3;
   const cy = m.neck + 4.4;
   for (const s of [-1, 1]) {
-    const a = R.T(c + s * 2.4, cy + 1.4);
-    const b = R.T(c * 0.5 + s * R.shoulderX * 0.42, cy - 0.4);
-    const e = R.T(s * R.shoulderX * 0.72, cy - 1.6);
-    g.shade(g.stroke(smooth([a, b, e], false), [1.3 + R.bone * 0.5, 0.9 + R.bone * 0.5, 0.3]), M.skin, SHADE);
-    // collar bones that show throw a sharper line, with the hollow over them
-    if (R.bone > 0.5) g.shade(g.stroke(smooth([add(a, [0, 0.8]), add(b, [0, 0.7])], false), [0.9, 0.3]), M.skin, DEEP);
+    const bone = (dy: number) => smooth([R.T(c + s * 2.2, cy + 1.8 + dy), R.T(c * 0.7 + s * R.shoulderX * 0.24, cy + 0.5 + dy), R.T(c * 0.4 + s * R.shoulderX * 0.48, cy - 0.1 + dy), R.T(s * R.shoulderX * 0.76, cy - 2 + dy)].map((p): Pt => [...p] as unknown as Pt), false);
+    const show = 0.7 + R.bone * 0.6;
+    // the hollow over each, the light along the top of it, and the line and shade under it
+    g.soften(g.stroke(bone(-2.6), [0.2, 0.8, 1.8, 0.3]), M.skin, 34);
+    if (g.S > 1.2) g.shade(g.stroke(bone(-1.3), [0.2, 0.7, 0.9, 0.3]), M.skin, LIGHT);
+    g.shade(g.stroke(bone(0.5), [1.5 * show, 1.5 * show, 0.9 * show, 0.3]), M.skin, SHADE);
+    g.shade(g.stroke(bone(0), [1.1 * show, 0.8 * show, 0.3, 0.1]).where((x, y) => (g.dx(x) - R.T(c, g.dy(y))[0]) * s < R.shoulderX * 0.42), M.skin, DEEP);
     // the muscle between the neck and the shoulder
     if (R.trap > 0.4) g.shade(g.stroke(smooth([R.T(s * (R.neckW + 1), m.neck - 3), R.T(s * R.shoulderX * 0.5, m.neck + 2)], false), [0.4, 1.1 * R.trap, 0.3]), M.skin, SHADE);
   }
+  // the pit of the neck
+  g.shade(g.mask([R.T(c - 1.3, cy + 0.2), R.T(c + 1.3, cy + 0.2), R.T(c, cy + 3)]), M.skin, SHADE);
   // the cord of the neck on the side turned to us, from behind the ear to the pit of the neck
   const near = R.turn > 0 ? -1 : 1;
   if (Math.abs(R.turn) > 0.2) g.shade(g.stroke(smooth([[R.nape[0] + near * R.napeW * 0.6, R.nape[1] + 8], [...R.T(c * 0.6 + near * R.neckW * 0.3, m.neck - 4)], [...R.T(c + near * 1.6, cy)]] as unknown as Pt[], false), [0.3, 0.8, 1]), M.skin, SHADE);
