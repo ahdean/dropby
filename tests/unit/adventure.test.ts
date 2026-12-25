@@ -111,7 +111,7 @@ describe("people: looks and the character creator", () => {
   });
 
   it("has about five times the choices it had, kept apart for women and men", () => {
-    expect(HAIRS).toHaveLength(110);
+    expect(HAIRS).toHaveLength(136);
     expect(TOPS).toHaveLength(113);
     expect(BOTTOMS).toHaveLength(39);
     expect(EYES).toHaveLength(25);

@@ -40,11 +40,18 @@ export interface HairP {
   fringe?: "open" | "blunt" | "side" | "curtain" | "middle" | "wispy" | "longSide" | "short" | "parted" | "slick" | "receding" | "choppy" | "none";
   length?: "crop" | "ear" | "chin" | "shoulder" | "chest" | "waist";
   texture?: "straight" | "wavy" | "curly" | "coily" | "locs";
-  tie?: "ponyHigh" | "ponyLow" | "ponySide" | "bunTop" | "bunLow" | "spaceBuns" | "twin" | "twinLow" | "braidSide" | "braids" | "halfUp" | "manBun" | "topKnot" | "puff" | "mullet";
+  tie?: "ponyHigh" | "ponyLow" | "ponySide" | "bunTop" | "bunLow" | "spaceBuns" | "twin" | "twinLow" | "braidSide" | "braids" | "halfUp" | "manBun" | "topKnot" | "puff" | "mullet" | "bubble" | "ponyBraid" | "claw" | "crownBraid" | "bantu";
   /** Smaller or bigger than usual. */
   vol?: number;
-  /** How the ends are cut: uneven points, straight cheek-length sides, layers that flick out; box: small plaits instead of locs; lines: a pattern shaved into the sides. */
-  cut?: "choppy" | "hime" | "layers" | "box" | "lines";
+  /**
+   * How it's cut: uneven points, straight cheek-length sides, layers that flick
+   * out, level ends, or tucked behind an ear; box: small plaits instead of
+   * locs; lines: a pattern shaved into the sides; cornrows, brushed waves, or a
+   * flat top.
+   */
+  cut?: "choppy" | "hime" | "layers" | "blunt" | "tucked" | "box" | "lines" | "cornrows" | "waves" | "flattop";
+  /** Long hair in front of the shoulders (usual), behind both of them, or one of each. */
+  drape?: "front" | "back" | "one";
 }
 
 export interface EyeP {
@@ -436,6 +443,21 @@ export const HAIRS: With<HairP>[] = [
   c("f.sideshave", "Shaved sides", "f", h({ crown: "fade", fringe: "longSide", vol: 1 })),
   c("f.sidelines", "Shaved side with lines", "f", h({ crown: "fade", fringe: "side", vol: 1, cut: "lines" })),
   c("f.long-shaggy", "Long & shaggy", "f", h({ length: "waist", fringe: "choppy", crown: "messy", cut: "layers" })),
+  c("f.blowout", "Big blowout", "f", h({ length: "chest", fringe: "curtain", crown: "volume", texture: "wavy", cut: "layers", vol: 2 })),
+  c("f.tucked", "Tucked behind the ears", "f", h({ length: "shoulder", fringe: "middle", cut: "tucked" })),
+  c("f.one-shoulder", "Over one shoulder", "f", h({ length: "chest", fringe: "side", texture: "wavy", drape: "one" })),
+  c("f.long-behind", "Long, behind the shoulders", "f", h({ length: "waist", fringe: "curtain", drape: "back" })),
+  c("f.bob-blunt", "Blunt bob", "f", h({ length: "chin", fringe: "middle", cut: "blunt" })),
+  c("f.deep-waves", "Deep side waves", "f", h({ length: "shoulder", fringe: "longSide", texture: "wavy", vol: 1 })),
+  c("f.bubble", "Bubble ponytail", "f", h({ length: "crop", fringe: "slick", crown: "slick", tie: "bubble" })),
+  c("f.pony-braid", "Braided ponytail", "f", h({ length: "crop", fringe: "slick", crown: "slick", tie: "ponyBraid" })),
+  c("f.pony-curly", "Curly ponytail", "f", h({ length: "crop", fringe: "slick", crown: "slick", texture: "coily", tie: "ponyHigh" })),
+  c("f.bun-messy", "Messy bun", "f", h({ length: "crop", fringe: "curtain", tie: "bunTop", cut: "choppy" })),
+  c("f.crown-braid", "Braid crown", "f", h({ length: "crop", fringe: "side", tie: "crownBraid" })),
+  c("f.claw", "Claw clip", "f", h({ length: "crop", fringe: "curtain", tie: "claw" })),
+  c("f.cornrows", "Cornrows", "f", h({ crown: "fade", fringe: "open", cut: "cornrows" })),
+  c("f.twists", "Short twists", "f", h({ crown: "coily", texture: "locs", vol: -2 })),
+  c("f.bantu", "Bantu knots", "f", h({ length: "crop", crown: "flat", fringe: "slick", tie: "bantu" })),
   // men
   c("m.side", "Side part", "m", h({ length: "crop", fringe: "parted" })),
   c("m.side-wavy", "Wavy side part", "m", h({ length: "crop", fringe: "parted", texture: "wavy", vol: 1 })),
@@ -490,6 +512,17 @@ export const HAIRS: With<HairP>[] = [
   c("m.undercut-lines", "Undercut with lines", "m", h({ crown: "fade", fringe: "side", vol: 1, cut: "lines" })),
   c("m.long-shaggy", "Long & shaggy", "m", h({ length: "chest", fringe: "choppy", crown: "messy", cut: "layers" })),
   c("m.long-tied", "Warrior's half knot", "m", h({ length: "chest", fringe: "middle", tie: "halfUp", cut: "choppy" })),
+  c("m.two-block", "Two-block", "m", h({ crown: "fade", fringe: "curtain", vol: 1 })),
+  c("m.french-crop", "French crop", "m", h({ crown: "fade", fringe: "short" })),
+  c("m.fringe-fade", "Fringe with a fade", "m", h({ crown: "fade", fringe: "wispy", vol: 1 })),
+  c("m.slick-fade", "Slick back with a fade", "m", h({ crown: "fade", fringe: "slick", vol: 1 })),
+  c("m.comb-over", "Comb-over fade", "m", h({ crown: "fade", fringe: "parted", vol: 1 })),
+  c("m.flattop", "High-top fade", "m", h({ crown: "fade", fringe: "open", texture: "coily", cut: "flattop" })),
+  c("m.waves", "Brushed waves", "m", h({ crown: "buzz", fringe: "open", cut: "waves" })),
+  c("m.cornrows", "Cornrows", "m", h({ crown: "fade", fringe: "open", cut: "cornrows" })),
+  c("m.flow", "Flow", "m", h({ length: "ear", fringe: "curtain", texture: "wavy", vol: 2 })),
+  c("m.long-curls", "Shoulder curls", "m", h({ length: "shoulder", fringe: "middle", texture: "curly", crown: "curly" })),
+  c("m.swept-back", "Long, swept back", "m", h({ length: "chest", fringe: "slick", crown: "slick", drape: "back" })),
 ];
 
 export const HAIR_COLOURS: ColourChoice[] = [

@@ -31,7 +31,7 @@ import {
 } from "@/lib/adventure/looks";
 import type { ArmsP, BuildP, ChestP, LegsP, ShouldersP, WaistP } from "@/lib/adventure/shapes";
 import { Art, DEEP, LINE, SHADE, type View } from "./people/canvas";
-import { LIGHTS, mix, mixC, ramp, rgb, skinRamp, type RGB, type Ramp } from "./people/colours";
+import { LIGHTS, mix, mixC, ramp, rgb, skinRamp, type RGB, type Ramp, hairRamp } from "./people/colours";
 import { M, drawArm, drawFoot, drawLeg, drawTrunk, neckShadow } from "./people/body";
 import { drawBeard, drawEyes, drawHead, drawMarks, drawMouth, drawNose, makeFace } from "./people/face";
 import { makeHair } from "./people/hair";
@@ -91,9 +91,9 @@ export function personRamps(look: Look): Record<number, Ramp> {
     [M.iris]: r(colour(look, "eyeColour"), { contrast: 1.15, shine: 0.6 }),
     [M.pupil]: r("#241a28"),
     [M.brow]: r(mix(hair, "#2a1a22", 0.42)),
-    [M.hair]: r(hair, { shine: 0.55 }),
-    [M.tips]: r(tips, { shine: 0.55 }),
-    [M.mid]: r(mid, { shine: 0.55 }),
+    [M.hair]: hairRamp(hair, light),
+    [M.tips]: hairRamp(tips, light),
+    [M.mid]: hairRamp(mid, light),
     [M.beard]: r(mix(hair, "#2a1a20", 0.12)),
     [M.top]: r(top, { shine: shiny }),
     [M.accent]: r(accent, { shine: shiny }),

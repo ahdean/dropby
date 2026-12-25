@@ -47,6 +47,21 @@ export function ramp(hex: string, light: LightP, o: { shine?: number; contrast?:
   return [line, deep, shaded, base, lite, shine];
 }
 
+/** Hair: its lights are a brighter, richer hair colour rather than a paler one; black hair shines cool. */
+export function hairRamp(hex: string, light: LightP): Ramp {
+  const out = ramp(hex, light, { shine: 0.55 });
+  const base = out[3];
+  const b = bright(base);
+  const most = Math.max(...base);
+  const sat = most ? (most - Math.min(...base)) / most : 0;
+  const cool: RGB = [150, 160, 214];
+  const rich = base.map((v) => Math.min(255, v * (1.34 + 0.5 * (1 - b)) + 12)) as RGB;
+  const glow = b < 0.24 && sat < 0.36 ? mixC(base, cool, 0.46) : mixC(rich, [255, 240, 206], 0.12 + 0.2 * b);
+  out[4] = b > 0.72 ? mixC(base, [255, 255, 250], 0.62) : mixC(base, glow, 0.7);
+  out[5] = mixC(out[4], [255, 252, 244], b < 0.24 ? 0.42 : 0.5);
+  return out;
+}
+
 /** Skin: warm shades (from its own shade colour), a red-brown line. */
 export function skinRamp(hex: string, shade: string, light: LightP): Ramp {
   const lit = rgb(light.lit);
