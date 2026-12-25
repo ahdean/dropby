@@ -182,7 +182,8 @@ describe("people: looks and the character creator", () => {
   }, 60_000);
 
   it("shades both sides of a woman's top alike, in curves", () => {
-    for (const build of ["average", "hourglass", "curvy"]) {
+    // (every build, the small ones too)
+    for (const build of lookChoices("build", "f").map((b) => b.id.replace("f.", ""))) {
       const look = lookOfIds("f", { build, pose: "hips", angle: "front", light: "day", top: "tank", topColour: "white", hair: "pixie" });
       const p = <T,>(part: LookPart) => (choiceOf(look, part) as unknown as { p: T }).p;
       const b = p<{ height?: number; head?: number }>("build");

@@ -128,19 +128,22 @@ export function CharacterCreator({
   const [mode, setMode] = useState<"sliders" | "pick">("sliders");
   const [round, setRound] = useState(0);
   const [focus, setFocus] = useState<Focus>("any");
+  /** Which area's turn it is with "Each in turn": the next one after every pick, and after "Five more" too. */
+  const [turn, setTurn] = useState(1);
   const [picks, setPicks] = useState<Look[]>([]);
   /** Who the five shown were made from (its key), to start again when the main picture shows someone else. */
   const [pickedFrom, setPickedFrom] = useState("");
-  /** Earlier rounds, to go back to: the look then, its round and the five shown. */
-  const [history, setHistory] = useState<{ look: Look; round: number; picks: Look[] }[]>([]);
+  /** Earlier rounds, to go back to: the look then, its round and turn, and the five shown. */
+  const [history, setHistory] = useState<{ look: Look; round: number; turn: number; picks: Look[] }[]>([]);
   const example = EXAMPLE_BY_KEY.get(lookKey(look));
   const body = look.body as Sex;
 
   /** Round one of picking, from the person in the main picture. */
   const pickFrom = (l: Look) => {
     setRound(1);
+    setTurn(1);
     setHistory([]);
-    setPicks(variations(l, 1, focus));
+    setPicks(variations(l, 1, focusOf(focus, 1)));
     setPickedFrom(lookKey(l));
   };
   /** Someone else in the main picture: the five to pick from follow. */
@@ -176,16 +179,25 @@ export function CharacterCreator({
     });
   /** Five people unlike the one in the main picture, to start from someone new. */
   const newPeople = () => {
-    setHistory((h) => (round === 0 ? h : [...h, { look, round, picks }]));
+    setHistory((h) => (round === 0 ? h : [...h, { look, round, turn, picks }]));
     setRound(0);
+    setTurn(0);
     setPicks(firstPicks(body));
+  };
+  /** Five more like the person in the main picture. Taking turns, they change the next area rather than the same one again. */
+  const fiveMore = () => {
+    if (round === 0) return setPicks(firstPicks(body));
+    const next = focus === "any" ? turn + 1 : turn;
+    setTurn(next);
+    setPicks(variations(look, round, focusOf(focus, next)));
   };
   const choose = (picked: Look) => {
     const next = round + 1;
-    setHistory((h) => [...h, { look, round, picks }]);
+    setHistory((h) => [...h, { look, round, turn, picks }]);
     setLook(picked);
     setRound(next);
-    setPicks(variations(picked, next, focus));
+    setTurn(turn + 1);
+    setPicks(variations(picked, next, focusOf(focus, turn + 1)));
     setPickedFrom(lookKey(picked));
     setEditing(null);
   };
@@ -195,6 +207,7 @@ export function CharacterCreator({
     setHistory((h) => h.slice(0, -1));
     setLook(prev.look);
     setRound(prev.round);
+    setTurn(prev.turn);
     setPicks(prev.picks);
     setPickedFrom(lookKey(prev.look));
   };
@@ -204,7 +217,7 @@ export function CharacterCreator({
     setName(randomName(b));
   };
   /** The picture the five are shown as, and the part of it with people in it. */
-  const pickView = round === 0 ? picture : CLOSE_UP.has(focusOf(focus, round)) ? "portrait" : "full";
+  const pickView = round === 0 ? picture : CLOSE_UP.has(focusOf(focus, turn)) ? "portrait" : "full";
   const pickCrop = useMemo(() => (mode === "pick" && pickView === "full" ? figureCrop(picks) : undefined), [mode, pickView, picks]);
   /** The preview, and the part of it with the person in it. */
   const shown = fitted && mode === "sliders" ? ({ ...look, ...FITTED[body] } as Look) : look;
@@ -281,8 +294,8 @@ export function CharacterCreator({
                 {round === 0
                   ? "Five new people. Tap your favourite, and the next five will be like them."
                   : round === 1
-                    ? `The person in the main picture, with changes to their ${FOCUS_NAMES[focusOf(focus, round)].toLowerCase()}. Tap your favourite.`
-                    : `Round ${round}: changes to their ${FOCUS_NAMES[focusOf(focus, round)].toLowerCase()}. Tap your favourite.`}
+                    ? `The person in the main picture, with changes to their ${FOCUS_NAMES[focusOf(focus, turn)].toLowerCase()}. Tap your favourite.`
+                    : `Round ${round}: changes to their ${FOCUS_NAMES[focusOf(focus, turn)].toLowerCase()}. Tap your favourite.`}
               </p>
               <ul className="grid grid-cols-2 gap-2.5 md:grid-cols-3" aria-label="Five to pick from, or five more">
                 {picks.map((pick, i) => (
@@ -301,13 +314,14 @@ export function CharacterCreator({
                 <li>
                   <button
                     type="button"
-                    onClick={() => setPicks(round === 0 ? firstPicks(body) : variations(look, round, focus))}
+                    onClick={fiveMore}
                     className="slot flex h-full min-h-28 w-full flex-col items-center justify-center gap-2 p-2 text-ink hover:outline hover:outline-2 hover:outline-join"
                   >
                     <span className="text-[28px]" aria-hidden="true">
                       🔄
                     </span>
                     Five more
+                    {round > 0 && focus === "any" && <span className="text-[14px] text-ink-faint">Next: {FOCUS_NAMES[focusOf(focus, turn + 1)].toLowerCase()}</span>}
                   </button>
                 </li>
               </ul>
@@ -322,7 +336,7 @@ export function CharacterCreator({
                       aria-checked={focus === f}
                       onClick={() => {
                         setFocus(f);
-                        setPicks(variations(look, round, f));
+                        setPicks(variations(look, round, focusOf(f, turn)));
                       }}
                       className={`btn btn-sm tile ${focus === f ? "tile-join" : ""}`}
                     >

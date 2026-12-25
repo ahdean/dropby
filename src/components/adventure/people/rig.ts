@@ -69,7 +69,8 @@ export interface Rig {
   sex: Sex;
   m: Marks;
   /** Half the width of the bare trunk at a height. */
-  bw: (y: number) => number;
+  /** The trunk's half-width at a height (`out`: a woman's chest standing this much further out, on the side she's turned to). */
+  bw: (y: number, out?: number) => number;
   T: (u: number, y: number) => P;
   F: (a: number, y: number, ease?: number) => P;
   /** How far the body is turned: −1 left … 1 right. */
@@ -273,7 +274,7 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP): Rig
   const woman = sex === "f";
   const bust = cP.bust ?? 1;
   const bustY = m.chest;
-  const bustR = (5 + 2.2 * bust + 1.4 * bust * bust) * wk;
+  const bustR = (8.8 + 1.4 * bust * bust) * wk;
   const full = (y: number) => {
     if (y <= bustY) return smoothstep((y - (bustY - bustR * 1.9)) / (bustR * 1.9));
     const t = (y - bustY) / bustR;
@@ -298,7 +299,18 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP): Rig
   ];
   const stands = woman ? Math.max(0, chestW - table(widths, bustY)) : 0;
   const back = (y: number) => table(widths, y);
-  const bw = (y: number) => back(y) + (stands ? stands * full(y) : 0);
+  // (from its fullest place down, each side is a round as wide as half the trunk, and the outline follows it until the ribs come out from behind it; cloth runs softly over that corner)
+  const bw = (y: number, out = 0) => {
+    const b = back(y);
+    const stand = stands + out;
+    if (!stand) return b;
+    if (y <= bustY) return b + stand * full(y);
+    const t = Math.min(1, (y - bustY) / bustR);
+    const round = (back(bustY) + stand) * (0.5 + 0.5 * Math.sqrt(1 - t * t));
+    const k = 2.6 * Math.min(1, 2 * t);
+    const h = k ? Math.max(0, 1 - Math.abs(b - round) / k) : 0;
+    return Math.max(b, round) + (h * h * k) / 4;
+  };
 
   // the trunk bends between tilted shoulders and tilted hips
   const sway = sex === "f" ? 1.2 : 0.8;

@@ -8,7 +8,7 @@ import { choiceOf, type BottomP, type Fabric, type Look, type ShoeP, type TopP }
 import { BASE, DEEP, LIGHT, LINE, SHADE, SHINE, clamp, hash, lerp, oval, smooth, smoothstep, type Art, type Mask, type P, type Pt } from "./canvas";
 import { M, trunkCore, armLine, armRegion, chestAt, chestOut, footFrame, footShape, makeHand, trunkLine, trunkRows, trunkShoulders } from "./body";
 import { CX, along, armSeam, hipLine, thighTop, drape, easeBy, limbShape, limbT, on, seamAt, wide, yoke, type Arm, type Leg, type Profile, type HipLine, type Rig } from "./rig";
-import { shadeArm, legLight, shadeLeg, shadeTrunk } from "./form";
+import { chestEdge, shadeArm, legLight, shadeLeg, shadeTrunk } from "./form";
 
 export interface Outfit {
   p: TopP;
@@ -71,18 +71,22 @@ export function makeOutfit(look: Look, R: Rig): Outfit {
   }[p.len];
   const flared = ["dress", "midi", "maxi", "coat", "longcoat", "tunic"].includes(p.len);
   const flare = p.flare ?? 0;
+  const drape = woman && !(flared && flare >= 2) ? { fitted: 0, regular: 0.16, relaxed: 0.5, oversized: 0.8 }[fit] : 0;
   const legs0 = bottom.kind === "skirt" ? 1.2 : bottom.kind === "shorts" ? (woman ? 3.4 : 2.4) : CUTS[bottom.cut ?? "straight"].room[0] + 0.8;
   const over = !flared && hem > waistband + 3 ? legs0 : 0;
   const reach = flared && hem > m.hip + 4 ? legReach(R, m.hipTop, hem, isDressLen(p.len) ? 1.2 : legs0 + 0.8) : null;
   const gw = (y: number, side = 0): number => {
-    const body = R.bw(y);
+    const out = side ? chestOut(R, side) : 0;
+    const body = R.bw(y, woman ? out : 0);
     const straight = Math.max(R.bw(m.chest) * 0.97, R.bw(m.hip) * 0.93);
     let w = body;
     if (y > m.armpit) {
       const k = flared && flare >= 2 ? 0.08 : box;
       w = lerp(body, Math.max(body, straight), k * smoothstep((y - m.armpit) / 24));
     }
-    if (p.extras?.includes("belt") || p.extras?.includes("sash") || p.extras?.includes("wrapSash")) w = lerp(w, body, Math.exp(-(((y - m.waist) / 12) ** 2)));
+    // a loose top hangs from a woman's chest, rather than going in under it
+    if (drape && y > R.bustY) w = Math.max(w, lerp(w, lerp(R.bw(R.bustY, out), Math.max(R.bw(m.hipTop), straight * 0.96), clamp((y - R.bustY) / (m.hipTop - R.bustY), 0, 1)), drape));
+    if (p.extras?.some((x) => x === "belt" || x === "sash" || x === "wrapSash" || x === "laces")) w = lerp(w, body, Math.exp(-(((y - m.waist) / 12) ** 2)));
     if (flared && y > m.hipTop) {
       const t = clamp((y - m.hipTop) / (hem - m.hipTop), 0, 1.1);
       const legs = R.bw(m.hip) + 2;
@@ -92,8 +96,7 @@ export function makeOutfit(look: Look, R: Rig): Outfit {
     if (reach && y > m.hipTop) w = Math.max(w, Math.min(w + 12, side ? reach(y, side) : Math.min(reach(y, -1), reach(y, 1))) - e);
     // worn over trousers it goes round them, not behind them
     if (over) w = Math.max(w, lerp(w, body + over - e, smoothstep((y - waistband + 14) / 16)));
-    const bulge = side ? chestOut(R, side) * chestAt(R, y) : 0;
-    return w + e + bulge + R.belly(y, side);
+    return w + e + (woman ? 0 : out * chestAt(R, y)) + R.belly(y, side);
   };
   const fabric = p.fabric ?? (p.pattern === "denim" ? "denim" : p.pattern === "cable" || p.pattern === "rib" ? "knit" : "jersey");
   const raglan = p.pattern === "raglan";
@@ -356,9 +359,11 @@ function shoulders(g: Art, R: Rig, o: Outfit): Mask {
   return all as Mask;
 }
 /** The part of a woman's top that's in front of an arm at her side: her chest, from the armpit down to where it ends (and all of a sleeveless top above it). `was` is the drawing before the arm: where it had nothing, the arm stays. */
-export function chestOver(g: Art, R: Rig, o: Outfit, arm: Arm, was: ReturnType<Art["copy"]>): Mask {
+function chestOver(g: Art, R: Rig, o: Outfit, arm: Arm, was: ReturnType<Art["copy"]>): { over: Mask; round: ((x: number, y: number) => boolean) | null; fore: Mask } {
   const body = g.once("top", () => bodyMask(g, R, o));
-  const [from, to] = [armless(o) ? 0 : chestFrom(R, o), R.bustY + R.bustR + 5];
+  const [elbow, wrist] = [on(arm, 1), on(arm, 2)];
+  const inside = (q: P) => R.bw(R.bustY, chestOut(R, arm.side)) + 1.7 - Math.abs(q[0] - R.T(0, q[1])[0]);
+  // (an arm folded up in front of it, hand at the chin, is all in front of it)
   // (a forearm that comes back across it stays in front, whole, with its sleeve and hand)
   const hand = makeHand(g, R, arm);
   let fore = g.mask(limbShape(arm, arm.skin, 0.94, 2.03));
@@ -367,10 +372,48 @@ export function chestOver(g: Art, R: Rig, o: Outfit, arm: Arm, was: ReturnType<A
     const { end, prof, flat } = sleeveCut(o, arm);
     if (end > 1) fore = fore.or(g.mask(limbShape(arm, prof, 0.94, flat)));
   }
-  return body.where((x, y) => {
-    const [X, Y] = [g.dx(x), g.dy(y)];
-    return Y > from && Y < to && (X - R.T(0, Y)[0]) * arm.side > 0 && ![0, M.hair, M.tips, M.mid].includes(was.mat[y * g.w + x]) && !fore.has(x, y);
+  // (beside an arm that hangs, it ends in its own round, and from there down the arm is in front)
+  if (wrist[1] < R.m.armpit && inside(elbow) > -2) return { over: body.where(() => false), round: null, fore };
+  const hangs = inside(wrist) < 8;
+  const [from, to] = [armless(o) ? 0 : chestFrom(R, o), R.bustY + R.bustR + (hangs ? 0 : 5)];
+  const wide = o.gw(R.bustY, arm.side) + 0.6;
+  const out = (x: number, y: number) => (g.dx(x) - R.T(0, g.dy(y))[0]) * arm.side;
+  const round = (x: number, y: number) => {
+    const t = (g.dy(y) - R.bustY) / R.bustR;
+    return t < 0 || out(x, y) < wide * (0.5 + 0.5 * Math.sqrt(Math.max(0, 1 - t * t)));
+  };
+  const over = body.where((x, y) => {
+    const Y = g.dy(y);
+    return Y > from && Y < to && out(x, y) > 0 && (!hangs || round(x, y)) && ![0, M.hair, M.tips, M.mid].includes(was.mat[y * g.w + x]) && !fore.has(x, y);
   });
+  return { over, round: hangs ? round : null, fore };
+}
+/** Puts a woman's chest back in front of an arm that was just drawn over it (`was`: the drawing before the arm), with its lower round in line where it lies on the arm. */
+export function chestInFront(g: Art, R: Rig, o: Outfit, arm: Arm, was: ReturnType<Art["copy"]>) {
+  const { over, round, fore } = chestOver(g, R, o, arm, was);
+  const now = g.copy();
+  if (over.empty) {
+    // (what shows in the crook of an arm folded that tight is just a scrap: it's in shade)
+    const all = g.area(() => true);
+    const shade = (m: Mask, mat: number) => m.each((_x, _y, i) => { g.mat[i] = mat; g.tone[i] = SHADE; g.tex[i] = 0; });
+    if (armless(o)) {
+      const rest = all.where((_x, _y, i) => g.mat[i] !== o.mat);
+      if (!o.p.pattern) shade(g.solid(rest, 14).minus(rest), M.skin);
+    } else {
+      const upper = g.mask(limbShape(arm, arm.skin, 0, Math.min(sleeveCut(o, arm).end, 1) - 0.06));
+      const by = [-1, 0, 1].flatMap((dx) => [-1, 0, 1].map((dy) => [dx, dy]));
+      shade(upper.where((x, y, i) => g.mat[i] === M.skin && !by.some(([dx, dy]) => fore.has(x + dx, y + dy))), o.sleeveMat);
+    }
+    return;
+  }
+  const n = Math.max(1, Math.round(g.lw));
+  // (what's left of the arm in front keeps its outline)
+  const near = Array.from({ length: n }, (_, i) => [[i + 1, 0], [-i - 1, 0], [0, i + 1], [0, -i - 1]]).flat();
+  g.restore(round ? over : over.where((x, y) => now.tone[y * g.w + x] !== LINE || !near.some(([a, b]) => fore.has(x + a, y + b))), was);
+  if (!round) return;
+  const drawn = (x: number, y: number) => { const i = y * g.w + x; return now.mat[i] !== was.mat[i] || now.tone[i] !== was.tone[i]; };
+  const beside = Array.from({ length: n }, (_, i) => [[arm.side * (i + 1), 0], [0, i + 1]]).flat();
+  g.shade(over.where((x, y) => g.dy(y) > R.bustY && beside.some(([a, b]) => !round(x + a, y + b) && drawn(x + a, y + b))), o.mat, LINE, true);
 }
 /** All of a top but its sleeves. */
 const bodyMask = (g: Art, R: Rig, o: Outfit, hem = o.hem): Mask => {
@@ -1004,13 +1047,25 @@ function drawExtras(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: num
     g.paint(g.mask([[q[0] - 3.6, q[1] - 4], [q[0] + 0.4, q[1] - 4], [q[0] + 0.4, q[1] + 1.6], [q[0] + 4, q[1] + 1.6], [q[0] + 4, q[1] + 5], [q[0] - 3.6, q[1] + 5]]), M.accent, { lineTone: DEEP });
   }
   if (has(o, "laces")) {
-    const w = g.mask(smooth([[...F(-0.56, m.chest - 4), 1], [...F(0, m.chest + 1)], [...F(0.56, m.chest - 4), 1], [...F(0.99, m.under)], [...F(0.99, m.waist + 6), 1], [...F(0, m.waist + 12), 1], [...F(-0.99, m.waist + 6), 1], [...F(-0.99, m.under)]] as unknown as Pt[]));
+    // a bodice cut to sit just under the chest, in to the waist, down to a point in front; laced up the middle
+    const gw = (y: number, s: number) => o.gw(Math.max(y, m.armpit), s);
+    const edge = chestEdge(R, gw, 0.6);
+    const low = m.waist + 7;
+    const w = g.mask([...edge, ...smooth([[...R.T(gw(low, 1) + 3, low), 1], [...F(0.5, low + 1.4)], [...F(0, low + 6), 1], [...F(-0.5, low + 1.4)], [...R.T(-gw(low, -1) - 3, low), 1]] as unknown as Pt[], false)]).and(body);
     g.paint(w, M.leather);
-    g.shade(g.away(w, 5, 0), M.leather, SHADE);
-    for (let i = 0; i < 4; i++) {
-      const y = m.chest + 6 + i * 7;
-      g.paint(g.stroke([R.T(c - 3, y), R.T(c + 3, y + 4)], 0.9), M.jewel, { line: false });
-      g.paint(g.stroke([R.T(c + 3, y), R.T(c - 3, y + 4)], 0.9), M.jewel, { line: false });
+    shadeTrunk(g, w, M.leather, R, gw, { chest: 0 });
+    // (the chest over it throws a little shade on its top edge)
+    g.shade(g.stroke(edge.map((q): P => [q[0], q[1] + 1.4]), 1.6).and(w), M.leather, SHADE);
+    for (const s of [-1, 1]) for (const u of [0.42, 0.74]) seam(g, w, M.leather, smooth([[...F(s * u, m.under - 8)], [...F(s * u * 0.92, m.waist)], [...F(s * u, low + 6)]] as unknown as Pt[], false), false);
+    const top = Math.max(edge[7][1], edge[8][1]) + 3;
+    const n = 4;
+    const step = (R.T(0, low)[1] - top) / n;
+    const c = R.T(o.turnX, m.waist)[0];
+    const tied = edge[7][0] * 0.5 + edge[8][0] * 0.5;
+    for (let i = 0; i < n; i++) {
+      const y = top + i * step;
+      const x = lerp(tied, c, i / n);
+      for (const s of [-1, 1]) g.paint(g.stroke([[x - 3 * s, y], [x + 3 * s, y + step * 0.72]], 0.9).and(w), M.jewel, { line: false });
     }
   }
   if (has(o, "bib") || has(o, "apron")) {

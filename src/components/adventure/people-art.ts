@@ -36,7 +36,7 @@ import { M, drawArm, drawFoot, drawLeg, drawTrunk, neckShadow } from "./people/b
 import { drawBeard, drawEyes, drawHead, drawMarks, drawMouth, drawNose, makeFace } from "./people/face";
 import { makeHair } from "./people/hair";
 import { makeRig, type Rig } from "./people/rig";
-import { drawBottom, drawCape, drawShoe, drawWaistband, chestOver, drawTop, drawTopBack, intoPocket, makeOutfit, sleeve, type Outfit } from "./people/clothes";
+import { drawBottom, drawCape, drawShoe, drawWaistband, chestInFront, drawTop, drawTopBack, intoPocket, makeOutfit, sleeve, type Outfit } from "./people/clothes";
 import { drawGlasses, drawEarrings, drawNeckwear, drawWrist } from "./people/extras";
 import { drawHat, drawHatBack, hatFit } from "./people/hats";
 
@@ -203,7 +203,7 @@ function draw(look: Look, view: ViewName, quality: Quality): Person {
       drawArm(g, R, arm);
       sleeve(g, R, fit, arm);
       // a woman's chest is in front of her upper arms
-      if (under && R.sex === "f") g.restore(chestOver(g, R, fit, arm, under), under);
+      if (under && R.sex === "f") chestInFront(g, R, fit, arm, under);
       drawWrist(g, R, arm, jewel, fit);
       if (under && arm.hand === "pocket") intoPocket(g, arm, under);
     }
@@ -225,7 +225,7 @@ function draw(look: Look, view: ViewName, quality: Quality): Person {
     const under = R.sex === "f" ? g.copy() : null;
     drawArm(g, R, arm);
     sleeve(g, R, fit, arm);
-    if (under) g.restore(chestOver(g, R, fit, arm, under), under);
+    if (under) chestInFront(g, R, fit, arm, under);
     drawWrist(g, R, arm, jewel, fit);
   }
   tidy(g);
@@ -347,10 +347,14 @@ function closePinholes(g: Art) {
     // (the ring of an earring is meant to be open)
     const metal = round.get(M.metal) ?? 0;
     if (gap.length > most || (gap.length > most / 8 && metal * 2 > [...round.values()].reduce((x, y) => x + y, 0))) continue;
+    // (one that's as broad as it's long is a real gap, in the crook of an arm: that stays open, or if it's tiny it's in shade)
+    const all = new Set(gap);
+    const broad = gap.some((j) => [1, 2].every((a) => all.has(j + a) && all.has(j + a * w) && all.has(j + a * w + a)));
+    if (broad && gap.length > 24) continue;
     const to = [...round].sort((a, b) => b[1] - a[1])[0][0];
     for (const j of gap) {
       mat[j] = to;
-      tone[j] = LINE;
+      tone[j] = broad ? SHADE : LINE;
       tex[j] = 0;
     }
   }

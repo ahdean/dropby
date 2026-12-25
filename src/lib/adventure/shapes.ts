@@ -127,7 +127,7 @@ export const SHOULDERS: ShapeChoice<ShouldersP>[] = [
 ];
 
 export const CHESTS: ShapeChoice<ChestP>[] = [
-  f<ChestP>("natural", "Natural", { w: 1.09, pit: 0.98, ribs: 0.97, bust: 1.25, low: -0.6 }),
+  f<ChestP>("natural", "Natural", { w: 1.03, pit: 0.97, ribs: 0.96, bust: 1, low: -0.3 }),
   f<ChestP>("slight", "Slight", { w: 0.94, pit: 0.94, ribs: 0.97, bust: 0.45, deep: 0.7 }),
   f<ChestP>("petite", "Petite", { w: 0.96, pit: 0.96, ribs: 0.97, bust: 0.7, low: -0.8 }),
   f<ChestP>("narrow", "Narrow ribs", { w: 0.97, pit: 0.96, ribs: 0.9 }),
