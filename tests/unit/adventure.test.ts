@@ -181,6 +181,35 @@ describe("people: looks and the character creator", () => {
     }
   }, 60_000);
 
+  it("shades both sides of a woman's top alike, in curves", () => {
+    for (const build of ["average", "hourglass", "curvy"]) {
+      const look = lookOfIds("f", { build, pose: "hips", angle: "front", light: "day", top: "tank", topColour: "white", hair: "pixie" });
+      const p = <T,>(part: LookPart) => (choiceOf(look, part) as unknown as { p: T }).p;
+      const b = p<{ height?: number; head?: number }>("build");
+      const R = makeRig("f", { height: b.height ?? 1, head: b.head ?? 1, shoulders: p("shoulders"), chest: p("chest"), waist: p("waist"), arms: p("arms"), legs: p("legs") }, p("pose"), p("angle"));
+      const { w, data } = lookRaster(look, "full", "high");
+      const S = w / 200;
+      const shade = (x: number, y: number) => {
+        const i = (Math.round(y * S) * w + Math.round(x * S)) * 4;
+        return data[i] > 130 && data[i] < 205;
+      };
+      // how far down the shade starts, a little way out from the middle, straight under and further out
+      const [mid] = R.T(0, R.bustY);
+      const half = R.bw(R.bustY);
+      const starts = (side: number, k: number) => {
+        const x = mid + side * half * k;
+        const top = R.T(side * half * k, R.bustY)[1];
+        for (let d = 0; d < R.bustR + 4; d += 0.5) if (shade(x, top + d)) return d;
+        return Infinity;
+      };
+      for (const k of [0.12, 0.5, 0.84]) expect(Math.abs(starts(-1, k) - starts(1, k)), `${build} at ${k}`).toBeLessThan(2);
+      for (const side of [-1, 1]) {
+        expect(starts(side, 0.5), build).toBeGreaterThan(starts(side, 0.12) + 0.9);
+        expect(starts(side, 0.5), build).toBeGreaterThan(starts(side, 0.84) + 0.9);
+      }
+    }
+  }, 30_000);
+
   it("turns heads, changes bodies and lights without leaving stray specks", () => {
     const pixels = (look: Look, view: "full" | "portrait") => {
       const r = lookRaster(look, view, "low");
@@ -350,8 +379,10 @@ describe("people: looks and the character creator", () => {
     // the trunk stays behind her chest, and her shoulders are narrower than the natural build's
     expect(curvy.back(curvy.bustY)).toBeLessThan(curvy.bw(curvy.bustY) * 0.8);
     expect(curvy.shoulderX).toBeLessThan(natural.shoulderX * 0.85);
-    // a shorter middle and a bigger head than the natural build's
-    expect(curvy.m.waist - curvy.m.shoulder).toBeLessThan((natural.m.waist - natural.m.shoulder) * 0.8);
+    // a slightly shorter middle and a bigger head than the natural build's
+    const middle = (curvy.m.waist - curvy.m.shoulder) / (natural.m.waist - natural.m.shoulder);
+    expect(middle).toBeGreaterThan(0.86);
+    expect(middle).toBeLessThan(0.96);
     expect(curvy.headK).toBeGreaterThan(natural.headK * 1.08);
   });
 

@@ -171,46 +171,34 @@ export function chestRounds(R: Rig, w: (y: number, side: number) => number): [Ro
   }) as [Round, Round];
 }
 
-/** Where a woman's chest turns under: round at each side, and nearly straight between, as cloth runs across there. */
-function chestEdge([l, r]: readonly [Round, Round], x: number): number {
-  if (x > l.x && x < r.x) {
-    const t = (x - l.x) / (r.x - l.x);
-    return lerp(l.y + l.down, r.y + r.down, t) - 0.16 * l.down * Math.sin(t * Math.PI) ** 1.4;
-  }
-  const b = x <= l.x ? l : r;
-  const u = (x - b.x) / b.rx;
-  return b.y + b.down * Math.sqrt(Math.max(0, 1 - u * u));
-}
+/** How far down a round of a woman's chest reaches (0 at its fullest place … 1 straight under), across it (`u`: −1 between the two, 1 at the side): the two meet at `meet`, as cloth runs across there. */
+const roundAt = (u: number, meet: number) => lerp(u < 0 ? meet : 0, 1, Math.sqrt(Math.max(0, 1 - u * u)));
+/** Where they meet: higher the fuller they are. */
+const roundMeet = (full: number) => lerp(0.6, 0.26, smoothstep((full - 0.5) / 0.3));
 
 /**
- * The light on a woman's chest: one flat shape of shade across it, from a
- * little under its fullest place down to where it ends. Its upper edge is an
- * arch on each side that dips between them, a little higher on the side away
- * from the light; the less full, the lower it starts. Over it, all light. Its
- * shadow goes on a little over the ribs, more at the sides, so the stomach
- * catches the light in a round shape.
- * `f`: how much this counts over the trunk's own light (less and less up
- * towards the collar bones).
+ * The light on a woman's chest: a crescent of shade under each side, the two
+ * alike. Each follows the round of its lower edge, is deepest straight under,
+ * and tapers off both ways: up along the outline at the side, and up to where
+ * the two meet in the middle. Over them, all light. Below, a little shadow at
+ * the sides of the ribs, so the stomach catches the light in a round shape.
+ * `full` is how deep they are; `f`: how much this counts over the trunk's own
+ * light (less and less up towards the collar bones).
  */
 function onChest(rounds: readonly [Round, Round], full: number, x: number, y: number): { v: number; f: number } | null {
   const [l, r] = rounds;
   const mid = (l.x + l.rx + r.x - r.rx) / 2;
   const out = Math.min(1, Math.abs(x - mid) / (l.rx + r.rx));
-  const end = Math.max(chestEdge(rounds, x), (l.y + r.y) / 2 + l.down * 0.8);
-  // (a small chest only gets a thin band along its lower edge)
-  const big = smoothstep((full - 0.68) / 0.26);
-  if (y > end) return y < end + big * full * (0.5 + (x < mid ? 9 : 14) * out * out) ? { v: 0, f: 1 } : null;
   const b = x < mid ? l : r;
   const u = clamp(((x - b.x) / b.rx) * b.side, -1, 1);
-  // (u: −1 between the two, 1 at the side)
-  const top = b.side > 0 ? 0.1 : 0.24;
-  const dip = 0.5;
-  const arch = u < 0 ? lerp(top, dip, Math.abs(u) ** 1.8) : top + 0.12 * u * u;
-  // (a small one: a crescent under each side that tapers off before the middle and before the outline; away from the light it runs on into the shade there)
-  const w0 = (u - 0.08) / (u > 0.08 ? (b.side > 0 ? 2 : 0.66) : 0.72);
-  const thin = Math.max(0, 1 - w0 * w0) ** 0.9;
-  const from = lerp(end - (1.4 + 3 * full) * (b.side > 0 ? 1.25 : 1) * thin, b.y + b.down * (arch + 0.55 * (1 - full)), big);
-  return y > from ? { v: 0, f: 1 } : { v: 0.9, f: 1 - smoothstep((b.y - y) / b.up - 0.2) };
+  // (a small chest, or one in a loose top, only gets a thin line of shade)
+  const big = smoothstep((full - 0.6) / 0.3);
+  const meet = roundMeet(full);
+  const end = b.y + b.down * roundAt(u, meet);
+  if (y > end) return y < end + big * full * (0.4 + 2.4 * out ** 3) ? { v: 0, f: 1 } : null;
+  const deep = lerp(1.4 + 3 * full, b.down * (0.2 + 0.2 * full), big);
+  const thin = Math.sqrt(1 - u * u) ** lerp(1.3, 0.75, big);
+  return y > end - deep * (u < 0 ? lerp(0.12 * big, 1, thin) : thin) ? { v: 0, f: 1 } : { v: 0.9, f: 1 - smoothstep((b.y - y) / b.up - 0.2) };
 }
 
 /** The trunk, bare or in a top `w` wide (half): a flattened bar, with the chest standing out of it. */
@@ -227,6 +215,7 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
   const rounds = woman && show > 0.2 ? chestRounds(R, w) : null;
   // how full it is, for the shade under it (a loose top hangs from it, so less shows)
   const stand = clamp(0.15 + 0.52 * R.bust, 0, 1) * lerp(0.5, 1, show);
+  const full = rounds ? smoothstep((stand - 0.6) / 0.3) : 0;
   const ribs = 0.13;
   // what's the same all along a row
   const row = byRow((y: number) => ({
@@ -274,6 +263,8 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
       let v = (nx * L[0] + ny * L[1] + nz * L[2]) / n;
       v -= sinF * 0.12 * side * (1 - cosF * 0.2);
       v += arm * Math.abs(s);
+      // (and under a full chest the ribs stay light for a little, so its two sides look the same)
+      if (rounds) v += 0.6 * full * (1 - smoothstep((y - (R.bustY + R.bustR + 1)) / 11));
       if (o.into) v = lerp(v, o.into.v(x, y), smoothstep((y - o.into.from) / (o.into.to - o.into.from)));
       return { v: lit ? lerp(v, lit.v, lit.f) : v };
     },
@@ -282,20 +273,15 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
   if (show < 0.3) return;
   const all = typeof mats === "number" ? [mats] : mats;
   if (rounds) {
-    // where it ends, a thin line in from each side that tapers off; and on a full one, a short pull of the cloth between
+    // where it ends, a thin line in from each side along the round, that tapers off
     const line = clamp((R.bust * show - 1.05) * 1.8, 0, 1);
     if (line > 0) {
-      const [l, r] = rounds;
+      const meet = roundMeet(stand);
       for (const b of rounds) {
-        // (from the corner where the outline turns in, a little up towards the middle)
-        const low = R.bustY + R.bustR;
-        const at = (k: number, up: number): P => R.T(b.side * R.back(low) * k, low - up * R.bustR);
-        const pts = smooth([at(0.95, 0.03), at(lerp(0.86, 0.7, line), 0.02), at(lerp(0.76, 0.42, line), 0.12)], false);
+        // (from the corner where the outline turns in)
+        const corner = ((R.T(b.side * w(R.bustY + R.bustR, b.side), R.bustY + R.bustR)[0] - b.x) / b.rx) * b.side;
+        const pts = Array.from({ length: 7 }, (_, i): P => { const u = lerp(clamp(corner, 0.4, 0.9), lerp(0.3, -0.24, line), i / 6); return [b.x + b.side * b.rx * u, b.y + b.down * roundAt(u, meet)]; });
         for (const mat of all) g.shade(g.stroke(pts, [0.9, 0.8, 0.6, 0.3]).and(m), mat, LINE);
-      }
-      if (line > 0.6 && g.S > 0.8) {
-        const [mx, my] = [(l.x + l.rx + r.x - r.rx) / 2, (l.y + r.y) / 2 + l.down * 0.42];
-        for (const mat of all) g.shade(g.stroke(smooth([[mx - l.rx * 0.34, my - 0.5], [mx, my + 0.3], [mx + r.rx * 0.3, my - 0.3]], false), [0.2, 0.7, 0.2]).and(m), mat, LINE);
       }
     }
     return;

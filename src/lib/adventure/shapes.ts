@@ -127,7 +127,7 @@ export const SHOULDERS: ShapeChoice<ShouldersP>[] = [
 ];
 
 export const CHESTS: ShapeChoice<ChestP>[] = [
-  f<ChestP>("natural", "Natural", {}),
+  f<ChestP>("natural", "Natural", { w: 1.09, pit: 0.98, ribs: 0.97, bust: 1.25, low: -0.6 }),
   f<ChestP>("slight", "Slight", { w: 0.94, pit: 0.94, ribs: 0.97, bust: 0.45, deep: 0.7 }),
   f<ChestP>("petite", "Petite", { w: 0.96, pit: 0.96, ribs: 0.97, bust: 0.7, low: -0.8 }),
   f<ChestP>("narrow", "Narrow ribs", { w: 0.97, pit: 0.96, ribs: 0.9 }),
@@ -155,8 +155,8 @@ export const WAISTS: ShapeChoice<WaistP>[] = [
   f<WaistP>("straight", "Straight", { w: 1.12, hips: 0.94, side: -0.4 }),
   f<WaistP>("high", "High waist", { w: 0.93, hips: 1.05, low: -3, short: 6, side: 0.3 }),
   f<WaistP>("long", "Long waist", { w: 0.99, hips: 0.97, low: 3.4, side: -0.1 }),
-  f<WaistP>("hourglass", "Hourglass", { w: 0.92, hips: 1.08, low: -1, short: 12, side: 0.3 }),
-  f<WaistP>("pear", "Pear", { w: 0.96, hips: 1, low: -1, short: 14, side: 0.1 }),
+  f<WaistP>("hourglass", "Hourglass", { w: 0.92, hips: 1.08, low: -1, short: 4, side: 0.3 }),
+  f<WaistP>("pear", "Pear", { w: 0.96, hips: 1, low: -1, short: 4, side: 0.1 }),
   f<WaistP>("toned", "Toned", { w: 1.02, hips: 0.97, abs: 0.6 }),
   f<WaistP>("soft", "Soft", { w: 1.15, hips: 1.11, soft: 0.45, side: 0.5 }),
   f<WaistP>("sturdy", "Sturdy", { w: 1.15, hips: 1.04, abs: 0.35 }),

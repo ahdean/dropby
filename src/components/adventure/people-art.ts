@@ -36,7 +36,7 @@ import { M, drawArm, drawFoot, drawLeg, drawTrunk, neckShadow } from "./people/b
 import { drawBeard, drawEyes, drawHead, drawMarks, drawMouth, drawNose, makeFace } from "./people/face";
 import { makeHair } from "./people/hair";
 import { makeRig, type Rig } from "./people/rig";
-import { drawBottom, drawCape, drawShoe, chestOver, drawTop, drawTopBack, intoPocket, makeOutfit, sleeve, type Outfit } from "./people/clothes";
+import { drawBottom, drawCape, drawShoe, drawWaistband, chestOver, drawTop, drawTopBack, intoPocket, makeOutfit, sleeve, type Outfit } from "./people/clothes";
 import { drawGlasses, drawEarrings, drawNeckwear, drawWrist } from "./people/extras";
 import { drawHat, drawHatBack, hatFit } from "./people/hats";
 
@@ -192,6 +192,7 @@ function draw(look: Look, view: ViewName, quality: Quality): Person {
     if (!skirt) boots();
   }
   drawTop(g, R, fit);
+  if (full && fit.p.extras?.includes("tuck")) drawWaistband(g, R, fit);
   drawNeckwear(g, R, jewel, "under");
   // raised arms go over everything, and arms held in front come out from under a cloak
   const cloak = p<TopP>(look, "top").extras?.some((x) => x === "cape") ?? false;
