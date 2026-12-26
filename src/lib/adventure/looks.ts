@@ -652,7 +652,6 @@ export const TOPS: With<TopP>[] = [
   c("f.racer", "Training tank", "f", t({ sleeves: "none", neck: "scoop", len: "hip", extras: ["racer", "panels"], fit: "fitted", fabric: "heather" })),
   c("f.halfzip", "Half-zip", "f", t({ sleeves: "long", neck: "turtle", len: "hip", extras: ["halfZip", "panels", "thumbholes"], fit: "regular", fabric: "heather" })),
   c("f.softhoodie", "Soft lounge hoodie", "f", t({ sleeves: "long", neck: "hood", len: "hip", extras: ["drawstrings", "pocket", "cuffs", "hem"], fit: "oversized", fabric: "heather" })),
-  c("f.boxytee", "Boxy tee", "f", t({ sleeves: "short", neck: "crew", len: "hip", fit: "oversized" })),
   c("f.crewneck", "Oversized sweatshirt", "f", t({ sleeves: "long", neck: "crew", len: "hip", extras: ["cuffs", "hem"], fit: "oversized", fabric: "fleece" })),
   c("f.linen", "Linen shirt", "f", t({ sleeves: "rolled", neck: "collar", len: "hip", extras: ["buttons", "pocket"], fit: "relaxed", fabric: "linen" })),
   c("f.overshirt", "Overshirt", "f", t({ sleeves: "long", neck: "collar", len: "hip", open: "shirt", extras: ["pockets", "cuffs"], fit: "relaxed", fabric: "twill" })),
@@ -711,7 +710,6 @@ export const TOPS: With<TopP>[] = [
   c("m.racer", "Training tank", "m", t({ sleeves: "none", neck: "scoop", len: "hip", extras: ["racer", "panels"], fit: "fitted", fabric: "heather" })),
   c("m.halfzip", "Half-zip", "m", t({ sleeves: "long", neck: "turtle", len: "hip", extras: ["halfZip", "panels", "thumbholes"], fit: "regular", fabric: "heather" })),
   c("m.softhoodie", "Soft lounge hoodie", "m", t({ sleeves: "long", neck: "hood", len: "hip", extras: ["drawstrings", "pocket", "cuffs", "hem"], fit: "oversized", fabric: "heather" })),
-  c("m.boxytee", "Boxy tee", "m", t({ sleeves: "short", neck: "crew", len: "hip", fit: "oversized" })),
   c("m.crewneck", "Oversized sweatshirt", "m", t({ sleeves: "long", neck: "crew", len: "hip", extras: ["cuffs", "hem"], fit: "oversized", fabric: "fleece" })),
   c("m.linen", "Linen shirt", "m", t({ sleeves: "rolled", neck: "collar", len: "hip", extras: ["buttons", "pocket"], fit: "relaxed", fabric: "linen" })),
   c("m.overshirt", "Overshirt", "m", t({ sleeves: "long", neck: "collar", len: "hip", open: "shirt", extras: ["pockets", "cuffs"], fit: "relaxed", fabric: "twill" })),
@@ -1119,12 +1117,15 @@ export function withBuild(look: Look, build: string): Look {
 }
 
 /** Choices that are gone, and what someone who had them gets. */
-const REPLACED: Record<string, string> = { "f.full": "f.curvy" };
+const REPLACED: Partial<Record<LookPart, Record<string, string>>> = {
+  build: { "f.full": "f.curvy" },
+  top: { "f.boxytee": "f.tee", "m.boxytee": "m.tee" },
+};
 
 /** Keep a choice if it suits the body; otherwise the same kind for that body, or the body's usual. */
 function fit(part: LookPart, was: unknown, body: Sex): string {
   if (typeof was === "string") {
-    const id = (part === "build" && REPLACED[was]) || was;
+    const id = REPLACED[part]?.[was] ?? was;
     const ch = BY_ID[part].get(id);
     if (ch && (!ch.for || ch.for === body)) return id;
     const twin = counterpart(part, id, body);
@@ -1356,6 +1357,27 @@ export function randomLook(body: Sex, random: () => number = Math.random): Look 
   if (random() < 0.85) out.hairMid = "none";
   if (random() < 0.7) out.light = "day";
   return out;
+}
+
+/**
+ * Who "Surprise me" shows next: someone there is already (an example, or one
+ * of the player's own characters), each once before anyone comes round again.
+ * The player's own turn up early rather than somewhere among the fifty.
+ * `seen` keeps who has been shown (their keys), and `now` is who's there.
+ */
+export function nextSurprise<T extends { look: Look }>(mine: readonly T[], others: readonly T[], seen: Set<string>, now: Look, random: () => number = Math.random): T {
+  const here = lookKey(now);
+  const left = (list: readonly T[]) => list.filter((p) => lookKey(p.look) !== here && !seen.has(lookKey(p.look)));
+  seen.add(here);
+  if (!left(mine).length && !left(others).length) {
+    seen.clear();
+    seen.add(here);
+  }
+  const [a, b] = [left(mine), left(others)];
+  const list = a.length && (!b.length || random() < 1 / 3) ? a : b;
+  const next = list[Math.floor(random() * list.length)] ?? others[0];
+  seen.add(lookKey(next.look));
+  return next;
 }
 
 // --- Saved characters -------------------------------------------------------------------------

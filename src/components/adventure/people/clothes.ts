@@ -102,7 +102,9 @@ export function makeOutfit(look: Look, R: Rig): Outfit {
     if (reach && y > m.hipTop) w = Math.max(w, Math.min(w + (R.seat ? 90 : 12), side ? reach(y, side) : Math.min(reach(y, -1), reach(y, 1))) - e);
     // worn over trousers it goes round them, not behind them
     if (over) w = Math.max(w, lerp(w, body + over - e, smoothstep((y - waistband + 14) / 16)));
-    return w + e + (woman ? 0 : out * chestAt(R, y)) + R.belly(y, side);
+    // (however loose it is, it lies close over the fullest place of a woman's chest)
+    const close = woman ? Math.max(0, e - 2.2) * 0.85 * Math.exp(-(((y - R.bustY) / 13) ** 2)) : 0;
+    return w + e - close + (woman ? 0 : out * chestAt(R, y)) + R.belly(y, side);
   };
   const fabric = p.fabric ?? (p.pattern === "denim" ? "denim" : p.pattern === "cable" || p.pattern === "rib" ? "knit" : "jersey");
   const raglan = p.pattern === "raglan";
@@ -626,6 +628,8 @@ export function drawTop(g: Art, R: Rig, o: Outfit) {
   if (isDress(o) || p.len === "coat" || p.len === "longcoat" || p.len === "tunic") skirtFolds(g, R, o, body, mat, (a, y) => F(a, y), p.flare ?? 0);
   gloss(g, body, mat, o.fabric, [
     [F(-0.7, m.shoulder + 2), F(-0.8, m.under - 4), 1.5],
+    // (on a woman's top, one on each side)
+    ...(woman ? [[F(0.7, m.shoulder + 2), F(0.8, m.under - 4), 1.5] as const] : []),
     [F(-0.72, m.waist - 8), F(-0.74, m.waist + 10), 1],
   ]);
   surface(g, body, mat, o.fabric);
@@ -766,11 +770,12 @@ function drawNeck(g: Art, R: Rig, o: Outfit, body: Mask, line: P[], F: (a: numbe
     }
     case "sailor": {
       for (const s of [-1, 1]) {
-        const leaf = g.mask(smooth([[...R.T(s * n, m.neck - 6), 1], [...R.T(s * R.shoulderX * 0.86, m.neck + 4)], [...F(s * 0.86, m.chest - 4), 1] as unknown as Pt, [...R.T(c + s * 1, m.neck + 21), 1], [...R.T(c * 0.6 + s * n * 0.6, m.neck + 5)]] as unknown as Pt[]));
+        const leaf = g.mask(smooth([[...R.T(s * n, m.neck - 6), 1], [...R.T(s * R.shoulderX * 0.86, m.neck + 4)], [...F(s * 0.86, m.chest - 4), 1] as unknown as Pt, [...R.T(c + s * 1, m.neck + 21), 1], [...R.T(c * 0.6 + s * n * 0.6, m.neck + 5)]] as unknown as Pt[])).and(body);
+        // (it ends at the sleeve's seam, so the arm that's drawn next meets it cleanly)
         g.cast(leaf, 0.6, 1.6, mat);
         g.paint(leaf, M.accent);
         if (s > 0) g.turn(leaf, M.accent, 4);
-        g.recolour(g.stroke(smooth([[...R.T(s * R.shoulderX * 0.76, m.neck + 4.4)], [...F(s * 0.72, m.chest - 7)], [...R.T(c + s * 2, m.neck + 17)]] as unknown as Pt[], false), 1.1).and(leaf), M.accent, M.jewel);
+        g.recolour(g.stroke(smooth([[...R.T(s * R.shoulderX * 0.62, m.neck + 3)], [...F(s * 0.6, m.chest - 8)], [...R.T(c + s * 2, m.neck + 17)]] as unknown as Pt[], false), 1.1).and(leaf), M.accent, M.jewel);
       }
       return;
     }
@@ -950,7 +955,8 @@ function pulls(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: number) 
   const lead = R.turn > 0 ? -1 : 1;
   const ribs = woman ? R.bustY + R.bustR + 3 : m.under + 1;
   for (const s of [-1, 1]) {
-    const k = s === lead ? 1 : 0.72;
+    // (a woman's are the same on both sides, as they lie right under her chest)
+    const k = woman ? 0.86 : s === lead ? 1 : 0.72;
     if (loose) {
       // (loose cloth hangs in a few long folds)
       crease(s, 0.98, ribs + 2, 1 - 0.42 * k, ribs + 13, -1.8, w * 1.5);
@@ -960,7 +966,7 @@ function pulls(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: number) 
     crease(s, 1.02, m.waist - 4, 1 - 0.62 * k, m.waist - 1.6, 1.4);
   }
   // down from the armpit, over the side of the chest
-  if (!armless(o) || !woman) for (const s of [-1, 1]) crease(s, armless(o) ? 0.96 : 1, m.armpit - 1, woman ? 0.72 : 0.66, m.armpit + (woman ? 3.4 : 5), s === lead ? -1.4 : -1, w * 1.2);
+  if (!armless(o) || !woman) for (const s of [-1, 1]) crease(s, armless(o) ? 0.96 : 1, m.armpit - 1, woman ? 0.72 : 0.66, m.armpit + (woman ? 3.4 : 5), woman ? -1.2 : s === lead ? -1.4 : -1, w * 1.2);
 }
 
 function skirtFolds(g: Art, R: Rig, o: Outfit, body: Mask, mat: number, F: (a: number, y: number) => P, flare: number) {

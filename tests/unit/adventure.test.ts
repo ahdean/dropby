@@ -58,8 +58,9 @@ import { FINGERS, HAND_LENGTH, HAND_POSES, THUMB, handJoints } from "@/component
 import { shoeLift } from "@/components/adventure/people/shoes";
 import { figureCrop, lookRaster, lookSmall, rasterSize } from "@/components/adventure/hero-art";
 import { SMALL, VIEWS, personMaterials, personRamps } from "@/components/adventure/people-art";
-import { BOTTOMS, EXAMPLES, EYES, GLASSES, GRAN_LOOK, HAIRS, LOOK_PARTS, SHAPE_PARTS, choiceOf, LOOK_PART_IDS, FOCUS_PARTS, NAMES, ROOK_LOOK, SHOES, TOPS, choicesFor as lookChoices, driftOf, firstPicks, focusOf, isPlainBuild, lookKey, shapesOf, variations, lookOf, lookOfIds, normalizeCharacter, normalizeLook, randomLook, randomName, townsfolkLook, withBody, withBuild, type Look, type LookPart, type ShoeP } from "@/lib/adventure/looks";
-import { makeRig } from "@/components/adventure/people/rig";
+import { BOTTOMS, EXAMPLES, EYES, GLASSES, GRAN_LOOK, HAIRS, LOOK_PARTS, SHAPE_PARTS, choiceOf, LOOK_PART_IDS, FOCUS_PARTS, NAMES, ROOK_LOOK, SHOES, TOPS, choicesFor as lookChoices, driftOf, firstPicks, focusOf, isPlainBuild, lookKey, shapesOf, variations, lookOf, lookOfIds, nextSurprise, normalizeCharacter, normalizeLook, randomLook, randomName, townsfolkLook, withBody, withBuild, type Look, type LookPart, type ShoeP } from "@/lib/adventure/looks";
+import { chestRounds } from "@/components/adventure/people/form";
+import { makeRig, shoulderLine, yoke } from "@/components/adventure/people/rig";
 import { hasStoryArt } from "@/components/adventure/StoryArt";
 import { sample } from "@/components/adventure/film/engine";
 import { FILMS } from "@/components/adventure/film/films";
@@ -114,7 +115,7 @@ describe("people: looks and the character creator", () => {
 
   it("has about five times the choices it had, kept apart for women and men", () => {
     expect(HAIRS).toHaveLength(136);
-    expect(TOPS).toHaveLength(113);
+    expect(TOPS).toHaveLength(111);
     expect(BOTTOMS).toHaveLength(39);
     expect(EYES).toHaveLength(25);
     expect(GLASSES.length).toBeGreaterThanOrEqual(19);
@@ -560,6 +561,67 @@ describe("people: looks and the character creator", () => {
     expect(lift("heels")).toBeGreaterThan(lift("kittenheels"));
     expect(lift("kittenheels")).toBeGreaterThan(lift("flats"));
     expect(lift("platforms")).toBeGreaterThan(lift("heels"));
+  });
+
+  it("draws both sides of a woman's chest alike, however her head is turned, and leaves no web under an arm held out", () => {
+    const rig = (spec: Partial<Record<LookPart, string>>) => {
+      const look = lookOfIds("f", spec);
+      const p = <T,>(part: LookPart) => (choiceOf(look, part) as unknown as { p: T }).p;
+      const b = p<{ height?: number; head?: number }>("build");
+      return makeRig("f", { height: b.height ?? 1, head: b.head ?? 1, shoulders: p("shoulders"), chest: p("chest"), waist: p("waist"), arms: p("arms"), legs: p("legs") }, p("pose"), p("angle"));
+    };
+    for (const build of lookChoices("build", "f"))
+      for (const angle of lookChoices("angle", "f")) {
+        const R = rig({ build: build.id, angle: angle.id, pose: "relaxed" });
+        const [l, r] = chestRounds(R, (y) => R.bw(y));
+        const [middle] = R.T(0, R.bustY);
+        const what = `${build.id} ${angle.id}`;
+        expect(Math.abs(l.rx - r.rx), what).toBeLessThan(0.05);
+        expect(Math.abs((l.x + r.x) / 2 - middle), what).toBeLessThan(0.05);
+        expect(Math.abs(l.y - r.y), what).toBeLessThan(0.6);
+      }
+    // with an arm held out or up, there's clearly less under it than a straight line from the arm to the armpit would leave
+    const area = (pts: readonly (readonly number[])[]) => Math.abs(pts.reduce((sum, [x, y], k) => sum + x * pts[(k + 1) % pts.length][1] - pts[(k + 1) % pts.length][0] * y, 0)) / 2;
+    for (const pose of ["hips", "overhead", "cast"])
+      for (const build of lookChoices("build", "f")) {
+        const R = rig({ build: build.id, pose });
+        const less = R.arms.map((arm) => {
+          const top = shoulderLine(R, arm, 0, 0);
+          const now = yoke(R, arm).slice(0, -2);
+          const pit = [R.T(arm.side * (R.back(R.m.armpit) - 1), R.m.armpit + 1), R.T(0, R.m.armpit + 1), R.T(0, R.m.neck - 2)];
+          return area([...top, now[top.length], ...pit]) - area([...now, ...pit]);
+        });
+        expect(Math.min(...less), `${build.id} ${pose}`).toBeGreaterThan(15);
+      }
+  });
+
+  it("surprises with everyone there is once, the player's own characters early, before anyone comes round again", () => {
+    const mine = [1, 2, 3].map((n) => ({ look: randomLook(n % 2 ? "f" : "m", randomFrom(n)), name: `Mine ${n}` }));
+    const random = randomFrom(7);
+    const seen = new Set<string>();
+    let now: Look = EXAMPLES[0].look;
+    const order: string[] = [];
+    for (let i = 0; i < EXAMPLES.length + 2; i++) {
+      const next = nextSurprise<{ look: Look; name: string }>(mine, EXAMPLES, seen, now, random);
+      expect(lookKey(next.look)).not.toBe(lookKey(now));
+      order.push(next.name);
+      now = next.look;
+    }
+    // (everyone but the one who was there at the start)
+    expect(new Set(order).size).toBe(EXAMPLES.length + 2);
+    expect(order).not.toContain(EXAMPLES[0].name);
+    expect(Math.max(...mine.map((m) => order.indexOf(m.name)))).toBeLessThan(25);
+    // then round again, never the same person twice running
+    const again = nextSurprise<{ look: Look; name: string }>(mine, EXAMPLES, seen, now, random);
+    expect(lookKey(again.look)).not.toBe(lookKey(now));
+  });
+
+  it("gives anyone who wore the boxy tee a plain one", () => {
+    for (const body of ["f", "m"] as const) {
+      const old = { ...lookOfIds(body, {}), top: `${body}.boxytee`, topColour: "teal" };
+      expect(normalizeLook(old)).toMatchObject({ top: `${body}.tee`, topColour: "teal" });
+    }
+    expect(TOPS.some((t) => /boxy/i.test(t.name))).toBe(false);
   });
 });
 

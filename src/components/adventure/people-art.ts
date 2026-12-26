@@ -305,7 +305,8 @@ function drawFromBehind(look: Look, R: Rig, quality: Quality): Person {
 /** Clean up the last crumbs of a drawing. */
 function finish(g: Art, look: Look, R: Rig) {
   tidy(g);
-  closeSlits(g, R.m.waist);
+  // (a sailor collar has a stripe of its own)
+  closeSlits(g, R.m.waist, p<TopP>(look, "top").neck === "sailor" ? M.jewel : null);
   closePinholes(g);
   // (a cable knit and tight coils are made of small marks, so they're left alone)
   const coils = p<HairP>(look, "hair").texture;
@@ -337,8 +338,8 @@ function tidy(g: Art) {
   }
 }
 
-/** Close the slits where skin shows through between a top and its sleeves: small patches of skin with nothing but cloth round them. */
-function closeSlits(g: Art, below: number) {
+/** Close the slits where skin shows through between a top and its sleeves: small patches of skin with nothing but cloth (and its `trim`) round them. */
+function closeSlits(g: Art, below: number, trim: number | null) {
   const { w, h, mat, tone, tex } = g;
   const most = 24 * g.S * g.S;
   const cloth: number[] = [M.top, M.accent, M.inner];
@@ -362,7 +363,7 @@ function closeSlits(g: Art, below: number) {
             stack.push(n);
           }
         } else if (cloth.includes(mat[n])) round.set(mat[n], (round.get(mat[n]) ?? 0) + 1);
-        else only = false;
+        else if (mat[n] !== trim) only = false;
       }
     }
     if (!only || part.length > most || !round.size) continue;

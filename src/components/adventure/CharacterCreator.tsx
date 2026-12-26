@@ -17,6 +17,7 @@ import {
   focusOf,
   isPlainBuild,
   lookKey,
+  nextSurprise,
   randomLook,
   randomName,
   variations,
@@ -90,12 +91,28 @@ const BACKDROP: Record<string, string> = {
 };
 const backdrop = (look: Look) => `bg-gradient-to-b ${BACKDROP[look.light] ?? BACKDROP.day}`;
 
+/** Someone in the main picture: their look and name, which kept character they are, the example last passed, and who they started from. */
+interface Shown {
+  look: Look;
+  name: string;
+  editing: string | null;
+  at: number;
+  /** An example's or a kept character's name; "" for the player's own look, null for someone made up. */
+  from: string | null;
+  /** The look they came in with, to tell whether it has been changed. */
+  key: string;
+}
+const shownExample = (i: number): Shown => ({ look: EXAMPLES[i].look, name: EXAMPLES[i].name, editing: null, at: i, from: EXAMPLES[i].name, key: lookKey(EXAMPLES[i].look) });
+/** How many people back the arrow remembers. */
+const TRAIL = 200;
+
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 /**
  * Make a character: a woman or a man, started from one of fifty people (step
- * through them, or jump to a random one), then anything changed with the
- * sliders and colours. `onSave` makes it your own look; "My characters" keeps
+ * on through them, or be surprised with one of them or of your own), or from
+ * someone made up at random, then anything changed with the sliders and
+ * colours. The arrow back returns to whoever was there before. `onSave` makes it your own look; "My characters" keeps
  * others, with names, to come back to.
  */
 export function CharacterCreator({
@@ -123,6 +140,13 @@ export function CharacterCreator({
   const [name, setName] = useState(() => (start ? "" : EXAMPLES[0].name));
   /** The kept character being changed, if any. */
   const [editing, setEditing] = useState<string | null>(null);
+  /** Who the look started from, and as what. */
+  const [from, setFrom] = useState<Pick<Shown, "from" | "key">>(() => (start ? { from: "", key: lookKey(start) } : shownExample(0)));
+  /** The people shown before this one, to go back to, and those gone back from. */
+  const [trail, setTrail] = useState<Shown[]>([]);
+  const [ahead, setAhead] = useState<Shown[]>([]);
+  /** Who "Surprise me" has shown this time round. */
+  const surprised = useRef(new Set<string>());
   /** Which picture the preview shows. */
   const [picture, setPicture] = useState<"full" | "portrait">("full");
   /** The preview in close-fitting clothes instead of the character's own. */
@@ -149,22 +173,52 @@ export function CharacterCreator({
     setPicks(variations(l, 1, focusOf(focus, 1)));
     setPickedFrom(lookKey(l));
   };
-  /** Someone else in the main picture: the five to pick from follow. */
-  const show = (l: Look) => {
-    setLook(l);
-    if (mode === "pick") pickFrom(l);
+  const now = (): Shown => ({ look, name, editing, at, ...from });
+  /** Puts someone in the main picture: the five to pick from follow. */
+  const put = (who: Shown) => {
+    setLook(who.look);
+    setName(who.name);
+    setEditing(who.editing);
+    setAt(who.at);
+    setFrom({ from: who.from, key: who.key });
+    if (mode === "pick") pickFrom(who.look);
   };
-  const goTo = (i: number) => {
-    const n = (i + EXAMPLES.length) % EXAMPLES.length;
-    setAt(n);
-    show(EXAMPLES[n].look);
-    setName(EXAMPLES[n].name);
-    setEditing(null);
+  /** Remembers who's in the main picture (with any changes made to them), before someone else is. */
+  const remember = () => {
+    setTrail((t) => [...t, now()].slice(-TRAIL));
+    setAhead([]);
   };
-  const randomExample = () => {
-    let n = at;
-    while (n === at) n = Math.floor(Math.random() * EXAMPLES.length);
-    goTo(n);
+  const show = (who: Shown) => {
+    remember();
+    put(who);
+  };
+  /** Back to whoever was there before, however they got there. */
+  const last = trail.findLastIndex((who) => lookKey(who.look) !== lookKey(look));
+  const goBack = () => {
+    if (last < 0) return;
+    setAhead((a) => [...a, now()]);
+    setTrail(trail.slice(0, last));
+    put(trail[last]);
+  };
+  /** On again to who was gone back from, or to the next example. */
+  const goOn = () => {
+    const next = ahead[ahead.length - 1];
+    if (!next) return show(shownExample((at + 1) % EXAMPLES.length));
+    setTrail((t) => [...t, now()].slice(-TRAIL));
+    setAhead(ahead.slice(0, -1));
+    put(next);
+  };
+  /** Someone made up, every part at random. */
+  const randomPerson = () => {
+    const made = randomLook(body);
+    show({ look: made, name: randomName(body), editing: null, at, from: null, key: lookKey(made) });
+  };
+  const shownKept = (c: SavedCharacter): Shown => ({ look: c.look, name: c.name, editing: c.id, at, from: c.name, key: lookKey(c.look) });
+  /** Someone there is already: the examples and the player's own characters (and look), each once before anyone comes round again. */
+  const surprise = () => {
+    const mine = cast.map(shownKept);
+    if (start) mine.push({ look: start, name: "", editing: null, at, from: "", key: lookKey(start) });
+    show(nextSurprise(mine, EXAMPLES.map((_e, i) => shownExample(i)), surprised.current, look));
   };
   const set = (part: LookPart, id: string) => {
     // (a build brings its own five shapes, each of which can then be changed)
@@ -197,7 +251,13 @@ export function CharacterCreator({
   const choose = (picked: Look) => {
     const next = round + 1;
     setHistory((h) => [...h, { look, round, turn, picks }]);
+    remember();
     setLook(picked);
+    // (someone from "five new people" didn't start from who was there)
+    if (round === 0) {
+      setFrom({ from: null, key: lookKey(picked) });
+      setName(randomName(picked.body as Sex));
+    }
     setRound(next);
     setTurn(turn + 1);
     setPicks(variations(picked, next, focusOf(focus, turn + 1)));
@@ -216,8 +276,7 @@ export function CharacterCreator({
   };
   const switchBody = (b: Sex) => {
     if (b === body) return;
-    show(withBody(look, b));
-    setName(randomName(b));
+    show({ ...now(), look: withBody(look, b), name: randomName(b), editing: null });
   };
   /** The picture the five are shown as, and the part of it with people in it. */
   const pickView = round === 0 ? picture : CLOSE_UP.has(focusOf(focus, turn)) ? "portrait" : "full";
@@ -225,6 +284,20 @@ export function CharacterCreator({
   /** The preview, and the part of it with the person in it. */
   const shown = fitted && mode === "sliders" ? ({ ...look, ...FITTED[body] } as Look) : look;
   const editingChar = cast.find((c) => c.id === editing);
+  /** Who the main picture shows, in two lines. */
+  const same = lookKey(look) === from.key;
+  const [title, note] =
+    example !== undefined
+      ? [EXAMPLES[example].name, `Example ${example + 1} of ${EXAMPLES.length}`]
+      : editingChar
+        ? [editingChar.name, "One of your characters"]
+        : from.from === null
+          ? same
+            ? [name || "Someone new", "A random person"]
+            : ["Your own look", "Started from a random person"]
+          : from.from === ""
+            ? ["Your own look", same ? "How you look now" : "Started from how you look now"]
+            : ["Your own look", `Started from ${from.from}`];
 
   // --- full screen: the person big on one side (above, on a phone), everything that changes them on the other ---
   const top = useRef<HTMLDivElement>(null);
@@ -318,18 +391,18 @@ export function CharacterCreator({
             ))}
           </div>
           <div className={full ? "hidden text-center sm:block" : "text-center"} aria-live="polite">
-            <div className="font-display text-[11px] text-ink">{example !== undefined ? EXAMPLES[example].name : editingChar ? editingChar.name : "Your own look"}</div>
-            <div className="text-[15px] text-ink-faint">{example !== undefined ? `Example ${example + 1} of ${EXAMPLES.length}` : editingChar ? "One of your characters" : `Started from ${EXAMPLES[at].name}`}</div>
+            <div className="font-display text-[11px] text-ink">{title}</div>
+            <div className="text-[15px] text-ink-faint">{note}</div>
           </div>
           <div className={full ? "flex flex-col items-end gap-1 sm:contents" : "contents"}>
           <div className={`flex items-center ${full ? "gap-1" : "w-full gap-2"}`}>
-            <Button size="sm" icon="left" aria-label="Previous example" onClick={() => goTo(at - 1)} />
-            <Button size="sm" className="flex-1" aria-label="Random person" onClick={randomExample}>
+            <Button size="sm" icon="left" aria-label="Back to the person before" title="Back to the person before" disabled={last < 0} onClick={goBack} />
+            <Button size="sm" className="flex-1" aria-label="Random person" title="Someone made up, every part at random" onClick={randomPerson}>
               🎲<span className={full ? "hidden sm:inline" : ""}> Random person</span>
             </Button>
-            <Button size="sm" icon="right" aria-label="Next example" onClick={() => goTo(at + 1)} />
+            <Button size="sm" icon="right" aria-label="Next person" title="Next person" onClick={goOn} />
           </div>
-          <Button size="sm" className={full ? "" : "w-full"} onClick={() => show(randomLook(body))}>
+          <Button size="sm" className={full ? "" : "w-full"} title="One of the examples or your own characters" onClick={surprise}>
             ✨ Surprise<span className={full ? "hidden sm:inline" : ""}> me</span>
           </Button>
           </div>
@@ -516,11 +589,7 @@ export function CharacterCreator({
                     <li key={c.id} className={`relative ${editing === c.id ? "outline outline-2 outline-join" : ""}`}>
                       <button
                         type="button"
-                        onClick={() => {
-                          show(c.look);
-                          setName(c.name);
-                          setEditing(c.id);
-                        }}
+                        onClick={() => show(shownKept(c))}
                         className="slot flex w-full flex-col items-center gap-1 px-1 py-2 hover:bg-panel-3"
                         aria-label={`Change ${c.name}`}
                       >
