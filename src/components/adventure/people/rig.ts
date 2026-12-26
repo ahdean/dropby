@@ -130,7 +130,7 @@ export interface Rig {
 /** The usual body's widths (half, in units): the shoulder's round, upper arm, elbow, forearm, wrist; thigh, knee, calf, ankle. */
 const LIMBS = {
   m: { cap: 9.4, upper: 7.3, elbow: 5.6, fore: 6.5, wrist: 3.9, thigh: 14, knee: 7.9, calf: 9.9, ankle: 4.8 },
-  f: { cap: 6, upper: 4.8, elbow: 3.7, fore: 4.6, wrist: 2.6, thigh: 13.5, knee: 6.5, calf: 8.5, ankle: 3.7 },
+  f: { cap: 6, upper: 4.8, elbow: 3.7, fore: 4.6, wrist: 2.6, thigh: 13.3, knee: 7.2, calf: 8.2, ankle: 3.9 },
 } as const;
 
 /** Two outlines of a limb, outside and inside, as one table: long, even curves, with no corner where one width gives way to the next. */
@@ -189,6 +189,7 @@ function legProfile(sex: Sex, p: LegsP, hip: number, k: number, T: number): Prof
   const g = p.gather ?? 0;
   const thigh = (f: number) => lerp(T, K, clamp(f, 0, 1));
   const shin = (f: number) => lerp(C, A, clamp(f, 0, 1));
+  if (sex === "f") return womanLeg({ hip, T, K, C, A, up, full, out, inn, pad, g, b, k, calfOut: p.calfOut ?? 1, calfIn: p.calfIn ?? 1 });
   return profile(
     [
       [-0.14, hip], [0.06, lerp(hip, T, 0.42) + out * 0.6], [0.22, thigh(0.02) + out + bow * 0.7 + b * 0.5], [0.34, thigh(0.1 - 0.06 * full) + out * 0.75 + b * 1.1 + bow], [0.52, thigh(0.33 - 0.2 * full) + out * 0.3 + b * 1.8 + bow],
@@ -203,6 +204,49 @@ function legProfile(sex: Sex, p: LegsP, hip: number, k: number, T: number): Prof
     0.045,
   );
 }
+
+/**
+ * A woman's leg. Its outline is measured from the front of a 3D body (MakeHuman's, CC0) at every tenth of its length, slim to
+ * thick: the thigh draws in little by little all the way to the knee; the knee is nearly as wide as the calf; and the whole leg is
+ * one long, shallow S, its thigh and knee a little to the inside of the bone and its shin a little to the outside. So the outside
+ * runs hip, calf, ankle in one sweep, and the calf shows on the outside first and on the inside lower down.
+ */
+function womanLeg(o: { hip: number; T: number; K: number; C: number; A: number; up: number; full: number; out: number; inn: number; pad: number; g: number; b: number; k: number; calfOut: number; calfIn: number }): Profile {
+  const { hip, T, K, C, A, up, full, out, inn, pad, g, b, k, calfOut, calfIn } = o;
+  // how much of the way from the thigh's width to the knee's; thicker thighs stay full for longer
+  const taper = (t: number) => table([[0.2, 0], [0.3, 0.08], [0.4, 0.2], [0.5, 0.38], [0.6, 0.57], [0.7, 0.74], [0.8, 0.88], [0.9, 0.97], [1, 1]], t) ** (1 + 0.75 * full);
+  // and from the calf's to the ankle's: gathered in a round muscle, or long and even
+  const slim = (t: number) => clamp(table([[1.3, 0], [1.4, 0.05], [1.5, 0.21], [1.6, 0.43], [1.7, 0.68], [1.8, 0.89], [1.9, 1]], t) + 0.09 * g * Math.max(0, 1 - Math.abs(t - 1.56) / 0.24), 0, 1);
+  // the S (outwards, in units), a little stronger on thicker legs
+  const s = (t: number) => table([[0, 0], [0.3, -0.4], [0.5, -0.75], [0.7, -0.95], [0.85, -0.9], [1, -0.45], [1.12, 0.15], [1.24, 0.65], [1.36, 0.9], [1.6, 0.9], [1.8, 0.65], [1.95, 0.3], [2.08, 0.2]], t) * k * lerp(1, K / (LIMBS.f.knee * k), 0.6);
+  const th = (t: number) => lerp(T, K, taper(t));
+  const sh = (t: number) => lerp(C, A, slim(t));
+  const muscle = (t: number, at: number, size: number, wide: number) => b * size * Math.exp(-(((t - at) / wide) ** 2));
+  const below = lerp(K, C, 0.4);
+  return profile(
+    [
+      [-0.14, hip], [0.05, lerp(hip, T, 0.5) + out * 0.6],
+      ...[0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9].map((t): [number, number] => [t, th(t) + s(t) + out * Math.exp(-(((t - 0.22) / 0.2) ** 2)) + muscle(t, 0.52, 1.7, 0.24) + pad * 0.5 * Math.max(0, 1 - Math.abs(t - 0.92) / 0.2)]),
+      [1, K + s(1) + pad * 0.25], [1.1, below + s(1.1)],
+      [1.27 - up, C * calfOut + s(1.27)], ...[1.4, 1.5, 1.6, 1.7, 1.8].map((t): [number, number] => [t - up * (2 - t), sh(t) * lerp(1, calfOut, clamp((1.8 - t) / 0.5, 0, 1)) + s(t)]),
+      [1.88, A + s(1.88)], [1.97, A * 1.12 + s(1.97)], [2.08, A * 1.08],
+    ],
+    [
+      [-0.14, T * 0.94], [0.08, T * 0.98],
+      ...[0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9].map((t): [number, number] => [t, th(t) - s(t) + inn * Math.exp(-(((t - 0.3) / 0.22) ** 2)) + muscle(t, 0.76, 1.2, 0.16) + pad * Math.max(0, 1 - Math.abs(t - 0.9) / 0.24)]),
+      [0.98, K * 1.02 - s(1) + pad * 0.5], [1.12, below * 0.985 - s(1.12)],
+      [1.36 - up, C * calfIn - s(1.36)], ...[1.48, 1.58, 1.68, 1.78].map((t): [number, number] => [t - up * (2 - t), sh(t - 0.03) * lerp(1, calfIn, clamp((1.8 - t) / 0.5, 0, 1)) - s(t)]),
+      [1.87, A * 1.02 - s(1.87)], [1.95, A * 1.14 - s(1.95)], [2.08, A * 1.08],
+    ],
+    0.04,
+  );
+}
+
+/**
+ * How a woman stands: straighter than the poses say (they're set for a man's wider stance), the more so the closer they are to
+ * standing still. A big stride or a deep stance keeps most of its angle.
+ */
+const straighter = (deg: number): number => (deg > 0 ? deg * lerp(0.36, 0.8, clamp((deg - 8) / 14, 0, 1)) : deg * 0.6);
 
 /** Upright bodies: landmarks (y), half widths of the trunk, bones. */
 const BODY = {
@@ -304,7 +348,7 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP, stan
   const thigh = L.thigh * (lP.thigh ?? 1) * wk * (hw < 1 ? lerp(1, hw, 0.6) : lerp(1, hw, 0.25));
   const hipsW = hw * wk;
   // (and a woman's very slim ones stand closer, rather than leave a square between them)
-  const hipX = Math.max(Math.min(B.hipX * lerp(wk, hipsW, 0.7), sex === "f" ? thigh * 1.0 : Infinity), thigh * 0.88);
+  const hipX = Math.max(Math.min(B.hipX * lerp(wk, hipsW, 0.7), sex === "f" ? thigh * 1.0 : Infinity), thigh * (sex === "f" ? 0.82 : 0.88));
   const hip = Math.max(B.width.hip * hipsW, hipX + thigh * 0.86);
   const ribs = B.width.under * (cP.ribs ?? cP.w ?? 1) * lerp(1, give, 0.6) * wk;
   const soft = wP.soft ?? 0;
@@ -483,32 +527,42 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP, stan
     }
   }
 
-  const spread = lP.touch ? 0 : clamp(((lP.thigh ?? 1) - 1) * 7, -1, 4);
+  const thighLong = m.knee - up(B.hipY);
+  // (men whose thighs are big or small stand wider or closer)
+  const spread = woman || lP.touch ? 0 : clamp(((lP.thigh ?? 1) - 1) * 7, -1, 4);
+  // a woman's hip joints are wide apart and her knees aren't: her thighs lean in, more on fuller legs, until the knees (or the calves) have just room, and her shins stand straight
+  const kneeX = Math.max(11.8 * wk, hipX * 0.8, L.knee * (lP.knee ?? 1) * wk * 1.02 + 1.4, L.calf * (lP.calf ?? 1) * wk * 0.92 + 1);
+  const converge = woman ? Math.atan((hipX - kneeX) / thighLong) / RAD : 0;
+  const swing = ([0, 1] as const).map((i) => (woman ? straighter(pose.legs[i].up) - converge : pose.legs[i].up));
   // thighs that touch: the legs stand as close as it takes to meet that far down (a wide stance stays a stance)
   const together = ((): number => {
     const t = lP.touch ?? 0;
     if (!t) return 0;
     const inner = wide(legProfile(sex, lP, hip - hipX, wk, thigh), t, 2);
-    const now = Math.sin(pose.legs[0].up * RAD) + Math.sin(pose.legs[1].up * RAD);
-    const want = (2 * (inner - 0.6 - hipX)) / ((m.knee - up(B.hipY)) * t);
-    return clamp((now - want) / 2 / RAD, 0, 6.5);
+    const now = Math.sin(swing[0] * RAD) + Math.sin(swing[1] * RAD);
+    const want = (2 * (inner - 0.6 - hipX)) / (thighLong * t);
+    // (never so close that a woman's knees are in each other's way)
+    const room = woman ? Math.max(0, now / 2 + Math.sin(converge * RAD)) / RAD : Infinity;
+    return clamp((now - want) / 2 / RAD, 0, Math.min(6.5, room));
   })();
   const legs = ([-1, 1] as const).map((s, i): Leg => {
     const p = pose.legs[i];
     const root = T(s * hipX, up(B.hipY));
-    const thighLen = m.knee - up(B.hipY);
+    const thighLen = thighLong;
     const shin = m.ankle - m.knee;
     if (stance) {
       const q = stance.legs[i];
-      const k: P = [root[0] + q.a[0] * thighLen, root[1] + q.a[1] * thighLen];
+      // (a woman's thighs lean in here too, while they hang down)
+      const lean = stance.sits ? 0 : s * Math.sin(converge * RAD) * Math.max(0, q.a[1]) * (1 - 0.47 * Math.abs(stance.yaw));
+      const k: P = [root[0] + (q.a[0] - lean) * thighLen, root[1] + q.a[1] * thighLen];
       const a: P = [k[0] + q.b[0] * shin, k[1] + q.b[1] * shin];
       return { side: s, joints: [root, k, a], skin: legProfile(sex, lP, hip - hipX, wk, thigh), front: q.front, foot: q.foot, toe: q.toe };
     }
     // knees that lean in or out: the feet stay where they are
     const lean = lP.lean ?? 0;
-    const knee = add(root, way(p.up + spread - together - lean, s, thighLen * (p.kUp ?? 1)));
+    const knee = add(root, way(swing[i] + spread - together - lean, s, thighLen * (p.kUp ?? 1)));
     // (shins come back out, so the feet stay under the hips)
-    const ankleX = add(knee, way(p.low + together * 0.3 + (lean * thighLen) / shin, s, shin * (p.kLow ?? 1)));
+    const ankleX = add(knee, way((woman ? straighter(p.low) : p.low) + together * (woman ? 0 : 0.3) + (lean * thighLen) / shin, s, shin * (p.kLow ?? 1)));
     const ankle: P = [ankleX[0], p.lift ? ankleX[1] - p.lift : m.ankle + (p.drop ?? 0)];
     return { side: s, joints: [root, knee, ankle], skin: legProfile(sex, lP, hip - hipX, wk, thigh), front: p.front ?? s * turn <= 0, foot: p.foot ?? 0.55 };
   }) as [Leg, Leg];

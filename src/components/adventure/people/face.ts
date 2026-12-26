@@ -266,132 +266,146 @@ export function drawNose(g: Art, R: Rig, F: Face) {
   } else g.shade(curve(g, R, F, [[0, y - 1], [1, y]], 1), M.skin, SHADE);
 }
 
+/** What a mouth does: how wide, where its corners go, how full its lips are, and how far it's open. */
+interface Lips {
+  /** Half its width, and how far each corner rises over the middle (as seen: left, right). */
+  hw: number;
+  rise: number | readonly [number, number];
+  /** How thick the upper and the lower lip are. */
+  up: number;
+  low: number;
+  /** Open this far in the middle (0 closed), and how much of that the upper teeth fill (1: teeth together). */
+  gape?: number;
+  teeth?: number;
+  tongue?: boolean;
+}
+
+/**
+ * The mouth, built as a real one is: a line between the lips with its dip in
+ * the middle, the upper lip with its bow (in shade, as it faces down), the
+ * lower one rounder with the light on it, and a small shadow under it. An
+ * open one has the upper teeth following the lip, dark at the corners, and
+ * the tongue at the bottom.
+ */
 export function drawMouth(g: Art, R: Rig, F: Face, p: MouthP) {
   const woman = R.sex === "f";
-  const y = woman ? 85 : 86;
-  const w = (woman ? 7.6 : 8.8) * (p.w ?? 1);
+  const y = woman ? 84.4 : 85;
+  const W = (woman ? 9.6 : 10.8) * (p.w ?? 1);
+  // (a man's lips are close to his skin's colour, and thinner)
+  const [UP, LOW] = woman ? [3, 3.9] : [1.8, 2.8];
   const c = (list: Pt[], width: number | readonly number[]) => curve(g, R, F, list, width, 0, y);
   const poly = (list: Pt[]) => shape(g, F, list, 0, y);
-  const lineOf = (list: Pt[], width: number | readonly number[] = [0.9, 1.5, 1.7, 1.5, 0.9]) => g.paint(c(list, width), M.lip, { line: false, tone: LINE });
-  const full = p.kind === "lips" || p.kind === "kiss";
-  /** Lips round a closed line: the upper with its bow, the lower fuller with a shine. */
-  const lips = (hw: number, up: number, low: number, sag: number, soft: boolean) => {
-    const upper = poly([[-hw, sag * -0.6, 1], [-hw * 0.4, -up], [-hw * 0.12, -up * 0.86], [0, -up * 0.62], [hw * 0.12, -up * 0.86], [hw * 0.4, -up], [hw, sag * -0.6, 1], [0, sag * 0.7]]);
-    const lower = poly([[-hw * 0.86, sag * -0.1], [0, sag * 0.6], [hw * 0.86, sag * -0.1], [hw * 0.5, low * 0.82 + sag * 0.4], [0, low + sag * 0.4], [-hw * 0.5, low * 0.82 + sag * 0.4]]);
-    g.paint(upper, M.lip, { line: false, tone: SHADE });
-    g.paint(lower, M.lip, { line: false });
-    if (F.fine && !soft) g.shade(c([[-hw * 0.34, low * 0.55 + sag * 0.4], [hw * 0.06, low * 0.62 + sag * 0.4]], [0.6, 1.2, 0.5]), M.lip, SHINE);
-    if (F.fine) g.shade(c([[-hw * 0.4, low + sag * 0.4 + 1.5], [0, low + sag * 0.4 + 2], [hw * 0.5, low + sag * 0.4 + 1.3]], [0.4, 1.3, 0.5]), M.skin, SHADE);
+  const along = [-1, -0.8, -0.58, -0.36, -0.18, 0, 0.18, 0.36, 0.58, 0.8, 1];
+  const underLip = (at: number, hw: number) => {
+    if (F.px > 0.35) g.shade(c([[-hw, at - 0.3], [0, at + 0.3], [hw, at - 0.3]], [0.5, 1.5, 0.5]), M.skin, SHADE);
   };
-  const underLip = (at: number, hw = 4) => {
-    if (F.px > 0.35) g.shade(c([[-hw, at], [0, at + 0.5], [hw, at]], [0.5, 1.4, 0.5]), M.skin, SHADE);
-  };
-  /** An open mouth: dark inside, a band of teeth, the tongue. */
-  const open = (hw: number, up: number, depth: number, o: { teeth?: "band" | "full"; tongue?: boolean }) => {
-    const m = poly([[-hw, -up, 1], [-hw * 0.5, -up * 0.45], [0, -up * 0.3], [hw * 0.5, -up * 0.45], [hw, -up, 1], [hw * 0.7, depth * 0.55], [0, depth], [-hw * 0.7, depth * 0.55]]);
-    g.paint(m, M.mouth, { line: true });
-    if (o.tongue) {
-      const tg = poly([[-hw * 0.55, depth * 0.95], [-hw * 0.3, depth * 0.45], [0, depth * 0.55], [hw * 0.3, depth * 0.45], [hw * 0.55, depth * 0.95]]).and(m);
-      g.shade(tg.where((_x, _y, i) => g.tone[i] !== LINE), M.mouth, BASE);
-      g.paint(tg.where((_x, _y, i) => g.tone[i] !== LINE), M.tongue, { line: false });
+  const lips = (o: Lips) => {
+    const { hw, up, low, gape = 0 } = o;
+    const [rl, rr] = typeof o.rise === "number" ? [o.rise, o.rise] : o.rise;
+    const rise = (x: number) => (x < 0 ? rl : rr) * Math.abs(x) ** 1.9;
+    // the edge of the upper lip: a little lower in the middle; stretched flatter in an open smile
+    const top = (x: number) => -rise(x) + (gape ? 0.2 : 0.55) * Math.exp(-((x / 0.2) ** 2));
+    // and of the lower one: with the upper when it's shut, or a deep round from corner to corner
+    const bottom = (x: number) => (gape ? top(x) + (gape + rise(x)) * Math.max(0, 1 - Math.abs(x) ** 2.3) ** 0.62 : top(x));
+    const bow = (x: number) => { const a = Math.abs(x); return up * (a < 0.2 ? 0.74 + 1.3 * a : 1 - ((a - 0.2) / 0.8) ** 1.7); };
+    const round = (x: number) => low * Math.max(0, 1 - Math.abs(x / 0.93) ** 2.6) ** 0.8;
+    const edge = (f: (x: number) => number, xs: readonly number[] = along): Pt[] => xs.map((x) => [x * hw, f(x)] as Pt);
+    const back = [...along].reverse();
+    if (F.px > 0.35 && low > 0) {
+      const upper = poly([...edge((x) => top(x) - bow(x)), ...edge((x) => top(x) + 0.3, back)]);
+      const lower = poly([...edge((x) => bottom(x) - 0.3), ...edge((x) => bottom(x) + round(x), back)]);
+      if (woman || F.fine) {
+        g.paint(upper, M.lip, { line: false, tone: woman ? SHADE : BASE });
+        g.paint(lower, M.lip, { line: false, tone: BASE });
+      }
+      if (F.fine && (woman || p.lip)) {
+        // the light on the lower lip, left of the middle, and its shade at the far end
+        const at = (x: number) => bottom(x) + round(x) * 0.48;
+        g.shade(c([[-hw * 0.46, at(-0.46)], [-hw * 0.12, at(-0.12)], [hw * 0.16, at(0.16)]], [0.7, low * 0.42, 0.5]), M.lip, p.lip ? SHINE : LIGHT);
+        g.shade(c([[hw * 0.42, at(0.42) + 0.3], [hw * 0.74, bottom(0.74) + 0.6]], [low * 0.4, 0.8]), M.lip, SHADE);
+      }
     }
-    if (o.teeth) {
-      const cut = o.teeth === "full" ? depth : depth * 0.3 + (F.fine ? 0 : 0.6);
-      g.paint(poly([[-hw * 0.9, -up - 1, 1], [hw * 0.9, -up - 1, 1], [hw * 0.8, cut], [0, cut + 0.8], [-hw * 0.8, cut]]).where((_x, _y, i) => g.mat[i] === M.mouth && g.tone[i] !== LINE), M.white, { line: false });
-      if (o.teeth === "full" && F.fine) g.shade(c([[-hw * 0.8, depth * 0.34 - up * 0.3], [0, depth * 0.44], [hw * 0.8, depth * 0.34 - up * 0.3]], 0.7), M.white, SHADE);
+    if (gape) {
+      const m = poly([...edge(top), ...edge(bottom, back)]);
+      g.paint(m, M.mouth, { line: false, tone: SHADE });
+      if (o.tongue) {
+        const tg = poly([[-hw * 0.6, gape * 1.3], [-hw * 0.5, gape * 0.86], [-hw * 0.2, gape * 0.66], [0, gape * 0.72], [hw * 0.2, gape * 0.66], [hw * 0.5, gape * 0.86], [hw * 0.6, gape * 1.3]]).and(m);
+        g.paint(tg, M.tongue, { line: false });
+        if (F.fine) g.shade(c([[0, gape * 0.8], [0, gape]], [0.6, 0.9]), M.tongue, SHADE);
+      }
+      if (o.teeth) {
+        const t = o.teeth;
+        // (they stop short of the corners, which stay dark)
+        const ends = t >= 1 ? 0.93 : 0.88;
+        const xs = along.map((x) => x * ends);
+        const cut = (x: number) => (t >= 1 ? bottom(x) + 0.2 : top(x) + gape * t * (1 - 0.34 * x * x));
+        g.paint(poly([...edge((x) => top(x) - 0.4, xs), ...edge(cut, [...xs].reverse())]).and(m), M.white, { line: false });
+        if (F.fine) {
+          // the lip's shadow on them, and the far end in shade
+          g.shade(c(edge((x) => top(x) + 0.8, xs), 0.9), M.white, SHADE);
+          g.shade(poly([[hw * 0.66, -9, 1], [hw, -9, 1], [hw, gape, 1], [hw * 0.6, gape, 1]]), M.white, SHADE);
+        }
+      }
+      // the lips' edges round it
+      g.paint(c(edge(top), [1, 1.2, 1.4, 1.2, 1]), M.lip, { line: false, tone: LINE });
+      g.paint(c(edge((x) => bottom(x) + 0.1), F.fine ? [0.8, 1, 0.9, 1, 0.8] : 1), M.lip, { line: false, tone: woman && F.fine ? DEEP : LINE });
+    } else {
+      // where the lips meet: darkest in the middle and at the corners
+      g.paint(c(edge(top), F.px > 0.35 ? [1.1, 0.9, 1.1, 1.35, 1.1, 0.9, 1.1] : 1.6), M.lip, { line: false, tone: LINE });
     }
-    if (woman && F.fine) {
-      g.shade(c([[-hw * 0.7, -up * 0.9 - 0.9], [-1.5, -up * 0.45 - 1.6], [0, -up * 0.45 - 1], [1.5, -up * 0.45 - 1.6], [hw * 0.7, -up * 0.9 - 0.9]], [0.6, 1.6, 1.2, 1.6, 0.6]), M.skin, SHADE);
+    // the corners tuck into the cheeks when they rise
+    if (F.fine) for (const s of [-1, 1]) {
+      const r = s < 0 ? rl : rr;
+      if (r > 2.2) g.shade(c([[s * (hw + 1), -r - 1], [s * (hw + 1.7), -r + 0.5], [s * (hw + 1.2), -r + 2]], [0.6, 1.1, 0.5]), M.skin, SHADE);
     }
-    underLip(depth + 2.6, hw * 0.4);
+    if (low > 0) underLip(bottom(0) + low + 1.5, hw * (gape ? 0.4 : 0.42));
   };
-  const corners = (hw: number, at: number) => {
-    if (F.fine) for (const s of [-1, 1]) g.shade(c([[s * hw, at - 1.3], [s * (hw + 1.1), at + 0.2], [s * (hw + 0.5), at + 1.6]], 0.9), M.skin, DEEP);
-  };
-  const tint = woman && F.fine && !["open", "laugh", "grin", "toothy", "o", "whistle"].includes(p.kind);
-  if (tint && !full) lips(w * 0.86, 2.2, 3.4, p.kind === "calm" || p.kind === "pout" ? 0.2 : 1, true);
+  const shut = (hw: number, rise: Lips["rise"], up = 1, low = 1) => lips({ hw: W * hw, rise, up: UP * up, low: LOW * low });
+  const open = (hw: number, rise: Lips["rise"], gape: number, teeth: number, tongue = false) => lips({ hw: W * hw, rise, up: UP * 0.66, low: LOW * 0.66, gape, teeth, tongue });
   switch (p.kind) {
-    case "lips":
-      lips(w * 1.02, 2.9, 4.4, 1, false);
-      lineOf([[-w, -0.9], [-w * 0.4, 0.5], [0, 0.9], [w * 0.4, 0.5], [w, -0.9]], [0.8, 1.2, 1.3, 1.2, 0.8]);
-      break;
-    case "kiss":
-      lips(w * 0.55, 2.7, 3.8, 0.2, false);
-      lineOf([[-w * 0.42, 0], [0, 0.4], [w * 0.42, 0]], [0.8, 1.3, 0.8]);
-      break;
-    case "wide":
-      lineOf([[-w * 1.24, -2.2], [-w * 0.66, 0.5], [0, 1.4], [w * 0.66, 0.5], [w * 1.24, -2.2]]);
-      corners(w * 1.24, -2.2);
-      underLip(5.4);
-      break;
-    case "grin":
-      open(w * 1.12, 1.8, 5, { teeth: "full" });
-      corners(w * 1.12, -1.8);
-      break;
-    case "toothy":
-      open(w * 1.16, 2, 6, { teeth: "full" });
-      corners(w * 1.16, -2);
-      break;
-    case "open":
-      open(w * 1.02, 1.8, 7.4, { teeth: "band", tongue: true });
-      break;
-    case "laugh":
-      open(w * 1.18, 2.4, 10, { teeth: "band", tongue: true });
-      corners(w * 1.18, -2.4);
-      break;
+    case "lips": return shut(1.02, 1.5, 1.3, 1.36);
+    case "kiss": {
+      // drawn in to the middle, full and round
+      lips({ hw: W * 0.62, rise: 0.4, up: UP * 1.36, low: LOW * 1.2 });
+      if (F.fine) for (const s of [-1, 1]) g.shade(c([[s * W * 0.72, -1.4], [s * W * 0.76, 0.4], [s * W * 0.68, 1.8]], [0.4, 0.9, 0.4]), M.skin, SHADE);
+      return;
+    }
+    case "wide": return shut(1.32, 3.6, 0.8, 0.86);
+    case "grin": return open(1.22, 3.2, 3.4, 1);
+    case "toothy": return open(1.3, 3.4, 4.6, 1);
+    case "open": return open(1.1, 2.6, woman ? 5.6 : 6.2, 0.48, true);
+    case "laugh": return open(1.24, 3.4, woman ? 7.6 : 9, 0.4, true);
     case "o":
     case "whistle": {
-      const r = p.kind === "o" ? 3.2 : 1.9;
-      const o = F.at(0, y + 1);
-      const m = g.mask(oval(o[0], o[1], r * R.headK, r * 1.25 * R.headK));
-      if (woman || p.kind === "whistle") g.paint(g.mask(oval(o[0], o[1], (r + 1.7) * R.headK, (r * 1.25 + 1.7) * R.headK)), M.lip, { line: false });
-      g.paint(m, M.mouth);
-      underLip(6.4, 2.6);
-      break;
+      const [rx, ry] = p.kind === "o" ? [3.5, 4.5] : [2.3, 2.7];
+      const ring = (dx: number, dy: number, up = 0) => shape(g, F, oval(0, y + 1.2 - up, rx + dx, ry + dy, 0, 28).map((q) => [q[0], q[1]] as Pt));
+      if (F.px > 0.35) {
+        const outer = ring(woman ? 1.9 : 1.4, woman ? 2 : 1.4);
+        g.paint(outer, M.lip, { line: false });
+        g.shade(outer.where((_x, yy) => g.dy(yy) < F.at(0, y + 0.2)[1]), M.lip, woman ? SHADE : BASE);
+        if (F.fine && woman) g.shade(c([[-rx * 0.6, ry + 2], [rx * 0.2, ry + 2.3]], [0.5, 1, 0.4]), M.lip, LIGHT);
+      }
+      g.paint(ring(0, 0), M.mouth, { line: F.fine, tone: SHADE });
+      return underLip(ry + 5, 3);
     }
-    case "smirk":
-      lineOf([[-w * 0.86, 0.6], [-w * 0.2, 1.1], [w * 0.5, 0], [w * 1.08, -2.6]]);
-      if (F.fine) g.shade(c([[w * 1.1, -4], [w * 1.28, -2.4], [w * 1.16, -0.8]], 0.9), M.skin, DEEP);
-      underLip(5);
-      break;
-    case "side":
-      lineOf([[-w * 1.06, -2.4], [-w * 0.4, 0.3], [w * 0.3, 1], [w * 0.86, 0.6]]);
-      underLip(5);
-      break;
-    case "cheeky": {
-      const m = poly([[-w * 0.6, 0, 1], [w * 1.1, -2.6, 1], [w * 0.7, 2.6], [0, 2.6]]);
-      g.paint(m, M.mouth);
-      g.paint(m.where((_x, _y, i) => g.tone[i] !== LINE), M.white, { line: false });
-      underLip(5.4);
-      break;
-    }
-    case "pout":
-      lineOf([[-w * 0.6, 1], [0, -0.3], [w * 0.6, 1]], [0.8, 1.5, 0.8]);
-      underLip(4.6, 3);
-      break;
-    case "calm":
-      lineOf([[-w * 0.86, 0.1], [0, 0.5], [w * 0.86, 0.1]], [0.8, 1.5, 0.8]);
-      underLip(4.8);
-      break;
-    case "content":
-      lineOf([[-w * 1.02, -1.4], [-w * 0.5, 0.6], [0, 1], [w * 0.5, 0.6], [w * 1.02, -1.4]]);
-      corners(w * 1.02, -1.4);
-      underLip(4.8);
-      break;
+    case "smirk": return shut(1.02, [0.1, 3.4], 0.9, 0.9);
+    case "side": return shut(1.04, [2.8, 0.2], 0.9, 0.9);
+    case "cheeky": return lips({ hw: W * 1.1, rise: [1, 4], up: UP * 0.66, low: LOW * 0.66, gape: 3.2, teeth: 1 });
+    case "pout": return shut(0.74, -0.9, 1.2, 1.3);
+    case "calm": return shut(0.92, 0.1);
+    case "content": return shut(1.14, 2.4, 0.9, 0.9);
     case "tongue": {
-      lineOf([[-w, -1.4], [-w * 0.4, 0.8], [0, 1.2], [w * 0.4, 0.8], [w, -1.4]]);
-      const tg = poly([[-1.4, 1, 1], [4.6, 0.6, 1], [4.8, 4.4], [1.8, 6.6], [-1, 4.4]]);
-      g.paint(tg, M.tongue);
-      if (F.fine) g.shade(c([[1.7, 1.6], [1.8, 4.2]], 0.8), M.tongue, SHADE);
-      break;
+      shut(1.06, 2.4, 0.9, woman ? 0.5 : 0);
+      const tg = poly([[-3.4, 0.7, 1], [0, 1], [3.4, 0.7, 1], [3.5, 4], [2, 6.4], [0, 6.9], [-2, 6.4], [-3.5, 4]]);
+      g.paint(tg, M.tongue, { line: true });
+      if (F.fine) {
+        g.shade(c([[0, 1.8], [0, 4.6]], [0.9, 0.5]), M.tongue, SHADE);
+        g.shade(c([[-1.8, 4.6], [-1, 5.5]], [0.8, 0.6]), M.tongue, LIGHT);
+      }
+      return g.paint(c([[-W * 1.06, -2.4], [-W * 0.5, -0.2], [0, 0.5], [W * 0.5, -0.2], [W * 1.06, -2.4]], [1.1, 1, 1.3, 1, 1.1]), M.lip, { line: false, tone: LINE });
     }
-    case "soft":
-      lineOf([[-w * 0.8, -0.7], [-w * 0.3, 0.7], [w * 0.3, 0.7], [w * 0.8, -0.7]], [0.8, 1.4, 1.4, 0.8]);
-      underLip(4.8);
-      break;
-    default:
-      lineOf([[-w, -1.5], [-w * 0.45, 0.6], [0, 1.1], [w * 0.45, 0.6], [w, -1.5]]);
-      underLip(5);
+    case "soft": return shut(0.96, 1.1);
+    default: return shut(1.06, 2);
   }
 }
 

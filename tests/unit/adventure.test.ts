@@ -432,6 +432,58 @@ describe("people: looks and the character creator", () => {
     expect(gap("bowed")).toBeGreaterThan(gap("natural") + 5);
   });
 
+  it("stands women on straight legs, slim or thick: feet under the hips, knees with room between them", () => {
+    const rig = (legs: string, pose: string) => {
+      const look = lookOfIds("f", { legs, pose, angle: "front" });
+      const p = <T,>(part: LookPart) => (choiceOf(look, part) as unknown as { p: T }).p;
+      return makeRig("f", { height: 1, head: 1, shoulders: p("shoulders"), chest: p("chest"), waist: p("waist"), arms: p("arms"), legs: p("legs") }, p("pose"), p("angle"));
+    };
+    for (const { id } of lookChoices("legs", "f")) {
+      for (const pose of ["hips", "relaxed", "clasp", "hip"]) {
+        const R = rig(id.slice(2), pose);
+        const [a, b] = R.legs.map((l) => l.joints);
+        // (out from the middle of both hips)
+        const mid = (a[0][0] + b[0][0]) / 2;
+        const hip = R.bw(R.m.hip);
+        for (const [root, knee, ankle] of [a, b]) {
+          expect(Math.abs(ankle[0] - mid), `${id} ${pose}`).toBeLessThan(hip);
+          // a leg leans less than seven degrees from top to bottom
+          expect(Math.abs(Math.atan2(ankle[0] - root[0], ankle[1] - root[1]) * (180 / Math.PI)), `${id} ${pose}`).toBeLessThan(7);
+          expect(knee[1]).toBeGreaterThan(root[1]);
+        }
+        // the inside of one knee never passes the other's
+        const inside = (i: 0 | 1) => R.legs[i].skin.reduce((best, row) => (Math.abs(row[0] - 1) < Math.abs(best[0] - 1) ? row : best))[2];
+        expect(b[1][0] - a[1][0], `${id} ${pose}`).toBeGreaterThan(inside(0) + inside(1) - 1.6);
+      }
+    }
+  });
+
+  it("draws every mouth differently, between the nose and the chin, big enough to read", () => {
+    for (const body of ["f", "m"] as const) {
+      const base = { skin: "light", hair: body === "f" ? "pixie" : "buzz", angle: "front", face: "plain" } as const;
+      const plain = lookRaster(lookOfIds(body, { ...base, mouth: "calm" }), "portrait");
+      const prints = new Set<string>();
+      for (const { id } of lookChoices("mouth", body)) {
+        const r = lookRaster(lookOfIds(body, { ...base, mouth: id.slice(2) }), "portrait");
+        prints.add(Buffer.from(r.data).toString("base64"));
+        if (id.endsWith(".calm")) continue;
+        let [x0, x1, y0, y1] = [r.w, 0, r.h, 0];
+        for (let y = 0; y < r.h; y++)
+          for (let x = 0; x < r.w; x++) {
+            const i = (y * r.w + x) * 4;
+            if (r.data[i] === plain.data[i] && r.data[i + 1] === plain.data[i + 1] && r.data[i + 2] === plain.data[i + 2]) continue;
+            [x0, x1, y0, y1] = [Math.min(x0, x), Math.max(x1, x), Math.min(y0, y), Math.max(y1, y)];
+          }
+        // only the mouth changes: within a small part of the lower face, about its middle
+        expect(x1 - x0, id).toBeGreaterThan(9);
+        expect(x1 - x0, id).toBeLessThan(44);
+        expect(y1 - y0, id).toBeLessThan(24);
+        expect(Math.abs((x0 + x1) / 2 - r.w / 2), id).toBeLessThan(6);
+      }
+      expect(prints.size).toBe(lookChoices("mouth", body).length);
+    }
+  });
+
   it("draws the hand-drawn cuts and every hat on them in one piece, whichever way the head turns", () => {
     const cuts = HAIRS.filter((c) => (c as unknown as { p: { style?: string } }).p.style);
     expect(cuts.length).toBeGreaterThanOrEqual(33);

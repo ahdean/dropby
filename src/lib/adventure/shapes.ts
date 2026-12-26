@@ -221,11 +221,11 @@ export const LEGS: ShapeChoice<LegsP>[] = [
   // (sizes, from the slimmest to the fullest)
   f<LegsP>("veryslender", "Very slender", { thigh: 0.74, knee: 0.84, calf: 0.74, ankle: 0.88, full: -0.3, gather: -0.4 }),
   f<LegsP>("slender", "Slender", { thigh: 0.87, knee: 0.92, calf: 0.86, ankle: 0.94, full: -0.1 }),
-  f<LegsP>("medium", "Medium", { thigh: 1.13, knee: 1.12, calf: 1.13, ankle: 1.1, full: 0.25, touch: 0.2 }),
-  f<LegsP>("soft", "Soft", { thigh: 1.2, knee: 1.2, calf: 1.12, ankle: 1.14, full: 0.5, pad: 0.9, gather: -0.5, touch: 0.4 }),
-  f<LegsP>("full", "Full", { thigh: 1.32, knee: 1.26, calf: 1.28, ankle: 1.18, full: 0.35, outer: 0.8, pad: 0.6, touch: 0.5 }),
-  f<LegsP>("thick", "Thick", { thigh: 1.48, knee: 1.42, calf: 1.42, ankle: 1.28, full: 0.45, pad: 0.9, foot: 1.02, touch: 0.64 }),
-  f<LegsP>("verythick", "Very thick", { thigh: 1.68, knee: 1.66, calf: 1.62, ankle: 1.46, full: 0.6, pad: 1.4, foot: 1.04, touch: 0.8 }),
+  f<LegsP>("medium", "Medium", { thigh: 1.13, knee: 1.09, calf: 1.1, ankle: 1.07, full: 0.25, touch: 0.2 }),
+  f<LegsP>("soft", "Soft", { thigh: 1.2, knee: 1.16, calf: 1.12, ankle: 1.12, full: 0.45, pad: 0.7, gather: -0.5, touch: 0.4 }),
+  f<LegsP>("full", "Full", { thigh: 1.32, knee: 1.2, calf: 1.2, ankle: 1.12, full: 0.5, outer: 0.6, pad: 0.6, touch: 0.5 }),
+  f<LegsP>("thick", "Thick", { thigh: 1.48, knee: 1.33, calf: 1.32, ankle: 1.2, full: 0.7, pad: 0.8, foot: 1.02, touch: 0.64 }),
+  f<LegsP>("verythick", "Very thick", { thigh: 1.68, knee: 1.52, calf: 1.48, ankle: 1.33, full: 1, pad: 1.2, foot: 1.04, touch: 0.8 }),
   // (shapes)
   f<LegsP>("curvy", "Curvy", { len: 1.06, thigh: 1.12, knee: 1.02, calf: 1.13, ankle: 0.98, outer: 1.4, inner: 0.4, full: 0.05, gather: 0.2, touch: 0.3 }),
   f<LegsP>("fullthighs", "Full thighs, slim calves", { thigh: 1.36, knee: 1.08, calf: 0.94, ankle: 0.92, outer: 1.6, inner: 0.6, full: 0.05, touch: 0.42 }),
@@ -233,7 +233,7 @@ export const LEGS: ShapeChoice<LegsP>[] = [
   f<LegsP>("straight", "Straight", { thigh: 0.98, knee: 1.2, calf: 1.02, ankle: 1.36, full: 0.75, gather: -1 }),
   f<LegsP>("tapered", "Tapered", { thigh: 1.12, knee: 0.93, calf: 0.88, ankle: 0.82, outer: 0.6, full: -0.35, gather: -0.2 }),
   f<LegsP>("roundcalves", "Round calves", { thigh: 1, knee: 0.96, calf: 1.22, calfOut: 1.05, high: 0.03, ankle: 0.88, gather: 1 }),
-  f<LegsP>("kneesin", "Knees in", { thigh: 1.08, knee: 1.06, calf: 1.02, outer: 0.8, full: 0.15, lean: 4.6 }),
+  f<LegsP>("kneesin", "Knees in", { thigh: 1.08, knee: 1.06, calf: 1.02, outer: 0.8, full: 0.15, lean: 3.4 }),
   f<LegsP>("bowed", "Bowed", { thigh: 0.96, knee: 1.02, calf: 1.06, calfOut: 1.08, lean: -4.4 }),
   f<LegsP>("close", "Close together", { thigh: 1.06, full: 0.1, touch: 0.5 }),
   // (lengths)
