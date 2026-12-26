@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { oneOf, useRemembered } from "@/lib/remember";
 import { Button } from "@/components/ui/Button";
 import { useSession } from "@/lib/data/session";
 import { useMe } from "@/lib/data/profiles";
@@ -264,7 +265,7 @@ export function FlockGame({
   const [opts, setOpts] = useState<FlockOptions>({ side: "sheep", sheep: 10, wolves: 4, minutes: 3, terrain: "meadow" });
   /** Free play's own settings (kept while levels are played). */
   const [free, setFree] = useState<FreeSetup>({ role: "sheep", sheep: 10, wolves: 4, bears: 0, sharks: 0, dragons: 0, minutes: 3, terrain: "meadow" });
-  const [mode, setMode] = useState<"levels" | "quests" | "free" | "online" | "battle">("levels");
+  const [mode, setMode] = useRemembered<"levels" | "quests" | "free" | "online" | "battle">("flock", "levels", { read: oneOf(["levels", "quests", "free", "online", "battle"]) });
   const [round, setRound] = useState(0);
   const [hud, setHud] = useState<Hud | null>(null);
   const [farm, setFarm] = useState<BuildId>("medium");

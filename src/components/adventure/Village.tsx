@@ -13,6 +13,7 @@ import { setOwnStyles } from "./lot/render";
 import { VILLAGE, describe, heightAt } from "@/lib/adventure/sf";
 import { TilePicture, VillageMap, type MapCell, type MapTile } from "./VillageMap";
 import { Button } from "@/components/ui/Button";
+import { useNoteOnLeaving, useRecalled, useRemembered } from "@/lib/remember";
 import type { Action, AdventureState } from "@/lib/adventure/state";
 import { dollars } from "@/lib/adventure/money";
 import { CityHomes, OwnedHomes } from "./CityHomes";
@@ -196,8 +197,9 @@ function townspeople(state: AdventureState, me: string, friend: string): Townspe
  */
 export function Village({ state, me, friend, onAct, busy }: { state: AdventureState; me: string; /** What to call your friend. */ friend: string; onAct: (action: Action) => Promise<string | null>; busy: boolean }) {
   const now = useNow();
-  const [selected, setSelected] = useState<Tile | null>(null);
-  const [inside, setInside] = useState<number | null>(null);
+  // (a refresh comes back to the same building, or the same spot on the map)
+  const [selected, setSelected] = useRemembered<Tile | null>("village.selected", null, { untilClosed: true });
+  const [inside, setInside] = useRemembered<number | null>("village.inside", null);
   const [focus, setFocus] = useState<Group | null>(null);
   const v = state.village;
   // The village's own patterns, for drawing the walls and floors that use them.
@@ -212,11 +214,13 @@ export function Village({ state, me, friend, onAct, busy }: { state: AdventureSt
   // The people about: the two of you, the characters you've both saved, and townspeople.
   const streets = useMemo(() => streetsOf(map.cells), [map]);
   const people = useMemo(() => townspeople(state, me, friend), [state, me, friend]);
-  const [street] = useState(() => new StreetGame(streets, people));
+  const spot = useRecalled("village.spot", (saved) => saved as ReturnType<StreetGame["spot"]>);
+  const [street] = useState(() => new StreetGame(streets, people, spot));
+  useNoteOnLeaving("village.spot", () => street.spot());
   /** Your hero walked in (so they're in the building, and come out at its door). */
   const [arriving, setArriving] = useState(false);
   /** The map or the building fills the screen: it stays so going in and out. */
-  const [full, setFull] = useState(false);
+  const [full, setFull] = useRemembered("village.full", false, { untilClosed: true });
   useEffect(() => street.setStreets(streets), [street, streets]);
   useEffect(() => {
     street.setPeople(people);
@@ -226,8 +230,9 @@ export function Village({ state, me, friend, onAct, busy }: { state: AdventureSt
       setArriving(true);
       setInside(plot);
     });
+    if (spot?.walking) street.walk(true);
     return () => street.walk(false);
-  }, [street]);
+  }, [setInside, spot, street]);
   const showing = inside === null;
   useEffect(() => {
     if (!showing) return;

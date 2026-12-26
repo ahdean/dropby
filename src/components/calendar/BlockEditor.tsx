@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
+import { draftFiles, dropDraftFiles, keepDraftFiles } from "@/lib/draft-files";
+import { note, recall } from "@/lib/remember";
 import { LocationField } from "@/components/places/LocationField";
 import { MaraNudge } from "@/components/mara/MaraNudge";
 import { Button, IconButton } from "@/components/ui/Button";
@@ -220,6 +222,24 @@ function timeOptions(from: number, to: number, current: number): number[] {
   return [...options].filter((m) => m >= Math.min(from, current) && m <= Math.max(to, current)).sort((a, b) => a - b);
 }
 
+/** Where the event being made (or changed) is kept for a refresh: remember.ts, and its pictures in draft-files.ts. */
+const DRAFT = "event-draft";
+interface Draft {
+  key: string;
+  /** The form, but for pictures that aren't uploaded yet. */
+  form: Omit<Form, "pictureFile">;
+  /** There are some of those. */
+  files: boolean;
+}
+/** Which block, or new block, an editor is for. */
+const editorKey = (state: EditorState) => (state.mode === "create" ? `new:${pictureSeed(state)}` : `${state.block.id}:${state.occurrence.index}`);
+const draftFor = (key: string): Draft | null => {
+  const draft = recall(DRAFT) as Draft | undefined;
+  return draft?.key === key && draft.form ? draft : null;
+};
+/** Whether a refresh should open this block again: its whole page was open, or something had been typed. */
+export const hasDraft = (blockId: string, occurrence: number) => draftFor(`${blockId}:${occurrence}`) !== null;
+
 interface EditorProps {
   state: EditorState | null;
   zone: string;
@@ -247,8 +267,57 @@ interface EditorProps {
 export function BlockEditor(props: EditorProps) {
   if (!props.state) return null;
   // A fresh form for each block (the drop-down is not modal: another block can be tapped while one is open).
-  const key = props.state.mode === "create" ? `new:${pictureSeed(props.state)}` : `${props.state.block.id}:${props.state.occurrence.index}`;
+  const key = editorKey(props.state);
   return <EditorDialog key={key} {...props} state={props.state} />;
+}
+
+/** Keeps what's typed (and the pictures chosen) while the editor is open, so a refresh doesn't lose it. */
+function useDraft(key: string, form: Form, setForm: Dispatch<SetStateAction<Form>>, filesToCome: boolean, worth: boolean) {
+  const { pictureFile, gallery } = form;
+  /** Pictures kept from before the refresh, on their way back. */
+  const coming = useRef(filesToCome);
+  const kept = useRef(false);
+  useEffect(() => {
+    const files = coming.current || pictureFile !== null || gallery.some((g) => g.file);
+    const plain = { ...form, pictureFile: undefined, gallery: gallery.filter((g) => !g.file) };
+    note(DRAFT, worth ? ({ key, form: plain, files } satisfies Draft) : null);
+  }, [form, gallery, key, pictureFile, worth]);
+  useEffect(() => {
+    const chosen = gallery.flatMap((g) => (g.file ? [{ key: g.key, file: g.file }] : []));
+    if (pictureFile || chosen.length > 0) {
+      kept.current = true;
+      void keepDraftFiles({ key, cover: pictureFile, gallery: chosen });
+    } else if (kept.current) {
+      kept.current = false;
+      void dropDraftFiles();
+    }
+  }, [gallery, key, pictureFile]);
+  useEffect(() => {
+    if (!coming.current) return;
+    let live = true;
+    void draftFiles(key).then((files) => {
+      if (!live) return;
+      coming.current = false;
+      if (!files) return;
+      setForm((f) => ({
+        ...f,
+        // (unless another has been picked in the meantime)
+        ...(files.cover && !f.pictureFile && !f.presetId && !f.picturePath && { pictureFile: files.cover }),
+        gallery: [...f.gallery, ...files.gallery.filter((g) => !f.gallery.some((x) => x.key === g.key)).map((g) => ({ ...g, preview: URL.createObjectURL(g.file) }))],
+      }));
+    });
+    return () => {
+      live = false;
+    };
+  }, [key, setForm]);
+  // Saved, or closed: nothing to come back to.
+  useEffect(
+    () => () => {
+      note(DRAFT, null);
+      if (kept.current) void dropDraftFiles();
+    },
+    [],
+  );
 }
 
 function EditorDialog({
@@ -282,7 +351,9 @@ function EditorDialog({
 
   const [start] = useState(() => {
     const first = initialForm(state, zone);
-    return { form: first, print: fingerprint(first) };
+    // (after a refresh: as it was, with what had been typed)
+    const draft = draftFor(editorKey(state));
+    return { form: draft ? { ...first, ...draft.form, pictureFile: null } : first, print: fingerprint(first), files: draft?.files ?? false };
   });
   const [form, setForm] = useState<Form>(start.form);
   /** Tapped on the calendar: the short drop-down, until "More" opens the whole editor. */
@@ -290,6 +361,7 @@ function EditorDialog({
   const [expanded, setExpanded] = useState(!anchor);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useDraft(editorKey(state), form, setForm, start.files, state.mode === "create" || expanded || fingerprint(form) !== start.print);
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
   const seed = pictureSeed(state);

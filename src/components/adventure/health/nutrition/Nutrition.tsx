@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { oneOf, useRemembered } from "@/lib/remember";
+import { useRef } from "react";
 import { Disagreements } from "./Disagreements";
 import { Diets } from "./Diets";
 import { DoseCurves } from "./DoseCurves";
@@ -30,8 +31,8 @@ type View = (typeof VIEWS)[number][0];
 
 /** Food and disease: what the studies say, how they were done and how far to trust them. */
 export function Nutrition({ storageKey }: { storageKey: string }) {
-  const [view, setView] = useState<View>("map");
-  const [food, setFood] = useState("procmeat");
+  const [view, setView] = useRemembered<View>("nutrition", "map", { read: oneOf(VIEWS.map(([id]) => id)) });
+  const [food, setFood] = useRemembered("food", "procmeat");
   const top = useRef<HTMLDivElement>(null);
   const openFood = (id: string) => {
     setFood(id);

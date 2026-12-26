@@ -1,8 +1,8 @@
 "use client";
 
+import { refreshed, useRemembered } from "@/lib/remember";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
 import { Avatar } from "@/components/ui/Avatar";
 import { PixelIcon } from "@/components/ui/PixelIcon";
 import { useConversations } from "@/lib/data/messages";
@@ -23,7 +23,8 @@ export function MessagesScreen() {
 
   // Open the conversation named in the link, once per link.
   const withParam = searchParams.get("with");
-  const [handled, setHandled] = useState<string | null>(null);
+  // (a refresh doesn't open it again if it's been closed)
+  const [handled, setHandled] = useRemembered<string | null>("messages-link", null, { untilClosed: true, read: (v) => (refreshed() ? (v as string) : undefined) });
   if (withParam !== handled) {
     setHandled(withParam);
     if (withParam && /^[0-9a-f-]{36}$/i.test(withParam)) messaging.openThread(withParam);

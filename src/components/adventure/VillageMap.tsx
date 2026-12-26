@@ -7,6 +7,7 @@ import { project, unproject } from "./lot/iso";
 import { drawModel, modelTop as modelTopOf, ownStylesKey, shade } from "./lot/render";
 import { PEOPLE_ZOOM, type StreetGame, type StreetHud as Hud } from "./street-game";
 import { useFullWindow } from "./useFullWindow";
+import { useNoteOnLeaving, useRecalled } from "@/lib/remember";
 import { MovesPanel } from "./MovesMenu";
 import { PictureButtons, WalkStick, useTouch, useWalkKeys } from "./WalkControls";
 import { CELL_TOP, GAP, PITCH_X, PITCH_Y, built, cellPicture, type CellArt, type CellPicture } from "./village-scene";
@@ -112,6 +113,10 @@ function areaBounds(r0: number, c0: number, r1: number, c1: number, up: number) 
   return { x0: VO[0] + project(x0, y1, 0)[0], x1: VO[0] + project(x1, y0, 0)[0], y0: VO[1] + project(x0, y0, up)[1], y1: VO[1] + project(x1, y1, 0)[1] };
 }
 
+const readCamera = (saved: unknown): Camera | undefined => {
+  const c = saved as Camera;
+  return [c?.cx, c?.cy, c?.zoom].every(Number.isFinite) && c.zoom > 0 ? c : undefined;
+};
 function fitTo(b: { x0: number; x1: number; y0: number; y1: number }, w: number, h: number): Camera {
   return { cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2, zoom: Math.min(w / (b.x1 - b.x0), h / (b.y1 - b.y0)) * 0.96 };
 }
@@ -224,23 +229,27 @@ export function VillageMap({
     };
   }, [wrap, full, hud.walking]);
 
+  const clamp = (c: Camera): Camera => {
+    const zoom = Math.max(minZoom, Math.min(MAX_ZOOM, c.zoom));
+    return { zoom, cx: Math.max(Math.max(MAP_BOX.x0, LAND_BOX.x0), Math.min(Math.min(MAP_BOX.x1, LAND_BOX.x1), c.cx)), cy: Math.max(LAND_BOX.y0, Math.min(LAND_BOX.y1, c.cy)) };
+  };
+
   // At first, show the plots (the village itself); a button shows the whole city.
   const plots = cells.filter((c) => c.tile.kind === "plot" && !c.locked);
   const home = plots.length ? { r0: Math.min(...plots.map((c) => c.r)), c0: Math.min(...plots.map((c) => c.c)), r1: Math.max(...plots.map((c) => c.r)) + 1, c1: Math.max(...plots.map((c) => c.c)) + 1 } : { r0: open.r0, c0: open.c0, r1: open.r1 + 1, c1: open.c1 + 1 };
   const fitHome = () => fitTo(areaBounds(home.r0 - 0.1, home.c0 - 0.1, home.r1 + 0.1, home.c1 + 0.1, 50), size.w, size.h);
   const fitCity = () => fitTo(LAND_BOX, size.w, size.h);
   const [fitFor, setFitFor] = useState("");
+  const before = useRecalled("village.camera", readCamera);
+  useNoteOnLeaving("village.camera", () => camRef.current);
   const fitKey = `${size.w}x${size.h}:${open.r0},${open.c0},${open.r1},${open.c1}`;
   if (size.w > 0 && fitFor !== fitKey) {
     setFitFor(fitKey);
     // (walking, the camera's with your hero)
-    if (!hud.walking || !cam) setCam(fitHome());
+    // (at first, after a refresh, where it was)
+    if (!fitFor && before) setCam(clamp(before));
+    else if (!hud.walking || !cam) setCam(fitHome());
   }
-
-  const clamp = (c: Camera): Camera => {
-    const zoom = Math.max(minZoom, Math.min(MAX_ZOOM, c.zoom));
-    return { zoom, cx: Math.max(Math.max(MAP_BOX.x0, LAND_BOX.x0), Math.min(Math.min(MAP_BOX.x1, LAND_BOX.x1), c.cx)), cy: Math.max(LAND_BOX.y0, Math.min(LAND_BOX.y1, c.cy)) };
-  };
 
   // --- The village's lots, drawn on the map's tiles --------------------------------------------------
 

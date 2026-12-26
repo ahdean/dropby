@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { oneOf, useRemembered } from "@/lib/remember";
 import { Button } from "@/components/ui/Button";
 import { useSession } from "@/lib/data/session";
 import { useMe } from "@/lib/data/profiles";
@@ -568,7 +569,7 @@ export function BattleGame({
   /** Room beside the map for the shop. */
   const wide = useSyncExternalStore(subscribeWide, wideNow, () => false);
   const [solo, setSolo] = useState<SoloSetup>({ team: SUN, kind: "sheep", map: "valley", sun: 5, moon: 5, sunPicks: [], moonPicks: [], minutes: 20 });
-  const [mode, setMode] = useState<"levels" | "alone" | "online">("levels");
+  const [mode, setMode] = useRemembered<"levels" | "alone" | "online">("battle", "levels", { read: oneOf(["levels", "alone", "online"]) });
   /** The Battle level being played (null: free play or online). */
   const [level, setLevel] = useState<number | null>(null);
   const levelRef = useRef<number | null>(null);

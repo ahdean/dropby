@@ -1,5 +1,6 @@
 "use client";
 
+import { useRemembered } from "@/lib/remember";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
@@ -250,7 +251,8 @@ export function ChatBox({
   autoFocus?: boolean;
 }) {
   const { toastError } = useFeedback();
-  const [text, setText] = useState("");
+  // (what's being typed is still there after a refresh)
+  const [text, setText] = useRemembered(`chat:${block.id}:${to}`, "", { untilClosed: true });
   const [sending, setSending] = useState(false);
   const target = to === EVERYONE ? null : chat.people.get(to);
   const input = useRef<HTMLInputElement>(null);

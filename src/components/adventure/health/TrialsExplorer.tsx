@@ -1,5 +1,6 @@
 "use client";
 
+import { oneOf, useRemembered } from "@/lib/remember";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ForestPlot, type ForestRow, type ForestSummary } from "./ForestPlot";
 import { MeasureChart, type PooledMeasure } from "./MeasureChart";
@@ -278,12 +279,12 @@ function TrialDetail({ row }: { row: PlotRow }) {
 export function TrialsExplorer() {
   const [index, setIndex] = useState<TrialsIndex | null>(null);
   const [burden, setBurden] = useState<Burden | null>(null);
-  const [area, setArea] = useState("heart");
+  const [area, setArea] = useRemembered("trials.area", "heart");
   const [loaded, setLoaded] = useState<{ area: string; trials: Trial[] } | null>(null);
-  const [view, setView] = useState<View>("treatment");
-  const [drug, setDrug] = useState<string | null>(null);
-  const [against, setAgainst] = useState<Against>("inactive");
-  const [picked, setPicked] = useState<string | null>(null);
+  const [view, setView] = useRemembered<View>("trials.view", "treatment", { read: oneOf(VIEWS.map((v) => v.id)) });
+  const [drug, setDrug] = useRemembered<string | null>("trials.drug", null);
+  const [against, setAgainst] = useRemembered<Against>("trials.against", "inactive");
+  const [picked, setPicked] = useRemembered<string | null>("trials.picked", null);
   const [all, setAll] = useState(false);
   const [fda, setFda] = useState<FdaData | null>(null);
 

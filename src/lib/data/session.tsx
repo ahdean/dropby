@@ -1,6 +1,8 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { dropDraftFiles } from "../draft-files";
+import { forgetAll, rememberFor } from "../remember";
 import { getSupabase } from "../supabase/client";
 
 export interface Session {
@@ -33,12 +35,14 @@ export function SessionProvider({ children, fallback }: { children: ReactNode; f
       if (!active) return;
       const user = data.session?.user;
       if (!user) return goToLogin();
+      rememberFor(user.id);
       setSession({ userId: user.id, phone: user.phone ? `+${user.phone.replace(/^\+/, "")}` : null });
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange((event, next) => {
       if (!active) return;
       if (event === "SIGNED_OUT" || !next?.user) return goToLogin();
+      rememberFor(next.user.id);
       setSession((current) =>
         current?.userId === next.user.id
           ? current
@@ -63,6 +67,8 @@ export function useSession(): Session {
 }
 
 export async function signOut() {
+  forgetAll();
+  void dropDraftFiles();
   await getSupabase().auth.signOut();
   window.location.replace("/login");
 }

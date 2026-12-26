@@ -26,6 +26,7 @@ import type { Action } from "@/lib/adventure/state";
 import { RuleError, hasCharacter, storyStatus } from "@/lib/adventure/state";
 import { partnerOf, stateOf, useAdventureActions, useAdventureLog, type AdventureRow } from "@/lib/data/adventures";
 import { useMe, useProfiles } from "@/lib/data/profiles";
+import { oneOf, useRemembered } from "@/lib/remember";
 import { useSession } from "@/lib/data/session";
 import { timeAgo } from "@/lib/time";
 import { dollars } from "@/lib/adventure/money";
@@ -50,7 +51,8 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
   const partnerFirstName = profiles.get(partnerOf(row, userId))?.name?.split(" ")[0] ?? "";
   const actions = useAdventureActions(me?.name?.split(" ")[0] ?? "", partnerFirstName);
   const log = useAdventureLog(row.id);
-  const [tab, setTab] = useState<Tab>("story");
+  // (a refresh comes back to the same tab, and to a look being changed)
+  const [tab, setTab] = useRemembered<Tab>("tab", "story", { read: oneOf(TABS.map((t) => t.id)) });
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [showAllLog, setShowAllLog] = useState(false);
@@ -63,7 +65,7 @@ export function AdventureGame({ row }: { row: AdventureRow }) {
   const myLook = lookOf(mine);
   const theirLook = lookOf(theirs);
   const bond = hasCharacter(theirs) ? bondOf(userId, partnerId) : null;
-  const [editingLook, setEditingLook] = useState(false);
+  const [editingLook, setEditingLook] = useRemembered("editing-look", false, { untilClosed: true });
 
   /** Make a move; the line for the log comes back (or null if it wasn't allowed). */
   const act = async (action: Action): Promise<string | null> => {

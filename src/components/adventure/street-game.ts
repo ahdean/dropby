@@ -57,7 +57,7 @@ export class StreetGame {
   private listeners = new Set<() => void>();
   private onEnter: (plot: number) => void = () => {};
 
-  constructor(streets: Streets, who: Townsperson[]) {
+  constructor(streets: Streets, who: Townsperson[], back?: ReturnType<StreetGame["spot"]>) {
     this.streets = streets;
     this.who = who;
     const at = [...corners(streets).values()].map((c) => c.at);
@@ -70,9 +70,15 @@ export class StreetGame {
       s.rest = 0.4 + ((i * 1.7) % 4);
       return s;
     });
+    // (your hero, back where they were)
+    if (back && Number.isFinite(back.x) && Number.isFinite(back.y)) [this.me.x, this.me.y] = [back.x, back.y];
     settleStreets(streets, this.people);
   }
 
+  /** Where your hero is, and whether you're walking about as them, to come back to. */
+  spot() {
+    return { walking: this.walking, x: this.me.x, y: this.me.y };
+  }
   get me(): Stroller {
     return this.people.find((p) => p.mine) ?? this.people[0];
   }

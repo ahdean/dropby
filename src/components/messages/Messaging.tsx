@@ -1,5 +1,6 @@
 "use client";
 
+import { useRemembered } from "@/lib/remember";
 import Link from "next/link";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Avatar } from "@/components/ui/Avatar";
@@ -48,8 +49,9 @@ export function useMessaging(): MessagingApi {
 }
 
 export function MessagingProvider({ children }: { children: ReactNode }) {
-  const [thread, setThread] = useState<{ otherId: string; quote?: PendingQuote; opened: number } | null>(null);
-  const counter = useRef(0);
+  // (a refresh opens the same conversation again, with what was being typed)
+  const [thread, setThread] = useRemembered<{ otherId: string; quote?: PendingQuote; opened: number } | null>("conversation", null, { untilClosed: true });
+  const counter = useRef(thread?.opened ?? 0);
 
   const api = useMemo<MessagingApi>(
     () => ({
@@ -58,7 +60,7 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
         setThread({ otherId, quote, opened: counter.current });
       },
     }),
-    [],
+    [setThread],
   );
 
   return (
@@ -166,7 +168,7 @@ function ThreadDialog({ otherId, quote, onClose }: { otherId: string; quote?: Pe
   const sender = useMessageSender();
   const { toastError } = useFeedback();
 
-  const [text, setText] = useState("");
+  const [text, setText] = useRemembered(`message:${otherId}`, "", { untilClosed: true });
   const [pending, setPending] = useState<PendingQuote | undefined>(quote);
   const [sending, setSending] = useState(false);
   const list = useRef<HTMLDivElement>(null);

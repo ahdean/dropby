@@ -39,6 +39,8 @@ export interface SheetRequest {
    * with an Edit button. Without this, your own blocks open in the editor.
    */
   preview?: boolean;
+  /** Your own block, open again after a refresh: where you were, not at its chat. */
+  back?: boolean;
 }
 
 /**
@@ -61,7 +63,7 @@ export function BlockSheet({
   request: SheetRequest | null;
   zone: string;
   onClose: () => void;
-  onOwnBlock: (block: CalendarBlock, occurrence: Occurrence, to: string | null) => void;
+  onOwnBlock: (block: CalendarBlock, occurrence: Occurrence, to: string | null, back: boolean) => void;
   /** Edit, from the preview of your own block. */
   onEdit: (block: CalendarBlock, occurrence: Occurrence) => void;
   /** Look at ideas of what to do in a friend's free time. */
@@ -93,7 +95,7 @@ function SheetLoader({
   request: SheetRequest;
   zone: string;
   onClose: () => void;
-  onOwnBlock: (block: CalendarBlock, occurrence: Occurrence, to: string | null) => void;
+  onOwnBlock: (block: CalendarBlock, occurrence: Occurrence, to: string | null, back: boolean) => void;
   onEdit: (block: CalendarBlock, occurrence: Occurrence) => void;
   onIdeas: (window: FreeWindow) => void;
 }) {
@@ -107,8 +109,8 @@ function SheetLoader({
   const own = Boolean(block && occurrence && block.owner_id === userId) && !request.preview;
   // A link to one of your own blocks opens it in the editor.
   useEffect(() => {
-    if (own && block && occurrence) onOwnBlock(block, occurrence, request.to ?? null);
-  }, [block, occurrence, onOwnBlock, own, request.to]);
+    if (own && block && occurrence) onOwnBlock(block, occurrence, request.to ?? null, Boolean(request.back));
+  }, [block, occurrence, onOwnBlock, own, request.back, request.to]);
   if (own) return null;
 
   if (!block) {

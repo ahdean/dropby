@@ -14,6 +14,7 @@ import { lookOf } from "@/lib/adventure/looks";
 import { storyStatus } from "@/lib/adventure/state";
 import { ADVENTURES_NOT_SET_UP, partnerOf, stateOf, useAdventureActions, useAdventures } from "@/lib/data/adventures";
 import { useMe, useProfiles } from "@/lib/data/profiles";
+import { RememberIn } from "@/lib/remember";
 import { useSession } from "@/lib/data/session";
 import { useConnections } from "@/lib/data/social";
 
@@ -38,7 +39,11 @@ export function AdventureScreen() {
   if (id) {
     const row = adventures.find((a) => a.id === id);
     if (row)
-      return <AdventureGame row={row} />;
+      return (
+        <RememberIn value={`adventure:${row.id}`}>
+          <AdventureGame key={row.id} row={row} />
+        </RememberIn>
+      );
     return (
       <main className="mx-auto w-full max-w-3xl flex-1 space-y-3 px-3 py-4 sm:px-5 sm:py-6">
         <Link href="/adventure" className="btn-ghost">

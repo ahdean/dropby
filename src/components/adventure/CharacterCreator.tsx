@@ -29,8 +29,11 @@ import {
   type LookPart,
   type SavedCharacter,
   type Sex,
+  LOOK_PART_IDS,
+  normalizeLook,
 } from "@/lib/adventure/looks";
 import type { Facing, MotionId } from "@/lib/adventure/motions";
+import { oneOf, useRemembered } from "@/lib/remember";
 import { figureCrop } from "./hero-art";
 import { MovesMenu } from "./MovesMenu";
 import { MovingPerson } from "./MovingPerson";
@@ -154,13 +157,14 @@ export function CharacterCreator({
   onKeep?: (character: SavedCharacter) => Promise<boolean>;
   onLetGo?: (id: string) => void;
 }) {
-  const [look, setLook] = useState<Look>(() => start ?? EXAMPLES[0].look);
-  const [at, setAt] = useState(() => (start ? (EXAMPLE_BY_KEY.get(lookKey(start)) ?? 0) : 0));
-  const [name, setName] = useState(() => (start ? "" : EXAMPLES[0].name));
+  // (a refresh comes back to them as they were)
+  const [look, setLook] = useRemembered<Look>("creator.look", () => start ?? EXAMPLES[0].look, { untilClosed: true, read: normalizeLook });
+  const [at, setAt] = useRemembered("creator.at", () => (start ? (EXAMPLE_BY_KEY.get(lookKey(start)) ?? 0) : 0), { untilClosed: true, read: (n) => (typeof n === "number" && EXAMPLES[n] ? n : undefined) });
+  const [name, setName] = useRemembered("creator.name", () => (start ? "" : EXAMPLES[0].name), { untilClosed: true });
   /** The kept character being changed, if any. */
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useRemembered<string | null>("creator.editing", null, { untilClosed: true });
   /** Who the look started from, and as what. */
-  const [from, setFrom] = useState<Pick<Shown, "from" | "key">>(() => (start ? { from: "", key: lookKey(start) } : shownExample(0)));
+  const [from, setFrom] = useRemembered<Pick<Shown, "from" | "key">>("creator.from", () => (start ? { from: "", key: lookKey(start) } : shownExample(0)), { untilClosed: true });
   /** The people shown before this one, to go back to, and those gone back from. */
   const [trail, setTrail] = useState<Shown[]>([]);
   const [ahead, setAhead] = useState<Shown[]>([]);
@@ -174,7 +178,7 @@ export function CharacterCreator({
   const [facing, setFacing] = useState<Facing>(0);
   const [moving, setMoving] = useState(false);
   /** The part changed last: the arrow keys step it. */
-  const [lastPart, setLastPart] = useState<LookPart>("build");
+  const [lastPart, setLastPart] = useRemembered<LookPart>("creator.part", "build", { untilClosed: true, read: oneOf(LOOK_PART_IDS) });
   /** The preview in close-fitting clothes instead of the character's own. */
   const [fitted, setFitted] = useState(false);
   /** Making the character with sliders, or by picking from five, round after round. */

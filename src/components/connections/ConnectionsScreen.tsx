@@ -1,5 +1,6 @@
 "use client";
 
+import { useRemembered } from "@/lib/remember";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { AdventureButton } from "@/components/adventure/AdventureButton";
@@ -36,7 +37,9 @@ export function ConnectionsScreen() {
   const { toast, toastError, confirm } = useFeedback();
 
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [groupDialog, setGroupDialog] = useState<{ group: Group | null } | null>(null);
+  /** The group being changed (its id), or a new one being made; a refresh opens it again. */
+  const [groupDialog, setGroupDialog] = useRemembered<{ id: string | null } | null>("group", null, { untilClosed: true });
+  const groupShown = groups.find((g) => g.id === groupDialog?.id) ?? null;
 
   const connections = useMemo(
     () =>
@@ -167,7 +170,7 @@ export function ConnectionsScreen() {
         title="Groups"
         count={groups.length}
         action={
-          <Button size="sm" variant="free" icon="plus" onClick={() => setGroupDialog({ group: null })}>
+          <Button size="sm" variant="free" icon="plus" onClick={() => setGroupDialog({ id: null })}>
             New group
           </Button>
         }
@@ -194,7 +197,7 @@ export function ConnectionsScreen() {
                   <div className="flex shrink-0 gap-2">
                     {mine ? (
                       <>
-                        <Button size="sm" variant="stone" icon="edit" onClick={() => setGroupDialog({ group })}>
+                        <Button size="sm" variant="stone" icon="edit" onClick={() => setGroupDialog({ id: group.id })}>
                           Edit
                         </Button>
                         <Button size="sm" variant="dark" icon="trash" onClick={() => deleteGroup(group)} aria-label={`Delete ${group.name}`}>
@@ -231,8 +234,8 @@ export function ConnectionsScreen() {
 
       <InviteDialog open={inviteOpen} onClose={() => setInviteOpen(false)} block={null} />
       <GroupDialog
-        open={groupDialog !== null}
-        group={groupDialog?.group ?? null}
+        open={groupDialog !== null && (groupDialog.id === null || groupShown !== null)}
+        group={groupShown}
         connections={connections}
         profiles={profiles}
         onClose={() => setGroupDialog(null)}

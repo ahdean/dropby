@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
-import { DECKS, MASTERY, ROUND, TOPICS, choices, dealRound, deck as deckOf, discovered, mastered, nextDeck, readMore, roundScore, topicOf, topicTree, whyLocked, type Card, type Deck, type DeckBests, type DeckId, type Topic, type TopicId } from "@/lib/adventure/wisdom";
+import { useRemembered } from "@/lib/remember";
+import { DECKS, MASTERY, ROUND, TOPICS, choices, dealRound, deck as deckOf, discovered, isDeckId, mastered, nextDeck, readMore, roundScore, topicOf, topicTree, whyLocked, type Card, type Deck, type DeckBests, type DeckId, type Topic, type TopicId } from "@/lib/adventure/wisdom";
 import { COURSES, coursesFor, type Course } from "@/lib/adventure/wisdom-courses";
 import { studyUrl } from "@/lib/adventure/study-markup";
 import { WisdomPic } from "./WisdomPic";
@@ -35,6 +36,13 @@ interface Round {
   /** The answer picked for each card so far. */
   picked: (string | null)[];
 }
+/** The round being played before a refresh, if its deck and cards are still there. */
+const roundBefore = (saved: unknown): Round | undefined => {
+  const r = saved as Round;
+  if (!isDeckId(r?.deck) || !r.cards?.length) return undefined;
+  const { cards } = deckOf(r.deck);
+  return r.cards.every((c) => cards.some((x) => x.id === c.id && x.question === c.question)) ? r : undefined;
+};
 
 /**
  * Wisdom Cards: pick a deck from the tree, answer ten flashcards, and turn
@@ -74,7 +82,7 @@ export function WisdomCards({
   note: string | null;
   busy: boolean;
 }) {
-  const [round, setRound] = useState<Round | null>(null);
+  const [round, setRound] = useRemembered<Round | null>("cards", null, { read: roundBefore });
 
   const start = (id: DeckId) => {
     const random = Math.random;

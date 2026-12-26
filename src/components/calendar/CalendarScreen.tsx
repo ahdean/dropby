@@ -42,7 +42,8 @@ import {
 } from "@/lib/time";
 import type { CalendarBlock, Profile } from "@/lib/types";
 import { useZone } from "@/lib/zone";
-import { BlockEditor, type EditorState } from "./BlockEditor";
+import { BlockEditor, hasDraft, type EditorState } from "./BlockEditor";
+import { note, recall, refreshed, useRemembered } from "@/lib/remember";
 import { IdeasBrowser } from "@/components/activities/IdeasBrowser";
 import { clusterWindow, hostRange, ideaFromOption, placeForEvent, type FreeWindow, type IdeaOption } from "@/lib/activities";
 import { EVENT_MINUTES, eventIcon, type FoundEvent } from "@/lib/events-search";
@@ -91,12 +92,54 @@ function weeksAround(week: number): LoadedWeeks {
   };
 }
 
+/** The day at the top of the weeks, and the one the day view shows; and the day it was then. */
+interface Spot {
+  on: DayKey;
+  top: DayKey;
+  selected: DayKey;
+}
+
+/** What was open over the calendar (remember.ts), for a refresh to open again. */
+const OPEN = "calendar-open";
+interface Open {
+  /** The links (?day=, ?block=) that had been followed already. */
+  day: string | null;
+  link: string | null;
+  /** The event (or Free time) being made. */
+  making: Pick<Extract<EditorState, { mode: "create" }>, "range" | "preset"> | null;
+  sheet: SheetRequest | null;
+  ideas: { focus: FreeWindow | null } | null;
+  invite: { blockId: string; occurrence: number } | null;
+}
+/** The first time it's shown since the page loaded: only then can it be a refresh. */
+let firstLook = true;
+/**
+ * What was open before a refresh. Come to by its address instead (typed, or a
+ * link followed), only something being made or written opens again, and only
+ * if the link isn't to something else.
+ */
+function whereItWas(): Open | null {
+  if (!firstLook || typeof window === "undefined") return null;
+  const open = recall(OPEN) as Open | undefined;
+  if (!open) return null;
+  // Your own block's drop-down with nothing typed in it: just the calendar again.
+  const { sheet } = open;
+  const mine = sheet?.back && hasDraft(sheet.blockId, sheet.occurrence ?? 0) ? sheet : null;
+  if (refreshed()) return { ...open, sheet: sheet?.back ? mine : sheet };
+  if (/[?&](day|block)=/.test(window.location.search)) return null;
+  return { day: null, link: null, making: open.making, sheet: mine, ideas: null, invite: null };
+}
+
 /**
  * The main screen. Owns what is being looked at (which weeks are loaded, or
  * which day) and what is open (editor, friends, quick look, invite); the views
  * below only draw and report gestures.
  */
 export function CalendarScreen() {
+  const [before] = useState(whereItWas);
+  useEffect(() => {
+    firstLook = false;
+  }, []);
   const router = useRouter();
   const searchParams = useSearchParams();
   const { userId } = useSession();
@@ -117,11 +160,15 @@ export function CalendarScreen() {
   const [view, setView] = useState<CalendarView>(() =>
     typeof window !== "undefined" && window.localStorage.getItem(VIEW_STORAGE_KEY) === "day" ? "day" : "grid",
   );
-  const [weeks, setWeeks] = useState<LoadedWeeks>(() => weeksAround(0));
+  // After a refresh: the day it was at (unless that was on another day: then it opens at today).
+  const [spot, setSpot] = useRemembered<Spot | null>("calendar", null, { untilClosed: true });
+  const [back] = useState(() => (spot?.on === today && spot.top >= minDay && spot.top <= maxDay && spot.selected >= minDay && spot.selected <= maxDay ? spot : null));
+  const [weeks, setWeeks] = useState<LoadedWeeks>(() => weeksAround(back ? Math.round(diffDays(thisWeek, startOfWeek(back.top)) / 7) : 0));
   /** The day the week view should scroll to (today, when it opens); a new `nonce` repeats the scroll. */
-  const [anchor, setAnchor] = useState<{ day: DayKey; nonce: number }>(() => ({ day: today, nonce: 0 }));
-  const [topDay, setTopDay] = useState<DayKey>(today);
-  const [selectedDay, setSelectedDay] = useState<DayKey>(today);
+  const [anchor, setAnchor] = useState<{ day: DayKey; nonce: number }>(() => ({ day: back?.top ?? today, nonce: 0 }));
+  const [topDay, setTopDay] = useState<DayKey>(back?.top ?? today);
+  const [selectedDay, setSelectedDay] = useState<DayKey>(back?.selected ?? today);
+  useEffect(() => setSpot({ on: today, top: topDay, selected: selectedDay }), [selectedDay, setSpot, today, topDay]);
 
   // On a phone held sideways the top rows are hidden while the calendar is on
   // screen (the rule is in globals.css); these two flags tell the page so.
@@ -159,7 +206,7 @@ export function CalendarScreen() {
 
   // A link such as /?day=2026-11-20 (from a notification) jumps to that day.
   const dayParam = searchParams.get("day");
-  const [handledDayParam, setHandledDayParam] = useState<string | null>(null);
+  const [handledDayParam, setHandledDayParam] = useState<string | null>(back && before ? before.day : null);
   if (dayParam !== handledDayParam) {
     // Adjust what is shown as soon as the link changes (React's "store the previous value" pattern).
     setHandledDayParam(dayParam);
@@ -212,18 +259,18 @@ export function CalendarScreen() {
   );
 
   // --- what is open ---------------------------------------------------------
-  const [editor, setEditor] = useState<EditorState | null>(null);
+  const [editor, setEditor] = useState<EditorState | null>(() => (before?.making ? { mode: "create", ...before.making } : null));
   const [cluster, setCluster] = useState<FriendFreeCluster | null>(null);
   /** The quick look over the calendar (events, and friends' free time), and which tab it opens on. */
   /** The window of the block that was tapped (or linked to). */
-  const [sheet, setSheet] = useState<SheetRequest | null>(null);
+  const [sheet, setSheet] = useState<SheetRequest | null>(before?.sheet ?? null);
   /** The little chat box under a block (from its hover chat button). */
   const [chatPop, setChatPop] = useState<ChatPopoverRequest | null>(null);
   /**
    * The ideas to browse: everything (from the toolbar), for one stretch of
    * friends' free time, or for one of your own Free blocks (`own`).
    */
-  const [ideas, setIdeas] = useState<{ focus: FreeWindow | null; own?: CalendarItem } | null>(null);
+  const [ideas, setIdeas] = useState<{ focus: FreeWindow | null; own?: CalendarItem } | null>(before?.ideas ?? null);
   const closeIdeas = useCallback(() => setIdeas(null), []);
   const closeChatPop = useCallback(() => setChatPop(null), []);
 
@@ -231,7 +278,7 @@ export function CalendarScreen() {
   // quoted message or an old event-page link) opens that block's window.
   const blockParam = searchParams.get("block");
   const linkKey = blockParam ? `${blockParam}:${searchParams.get("o") ?? ""}:${searchParams.get("with") ?? ""}` : null;
-  const [handledLink, setHandledLink] = useState<string | null>(null);
+  const [handledLink, setHandledLink] = useState<string | null>(before?.link ?? null);
   if (linkKey !== handledLink) {
     setHandledLink(linkKey);
     if (blockParam) {
@@ -239,9 +286,24 @@ export function CalendarScreen() {
       setSheet({ blockId: blockParam, occurrence: Number.isInteger(o) && o >= 0 ? o : undefined, to: searchParams.get("with") });
     }
   }
-  const [invite, setInvite] = useState<{ blockId: string; occurrence: number } | null>(null);
+  const [invite, setInvite] = useState<{ blockId: string; occurrence: number } | null>(before?.invite ?? null);
   const [offscreen, setOffscreen] = useState<OffscreenList | null>(null);
   const inviteBlock = invite ? (blocks.find((b) => b.id === invite.blockId) ?? null) : null;
+
+  // What's open, noted for a refresh; closed with the page (a refresh doesn't wait to be told).
+  useEffect(() => {
+    const open: Open = {
+      day: dayParam,
+      link: linkKey,
+      making: editor?.mode === "create" ? { range: editor.range, preset: editor.preset } : null,
+      // (your own block comes back by way of its link; how it was, the editor notes itself)
+      sheet: editor?.mode === "edit" ? { blockId: editor.block.id, occurrence: editor.occurrence.index, to: editor.chatTo, back: true } : sheet,
+      ideas: ideas && !ideas.own ? { focus: ideas.focus } : null,
+      invite,
+    };
+    note(OPEN, open);
+  }, [dayParam, editor, ideas, invite, linkKey, sheet]);
+  useEffect(() => () => note(OPEN, null), []);
 
   // Opening anything (a block, a friend's time, a list) takes away an "Undo" message: it would sit over it.
   useEffect(() => {
@@ -334,9 +396,9 @@ export function CalendarScreen() {
   );
 
   /** A link (notification, quoted message) to one of your own blocks: the editor, scrolled to its chat. */
-  const openOwnFromLink = useCallback((block: CalendarBlock, occurrence: Occurrence, to: string | null) => {
+  const openOwnFromLink = useCallback((block: CalendarBlock, occurrence: Occurrence, to: string | null, back: boolean) => {
     setSheet(null);
-    setEditor({ mode: "edit", block, occurrence, chatTo: to, focusChat: true });
+    setEditor({ mode: "edit", block, occurrence, chatTo: to, focusChat: !back });
   }, []);
 
   /** Edit, from the way-friends-see-it view shown after saving. */

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { oneOf, useNoteOnLeaving, useRecalled, useRemembered } from "@/lib/remember";
 import { useFeedback } from "@/components/ui/Feedback";
 import { attribute } from "@/lib/adventure/attributes";
 import { aName, formatWait, placeName, workoutWait, type Action, type AdventureState } from "@/lib/adventure/state";
@@ -173,12 +174,13 @@ export function LotView({
   const b0 = building(b);
   const partner = Object.keys(state.players).find((id) => id !== me) ?? me;
 
-  const [mode, setMode] = useState<Mode>(arriving ? "live" : "build");
-  const [tool, setTool] = useState<Tool>("things");
-  const [level, setLevel] = useState(GROUND);
-  const [rot, setRot] = useState<Rot>(0);
-  const [walls, setWalls] = useState<WallsMode>("cut");
-  const [cat, setCat] = useState<Category>(isHome ? "living" : hasImprovements ? "improve" : "decor");
+  // (a refresh comes back to the same floor, seen the same way, doing the same)
+  const [mode, setMode] = useRemembered<Mode>("lot.mode", arriving ? "live" : "build", { untilClosed: true, read: oneOf(["build", "live"]) });
+  const [tool, setTool] = useRemembered<Tool>("lot.tool", "things", { untilClosed: true, read: oneOf(["things", "room", "walls", "floors"]) });
+  const [level, setLevel] = useRemembered("lot.level", GROUND, { untilClosed: true, read: (n) => (typeof n === "number" && grid.floor[n] ? n : undefined) });
+  const [rot, setRot] = useRemembered<Rot>("lot.turn", 0, { untilClosed: true, read: (n) => ([0, 1, 2, 3] as const).find((x) => x === n) });
+  const [walls, setWalls] = useRemembered<WallsMode>("lot.walls", "cut", { untilClosed: true, read: oneOf(["up", "cut", "down"]) });
+  const [cat, setCat] = useRemembered<Category>("lot.things", isHome ? "living" : hasImprovements ? "improve" : "decor", { untilClosed: true, read: oneOf(CATEGORIES.map((c) => c.id)) });
   const [choice, setChoice] = useState<ItemId | null>(null);
   const [turn, setTurn] = useState(0);
   const [tint, setTint] = useState<number | null>(null);
@@ -213,11 +215,16 @@ export function LotView({
 
   const { box, full, toggle: toggleFull } = useFullWindow<HTMLDivElement>(startFull, onFull);
   const [mine, theirs] = [lookOf(state.players[me]), lookOf(state.players[partner])];
+  const spot = useRecalled("lot.spot", (saved) => {
+    const p = saved as Spot;
+    return grid.floor[p?.lv] && standable(grid, p.lv, Math.round(p.x), Math.round(p.y)) ? { lv: p.lv, x: Math.round(p.x), y: Math.round(p.y) } : undefined;
+  });
   const [game] = useState(() => {
-    const start = doorstep(grid);
-    const side = standable(grid, GROUND, start.x + 1, start.y) ? { ...start, x: start.x + 1 } : start;
+    const start = spot ?? doorstep(grid);
+    const side = standable(grid, start.lv, start.x + 1, start.y) ? { ...start, x: start.x + 1 } : start;
     return new LiveGame(grid, [{ key: "me", name: "You", look: mine, mine: true }, { key: "friend", name: friend, look: theirs, mine: false }], [start, side]);
   });
+  useNoteOnLeaving("lot.spot", () => ({ lv: game.me.lv, x: game.me.x, y: game.me.y }));
   useEffect(() => {
     game.setGrid(grid);
   }, [game, grid]);

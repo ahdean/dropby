@@ -8,6 +8,7 @@ import { FeedbackProvider } from "@/components/ui/Feedback";
 import { RealtimeBridge } from "@/lib/data/realtime";
 import { SessionProvider, signOut } from "@/lib/data/session";
 import { Header } from "./Header";
+import { ScrollMemory } from "./ScrollMemory";
 import { InviteRedeemer } from "./InviteRedeemer";
 import { Welcome } from "./Welcome";
 import { useMe } from "@/lib/data/profiles";
@@ -80,6 +81,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
         <SessionProvider fallback={<LoadingScreen />}>
           <RealtimeBridge />
           <MessagingProvider>
+            <ScrollMemory />
             <Header />
             <NameGate>{children}</NameGate>
           </MessagingProvider>

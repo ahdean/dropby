@@ -1,5 +1,6 @@
 "use client";
 
+import { useRemembered } from "@/lib/remember";
 import { useState, type FormEvent } from "react";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
@@ -29,8 +30,8 @@ export function GroupDialog({ open, ...rest }: GroupDialogProps & { open: boolea
 function GroupDialogOpen({ group, connections, profiles, onClose }: GroupDialogProps) {
   const actions = useSocialActions();
   const { toast, toastError } = useFeedback();
-  const [name, setName] = useState(group?.name ?? "");
-  const [memberIds, setMemberIds] = useState<string[]>(group ? group.member_ids.filter((id) => id !== group.owner_id) : []);
+  const [name, setName] = useRemembered("group.name", group?.name ?? "", { untilClosed: true });
+  const [memberIds, setMemberIds] = useRemembered<string[]>("group.members", group ? group.member_ids.filter((id) => id !== group.owner_id) : [], { untilClosed: true });
   const [busy, setBusy] = useState(false);
 
   // Existing members who are no longer connections still need a row, so they can be removed.

@@ -40,6 +40,7 @@ import {
   type NBackTurn,
   type Snake,
 } from "@/lib/adventure/minigames";
+import { oneOf, useRemembered } from "@/lib/remember";
 import type { PlayerState } from "@/lib/adventure/state";
 
 type Extra = { level?: number; deck?: DeckId; right?: number; map?: number; won?: boolean; track?: "quest" | "battle" };
@@ -67,7 +68,8 @@ export function Training({
   onResult: (game: GameId, score: number, extra?: Extra) => Promise<string | null>;
   busy: boolean;
 }) {
-  const [game, setGame] = useState<GameId | null>(null);
+  // (a refresh comes back to the same game, to start a new round of it)
+  const [game, setGame] = useRemembered<GameId | null>("training", null, { read: oneOf(SHOWN.map((g) => g.id)) });
   const [note, setNote] = useState<string | null>(null);
 
   const finish = async (which: GameId, score: number, extra?: Extra) => {
