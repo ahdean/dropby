@@ -43,8 +43,8 @@ describe("dances and gestures", () => {
       const tilts = Array.from({ length: MOTION[id].frames }, (_, f) => Math.abs(seen(id, f, 0).whole?.tilt ?? 0));
       expect(tilts.some((x) => x > 130 && x < 230), id).toBe(true);
       expect(tilts.every((x) => x <= 360), id).toBe(true);
-      // the same few pictures do for all of it
-      expect(new Set(Array.from({ length: MOTION[id].frames }, (_, f) => pictureOf(id, f))).size, id).toBeLessThan(8);
+      // (their hair flies as they go, so it takes a picture for each moment)
+      expect(new Set(Array.from({ length: MOTION[id].frames }, (_, f) => pictureOf(id, f))).size, id).toBeGreaterThan(8);
     }
     // a step to the side goes the other way seen from behind
     const side = (facing: Facing) => seen("stepClap", 2, facing).whole!.aside!;

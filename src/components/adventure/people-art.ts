@@ -174,6 +174,26 @@ const HANG = { up: 0, fore: 0, hand: "relaxed" } as const;
 /** Whether something worn on the legs hangs over tall boots, rather than being tucked into them. */
 const hidesBoots = (b: BottomP) => b.kind === "skirt" || (b.kind === "trousers" && ["wide", "flare", "culottes", "suit", "straight", "rolled"].includes(b.cut ?? ""));
 
+/** The picture moved, and if need be seen from a little further away, so that arms up high and long steps are all in it. */
+function roomFor(R: Rig, v: View): View {
+  const [x0, x1, y0, y1] = [[1, 0], [-1, 0], [1, 1], [-1, 1]].map(([s, k]) => {
+    const ends = [
+      // (hands and feet reach on past the wrists and ankles)
+      ...R.arms.map(({ joints: [, b, c] }) => { const d = Math.hypot(c[0] - b[0], c[1] - b[1]) || 1; return [0, 1].map((i) => c[i] + ((c[i] - b[i]) / d) * 25 - s * 6); }),
+      ...R.arms.map((a) => a.joints[1].map((q) => q - s * 9)),
+      ...R.legs.map((l) => [l.joints[2][0] - s * (l.foot > 0.4 ? 29 : 15), l.joints[2][1] + 20]),
+      ...R.legs.map((l) => l.joints[1].map((q) => q - s * 15)),
+    ];
+    return s * Math.min(...ends.map((q) => s * q[k]));
+  });
+  const edge = 4;
+  const k = Math.max(1, (x1 - x0 + edge * 2) / v.w, (Math.max(y1, v.y + v.h - 8) - y0 + edge * 1.5) / v.h);
+  const [w, h] = [v.w * k, v.h * k];
+  // (no further than it has to go)
+  const fit = (at: number, size: number, a: number, b: number) => Math.min(Math.max(at, b + edge - size), a - edge);
+  return { x: fit(v.x - (w - v.w) / 2, w, x0, x1), y: Math.min(Math.max(v.y + v.h, y1 + edge / 2) - h, y0 - edge), w, h, scale: v.scale / k };
+}
+
 /** Draw a look on a board: materials and tones, not yet coloured. */
 function draw(look: Look, view: ViewName, quality: Quality, moving?: Stance): Person {
   const { still } = p<PoseP>(look, "pose");
@@ -186,6 +206,7 @@ function draw(look: Look, view: ViewName, quality: Quality, moving?: Stance): Pe
     const mid = R.H(0, 60);
     v = { ...v, x: (mid[0] * 2 + 100) / 3 - v.w / 2, y: crown[1] - (["wizard", "witch", "tophat", "chef"].includes(hat.kind) ? 30 : 17.5) };
   }
+  if (view === "full" && !moving) v = roomFor(R, v);
   if (R.rear) return drawFromBehind(look, R, v, view, quality, stance);
   const g = new Art(v, FINENESS[view][quality]);
   const F = makeFace(g, R);

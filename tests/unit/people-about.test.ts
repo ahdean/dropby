@@ -9,7 +9,7 @@ import { personMotion, personRaster } from "@/components/adventure/people-art";
 import { ACTS, SEATS, actsOf, placesFor } from "@/lib/adventure/acts";
 import { ITEM, LOT_H, LOT_W, blockedTiles, defaultLot, openLot, tileId, type Grid, type ItemId, type PlacedItem } from "@/lib/adventure/home";
 import { around, begin, choicesFor, getOff, inUse, looksAt, makeWorld, motionOf, newActor, settle, spotOf, spotsFor, tick, walkTo, whereIs, type Actor, type World } from "@/lib/adventure/live";
-import { BODY_TURNS, EXAMPLES, choicesFor as lookChoices, randomLook, type Look } from "@/lib/adventure/looks";
+import { BODY_TURNS, EXAMPLES, choicesFor as lookChoices, randomLook, withBuild, type Look } from "@/lib/adventure/looks";
 import { MOTION, MOTION_IDS, MOVES, STILLS, drawnFacing, facingOf, headFor, stanceOf, stillStance, type StillId } from "@/lib/adventure/motions";
 import { looseHair } from "@/lib/adventure/sway";
 import { GAP, PITCH_X, PITCH_Y, corners, doorAt, doorNear, friendNear, greet, newStroller, onStreet, sendTo, settleStreets, stroll, wayTo, type Streets } from "@/lib/adventure/stroll";
@@ -122,6 +122,16 @@ describe("turning", () => {
       expect([...s.arms, ...s.legs].flatMap((l) => [...l.a, ...l.b]).concat(s.body, s.headYaw, s.drop).every(Number.isFinite), id).toBe(true);
     }
     expect(stills.filter((id) => Math.abs(stillStance(id, {}).body) >= 30).length).toBeGreaterThanOrEqual(8);
+  });
+
+  it("keeps arms up high and long steps inside the picture, however tall someone is", () => {
+    for (const body of ["f", "m"] as const) for (const pose of ["reach", "twirl", "salsa", "dash", "lunge", "toss"]) {
+      const r = personRaster({ ...withBuild({ ...randomLook(body, () => 0), hat: "none" }, `${body}.tall`), pose } as Look, "full", "low");
+      const at = (x: number, y: number) => r.data[(y * r.w + x) * 4 + 3];
+      expect([r.w, r.h]).toEqual([100, 187]);
+      for (let x = 0; x < r.w; x++) expect(at(x, 0) + at(x, r.h - 1), `${body} ${pose}`).toBe(0);
+      for (let y = 0; y < r.h; y++) expect(at(0, y) + at(r.w - 1, y), `${body} ${pose}`).toBe(0);
+    }
   });
 
   it("swings hair as people move: a lot in a hair flip, hardly at all standing, and round again without a jump", () => {
