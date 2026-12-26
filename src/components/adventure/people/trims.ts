@@ -38,6 +38,10 @@ export function blocks(g: Art, R: Rig, o: Outfit, body: Mask, F: On, place: (x: 
     if (!R.aside) g.shade(g.stroke(line(R.C(0, m.neck), R.C(0, m.waist), R.C(0, o.hem + 4)), 0.9).and(body), [mat, M.accent], DEEP);
   }
   if (has(o, "racing")) for (const s of sidesOf(R)) for (const [a, w, to] of [[0.95, 2.6, M.accent], [0.82, 1.1, M.jewel]] as const) {
+    // (on the side turned away it's round the corner)
+    if (!R.aside && s * R.turn > 0 && R.turned > 0.4) continue;
+    // (and the thin one beside it would only be bits of a line, by the arm)
+    if (!R.aside && to === M.jewel) continue;
     // (from the side it's straight down the middle of what's seen)
     const at = (y: number) => (R.aside ? R.T(s * (a - 0.88) * 22, y) : F(s * a, y));
     g.recolour(g.stroke(line(at(m.armpit + 1), at(m.under), at(m.waist), at(m.hipTop), at(o.hem + 3)), w).and(body), mat, to);
@@ -61,7 +65,7 @@ export function sleeveBlocks(g: Art, R: Rig, o: Outfit, arm: Arm, m: Mask, at: (
   }
   if (has(o, "bands")) for (const [from, high, to] of BANDS) between(down(marks.chest + 1 + from), down(marks.chest + 1 + from + high), to);
   if (has(o, "split") && arm.side === half(R)) between(-9, 9, M.accent);
-  if (has(o, "racing")) for (const [q, w, to] of [[0.74, 2.6, M.accent], [0.44, 1.1, M.jewel]] as const) g.recolour(g.stroke(Array.from({ length: 9 }, (_, i) => at(lerp(0, end, i / 8), q)), w).and(m), mat, to);
+  if (has(o, "racing")) for (const [q, w, to] of [[0.74, 2.6, M.accent], [0.26, 1.1, M.jewel]] as const) g.recolour(g.stroke(Array.from({ length: 9 }, (_, i) => at(lerp(0, end, i / 8), q)), w).and(m), mat, to);
   if (has(o, "cricket")) for (const [a, b] of [[end - 0.16, end - 0.12], [end - 0.24, end - 0.215]]) between(a, b, M.accent);
 }
 

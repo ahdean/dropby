@@ -23,10 +23,19 @@ export function frame(R: Rig) {
       // (from behind it runs level, or a little lower)
       return C(r * Math.sin((a * Math.PI) / 180), yS + (R.rear ? 3 : yF + lift - yS) * c);
     });
+  /** The same, its two ends (where it goes out of sight round the sides) curved up or down, so that nothing ends in a point. */
+  const eased = (row: P[], by: number) => {
+    const n = row.length - 1;
+    return row.map(([x, y], i): P => [x, y + by * Math.max(0, 1 - Math.min(i, n - i) / (n * 0.16)) ** 2]);
+  };
   /** A crown: points from right to left over the top, closed along the band. */
-  const crown = (over: readonly Pt[], yF: number, yS: number, r: number): P[] => [...smooth([[...C(r, yS), 1] as unknown as Pt, ...over.map(([x, y, q]) => [...C(x, y), q] as unknown as Pt), [...C(-r, yS), 1] as unknown as Pt], false), ...round(yF, yS, r)];
+  const crown = (over: readonly Pt[], yF: number, yS: number, r: number): P[] => [...smooth([[...C(r, yS), 1] as unknown as Pt, ...over.map(([x, y, q]) => [...C(x, y), q] as unknown as Pt), [...C(-r, yS), 1] as unknown as Pt], false).map(([x, y]): P => [x, Math.min(y, C(0, yS)[1] - 3 * k)]), ...eased(round(yF, yS, r), -3 * k)];
   /** Between two lines round the head. */
-  const belt = (y0: readonly [number, number, number], y1: readonly [number, number, number]): P[] => [...round(...y0), ...round(...y1).reverse()];
+  const belt = (y0: readonly [number, number, number], y1: readonly [number, number, number]): P[] => {
+    const [top, low] = [round(...y0), round(...y1)];
+    const thick = low[0][1] - top[0][1];
+    return [...eased(top, thick * 0.14), ...eased(low, -Math.min(thick * 0.42, 5 * k)).reverse()];
+  };
   /** A flat brim all the way round, seen a little from above, its sides curled by `curl`. */
   const brim = (r: number, y: number, tip: number, curl = 0, wave = 0): P[] =>
     Array.from({ length: 48 }, (_, i) => {

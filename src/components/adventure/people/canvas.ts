@@ -404,6 +404,19 @@ export class Art {
     return this.plane(a);
   }
 
+  /** What of a shape is at least `r` pixels thick each way from its middle: slivers go, the rest stays as it is. */
+  sturdy(m: Mask, r = 1): Mask {
+    const core = m.where((x, y) => {
+      for (let v = -r; v <= r; v++) for (let u = -r; u <= r; u++) if (!m.has(x + u, y + v)) return false;
+      return true;
+    });
+    const out = new Mask(this.w, this.h);
+    core.each((x, y) => {
+      for (let v = -r; v <= r; v++) for (let u = -r; u <= r; u++) out.set(x + u, y + v);
+    });
+    return this.plane(out);
+  }
+
   /** Corners and dents of a shape eased into curves: each pixel goes with most of those within about `r` of it. */
   round(m: Mask, r: number): Mask {
     if (m.empty) return m;

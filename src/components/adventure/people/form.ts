@@ -57,7 +57,8 @@ export function foldLight(folds: readonly Fold[]): ((x: number, y: number) => nu
     // (square to it, on the side away from the light)
     const s = -uy * L[0] + ux * L[1] > 0 ? -1 : 1;
     const pad = width * 2.4 + Math.abs(bow);
-    return { a, len, ux, uy, nx: -uy * s, ny: ux * s, width, deep, bow: bow * s, box: [Math.min(a[0], b[0]) - pad, Math.min(a[1], b[1]) - pad, Math.max(a[0], b[0]) + pad, Math.max(a[1], b[1]) + pad] as const };
+    // (one that begins out in the cloth, not at a seam, comes up slowly)
+    return { a, len, in: clamp(len / 70, 0.2, 0.7), ux, uy, nx: -uy * s, ny: ux * s, width, deep, bow: bow * s, box: [Math.min(a[0], b[0]) - pad, Math.min(a[1], b[1]) - pad, Math.max(a[0], b[0]) + pad, Math.max(a[1], b[1]) + pad] as const };
   });
   return (x, y) => {
     let v = 0;
@@ -70,7 +71,7 @@ export function foldLight(folds: readonly Fold[]): ((x: number, y: number) => nu
       const w = f.width * lerp(1.1, 0.5, clamp(q, 0, 1));
       const d = (dx * f.nx + dy * f.ny - Math.sin(clamp(q, 0, 1) * Math.PI) * f.bow) / w;
       if (Math.abs(d) > 2.4) continue;
-      v -= f.deep * 2.33 * d * Math.exp(-d * d) * smoothstep((q + 0.12) / 0.2) * (1 - smoothstep((q - 0.45) / 0.63));
+      v -= f.deep * 2.33 * d * Math.exp(-d * d) * smoothstep((q + 0.12) / f.in) * (1 - smoothstep((q - 0.45) / 0.63));
     }
     return v;
   };
@@ -331,7 +332,8 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
         const t = (y - cy) / (y > cy ? rd : rd * 1.6);
         // (steepest round its edge, so the shade under it is a crescent)
         const q = u * u + t * t;
-        const h = high * 2.6 * q * Math.exp(-q * q);
+        // (the half turned away is too narrow to show one)
+        const h = high * 2.6 * q * Math.exp(-q * q) * (side * R.turn > 0 ? 1 - R.turned : 1);
         nx += h * u * 0.8;
         ny += h * t;
       }
@@ -348,7 +350,7 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
     },
     { at: o.at ?? 0.36 },
   );
-  if (show < 0.3) return;
+  if (show < 0.3 || R.rear) return;
   const all = typeof mats === "number" ? [mats] : mats;
   if (rounds) {
     // where it ends, a thin line in from each side along the round, that tapers off

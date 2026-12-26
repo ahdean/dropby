@@ -356,9 +356,10 @@ function drawFromBehind(look: Look, R: Rig, v: typeof MOVING, view: ViewName, qu
     drawFace(g, H, F, look, hair, hat, jewel, stance?.shut ?? false);
   } else {
     drawHeadBack(g, R);
+    // (long hair hangs over them)
+    drawEarrings(g, R, F, jewel);
     if (hooded) drawHoodDown(g, R, fit);
     hair.rear();
-    drawEarrings(g, R, F, jewel);
     drawHat(g, R, F, hat.kind, hair.tieAt);
   }
   for (const a of R.arms) if (a.front && a.raised) arm(a);
@@ -406,6 +407,18 @@ function tidy(g: Art) {
 /** Where the edge of a body or of clothes has no line (a thigh lifted over the hips, a seat over bent legs), it gets one, as wide as the rest. */
 function closeOutline(g: Art) {
   const { w, h, mat, tone, tex } = g;
+  // (no crumbs of cloth hanging on by a corner)
+  for (let k = 0; k < 2 * g.lw; k++) {
+    const off: number[] = [];
+    for (let i = w + 1; i < w * h - w - 1; i++) {
+      if (mat[i] !== M.top && mat[i] !== M.inner) continue;
+      let n = 0;
+      for (const d of [-w - 1, -w, -w + 1, -1, 1, w - 1, w, w + 1]) if (mat[i + d]) n++;
+      if (n < 3) off.push(i);
+    }
+    if (!off.length) break;
+    for (const i of off) mat[i] = 0;
+  }
   const solid: readonly number[] = [M.skin, M.top, M.accent, M.inner, M.bottom];
   let edge: number[] = [];
   for (let y = 1; y < h - 1; y++)
@@ -435,6 +448,7 @@ function closeSlits(g: Art, below: number, trim: number | null) {
     if (seen[i] || mat[i] !== M.skin || g.dy(Math.floor(i / w)) > below) continue;
     const part: number[] = [];
     const round = new Map<number, number>();
+    const tones = new Map<number, number>();
     let only = true;
     seen[i] = 1;
     stack.push(i);
@@ -448,15 +462,20 @@ function closeSlits(g: Art, below: number, trim: number | null) {
             seen[n] = 1;
             stack.push(n);
           }
-        } else if (cloth.includes(mat[n])) round.set(mat[n], (round.get(mat[n]) ?? 0) + 1);
+        } else if (cloth.includes(mat[n])) {
+          round.set(mat[n], (round.get(mat[n]) ?? 0) + 1);
+          if (tone[n] !== LINE) tones.set(tone[n], (tones.get(tone[n]) ?? 0) + 1);
+        }
         else if (mat[n] !== trim) only = false;
       }
     }
     if (!only || part.length > most || !round.size) continue;
     const to = [...round].sort((a, b) => b[1] - a[1])[0][0];
+    // (as light as what's round it, so it doesn't show as a mark)
+    const as = [...tones].sort((a, b) => b[1] - a[1])[0]?.[0] ?? SHADE;
     for (const j of part) {
       mat[j] = to;
-      tone[j] = SHADE;
+      tone[j] = as;
       tex[j] = 0;
     }
   }
