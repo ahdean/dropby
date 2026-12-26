@@ -1,0 +1,273 @@
+{
+ "searched": "2026-12-26",
+ "database": "PubMed",
+ "reviews": {
+  "mediterranean": {
+   "label": "Mediterranean diet",
+   "query": "(mediterranean[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 168
+  },
+  "dash": {
+   "label": "DASH diet",
+   "query": "(\"DASH\"[ti] OR \"dietary approaches to stop hypertension\"[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 47
+  },
+  "mind": {
+   "label": "MIND diet",
+   "query": "(\"MIND diet\"[tiab] OR \"mediterranean-DASH intervention\"[tiab]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 21
+  },
+  "vegetarian": {
+   "label": "Vegetarian and vegan diets",
+   "query": "(vegetarian*[ti] OR vegan*[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 40
+  },
+  "plantbased": {
+   "label": "Plant-based diet indices",
+   "query": "(\"plant-based\"[ti] OR \"plant based\"[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 54
+  },
+  "lowcarb": {
+   "label": "Low-carbohydrate and ketogenic diets",
+   "query": "(\"low-carbohydrate\"[ti] OR \"low carbohydrate\"[ti] OR ketogenic[ti] OR \"carbohydrate intake\"[ti] OR \"dietary carbohydrate\"[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 126
+  },
+  "lowfat": {
+   "label": "Low-fat diets",
+   "query": "(\"low-fat\"[ti] OR \"low fat\"[ti] OR \"fat reduction\"[ti] OR \"total fat\"[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 42
+  },
+  "quality": {
+   "label": "Diet quality scores (HEI, AHEI)",
+   "query": "(\"diet quality\"[ti] OR \"healthy eating index\"[ti] OR \"dietary quality\"[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 43
+  },
+  "patterns": {
+   "label": "Dietary patterns (prudent, Western)",
+   "query": "(\"dietary pattern*\"[ti] OR \"western diet*\"[ti] OR \"dietary score*\"[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 178
+  },
+  "nordic": {
+   "label": "Nordic diet",
+   "query": "(nordic[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 23
+  },
+  "portfolio": {
+   "label": "Portfolio diet",
+   "query": "(portfolio[ti] AND diet*[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 2
+  },
+  "planetary": {
+   "label": "EAT-Lancet planetary health diet",
+   "query": "(\"EAT-Lancet\"[ti] OR \"planetary health\"[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 7
+  },
+  "inflammatory": {
+   "label": "Dietary inflammatory index",
+   "query": "(\"inflammatory index\"[ti] OR \"inflammatory potential\"[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 72
+  },
+  "gi": {
+   "label": "Glycaemic index and load",
+   "query": "(\"glycemic index\"[ti] OR \"glycaemic index\"[ti] OR \"glycemic load\"[ti] OR \"glycaemic load\"[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 66
+  },
+  "fasting": {
+   "label": "Intermittent fasting, time-restricted eating",
+   "query": "(\"intermittent fasting\"[ti] OR \"time-restricted\"[ti] OR \"breakfast\"[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 117
+  },
+  "upf": {
+   "label": "Ultra-processed food",
+   "query": "(\"ultra-processed\"[ti] OR \"ultraprocessed\"[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 70
+  },
+  "fruitveg": {
+   "label": "Fruit and vegetables",
+   "query": "(fruit*[ti] OR vegetable*[ti] OR berries[ti] OR berry[ti] OR citrus[ti] OR cruciferous[ti] OR tomato*[ti] OR allium[ti] OR garlic[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 272
+  },
+  "potatoes": {
+   "label": "Potatoes and fried foods",
+   "query": "(potato*[ti] OR \"fried food*\"[ti] OR \"fried-food*\"[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 16
+  },
+  "wholegrain": {
+   "label": "Whole and refined grains",
+   "query": "(\"whole grain*\"[ti] OR \"whole-grain*\"[ti] OR \"wholegrain*\"[ti] OR \"refined grain*\"[ti] OR cereal*[ti] OR \"rice consumption\"[ti] OR \"white rice\"[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 68
+  },
+  "legumes": {
+   "label": "Beans, lentils and soy",
+   "query": "(legume*[ti] OR pulses[ti] OR beans[ti] OR soy[ti] OR soya[ti] OR soyfood*[ti] OR tofu[ti] OR isoflavone*[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 115
+  },
+  "nuts": {
+   "label": "Nuts and peanuts",
+   "query": "(nut[ti] OR nuts[ti] OR peanut*[ti] OR walnut*[ti] OR almond*[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 106
+  },
+  "oils": {
+   "label": "Olive oil, seed oils and butter",
+   "query": "(\"olive oil\"[ti] OR \"vegetable oil*\"[ti] OR \"seed oil*\"[ti] OR butter[ti] OR \"coconut oil\"[ti] OR \"palm oil\"[ti] OR \"cooking oil*\"[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 41
+  },
+  "dairy": {
+   "label": "Dairy: milk, yoghurt, cheese",
+   "query": "(dairy[ti] OR milk[ti] OR yogurt[ti] OR yoghurt[ti] OR cheese[ti] OR \"fermented\"[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 215
+  },
+  "eggs": {
+   "label": "Eggs",
+   "query": "(egg[ti] OR eggs[ti] OR \"dietary cholesterol\"[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 58
+  },
+  "meat": {
+   "label": "Red, processed and white meat",
+   "query": "(meat*[ti] OR poultry[ti] OR bacon[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 141
+  },
+  "fish": {
+   "label": "Fish",
+   "query": "(fish[ti] OR seafood[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 143
+  },
+  "foodgroups": {
+   "label": "Several food groups together",
+   "query": "(\"food groups\"[ti] OR \"food group\"[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 27
+  },
+  "chocolate": {
+   "label": "Chocolate and cocoa",
+   "query": "(chocolate[ti] OR cocoa[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 38
+  },
+  "coffee": {
+   "label": "Coffee",
+   "query": "(coffee[ti] OR caffeine[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 261
+  },
+  "tea": {
+   "label": "Tea",
+   "query": "(tea[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 180
+  },
+  "ssb": {
+   "label": "Sugary drinks, juice and sugar",
+   "query": "(\"sugar-sweetened\"[ti] OR \"sugar sweetened\"[ti] OR \"soft drink*\"[ti] OR \"fruit juice*\"[ti] OR sugar*[ti] OR fructose[ti] OR sucrose[ti] OR \"sweetened beverage*\"[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 142
+  },
+  "sweeteners": {
+   "label": "Diet drinks and sweeteners",
+   "query": "(\"artificially sweetened\"[ti] OR \"artificially-sweetened\"[ti] OR \"non-sugar sweeteners\"[ti] OR \"nonnutritive sweetener*\"[ti] OR \"non-nutritive sweetener*\"[ti] OR \"low-calorie sweetener*\"[ti] OR sweetener*[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 48
+  },
+  "alcohol": {
+   "label": "Alcohol",
+   "query": "((alcohol[ti] OR wine[ti] OR drinking[ti]) AND (consumption[ti] OR intake[ti] OR drinking[ti])) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 319
+  },
+  "fibre": {
+   "label": "Fibre",
+   "query": "(fiber[ti] OR fibre[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 134
+  },
+  "carbquality": {
+   "label": "Carbohydrate quality",
+   "query": "(\"carbohydrate quality\"[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 2
+  },
+  "sodium": {
+   "label": "Salt (sodium) and potassium",
+   "query": "((sodium[ti] OR salt[ti] OR potassium[ti]) NOT (\"sodium-glucose\"[ti] OR \"sodium glucose\"[ti] OR SGLT*[ti] OR cotransport*[ti] OR hyaluronate[ti] OR valproate[ti] OR zirconium[ti] OR bicarbonate[ti] OR \"potassium binder*\"[ti])) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 241
+  },
+  "satfat": {
+   "label": "Saturated, trans and unsaturated fat",
+   "query": "(\"saturated fat*\"[ti] OR \"dietary fat*\"[ti] OR \"trans fat*\"[ti] OR \"trans-fat*\"[ti] OR \"fatty acids\"[ti] OR \"linoleic acid\"[ti] OR polyunsaturated[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 430
+  },
+  "omega3": {
+   "label": "Omega-3 (fish oil)",
+   "query": "(\"omega-3\"[ti] OR \"n-3\"[ti] OR \"fish oil\"[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 415
+  },
+  "protein": {
+   "label": "Protein, animal and plant",
+   "query": "(\"protein intake\"[ti] OR \"dietary protein\"[ti] OR \"plant protein\"[ti] OR \"animal protein\"[ti] OR \"protein sources\"[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 68
+  },
+  "minerals": {
+   "label": "Magnesium, calcium, iron",
+   "query": "(magnesium[ti] OR \"calcium intake\"[ti] OR \"dietary calcium\"[ti] OR \"calcium supplement*\"[ti] OR \"heme iron\"[ti] OR \"haem iron\"[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 248
+  },
+  "vitamins": {
+   "label": "Vitamins and supplements",
+   "query": "((vitamin*[ti] OR antioxidant*[ti] OR multivitamin*[ti] OR folate[ti] OR \"folic acid\"[ti] OR carotene[ti] OR supplement*[ti]) AND (mortality[ti] OR cancer[ti] OR cardiovascular[ti] OR stroke[ti] OR coronary[ti] OR diabetes[ti] OR fracture*[ti] OR dementia[ti])) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR \"type 2 diabetes\"[tiab] OR cancer[tiab] OR neoplasms[mh] OR hypertension[tiab] OR \"heart failure\"[tiab] OR \"atrial fibrillation\"[tiab] OR dementia[tiab] OR \"cognitive decline\"[tiab] OR depression[tiab] OR fracture*[tiab] OR \"kidney disease\"[tiab] OR obesity[tiab] OR \"fatty liver\"[tiab]) AND (\"meta-analysis\"[pt] OR \"meta-analysis\"[ti] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR \"pooled analysis\"[ti] OR \"pooling project\"[tiab] OR \"systematic review\"[ti]) AND (cohort*[tiab] OR prospective[tiab] OR \"dose-response\"[tiab] OR \"umbrella review\"[ti] OR \"burden of proof\"[ti] OR randomi*[tiab] OR \"mendelian\"[tiab]) AND english[la] AND 2005:2026[dp]",
+   "count": 1032
+  }
+ },
+ "trialsAndMethods": {
+  "hard_outcome_trials": {
+   "query": "\"randomized controlled trial\"[pt] AND (diet[ti] OR diets[ti] OR dietary[ti] OR food*[ti] OR nut[ti] OR nuts[ti] OR \"olive oil\"[ti] OR fish[ti] OR \"omega-3\"[ti] OR \"n-3\"[ti] OR salt[ti] OR sodium[ti] OR fiber[ti] OR fibre[ti] OR vitamin*[ti] OR multivitamin*[ti] OR cocoa[ti] OR \"beta carotene\"[ti] OR selenium[ti] OR \"folic acid\"[ti] OR calcium[ti] OR \"low-fat\"[ti] OR carbohydrate*[ti] OR meat[ti] OR vegetable*[ti] OR fruit*[ti] OR grain*[ti] OR egg*[ti] OR dairy[ti] OR soy[ti] OR sugar*[ti] OR ultra-processed[ti] OR nutrition*[ti] OR lifestyle[ti] OR \"weight loss\"[ti]) AND (mortality[tiab] OR \"cardiovascular events\"[tiab] OR \"cardiovascular disease\"[ti] OR \"myocardial infarction\"[tiab] OR \"coronary heart disease\"[tiab] OR stroke[tiab] OR \"cancer incidence\"[tiab] OR \"breast cancer\"[ti] OR \"prostate cancer\"[ti] OR \"colorectal\"[ti] OR \"type 2 diabetes\"[ti] OR \"diabetes incidence\"[tiab] OR adenoma*[ti] OR fracture*[ti] OR cognitive[ti] OR dementia[ti] OR remission[ti] OR hypertension[ti]) AND english[la] AND (\"N Engl J Med\"[ta] OR \"Lancet\"[ta] OR \"JAMA\"[ta] OR \"BMJ\"[ta] OR \"Circulation\"[ta] OR \"Ann Intern Med\"[ta] OR \"JAMA Intern Med\"[ta] OR \"Arch Intern Med\"[ta] OR \"Nat Med\"[ta] OR \"Diabetes Care\"[ta] OR \"Am J Clin Nutr\"[ta] OR \"J Natl Cancer Inst\"[ta] OR \"Lancet Diabetes Endocrinol\"[ta] OR \"J Am Coll Cardiol\"[ta] OR \"Eur Heart J\"[ta] OR \"J Clin Oncol\"[ta] OR \"Lancet Oncol\"[ta] OR \"NEJM Evid\"[ta] OR \"JAMA Oncol\"[ta] OR \"Hypertension\"[ta] OR \"J Am Heart Assoc\"[ta])",
+   "count": 1047
+  },
+  "feeding_trials": {
+   "query": "\"randomized controlled trial\"[pt] AND (\"feeding study\"[tiab] OR \"controlled feeding\"[tiab] OR \"feeding trial\"[tiab] OR \"inpatient\"[tiab] AND diet*[ti] OR \"provided all food\"[tiab]) AND (cholesterol[tiab] OR \"blood pressure\"[tiab] OR \"energy intake\"[tiab] OR \"body weight\"[tiab]) AND english[la]",
+   "count": 162
+  },
+  "trial_metaanalyses": {
+   "query": "(diet[ti] OR diets[ti] OR dietary[ti] OR food*[ti] OR nut[ti] OR nuts[ti] OR \"olive oil\"[ti] OR fish[ti] OR \"omega-3\"[ti] OR \"n-3\"[ti] OR salt[ti] OR sodium[ti] OR fiber[ti] OR fibre[ti] OR vitamin*[ti] OR multivitamin*[ti] OR cocoa[ti] OR \"beta carotene\"[ti] OR selenium[ti] OR \"folic acid\"[ti] OR calcium[ti] OR \"low-fat\"[ti] OR carbohydrate*[ti] OR meat[ti] OR vegetable*[ti] OR fruit*[ti] OR grain*[ti] OR egg*[ti] OR dairy[ti] OR soy[ti] OR sugar*[ti] OR ultra-processed[ti] OR nutrition*[ti] OR lifestyle[ti] OR \"weight loss\"[ti]) AND (\"network meta-analysis\"[ti] OR ((\"meta-analysis\"[pt] OR Cochrane[tiab]) AND randomi*[ti])) AND (\"blood pressure\"[tiab] OR cholesterol[tiab] OR LDL[tiab] OR HbA1c[tiab] OR \"body weight\"[tiab] OR mortality[tiab] OR \"cardiovascular\"[tiab]) AND diet*[tiab] AND english[la] AND 2005:2026[dp]",
+   "count": 473
+  },
+  "mendelian": {
+   "query": "\"mendelian randomi*\"[ti] AND (coffee[ti] OR milk[ti] OR dairy[ti] OR alcohol[ti] OR \"fatty acid*\"[ti] OR vitamin*[ti] OR diet*[ti] OR meat[ti] OR fish[ti] OR tea[ti] OR sodium[ti] OR food*[ti]) AND (mortality[tiab] OR cardiovascular[tiab] OR coronary[tiab] OR stroke[tiab] OR diabetes[tiab] OR cancer[tiab]) AND english[la]",
+   "count": 464
+  },
+  "methods": {
+   "query": "(\"nutritional epidemiology\"[ti] OR ((\"food frequency questionnaire*\"[ti] OR \"dietary assessment\"[ti] OR \"dietary intake\"[ti]) AND (\"measurement error\"[tiab] OR validity[ti] OR \"regression dilution\"[tiab])) OR ((\"bodies of evidence\"[ti] OR \"agreement\"[ti]) AND (\"cohort studies\"[tiab]) AND nutrition*[tiab]) OR (NutriGrade[tiab])) AND english[la]",
+   "count": 866
+  }
+ },
+ "byName": {
+  "bop_all": "\"burden of proof\"[ti] AND english[la]",
+  "predimed2018": "\"Primary Prevention of Cardiovascular Disease with a Mediterranean Diet Supplemented with Extra-Virgin Olive Oil or Nuts\"[ti]",
+  "predimed_dm": "(Salas-Salvado[au]) AND diabetes[ti] AND (mediterranean[ti] OR PREDIMED*[ti]) AND \"randomized controlled trial\"[pt]",
+  "lyon": "de Lorgeril[au] AND mediterranean[ti] AND (infarction[ti] OR coronary[ti])",
+  "whi_dm": "\"low-fat dietary pattern\"[ti]",
+  "dash": "(\"dietary patterns on blood pressure\"[ti] OR (\"Dietary Approaches to Stop Hypertension\"[ti] AND sodium[ti])) AND \"N Engl J Med\"[ta]",
+  "minnesota": "\"Minnesota Coronary\"[ti] OR \"Sydney Diet Heart\"[ti] OR \"Oslo Diet\"[ti]",
+  "dart": "\"diet and reinfarction trial\"[ti] OR \"advice to eat fish\"[tiab] OR (\"DART\"[ti] AND reinfarction[tiab])",
+  "polyp": "\"Polyp Prevention Trial\"[tiab] AND \"colorectal adenomas\"[ti] AND diet*[ti]",
+  "wheatbran": "\"wheat-bran\"[ti] AND adenoma*[ti]",
+  "wins_whel": "(WINS[tiab] OR \"Women's Healthy Eating and Living\"[ti] OR \"very high in vegetables\"[ti]) AND breast[ti] AND randomi*[tiab]",
+  "beta": "(\"beta carotene\"[ti] AND \"lung cancer\"[ti] AND \"N Engl J Med\"[ta])",
+  "select_e": "\"vitamin E and the risk of prostate cancer\"[ti]",
+  "ascend_reduce": "(\"n-3 Fatty Acid Supplements in Diabetes\"[ti] OR \"icosapent ethyl for hypertriglyceridemia\"[ti])",
+  "direct": "(\"weight management for remission of type 2 diabetes\"[ti])",
+  "dietfits": "\"Low-Fat vs Low-Carbohydrate Diet\"[ti] AND JAMA[ta]",
+  "dietloss": "(\"Weight loss with a low-carbohydrate, Mediterranean, or low-fat diet\"[ti] OR \"Comparison of weight-loss diets with different compositions\"[ti])",
+  "agreement": "((\"bodies of evidence\"[ti] AND nutrition*[ti]) OR (\"cohort studies in nutrition\"[ti]) OR \"nutrition trials\"[ti] AND cohort*[ti])",
+  "nutrirecs": "\"red and processed meat\"[ti] AND \"Ann Intern Med\"[ta]",
+  "nutrigrade": "NutriGrade[ti] OR \"HEALM\"[ti]",
+  "ffq": "\"regression dilution\"[tiab] AND (diet*[ti] OR nutrient*[ti]) AND energy[tiab]",
+  "specification": "(\"specification curve\"[tiab] OR \"analytic flexibility\"[tiab] OR \"vibration of effects\"[tiab]) AND (meat[tiab] OR diet*[tiab] OR nutrition*[tiab])",
+  "cookbook": "\"Is everything we eat associated with cancer\"[ti]",
+  "coffee_mr": "coffee[ti] AND \"mendelian randomi*\"[tiab] AND (cardiovascular[ti] OR mortality[ti] OR \"type 2 diabetes\"[ti] OR outcomes[ti])",
+  "milk_mr": "(milk[ti] OR dairy[ti]) AND \"mendelian randomi*\"[tiab] AND (diabetes[ti] OR cardiovascular[ti] OR mortality[ti] OR cancer[ti])",
+  "life_exp": "(\"life expectancy\"[ti]) AND (diet*[ti] OR food*[ti])",
+  "gbd_diet": "\"health effects of dietary risks\"[ti]",
+  "micha_us": "Micha[au] AND \"dietary factors\"[ti] AND JAMA[ta]",
+  "nude_nma": "\"food groups\"[ti] AND \"network meta-analysis\"[ti]",
+  "wcrf": "(\"Continuous Update Project\"[tiab] OR \"World Cancer Research Fund\"[tiab]) AND (diet[ti] OR foods[ti] OR \"food groups\"[ti])",
+  "milk_china": "(dairy[ti] OR milk[ti]) AND PURE[ti]",
+  "upf_trials": "(ultraprocessed[ti] OR \"ultra-processed\"[ti]) AND (\"randomized controlled trial\"[pt] OR crossover[ti]) ",
+  "substitution": "(substitut*[ti] OR replac*[ti]) AND (meat[ti] OR \"saturated fat*\"[ti] OR carbohydrate*[ti] OR butter[ti] OR protein[ti] OR \"animal-based\"[ti]) AND (mortality[ti] OR \"coronary heart disease\"[ti] OR diabetes[ti] OR cardiovascular[ti]) AND (meta-analysis[tiab] OR pooled[tiab] OR cohorts[tiab])",
+  "salt_sub": "\"salt substitut*\"[ti] AND (mortality[tiab] OR stroke[tiab]) AND (randomized controlled trial[pt] OR meta-analysis[pt])",
+  "nutr_supp": "(multivitamin*[ti] OR supplement*[ti]) AND (\"US Preventive Services Task Force\"[ti] OR \"mortality\"[ti]) AND (JAMA[ta] OR \"JAMA Netw Open\"[ta] OR \"Ann Intern Med\"[ta])",
+  "predimedplus": "\"PREDIMED-Plus\"[ti] AND (diabetes[ti] OR cardiovascular[ti]) AND \"randomized controlled trial\"[pt]",
+  "sacks": "\"dietary fats and cardiovascular disease\"[ti]",
+  "fasting_trial": "(\"alternate-day fasting\"[ti] OR \"time-restricted eating\"[ti] OR \"calorie restriction with or without time-restricted\"[ti]) AND (\"N Engl J Med\"[ta] OR \"JAMA Intern Med\"[ta])"
+ }
+}
