@@ -417,6 +417,8 @@ function cliff(time: Time): Place {
   const [w, h] = [W, 700];
   const left = (y: number) => 196 - (y / h) * 90 + 22 * (rough(y / 46, 1, 5, 3) - 0.5) + 10 * Math.sin(y / 60);
   const right = (y: number) => 500 + (y / h) * 110 + 26 * (rough(y / 40, 7, 5, 3) - 0.5);
+  // the top is round and uneven, in steps of rock
+  const crown = (x: number) => 14 + 74 * Math.abs((x - 340) / 165) ** 2.6 + 22 * (rough(x / 34, 11, 5, 3) - 0.5) + 5 * Math.round(2 * rough(x / 19, 3, 9, 2));
   return {
     time, w, h,
     layers: [
@@ -432,11 +434,20 @@ function cliff(time: Time): Place {
       layer(paint(w, h, (p) => {
         const grey = l.ramp("#393847", "#4e4d5b", "#676670", "#848389", "#a3a1a1", "#c6c3bc");
         const stone = crag(l, 4, 1.35);
-        for (let y = 26; y < h; y++)
+        const green = l.ramp("#35592c", "#567d3a", "#83a84e");
+        for (let y = 0; y < h; y++)
           for (let x = Math.round(left(y)); x < right(y); x++) {
+            const under = y - crown(x);
+            if (under < 0) continue;
             const u = (x - left(y)) / (right(y) - left(y));
-            p.put(x, y, stone(x, y, 0.1 - u * 0.26 - 0.2 * step(0.9, 1, u) + 0.1 * step(0.06, 0, u)));
+            p.put(x, y, stone(x, y, 0.1 - u * 0.26 - 0.2 * step(0.9, 1, u) + 0.1 * step(0.06, 0, u) + 0.16 * step(7, 0, under)));
           }
+        // grass along the top, thicker in the hollows
+        for (let x = 200; x < 490; x++) {
+          const y = Math.round(crown(x));
+          const tall = 5 * rough(x / 22, 5, 9, 2) * (0.5 + hash(x, 2, 3));
+          for (let j = -2; j < tall - 1; j++) p.put(x, y - j, tone(green, 0.25 + 0.6 * hash(x, j + 9, 5)));
+        }
         // the foot of it: grass and boulders
         const ground = through([0, 640], [160, 632], [320, 640], [480, 634], [w, 642]);
         meadow(p, l, ground, 14);
@@ -444,12 +455,12 @@ function cliff(time: Time): Place {
         // ledges with grass, small bushes and a little pine
         for (const [x, y, a] of [[250, 520, 60], [410, 440, 70], [240, 340, 58], [420, 250, 66], [260, 160, 56]]) {
           p.poly([[x - a / 2, y], [x + a / 2, y - 4], [x + a / 2 - 6, y + 9], [x - a / 2 + 8, y + 11]], (i, j) => tone(grey, 0.78 - (j - y) * 0.06 - (i - x) / 200));
-          for (let i = -a / 2; i < a / 2; i++) for (let j = 0; j < 3 + 6 * hash(x + i, 0, 3); j++) p.put(x + i, y - j + 1, tone(l.ramp("#35592c", "#567d3a", "#83a84e"), hash(x + i, j, 5)));
+          for (let i = -a / 2; i < a / 2; i++) for (let j = 0; j < 3 + 6 * hash(x + i, 0, 3); j++) p.put(x + i, y - j + 1, tone(green, hash(x + i, j, 5)));
         }
-        pine(p, l, 456, 246, 62, 9);
+        pine(p, l, 440, 247, 62, 9);
         bush(p, l, 228, 340, 34, 20, 4, "#d8453c");
         bush(p, l, 434, 438, 36, 20, 6);
-        pine(p, l, 212, 156, 54, 7);
+        pine(p, l, 245, 157, 54, 7);
       }), 1),
     ],
   };
