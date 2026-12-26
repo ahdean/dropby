@@ -212,11 +212,15 @@ export interface Round {
 /** Both sides of a woman's chest, on a trunk `w` wide (half): turned with the body, so the near one is wider and the far one stands out at the side. */
 export function chestRounds(R: Rig, w: (y: number, side: number) => number): [Round, Round] {
   const y = R.bustY;
-  const mid = R.T((w(y, -1) + w(y, 1)) * 0.5 * Math.sin(R.turn * 0.3), y)[0];
+  const c = R.chest!;
+  const [cos, sin] = R.facing(y);
+  const mid0 = R.T(0, y);
+  const axis = R.at(0, 0, y);
   return ([-1, 1] as const).map((side): Round => {
-    const [x1, y1] = R.T(side * w(y, side), y);
-    const rx = (Math.abs(x1 - mid) / 2) * 1.02;
-    return { side, x: (x1 + mid) / 2, y: lerp(R.T(0, y)[1], y1, 0.5), rx, down: R.bustR, up: R.bustR * 1.75 };
+    // (as much bigger as what's worn over it is wider)
+    const k = w(y, side) / R.bw(y, side);
+    const x = mid0[0] + (axis[0] + side * c.x * cos + c.z * sin - mid0[0]) * k;
+    return { side, x, y: lerp(mid0[1], R.at(side * c.x, 0, y)[1], 0.5), rx: c.r * k * 1.02, down: R.bustR, up: R.bustR * 1.75 };
   }) as [Round, Round];
 }
 
@@ -313,14 +317,15 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
       const n0 = Math.hypot(nx, nz) || 1;
       nx /= n0;
       nz /= n0;
-      // where this place is on the front, seen from the body
-      const a = Math.sin(Math.asin(s) - R.turn * 0.3);
       const lit = rounds ? onChest(rounds, stand, show, x, y) : null;
       if (lit) lit.v = Math.max(lit.v, veil);
       const fold = cloth ? cloth(x, y) : 0;
       // (folds stop at a woman's chest, and start again under it)
       if (lit && lit.f > 0.98) return { v: lit.v };
       if (high) {
+        // (where this place is on his front, seen from the body)
+        const round = R.roundAt(s, y);
+        const a = Math.abs(round) > Math.PI / 2 ? Math.sign(round) * 2 : Math.sin(round);
         // (only the one away from the light throws real shade: the other gets a soft line, below)
         const u = (a - 0.43) / ru;
         const t = (y - cy) / (y > cy ? rd : rd * 1.6);
@@ -363,7 +368,7 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
     return;
   }
   // under a man's chest, a broad, square crescent of shade on each side, crisper the stronger he is
-  const F = (a: number, y: number) => R.T(w(y, a) * Math.sin(Math.asin(clamp(a, -1, 1)) * (1 - 0.12 * Math.abs(R.turn)) + R.turn * 0.3), y);
+  const F = (a: number, y: number) => R.T(w(y, R.across(a, y)) * R.across(a, y), y);
   const b = cy + 8.6;
   const full = show * (0.7 + 2.6 * R.pecs);
   const deep = Math.max(full, 1.9);

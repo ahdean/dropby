@@ -17,6 +17,7 @@ import { M } from "./body";
 import { cutOf, lineUp, type Kit } from "./cuts";
 import type { Face } from "./face";
 import type { Rig } from "./rig";
+import type { Sway } from "@/lib/adventure/sway";
 
 /** A ribbon of hair. */
 export interface Lock {
@@ -43,8 +44,62 @@ export interface Hair {
   tieAt: P[];
 }
 
-export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; mid: HairBandP["band"] | null; hatLine: number | null; hatSide?: number; tieMat: number }): Hair {
+/** How a strand that hangs loose bends: the way it points (radians from straight down, to the right of the page) at a place along it (0 its root, 1 its end). */
+const bendOf = (w: Sway, side: number, roll: number) => (u: number): number => {
+  const free = smoothstep(u * 2.4);
+  return (lerp(w.mid, w.tip, u) + w.out * side) * free + roll * (1 - free);
+};
+/** The head's places, with everything that hangs below the ears swinging. */
+function loose(R: Rig, from: number, to: number): Rig {
+  const w = R.sway;
+  if (!w) return R;
   const k = R.headK;
+  const roll = -R.headRoll;
+  // (hair that swings towards us or away looks shorter)
+  const short = lerp(1, Math.cos(Math.min(1.1, Math.abs(w.near))), 0.8);
+  const reach = Math.max(70, to - from) * k;
+  const H = (x: number, y: number): P => {
+    if (y <= from) return R.H(x, y);
+    let [px, py] = R.H(x, from);
+    const long = (y - from) * k;
+    const bend = bendOf(w, clamp(x / 40, -1, 1), roll);
+    const n = 6;
+    const step = (long / n) * short;
+    for (let i = 0; i < n; i++) {
+      const a = bend(Math.min(1, ((i + 0.5) / n) * (long / reach)));
+      px += Math.sin(a) * step;
+      py += Math.cos(a) * step;
+    }
+    // (a lock of it keeps its breadth, whichever way it points)
+    const way = lerp(lerp(w.mid, w.tip, Math.min(1, long / reach)), roll, 1 - smoothstep((long / reach) * 2.4)) - roll;
+    const across = x * k * 0.8;
+    px += across * (Math.cos(way) - 1);
+    py -= across * Math.sin(way);
+    return [px, py];
+  };
+  return { ...R, H };
+}
+/** A tail's line, swinging from where it's tied. */
+function swung(w: Sway | null, list: readonly P[], side = 0): P[] {
+  if (!w) return [...list];
+  const run = [0];
+  for (let i = 1; i < list.length; i++) run.push(run[i - 1] + Math.hypot(list[i][0] - list[i - 1][0], list[i][1] - list[i - 1][1]));
+  const all = run[run.length - 1] || 1;
+  const bend = bendOf({ ...w, out: w.out * 1.1 }, side, 0);
+  const out: P[] = [list[0]];
+  for (let i = 1; i < list.length; i++) {
+    const a = -bend((run[i] + run[i - 1]) / 2 / all) * 1.15;
+    const [dx, dy] = [list[i][0] - list[i - 1][0], list[i][1] - list[i - 1][1]];
+    const [c, s] = [Math.cos(a), Math.sin(a)];
+    out.push([out[i - 1][0] + dx * c - dy * s, out[i - 1][1] + dx * s + dy * c]);
+  }
+  return out;
+}
+
+export function makeHair(g: Art, R0: Rig, F: Face, p: HairP, o: { tips: boolean; mid: HairBandP["band"] | null; hatLine: number | null; hatSide?: number; tieMat: number }): Hair {
+  const k = R0.headK;
+  const flows = LEN[p.length ?? "crop"] > 90 && (!p.tie || p.tie === "halfUp" || p.tie === "mullet");
+  const R = flows ? loose(R0, p.length === "chin" ? 50 : 58, LEN[p.length ?? "crop"]) : R0;
   const yaw = R.yaw * 25;
   const cx = -3.5 * R.yaw;
   const woman = R.sex === "f";
@@ -782,7 +837,13 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
     g.shade(g.away(m, 1, 1), o.tieMat, SHADE);
   };
   /** A tail of hair: locks side by side from where it's tied, ending apart. */
-  const tail = (list: P[], w: number[], seed: number, behind = false) => {
+  /** Which side of the head a tail hangs on, as it flies out when they spin. */
+  const besides = (list: readonly P[]) => {
+    const dx = (list[Math.floor(list.length / 2)][0] - R.H(cx, 40)[0]) / k;
+    return Math.abs(dx) < 12 ? 0.5 * Math.sign(R.sway?.tip || 1) : clamp(dx / 34, -1, 1);
+  };
+  const tail = (still: P[], w: number[], seed: number, behind = false) => {
+    const list = flows ? still : swung(R.sway, still, besides(still));
     let spine = thru(list);
     const widest = Math.max(...w);
     if (tex === "coily" || curly) {
@@ -838,7 +899,8 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
     if (o.tips) g.recolour(m.where((_x, y2) => g.dy(y2) < c[1] - r * 0.2 * k), M.hair, M.tips);
   };
   /** A plait: three strands crossing, so plump leaves slope down to the middle from each side in turn; then a band and a tuft. */
-  const plait = (s: P[], r: number, front: boolean, ends = true) => {
+  const plait = (still: P[], r: number, front: boolean, ends = true) => {
+    const s = ends && !flows ? swung(R.sway, still, besides(still)) : still;
     const step = r * 0.72 * k;
     const spots = even(s, step);
     const last = s[s.length - 1];
@@ -1578,7 +1640,7 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
   /** The whole of it from behind: the back of the head, the lengths down the back, and whatever it's tied into. */
   /** The back of a cut drawn by hand, when its sides are short: the top combed down over a fade. False when the usual back will do. */
   const rearOf = (dome: P[], at: (u: number, y: number) => P, x: number): boolean => {
-    const skull = () => hatCut(g.mask([...dome, at(0.97, 44), at(0.92, 58), at(0.72, 76), at(-0.72, 76), at(-0.92, 58), at(-0.97, 44)]));
+    const skull = () => hatCut(g.mask(smooth([...dome, at(0.97, 44), at(0.93, 57), at(0.8, 68), at(0.52, 76), at(0.2, 77), at(-0.2, 77), at(-0.52, 76), at(-0.8, 68), at(-0.93, 57), at(-0.97, 44)] as unknown as Pt[])));
     if (p.style === "cornrows") {
       const m = skull();
       g.paint(m, M.shorn, { tone: SHADE });
@@ -1606,7 +1668,7 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
     const [mid, side] = mullet ? [108, 58] : p.style === "bowl" ? [50, 50] : crop ? [42, 28] : [66, 50];
     const solid = mullet
       ? [...dome, at(0.99, 40), at(0.88, side), R.H(x + 25, 80), R.H(x + 25, mid - 7), R.H(x - 25, mid - 7), R.H(x - 25, 80), at(-0.88, side), at(-0.99, 40)]
-      : [...dome, at(1, Math.min(40, side - 4)), at(0.95, side), at(0.5, mid - 2), at(-0.5, mid - 2), at(-0.95, side), at(-1, Math.min(40, side - 4))];
+      : smooth([...dome, at(1, Math.min(40, side - 4)), at(0.95, side), at(0.74, lerp(side, mid, 0.62)), at(0.4, mid - 1), at(0, mid), at(-0.4, mid - 1), at(-0.74, lerp(side, mid, 0.62)), at(-0.95, side), at(-1, Math.min(40, side - 4))] as unknown as Pt[]);
     if (!mullet) cropped(skull(), crop ? 30 : 52, c.sides === "skin" ? 68 : 80);
     const L: Lock[] = [];
     for (const i of [0, 6, 1, 5, 2, 4, 3]) {
@@ -1625,6 +1687,8 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
   const rear = () => {
     if (crown === "bald") return;
     const x = cx + 5 * R.yaw;
+    // where hair's tied: looking back at us over a shoulder, the back of the head is off to the other side
+    const tx = cx + (R.over ? -25 : 5) * R.yaw;
     const puffs = tex === "coily" && crown === "coily";
     if (puffs && !tied) {
       const list = afro();
@@ -1644,7 +1708,7 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
       // close cut: the shape of the skull, thinning to nothing at the neck
       const buzz = crown === "buzz" || crown === "balding";
       const low = woman ? 78 : 74;
-      const m = hatCut(g.mask([...dome, at(0.97, 44), at(0.9, 60), at(0.7, low), at(-0.7, low), at(-0.9, 60), at(-0.97, 44)]));
+      const m = hatCut(g.mask(smooth([...dome, at(0.97, 44), at(0.93, 57), at(0.8, 67), at(0.52, low + 1), at(0.2, low + 1.6), at(-0.2, low + 1.6), at(-0.52, low + 1), at(-0.8, 67), at(-0.93, 57), at(-0.97, 44)] as unknown as Pt[])));
       g.paint(m, buzz && vol >= 0 ? M.hair : M.shorn, { tone: buzz ? BASE : SHADE });
       g.shade(g.away(m, 7 * k, 0), [M.hair, M.shorn], buzz ? SHADE : DEEP);
       if (crown === "balding") g.paint(hatCut(g.mask(oval(...R.H(x, 14), 25 * k, 21 * k))), M.skin, { lineTone: DEEP });
@@ -1661,17 +1725,28 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
     const blunt = cut === "blunt" || cut === "hime";
     if (!shaved) {
       const rows = falls ? [40, 60, 84, lerp(84, low, 0.5), low - (low > 120 ? 14 : 5)].filter((y, i, all) => i === 0 || y > all[i - 1]) : [40, 56, low - 10];
-      const solid = [...dome, ...rows.map((y) => r(y)), ...(falls ? [] : [at(0.5, low), at(-0.5, low)]), ...[...rows].reverse().map((y) => l(y))];
+      // (cut short, it follows the skull in to the neck)
+      const crop = !falls && !tied;
+      const solid = crop
+        ? smooth([...dome, at(1, 40), at(0.97, 54), at(0.86, 65), at(0.68, low - 8), at(0.36, low - 1), at(0, low), at(-0.36, low - 1), at(-0.68, low - 8), at(-0.86, 65), at(-0.97, 54), at(-1, 40)] as unknown as Pt[])
+        : [...dome, ...rows.map((y) => r(y)), ...(falls ? [] : [at(0.5, low), at(-0.5, low)]), ...[...rows].reverse().map((y) => l(y))];
+      const curl = (y: number, i: number): number => (wavy && falls ? 2.8 * smoothstep((y - 34) / 40) * Math.sin(((y - 40 + i * 5) / 37) * Math.PI * 2) * k : 0);
+      const to1 = (u: number, y: number, i: number): P => { const q = at(u, y); return [q[0] + curl(y, i), q[1]]; };
       // strands from the crown down, or drawn in to where it's tied
       const L: Lock[] = [];
       const n = falls && low > 110 ? 9 : 7;
-      const to = tied ? R.H(x, up ? 6 : tie === "bunLow" || tie === "ponyLow" ? 68 : 60) : null;
+      const to = tied ? R.H(tx, up ? 6 : tie === "bunLow" || tie === "ponyLow" ? 68 : 60) : null;
       for (const i of [...Array(n).keys()].sort((a, b) => Math.abs(b - (n - 1) / 2) - Math.abs(a - (n - 1) / 2))) {
         const u = lerp(-0.92, 0.92, i / (n - 1));
         if (to) L.push(lock(up ? [[at(u, low - 2), 3], [at(u * 0.94, 46), 6], [mixP(at(u * 0.7, 20), to, 0.4), 5], [to, 2]] : [[R.H(x + u * 20, top + 3), 4], [at(u * 0.96, 26), 6], [at(u * 0.9, 50), 5.4], [to, 2]], 0));
         else {
+          if (crop) {
+            const e = low - Math.abs(u) ** 1.7 * 22 - hash(i, 23) * 4;
+            L.push(lock([[R.H(x + u * 12, top + 5), 3], [at(u * 0.86, 24), 6.2], [at(u * 0.98, lerp(24, e, 0.55)), 6.2], [at(u * 0.84, e - 8), 4.4], [at(u * (i % 2 ? 0.74 : 0.66), e + 1.4), 0]], 0.1));
+            continue;
+          }
           const e = low - (blunt ? 0 : hash(i, 23) * (cut === "choppy" ? 12 : 6)) + (falls ? (1 - Math.abs(u)) * 4 : 0);
-          L.push(lock([[R.H(x + u * 12, top + 5), 3], [at(u * 0.86, 24), 6.4], [at(u, lerp(24, low, 0.55)), falls ? 8 : 6.6], [at(u * 1.01, e - 8), falls ? 6.4 : 4.6], [at(u * (i % 2 ? 1.05 : 0.95), e), blunt ? 4 : 0]], 0.1));
+          L.push(lock([[R.H(x + u * 12, top + 5), 3], [at(u * 0.86, 24), 6.4], ...(wavy && falls ? [0.22, 0.4, 0.58, 0.76].map((f): [P, number] => [to1(u, lerp(24, low, f), i), 7.6]) : [[at(u, lerp(24, low, 0.55)), falls ? 8 : 6.6] as [P, number]]), [to1(u * 1.01, e - 8, i), falls ? 6.4 : 4.6], [to1(u * (i % 2 ? 1.05 : 0.95), e, i), blunt ? 4 : 0]], 0.1));
         }
       }
       const all = paintAll(g.mask(solid), to ? L.map((q) => ({ ...q, flat: true })) : L, { gloom: (m) => g.away(m, 9 * k, 0), shine: [gleam(6)], pulled: false });
@@ -1685,28 +1760,28 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
     switch (tie) {
       case "ponyHigh":
       case "halfUp":
-        tail([R.H(x, 8), R.H(x + 2, 26), R.H(x + 7, 66), R.H(x + 3, 108), R.H(x + 8, tie === "halfUp" ? 96 : 146)], [5, 10, 13, 11, 0], 3);
-        band(R.H(x, 9), 6, 4.6);
+        tail([R.H(tx, 8), R.H(tx + 2, 26), R.H(tx + 7, 66), R.H(tx + 3, 108), R.H(tx + 8, tie === "halfUp" ? 96 : 146)], [5, 10, 13, 11, 0], 3);
+        band(R.H(tx, 9), 6, 4.6);
         break;
       case "ponyBraid":
-        plait(thru([R.H(x, 10), R.H(x + 3, 50), R.H(x + 1, 100), R.H(x + 5, 156)]), 10, true);
-        band(R.H(x, 8), 6, 4.6);
+        plait(thru([R.H(tx, 10), R.H(tx + 3, 50), R.H(tx + 1, 100), R.H(tx + 5, 156)]), 10, true);
+        band(R.H(tx, 8), 6, 4.6);
         break;
       case "bubble":
         for (const [i, y] of [22, 50, 78, 105, 130].entries()) {
-          g.paint(g.mask(oval(...R.H(x, y), (13 - i) * k, 13 * k)), M.hair);
-          band(R.H(x, y - 14), 5, 3.4);
+          g.paint(g.mask(oval(...R.H(tx, y), (13 - i) * k, 13 * k)), M.hair);
+          band(R.H(tx, y - 14), 5, 3.4);
         }
         break;
       case "ponyLow":
-        tail([R.H(x, 70), R.H(x, 84), R.H(x + 4, 112), R.H(x + 1, 144), R.H(x + 5, 172)], [5, 9, 11, 9, 0], 6);
-        band(R.H(x, 74), 5.4, 4);
+        tail([R.H(tx, 70), R.H(tx, 84), R.H(tx + 4, 112), R.H(tx + 1, 144), R.H(tx + 5, 172)], [5, 9, 11, 9, 0], 6);
+        band(R.H(tx, 74), 5.4, 4);
         break;
       case "braidSide":
-        plait(thru([R.H(x, 62), R.H(x + 8, 88), R.H(x + 5, 126), R.H(x + 8, 172)]), 8.4, true);
+        plait(thru([R.H(tx, 62), R.H(tx + 8, 88), R.H(tx + 5, 126), R.H(tx + 8, 172)]), 8.4, true);
         break;
       case "braids":
-        for (const s of [-1, 1]) plait(thru([R.H(x + s * 18, 64), R.H(x + s * 24, 96), R.H(x + s * 24, 130), R.H(x + s * 26, 170)]), 8.4, true);
+        for (const s of [-1, 1]) plait(thru([R.H(tx + s * 18, 64), R.H(tx + s * 24, 96), R.H(tx + s * 24, 130), R.H(tx + s * 26, 170)]), 8.4, true);
         break;
       case "twin":
       case "twinLow":
@@ -1717,10 +1792,10 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
         }
         break;
       case "bunLow":
-        bun(x, 62, 17);
+        bun(tx, 62, 17);
         break;
       case "puff":
-        bun(x, -2, 26);
+        bun(tx, -2, 26);
         break;
       case "spaceBuns":
         for (const s of [-1, 1]) bun(cx + s * 27, 0, 15);
@@ -1728,16 +1803,16 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
       case "bunTop":
       case "manBun":
       case "topKnot":
-        bun(x, tie === "manBun" ? 14 : -6, 16);
+        bun(tx, tie === "manBun" ? 14 : -6, 16);
         break;
       case "claw":
-        bun(x, 34, 17, true);
+        bun(tx, 34, 17, true);
         break;
       case "crownBraid":
         plait(thru([at(-0.95, 46), at(-0.5, 60), at(0, 64), at(0.5, 60), at(0.95, 46)]), 6.6, true, false);
         break;
       case "bantu":
-        for (const [a, b] of [[-22, 10], [20, 12], [-2, -4], [-14, 40], [16, 42]] as const) bun(x + a, b, 9);
+        for (const [a, b] of [[-22, 10], [20, 12], [-2, -4], [-14, 40], [16, 42]] as const) bun(tx + a, b, 9);
         break;
       default:
     }

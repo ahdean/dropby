@@ -1,6 +1,6 @@
 /** Skin: the trunk, neck, arms, hands, legs and bare feet, drawn on the skeleton. */
-import { BASE, Mask, SHADE, SHINE, add, byRow, clamp, lerp, oval, smooth, type Art, type P, type Pt } from "./canvas";
-import { GROUND, along, footSize, limbShape, limbT, on, onArm, hipLine, thighTop, wide, yoke, type Arm, type Leg, type Rig } from "./rig";
+import { BASE, Mask, SHADE, SHINE, add, byRow, clamp, lerp, mixP, oval, smooth, type Art, type P, type Pt } from "./canvas";
+import { GROUND, along, footSize, limbShape, limbT, on, onArm, hipLine, hipsOf, thighTop, wide, yoke, type Arm, type Leg, type Rig } from "./rig";
 import { brightest, shadeArm, shadeLeg, shadeTrunk } from "./form";
 import { makeHand as handOf, type Hand } from "./hand";
 
@@ -65,17 +65,6 @@ export function trunk(R: Rig, right: readonly Pt[], left: readonly Pt[] = right)
   return smooth(pts);
 }
 
-/** How far the chest stands out at the side the body is turned to. */
-export function chestOut(R: Rig, side: number): number {
-  const t = side * R.turn;
-  if (t <= 0) return 0;
-  const out = t * (R.sex === "f" ? 1 + 2.6 * R.bust : 1.2 * R.deep + R.pecs * 1.4);
-  // (a broad back is already as wide as the arm lets it be)
-  return R.sex === "f" ? out : Math.min(out, Math.max(0, R.shoulderX + 1 - R.bw(R.m.chest)));
-}
-
-/** How much of that is left at a height. */
-export const chestAt = (R: Rig, y: number) => (R.sex === "f" ? R.full(y) : Math.exp(-(((y - R.m.chest - 2) / 9) ** 2)));
 /** Heights to take a trunk's width at: close together over a woman's chest, which turns quickly. */
 export function trunkRows(R: Rig, from: number, to: number, steps: number): number[] {
   const even = Array.from({ length: steps + 1 }, (_, i) => lerp(from, to, i / steps));
@@ -86,15 +75,14 @@ export function trunkRows(R: Rig, from: number, to: number, steps: number): numb
 }
 
 /** Half-width points of the bare trunk down one side, `ease` units out. */
-export function sidePoints(R: Rig, side: number, ease: (y: number) => number, from: number, to: number): Pt[] {
+export function sidePoints(R: Rig, ease: (y: number) => number, from: number, to: number): Pt[] {
   const m = R.m;
   const out: Pt[] = [];
-  const rows = R.sex === "f" ? trunkRows(R, m.armpit, m.crotch, 9) : [m.armpit, m.chest + 2, m.under, (m.under + m.waist) / 2, m.waist, m.hipTop, (m.hipTop + m.hip) / 2, m.hip, m.crotch];
+  const rows = R.sex === "f" ? trunkRows(R, m.armpit, m.crotch, R.turned ? 14 : 9) : R.turned ? Array.from({ length: 13 }, (_, i) => lerp(m.armpit, m.crotch, i / 12)) : [m.armpit, m.chest + 2, m.under, (m.under + m.waist) / 2, m.waist, m.hipTop, (m.hipTop + m.hip) / 2, m.hip, m.crotch];
   for (const y of rows) {
     if (y < from - 0.5 || y > to + 0.5) continue;
     // (a woman's chest is in front of the trunk, and belongs to what's worn over it)
-    const bulge = R.sex === "f" ? 0 : chestOut(R, side) * chestAt(R, y);
-    out.push([R.back(y) + bulge + R.belly(y, side) + ease(y), y]);
+    out.push([R.back(y) + R.belly(y) + ease(y), y]);
   }
   return out;
 }
@@ -104,6 +92,7 @@ export const makeHand = (g: Art, R: Rig, arm: Arm): Hand | null => handOf(g, R, 
 
 /** The arm's side of a limb and its shoulder, cut at the seam: `limb` is the limb from just below the shoulder. */
 export function armRegion(g: Art, R: Rig, arm: Arm, limb: Mask, lift: number, ease: number): Mask {
+  if (R.aside) return g.solid(g.neat(limb.or(g.mask(shoulderCap(arm, lift, ease)))));
   const past = onArm(R, arm);
   // (above the seam's end, only the shared shoulder line counts, so nothing sticks out over it)
   const low = limb.where((x, y) => limbT(arm, g.dx(x), g.dy(y)) > 0.34);
@@ -115,9 +104,29 @@ export function armRegion(g: Art, R: Rig, arm: Arm, limb: Mask, lift: number, ea
   // (the seam runs into the inside of the arm in a curve)
   return g.solid(g.neat(m).or(m.where((_x, y) => g.dy(y) < R.m.shoulder + 7)));
 }
+/** From the side, an arm has the whole round of the shoulder on it. */
+export function shoulderCap(arm: Arm, lift: number, ease: number): P[] {
+  const at = (t: number, k: 1 | 2) => wide(arm.skin, t, k) + ease;
+  const [a, b] = [0.02, 0.26];
+  const top = on(arm, a, 0);
+  const dir = unitTo(on(arm, b, 0), top);
+  const h = (at(0.1, 1) + at(0.1, 2)) / 2 + lift * 0.4;
+  const arc = Array.from({ length: 11 }, (_, i): P => {
+    const q = (i / 10) * Math.PI;
+    const side = Math.cos(q);
+    const p = on(arm, a, side >= 0 ? side * at(0.1, 1) : side * at(0.1, 2));
+    return [p[0] + dir[0] * Math.sin(q) * h, p[1] + dir[1] * Math.sin(q) * h];
+  });
+  return [on(arm, b, at(b, 1)), on(arm, 0.14, at(0.14, 1)), ...arc, on(arm, 0.14, -at(0.14, 2)), on(arm, b, -at(b, 2))];
+}
+const unitTo = (a: P, b: P): P => {
+  const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  return [(b[0] - a[0]) / d, (b[1] - a[1]) / d];
+};
 /** The trunk's side of both shoulders. */
 export function trunkShoulders(g: Art, R: Rig, lift: number, ease: number): Mask {
   let m = new Mask(g.w, g.h);
+  if (R.aside) return m;
   for (const arm of R.arms) {
     const past = onArm(R, arm);
     m = m.or(g.neat(g.mask(yoke(R, arm, lift, ease))).where((x, y) => !past(g.dx(x), g.dy(y))));
@@ -126,11 +135,14 @@ export function trunkShoulders(g: Art, R: Rig, lift: number, ease: number): Mask
 }
 /** Lines round an arm: none across the shoulder, where it's one piece with the trunk. */
 export function armLine(g: Art, R: Rig, arm: Arm, whole: Mask) {
+  if (R.aside) return (x: number, y: number, px: number, py: number) => limbT(arm, x, y) > (arm.front ? 0.34 : 0.1) || !g.inside(whole, px, py);
   return (x: number, y: number, px: number, py: number) => limbT(arm, x, y) > 0.4 || y > R.m.armpit || !g.inside(whole, px, py);
 }
 /** Lines round a trunk (or a shirt on it): none across the shoulders. */
-export function trunkLine(g: Art, R: Rig, whole: Mask, from = R.m.armpit - 1) {
+export function trunkLine(g: Art, R: Rig, whole: Mask, start = R.m.armpit - 1) {
+  const from = R.sex === "f" ? lerp(start, R.bustY - R.bustR * 0.4, R.turned) : start;
   const middle = byRow((y: number) => R.T(0, y)[0]);
+  if (R.aside) return () => true;
   return (x: number, y: number, px: number, py: number) => y > from || Math.abs(x - middle(y)) < R.shoulderX * 0.6 || !g.inside(whole, px, py);
 }
 
@@ -313,7 +325,7 @@ function legMuscles(g: Art, R: Rig, leg: Leg, m: Mask) {
 
 export function drawLeg(g: Art, R: Rig, leg: Leg) {
   const line = hipLine(R, leg, leg.skin, 0);
-  const m = g.neat(g.mask(limbShape(leg, leg.skin, -0.14, 2.06)).where((x, y) => line.inside(g.dx(x), g.dy(y))).or(g.mask(thighTop(leg, line, R.m.hipTop))));
+  const m = g.neat(g.mask(limbShape(leg, leg.skin, R.hipsAside && !R.seat ? 0.08 : -0.14, 2.06)).where((x, y) => line.inside(g.dx(x), g.dy(y))).or(g.mask(thighTop(leg, line, R.m.hipTop))));
   g.paint(m, M.skin);
   shadeLeg(g, m, M.skin, leg, leg.skin, { cut: R.legCut, light: 1 });
   legMuscles(g, R, leg, m);
@@ -337,12 +349,26 @@ export function footFrame(R: Rig, leg: Leg) {
   return { at: (x: number, y: number): P => [a[0] + x * (leg.toe ?? leg.side) * k, a[1] + y * k], k, foot: leg.foot };
 }
 
+/** Down the side of the trunk from the neck to the armpit: straight on, only what's between the shoulders; from the side, the line of the back and of the chest (`ease` out from it). */
+/** The outline from the neck down to the armpit; `side`: with her chest's slope, on that side of the page. */
+export const topPoints = (R: Rig, ease = 0, side = 0): Pt[] => {
+  const m = R.m;
+  if (!R.aside) return [[R.neckW, m.neck - 2], [R.shoulderX * 0.6, m.shoulder + 2], [R.back(m.armpit) - 1.6, m.armpit - 6]];
+  const at = (y: number): Pt => [Math.max(R.neckW + ease * 0.5, (side ? R.bw(y, side) : R.back(y)) + ease), y];
+  return [[R.neckW + ease * 0.5, m.neck - 4], at(m.neck + 1), at(lerp(m.neck, m.shoulder, 0.8)), at(m.shoulder + 5), at(lerp(m.shoulder, m.armpit, 0.6)), at(m.armpit - 3)];
+};
+
 /** The bare trunk between the shoulders' seams, without the shoulders themselves. */
 export function trunkCore(g: Art, R: Rig): Mask {
   const m = R.m;
-  const side = (s: number): Pt[] => [[R.neckW, m.neck - 2], [R.shoulderX * 0.6, m.shoulder + 2], [R.back(m.armpit) - 1.6, m.armpit - 6], ...sidePoints(R, s, () => 0, m.armpit, m.crotch), [R.bw(m.crotch) * 0.98, m.crotch + 8], [R.bw(m.crotch) * 0.4, m.crotch + 4], [3, m.crotch + 1]];
+  const side = (s = 0): Pt[] => [...topPoints(R, 0, s), ...sidePoints(R, () => 0, m.armpit, m.crotch).map(([w, y, k]): Pt => [s && y < R.bustY + R.bustR ? R.bw(y, s) : w, y, k]), [R.bw(m.crotch) * 0.98, m.crotch + 8], [R.bw(m.crotch) * 0.4, m.crotch + 4], [3, m.crotch + 1]];
+  if (R.hipsAside && !R.seat) {
+    // (from the side, the hips run into the thighs in one line)
+    const all = R.aside ? trunk(R, side(1), side(-1)) : trunk(R, side());
+    return g.mask(all).where((_x, y) => g.dy(y) < m.hipTop + 1).or(g.mask(hipsOf(R, m.hipTop, 0)));
+  }
   const lines = R.legs.map((leg) => hipLine(R, leg, leg.skin, 0));
-  return g.mask(trunk(R, side(1), side(-1))).where((x, y) => g.dy(y) < m.hipTop || lines.every((l) => l.inside(g.dx(x), g.dy(y))));
+  return g.mask(R.aside ? trunk(R, side(1), side(-1)) : trunk(R, side())).where((x, y) => g.dy(y) < m.hipTop || lines.every((l) => l.inside(g.dx(x), g.dy(y))));
 }
 
 /** The neck: from under the back of the jaw (so it leans and turns with the head) down into the shoulders. */
@@ -365,12 +391,15 @@ export function drawTrunk(g: Art, R: Rig) {
   let whole = mask;
   for (const arm of R.arms) whole = whole.or(skinArm(g, R, arm));
   g.paint(mask, M.skin, { line: trunkLine(g, R, g.solid(whole)) });
-  shadeTrunk(g, mask, M.skin, R, (y) => (y < m.neck ? R.neckW : R.back(y)), { chest: R.sex === "f" ? 0 : 1 });
+  shadeTrunk(g, mask, M.skin, R, (y) => (y < m.neck ? R.neckW : R.back(y)), { chest: R.sex === "f" || R.rear ? 0 : 1 });
+  if (R.rear) return backOf(g, R, mask);
   // collar bones, from the pit of the neck out towards the shoulders
-  const c = R.turn * 3;
   const cy = m.neck + 4.4;
+  const wide0 = R.shoulderX / Math.max(0.3, Math.abs(R.facing(m.shoulder)[0]));
   for (const s of [-1, 1]) {
-    const bone = (dy: number) => smooth([R.T(c + s * 2.2, cy + 1.8 + dy), R.T(c * 0.7 + s * R.shoulderX * 0.24, cy + 0.5 + dy), R.T(c * 0.4 + s * R.shoulderX * 0.48, cy - 0.1 + dy), R.T(s * R.shoulderX * 0.76, cy - 2 + dy)].map((p): Pt => [...p] as unknown as Pt), false);
+    // (from the side, only the nearer one is seen, running back to the shoulder)
+    if (R.aside && s * R.turn > 0) continue;
+    const bone = (dy: number) => smooth([R.C(s * 2.2, cy + 1.8 + dy), R.C(s * wide0 * 0.24, cy + 0.5 + dy), R.C(s * wide0 * 0.48, cy - 0.1 + dy), R.C(s * wide0 * 0.76, cy - 2 + dy)].map((p): Pt => [...p] as unknown as Pt), false);
     const show = 0.7 + R.bone * 0.6;
     // soft shade under each, that fades out towards the shoulder, and a fainter hollow over it by the neck
     g.crease(mask, M.skin, bone(0.2), [1.6 * show, 2.8 * show, 2.4 * show, 1.2 * show], 44 * show, { lean: s === 1 ? 1 : -1, lift: 12, from: 0.14, to: 0.62 });
@@ -379,16 +408,25 @@ export function drawTrunk(g: Art, R: Rig) {
     if (R.trap > 0.4) g.crease(mask, M.skin, smooth([R.T(s * (R.neckW + 1), m.neck - 3), R.T(s * R.shoulderX * 0.5, m.neck + 2)], false), [0.4, 2 * R.trap, 0.4], 50);
   }
   // the pit of the neck: a soft hollow between them
-  g.crease(mask, M.skin, smooth([R.T(c - 3, cy + 0.9), R.T(c, cy + 3), R.T(c + 3, cy + 0.9)], false), [1, 2.6, 1], 34, { from: 0.4, to: 0.4 });
+  g.crease(mask, M.skin, smooth([R.C(-3, cy + 0.9), R.C(0, cy + 3), R.C(3, cy + 0.9)], false), [1, 2.6, 1], 34, { from: 0.4, to: 0.4 });
   // the cord of the neck on the side turned to us, from behind the ear to the pit of the neck
   const near = R.turn > 0 ? -1 : 1;
-  if (Math.abs(R.turn) > 0.2) g.crease(mask, M.skin, smooth([[R.nape[0] + near * R.napeW * 0.6, R.nape[1] + 8], [...R.T(c * 0.6 + near * R.neckW * 0.3, m.neck - 4)], [...R.T(c + near * 1.6, cy)]] as unknown as Pt[], false), [0.6, 1.6, 2, 1], 54, { from: 0.5, to: 0.2 });
+  if (Math.abs(R.turn) > 0.2) g.crease(mask, M.skin, smooth([[R.nape[0] + near * R.napeW * 0.6, R.nape[1] + 8], [...mixP(R.T(near * R.neckW * 0.5, m.neck - 4), R.C(0, m.neck - 4), 0.5)], [...R.C(near * 1.6, cy)]] as unknown as Pt[], false), [0.6, 1.6, 2, 1], 54, { from: 0.5, to: 0.2 });
   // a bare middle: navel, the line down it and the front of the hips
   const nav = R.F(0, m.waist + 8);
   g.crease(mask, M.skin, [add(nav, [0, -0.6]), add(nav, [0, 1.2]), add(nav, [0, 3])], [1.4, 1.8, 0.8], 150, { from: 0.1, to: 0.5 });
   g.crease(mask, M.skin, [R.F(0, m.under + 2), R.F(0, lerp(m.under, m.waist, 0.5)), R.F(0, m.waist + 3)], [0.4, 1.8 + R.abs, 0.4], 46 + R.abs * 34, { from: 0.4, to: 0.4 });
   if (R.abs > 0.3) stomach(g, R, mask);
   for (const s of [-1, 1]) g.crease(mask, M.skin, smooth([R.F(s * 0.86, m.hipTop + 3), R.F(s * 0.6, m.hip - 5), R.F(s * 0.34, m.hip + 2)], false), [0.8, 2, 0.8], 54);
+  return mask;
+}
+
+/** A bare back: the line down its middle, and the shoulder blades. */
+function backOf(g: Art, R: Rig, mask: Mask): Mask {
+  const m = R.m;
+  const line = [m.shoulder + 6, m.armpit, m.under, m.waist, m.hipTop + 2].map((y) => R.C(0, y));
+  g.crease(mask, M.skin, smooth(line, false), [0.5, 1.8, 2.4, 2.8, 0.8], 62, { from: 0.3, to: 0.3 });
+  for (const s of [-1, 1]) g.crease(mask, M.skin, smooth([R.F(s * 0.62, m.shoulder + 5), R.F(s * 0.4, m.armpit - 3), R.F(s * 0.44, m.chest + 4)], false), [0.4, 2.2, 0.8], 48, { lean: s === 1 ? 1 : -1 });
   return mask;
 }
 

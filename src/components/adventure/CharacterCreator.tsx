@@ -56,7 +56,7 @@ const COLOURS: Partial<Record<LookPart, ColourChoice[]>> = {
 /** The creator's parts, in groups: a slider for each kind of thing, swatches for each colour. */
 const GROUPS: { title: string; parts: LookPart[] }[] = [
   { title: "Body shape", parts: ["build", ...SHAPE_PARTS] },
-  { title: "Pose & light", parts: ["pose", "angle", "light"] },
+  { title: "Pose & light", parts: ["pose", "turn", "angle", "light"] },
   { title: "Face", parts: ["skin", "eyes", "eyeColour", "mouth", "face"] },
   { title: "Hair", parts: ["hair", "hairColour", "hairMid", "hairBand", "hairTips", "facialHair"] },
   { title: "Clothes", parts: ["top", "topColour", "accentColour", "bottom", "bottomColour", "shoes", "shoeColour"] },

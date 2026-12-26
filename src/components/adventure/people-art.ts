@@ -28,13 +28,14 @@ import {
   type ShoeP,
   type SkinChoice,
   type TopP,
+  type TurnP,
 } from "@/lib/adventure/looks";
-import { MOTION, stanceOf, type MotionId, type Stance } from "@/lib/adventure/motions";
+import { headFor, MOTION, stanceOf, stillStance, type MotionId, type Stance, type StillId } from "@/lib/adventure/motions";
 import type { ArmsP, BuildP, ChestP, LegsP, ShouldersP, WaistP } from "@/lib/adventure/shapes";
 import { Art, DEEP, LINE, SHADE, type View } from "./people/canvas";
 import { LIGHTS, mix, mixC, ramp, rgb, skinRamp, type RGB, type Ramp, hairRamp } from "./people/colours";
 import { M, drawArm, drawLeg, drawTrunk, neckShadow } from "./people/body";
-import { drawBeard, drawEyes, drawHead, drawHeadBack, drawMarks, drawMouth, drawNose, makeFace } from "./people/face";
+import { drawBeard, drawEyes, drawHead, drawHeadBack, drawMarks, drawMouth, drawNose, makeFace, type Face } from "./people/face";
 import { makeHair } from "./people/hair";
 import { makeRig, type Rig } from "./people/rig";
 import { drawBottom, drawCape, drawCloak, drawHoodDown, drawSeat, drawStraps, drawWaistband, chestInFront, drawTop, drawTopBack, intoPocket, makeOutfit, sleeve, type Outfit } from "./people/clothes";
@@ -149,10 +150,21 @@ interface Person {
 function rigOf(look: Look, view: ViewName, stance?: Stance): Rig {
   const sex = look.body as Sex;
   const whole = p<PoseP>(look, "pose");
+  const turn = p<TurnP>(look, "turn");
+  // (a portrait always shows their face)
+  const most = view === "full" ? 180 : 56;
+  const own = whole.still ? stillStance(whole.still as StillId, {}).body : whole.body;
+  const asked = turn.body ?? own;
+  const body = asked === undefined ? undefined : Math.abs(asked) > 160 && most < 180 ? 0 : Math.min(most, Math.max(-most, asked));
   // a raised arm would be cut off by a portrait's edge, so there it hangs
-  const still = view === "full" ? whole : { ...whole, arms: whole.arms.map((a) => (a.raised ? { up: 9, fore: 0, hand: "relaxed" } : a)) as unknown as PoseP["arms"] };
+  const still: PoseP = {
+    ...whole,
+    ...(body === undefined ? {} : { body, twist: turn.body === undefined ? whole.twist : turn.twist }),
+    ...(view === "full" ? {} : { arms: whole.arms.map((a) => (a.raised ? { up: 9, fore: 0, hand: "relaxed" } : a)) as unknown as PoseP["arms"] }),
+  };
   const pose: PoseP = stance ? { shoulders: stance.shoulders, hips: stance.hips, leanX: stance.lean, arms: [HANG, HANG], legs: [{ up: 0, low: 0 }, { up: 0, low: 0 }] } : still;
-  const angle: AngleP = stance ? { yaw: stance.headYaw, pitch: stance.pitch, roll: stance.roll } : p<AngleP>(look, "angle");
+  const facing = p<AngleP>(look, "angle");
+  const angle: AngleP & { over?: boolean } = stance ? { yaw: stance.headYaw, pitch: stance.pitch, roll: stance.roll } : body ? { ...facing, ...headFor(body, facing.yaw ?? 0) } : facing;
   const build = p<BuildP>(look, "build");
   const shape = { height: build.height ?? 1, head: build.head ?? 1, shoulders: p<ShouldersP>(look, "shoulders"), chest: p<ChestP>(look, "chest"), waist: p<WaistP>(look, "waist"), arms: p<ArmsP>(look, "arms"), legs: p<LegsP>(look, "legs") };
   return makeRig(sex, shape, pose, angle, stance, shoeLift(p<ShoeP>(look, "shoes")));
@@ -163,16 +175,18 @@ const HANG = { up: 0, fore: 0, hand: "relaxed" } as const;
 const hidesBoots = (b: BottomP) => b.kind === "skirt" || (b.kind === "trousers" && ["wide", "flare", "culottes", "suit", "straight", "rolled"].includes(b.cut ?? ""));
 
 /** Draw a look on a board: materials and tones, not yet coloured. */
-function draw(look: Look, view: ViewName, quality: Quality, stance?: Stance): Person {
+function draw(look: Look, view: ViewName, quality: Quality, moving?: Stance): Person {
+  const { still } = p<PoseP>(look, "pose");
+  const stance = moving ?? (still && view === "full" ? stillStance(still as StillId, p<AngleP>(look, "angle"), p<TurnP>(look, "turn")) : undefined);
   const R = rigOf(look, view, stance);
-  if (stance?.back) return drawFromBehind(look, R, quality);
-  let v = stance ? MOVING : VIEWS[view];
+  let v = moving ? MOVING : VIEWS[view];
   const hat = p<HatP>(look, "hat");
   if (view === "portrait") {
     const crown = R.H(0, 0);
     const mid = R.H(0, 60);
     v = { ...v, x: (mid[0] * 2 + 100) / 3 - v.w / 2, y: crown[1] - (["wizard", "witch", "tophat", "chef"].includes(hat.kind) ? 30 : 17.5) };
   }
+  if (R.rear) return drawFromBehind(look, R, v, view, quality, stance);
   const g = new Art(v, FINENESS[view][quality]);
   const F = makeFace(g, R);
   const fit = makeOutfit(look, R);
@@ -214,30 +228,20 @@ function draw(look: Look, view: ViewName, quality: Quality, stance?: Stance): Pe
   const last = R.arms.filter((a) => a.front && (a.raised || (cloak && Math.abs(a.joints[2][0] - R.T(0, a.joints[2][1])[0]) < R.shoulderX && a.joints[2][1] < R.m.waist)));
   for (const arm of R.arms)
     if (arm.front && !last.includes(arm)) {
-      const under = arm.hand === "pocket" || R.sex === "f" ? g.copy() : null;
+      // (turned, the nearer arm is beside it)
+      const chest = R.sex === "f" && !R.aside && !(R.turned > 0.5 && arm.side * R.turn < 0);
+      const under = arm.hand === "pocket" || chest ? g.copy() : null;
       drawArm(g, R, arm);
       sleeve(g, R, fit, arm);
       // a woman's chest is in front of her upper arms
-      if (under && R.sex === "f") chestInFront(g, R, fit, arm, under);
+      if (under && chest) chestInFront(g, R, fit, arm, under);
       drawWrist(g, R, arm, jewel, fit);
       if (under && arm.hand === "pocket") intoPocket(g, R, arm, under);
     }
   drawCape(g, R, fit);
-  const before = g.copy();
-  const head = drawHead(g, R, F);
-  drawMarks(g, R, F, p<FaceP>(look, "face"));
-  drawNose(g, R, F);
-  drawMouth(g, R, F, p<MouthP>(look, "mouth"));
-  drawBeard(g, R, F, p<BeardP>(look, "facialHair"), head);
-  drawEyes(g, R, F, stance?.shut ? { ...p<EyeP>(look, "eyes"), closed: true } : p<EyeP>(look, "eyes"));
-  const glasses = p<GlassesP | null>(look, "glasses");
-  if (glasses) drawGlasses(g, R, F, glasses);
-  drawNeckwear(g, R, jewel, "over");
-  hair.front(before);
-  drawEarrings(g, R, F, jewel);
-  drawHat(g, R, F, hat.kind, hair.tieAt);
+  drawFace(g, R, F, look, hair, hat, jewel, stance?.shut ?? false);
   for (const arm of last) {
-    const under = R.sex === "f" ? g.copy() : null;
+    const under = R.sex === "f" && !R.aside && !(R.turned > 0.5 && arm.side * R.turn < 0) ? g.copy() : null;
     drawArm(g, R, arm);
     sleeve(g, R, fit, arm);
     if (under) chestInFront(g, R, fit, arm, under);
@@ -247,23 +251,44 @@ function draw(look: Look, view: ViewName, quality: Quality, stance?: Stance): Pe
   return { g, R, fit };
 }
 
+/** The head, with all that's on it. */
+function drawFace(g: Art, R: Rig, F: Face, look: Look, hair: ReturnType<typeof makeHair>, hat: HatP, jewel: JewelP, shut: boolean) {
+  const before = g.copy();
+  const head = drawHead(g, R, F);
+  drawMarks(g, R, F, p<FaceP>(look, "face"));
+  drawNose(g, R, F);
+  drawMouth(g, R, F, p<MouthP>(look, "mouth"));
+  drawBeard(g, R, F, p<BeardP>(look, "facialHair"), head);
+  drawEyes(g, R, F, shut ? { ...p<EyeP>(look, "eyes"), closed: true } : p<EyeP>(look, "eyes"));
+  const glasses = p<GlassesP | null>(look, "glasses");
+  if (glasses) drawGlasses(g, R, F, glasses);
+  drawNeckwear(g, R, jewel, "over");
+  hair.front(before);
+  drawEarrings(g, R, F, jewel);
+  drawHat(g, R, F, hat.kind, hair.tieAt);
+}
+
 /** The same person seen from behind: what's in front of them first, then the legs, the back of the clothes, the arms and the hair over it all. */
-function drawFromBehind(look: Look, R: Rig, quality: Quality): Person {
-  const g = new Art(MOVING, FINENESS.full[quality]);
-  const F = makeFace(g, R);
+function drawFromBehind(look: Look, R: Rig, v: typeof MOVING, view: ViewName, quality: Quality, stance?: Stance): Person {
+  const g = new Art(v, FINENESS[view][quality]);
+  // (looking back over a shoulder, the head is seen as from the front)
+  const H: Rig = R.over ? { ...R, rear: undefined } : R;
+  const F = makeFace(g, H);
+  const full = view === "full";
   const fit = makeOutfit(look, R);
   const hat = p<HatP>(look, "hat");
   const shoe = p<ShoeP>(look, "shoes");
   const bottom = p<BottomP>(look, "bottom");
   const jewel = p<JewelP>(look, "jewellery");
-  const hair = makeHair(g, R, F, p<HairP>(look, "hair"), { tips: choiceOf<ColourChoice>(look, "hairTips").hex !== "", mid: choiceOf<ColourChoice>(look, "hairMid").hex ? p<HairBandP>(look, "hairBand").band : null, hatLine: hatFit(hat.kind).line, hatSide: hatFit(hat.kind).side, tieMat: M.hat });
+  const locks = { tips: choiceOf<ColourChoice>(look, "hairTips").hex !== "", mid: choiceOf<ColourChoice>(look, "hairMid").hex ? p<HairBandP>(look, "hairBand").band : null, hatLine: hatFit(hat.kind).line, hatSide: hatFit(hat.kind).side, tieMat: M.hat };
+  const hair = makeHair(g, H, F, p<HairP>(look, "hair"), locks);
   const arm = (a: Rig["arms"][number]) => {
     drawArm(g, R, a);
     sleeve(g, R, fit, a);
     drawWrist(g, R, a, jewel, fit);
   };
   for (const a of R.arms) if (!a.front) arm(a);
-  for (const leg of [...R.legs].sort((a, b) => +a.front - +b.front)) {
+  if (full) for (const leg of [...R.legs].sort((a, b) => +a.front - +b.front)) {
     drawLeg(g, R, leg);
     drawShoe(g, R, leg, shoe, "under");
   }
@@ -276,7 +301,7 @@ function drawFromBehind(look: Look, R: Rig, quality: Quality): Person {
   }
   drawTrunk(g, R);
   if (seat) drawSeat(g, R, fit, bottom);
-  else {
+  else if (full) {
     const hidden = hidesBoots(bottom);
     if (hidden) boots();
     drawBottom(g, R, fit, bottom);
@@ -288,11 +313,19 @@ function drawFromBehind(look: Look, R: Rig, quality: Quality): Person {
   if (fit.p.extras?.includes("cape")) drawCloak(g, R);
   const hooded = p<TopP>(look, "top").neck === "hood";
   for (const a of R.arms) if (a.front && !a.raised) arm(a);
-  drawHeadBack(g, R);
-  if (hooded) drawHoodDown(g, R, fit);
-  hair.rear();
-  drawEarrings(g, R, F, jewel);
-  drawHat(g, R, F, hat.kind, hair.tieAt);
+  if (R.over) {
+    if (hooded) drawHoodDown(g, R, fit);
+    drawHatBack(g, H, F, hat.kind);
+    // (the hair down their back is towards us, in the light)
+    makeHair(g, R, F, p<HairP>(look, "hair"), locks).rear();
+    drawFace(g, H, F, look, hair, hat, jewel, stance?.shut ?? false);
+  } else {
+    drawHeadBack(g, R);
+    if (hooded) drawHoodDown(g, R, fit);
+    hair.rear();
+    drawEarrings(g, R, F, jewel);
+    drawHat(g, R, F, hat.kind, hair.tieAt);
+  }
   for (const a of R.arms) if (a.front && a.raised) arm(a);
   finish(g, look, R);
   return { g, R, fit };

@@ -59,6 +59,9 @@ export interface WaistP {
   abs?: number;
   /** A soft, round middle (0 … 1). */
   soft?: number;
+  /** How full the seat is from the side, and how much higher (+) or lower (−) than usual it's fullest, in units. */
+  seat?: number;
+  lift?: number;
 }
 
 export interface ArmsP {
@@ -167,15 +170,15 @@ export const CHESTS: ShapeChoice<ChestP>[] = [
 
 export const WAISTS: ShapeChoice<WaistP>[] = [
   f<WaistP>("natural", "Natural", {}),
-  f<WaistP>("slim", "Slim", { w: 0.95, hips: 0.93 }),
-  f<WaistP>("straight", "Straight", { w: 1.12, hips: 0.94, side: -0.4 }),
-  f<WaistP>("high", "High waist", { w: 0.93, hips: 1.05, low: -3, short: 6, side: 0.3 }),
-  f<WaistP>("long", "Long waist", { w: 0.99, hips: 0.97, low: 3.4, side: -0.1 }),
-  f<WaistP>("hourglass", "Hourglass", { w: 0.92, hips: 1.08, low: -1, short: 4, side: 0.3 }),
-  f<WaistP>("pear", "Pear", { w: 0.96, hips: 1, low: -1, short: 4, side: 0.1 }),
-  f<WaistP>("toned", "Toned", { w: 1.02, hips: 0.97, abs: 0.6 }),
-  f<WaistP>("soft", "Soft", { w: 1.15, hips: 1.11, soft: 0.45, side: 0.5 }),
-  f<WaistP>("sturdy", "Sturdy", { w: 1.15, hips: 1.04, abs: 0.35 }),
+  f<WaistP>("slim", "Slim", { w: 0.95, hips: 0.93, seat: 0.9 }),
+  f<WaistP>("straight", "Straight", { w: 1.12, hips: 0.94, side: -0.4, seat: 0.82, lift: -0.6 }),
+  f<WaistP>("high", "High waist", { w: 0.93, hips: 1.05, low: -3, short: 6, side: 0.3, seat: 1.04, lift: 1 }),
+  f<WaistP>("long", "Long waist", { w: 0.99, hips: 0.97, low: 3.4, side: -0.1, seat: 0.94 }),
+  f<WaistP>("hourglass", "Hourglass", { w: 0.92, hips: 1.08, low: -1, short: 4, side: 0.3, seat: 1.1, lift: 0.8 }),
+  f<WaistP>("pear", "Pear", { w: 0.96, hips: 1.02, low: -1, short: 4, side: 0.1, seat: 1.14 }),
+  f<WaistP>("toned", "Toned", { w: 1.02, hips: 0.97, abs: 0.6, seat: 1.08, lift: 1.6 }),
+  f<WaistP>("soft", "Soft", { w: 1.15, hips: 1.11, soft: 0.45, side: 0.5, seat: 1.08, lift: -1.2 }),
+  f<WaistP>("sturdy", "Sturdy", { w: 1.15, hips: 1.04, abs: 0.35, seat: 1.12, lift: 1 }),
   m<WaistP>("natural", "Natural", {}),
   m<WaistP>("slim", "Slim", { w: 0.93, hips: 0.94 }),
   m<WaistP>("straight", "Straight", { w: 1.08, hips: 0.97, side: -0.4 }),
@@ -188,17 +191,22 @@ export const WAISTS: ShapeChoice<WaistP>[] = [
   m<WaistP>("round", "Round", { w: 1.22, hips: 1.08, soft: 0.85, side: 0.5 }),
 ];
 
+/**
+ * Arms, after real ones: women's have the lengths, girths and outline of a scanned body beside its own legs, and are as different
+ * from each other as the 1,986 women in ANSUR II are for their height (upper arms from 0.86 to 1.19 times the middle one's and
+ * forearms from 0.90 to 1.12, from the slimmest to the fullest one in twenty; 0.80 to 1.27 and 0.86 to 1.18, one in a hundred).
+ */
 export const ARMS: ShapeChoice<ArmsP>[] = [
   f<ArmsP>("natural", "Natural", {}),
-  f<ArmsP>("slender", "Slender", { upper: 0.87, elbow: 0.91, fore: 0.89, wrist: 0.95, hand: 0.98 }),
-  f<ArmsP>("delicate", "Fine wrists", { elbow: 0.94, fore: 0.94, wrist: 0.87, hand: 0.94 }),
-  f<ArmsP>("long", "Long", { len: 1.05, upper: 0.97, fore: 0.98, hand: 1.03 }),
-  f<ArmsP>("dancer", "Dancer's", { len: 1.02, upper: 0.97, bulge: 0.2, elbow: 0.94, wrist: 0.93, cut: 0.2 }),
+  f<ArmsP>("slender", "Slender", { upper: 0.85, elbow: 0.9, fore: 0.89, wrist: 0.94, hand: 0.98 }),
+  f<ArmsP>("delicate", "Fine wrists", { upper: 0.94, elbow: 0.93, fore: 0.92, wrist: 0.9, hand: 0.94 }),
+  f<ArmsP>("long", "Long", { len: 1.06, upper: 0.93, elbow: 0.97, fore: 0.95, hand: 1.03 }),
+  f<ArmsP>("dancer", "Dancer's", { len: 1.03, upper: 0.92, bulge: 0.25, elbow: 0.95, fore: 0.94, wrist: 0.92, cut: 0.2 }),
   f<ArmsP>("short", "Short", { len: 0.95, upper: 1.04, fore: 1.03, hand: 0.97 }),
-  f<ArmsP>("soft", "Soft", { upper: 1.26, elbow: 1.15, fore: 1.09, wrist: 1.02 }),
-  f<ArmsP>("toned", "Toned", { upper: 1.09, bulge: 0.4, fore: 1.08, cut: 0.35 }),
-  f<ArmsP>("climber", "Climber's", { len: 1.02, upper: 1.08, bulge: 0.35, elbow: 1.03, fore: 1.2, wrist: 1.06, hand: 1.06, cut: 0.4 }),
-  f<ArmsP>("strong", "Strong", { upper: 1.32, bulge: 0.5, elbow: 1.15, fore: 1.25, wrist: 1.1, hand: 1.06, cut: 0.5 }),
+  f<ArmsP>("soft", "Soft", { upper: 1.24, elbow: 1.14, fore: 1.1, wrist: 1.03 }),
+  f<ArmsP>("toned", "Toned", { upper: 1.04, bulge: 0.45, fore: 1.05, cut: 0.35 }),
+  f<ArmsP>("climber", "Climber's", { len: 1.02, upper: 1.05, bulge: 0.4, elbow: 1.03, fore: 1.16, wrist: 1.06, hand: 1.06, cut: 0.4 }),
+  f<ArmsP>("strong", "Strong", { upper: 1.22, bulge: 0.5, elbow: 1.1, fore: 1.17, wrist: 1.08, hand: 1.05, cut: 0.5 }),
   m<ArmsP>("natural", "Natural", {}),
   m<ArmsP>("thin", "Thin", { upper: 0.86, elbow: 0.9, fore: 0.87, wrist: 0.92, hand: 0.97 }),
   m<ArmsP>("long", "Long & lean", { len: 1.05, upper: 0.95, elbow: 0.98, fore: 0.96, hand: 1.03 }),

@@ -5,12 +5,13 @@
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import { busyLook } from "@/components/adventure/lot/busy";
-import { personMotion } from "@/components/adventure/people-art";
+import { personMotion, personRaster } from "@/components/adventure/people-art";
 import { ACTS, SEATS, actsOf, placesFor } from "@/lib/adventure/acts";
 import { ITEM, LOT_H, LOT_W, blockedTiles, defaultLot, openLot, tileId, type Grid, type ItemId, type PlacedItem } from "@/lib/adventure/home";
 import { around, begin, choicesFor, getOff, inUse, looksAt, makeWorld, motionOf, newActor, settle, spotOf, spotsFor, tick, walkTo, whereIs, type Actor, type World } from "@/lib/adventure/live";
-import { EXAMPLES } from "@/lib/adventure/looks";
-import { MOTION, MOTION_IDS, drawnFacing, facingOf, stanceOf } from "@/lib/adventure/motions";
+import { BODY_TURNS, EXAMPLES, choicesFor as lookChoices, randomLook, type Look } from "@/lib/adventure/looks";
+import { MOTION, MOTION_IDS, MOVES, STILLS, drawnFacing, facingOf, headFor, stanceOf, stillStance, type StillId } from "@/lib/adventure/motions";
+import { looseHair } from "@/lib/adventure/sway";
 import { GAP, PITCH_X, PITCH_Y, corners, doorAt, doorNear, friendNear, greet, newStroller, onStreet, sendTo, settleStreets, stroll, wayTo, type Streets } from "@/lib/adventure/stroll";
 
 /** The same "random" numbers every time. */
@@ -48,8 +49,10 @@ describe("motions", () => {
         for (const facing of [0, 1, 2, 3, 4] as const) {
           const s = stanceOf(id, f, facing);
           const bones = [...s.arms, ...s.legs].flatMap((l) => [...l.a, ...l.b]);
-          expect([...bones, s.yaw, s.headYaw, s.lean, s.drop].every(Number.isFinite), `${id} ${f} ${facing}`).toBe(true);
-          expect(s.back).toBe(facing > 2);
+          expect([...bones, s.body, s.twist, s.headYaw, s.lean, s.drop].every(Number.isFinite), `${id} ${f} ${facing}`).toBe(true);
+          // (a dance turns them further round)
+          if (!m.at(f / m.frames).turn) expect(s.back, `${id} ${f} ${facing}`).toBe(facing > 2);
+          expect(s.back, `${id} ${f} ${facing}`).toBe(Math.abs(s.body) > 100);
         }
     }
   });
@@ -66,6 +69,70 @@ describe("motions", () => {
       expect(r.h).toBeGreaterThan(30);
       expect(r.ground).toBeGreaterThan(r.crown);
     }
+  });
+});
+
+describe("turning", () => {
+  const widest = (look: Look) => {
+    const r = personRaster(look, "full", "low");
+    let [x0, x1] = [r.w, 0];
+    // (the trunk: between the armpits and the hips)
+    for (let y = Math.round(r.h * 0.3); y < r.h * 0.5; y++) for (let x = 0; x < r.w; x++) if (r.data[(y * r.w + x) * 4 + 3]) [x0, x1] = [Math.min(x0, x), Math.max(x1, x)];
+    return x1 - x0;
+  };
+
+  it("has 32 dances, half of them never straight on for long, many with the head and the shoulders in them", () => {
+    const dances = MOVES.filter((m) => m.kind === "dance");
+    expect(dances).toHaveLength(32);
+    expect(new Set(MOVES.map((m) => m.id)).size).toBe(MOVES.length);
+    expect(new Set(MOVES.map((m) => m.name)).size).toBe(MOVES.length);
+    const frames = (id: (typeof dances)[number]["id"]) => Array.from({ length: MOTION[id].frames }, (_, i) => ({ F: MOTION[id].at(i / MOTION[id].frames), W: MOTION[id].whole?.(i / MOTION[id].frames) }));
+    const turned = dances.filter(({ id }) => frames(id).some(({ F, W }) => Math.abs(F.turn ?? 0) >= 25 || (W?.spin ?? 0) !== 0));
+    expect(turned.length).toBeGreaterThanOrEqual(16);
+    const heads = dances.filter(({ id }) => { const f = frames(id).map(({ F }) => F.head ?? {}); return ["yaw", "roll", "pitch"].some((k) => { const v = f.map((h) => (h as Record<string, number | undefined>)[k] ?? 0); return Math.max(...v) - Math.min(...v) > 0.3; }); });
+    expect(heads.length).toBeGreaterThanOrEqual(12);
+    const shoulders = dances.filter(({ id }) => { const f = frames(id).map(({ F }) => [F.shoulders ?? 0, F.twist ?? 0]); return [0, 1].some((k) => { const v = f.map((h) => h[k]); return Math.max(...v) - Math.min(...v) >= 4; }); });
+    expect(shoulders.length).toBeGreaterThanOrEqual(12);
+  });
+
+  it("lets a head turn only as far as a neck does, and look back over a shoulder", () => {
+    expect(headFor(0, 0)).toEqual({ yaw: 0, over: false });
+    expect(headFor(180, 0)).toEqual({ yaw: 0, over: false });
+    expect(headFor(180, 0.5).over).toBe(true);
+    expect(headFor(135, 0).over).toBe(true);
+    for (let body = -180; body <= 180; body += 15) for (const yaw of [-1, -0.4, 0, 0.4, 1]) expect(Math.abs(headFor(body, yaw).yaw), `${body} ${yaw}`).toBeLessThanOrEqual(1);
+  });
+
+  it("draws the body turned any way, each its own picture, narrower from the side", () => {
+    for (const body of ["f", "m"] as const) {
+      const base = { ...randomLook(body, () => 0), top: `${body}.tee`, bottom: `${body}.jeans`, hair: `${body}.${body === "f" ? "pixie" : "buzz"}` } as Look;
+      const seen = BODY_TURNS.map((c) => { const r = personRaster({ ...base, turn: c.id } as Look, "full", "low"); return Buffer.from(r.data).toString("base64"); });
+      // ("as the pose has it" is one of the others, or its own)
+      expect(new Set(seen).size, body).toBeGreaterThanOrEqual(BODY_TURNS.length - 1);
+      expect(widest({ ...base, turn: "right-side" } as Look), body).toBeLessThan(widest({ ...base, turn: "front" } as Look) * 0.8);
+    }
+  });
+
+  it("has poses in the round, some seen from the side or looking back", () => {
+    const stills = lookChoices("pose", "f").map((c) => (c as unknown as { p: { still?: StillId } }).p.still).filter(Boolean) as StillId[];
+    expect(stills.length).toBeGreaterThanOrEqual(14);
+    for (const id of stills) {
+      expect(STILLS[id], id).toBeTruthy();
+      const s = stillStance(id, {});
+      expect([...s.arms, ...s.legs].flatMap((l) => [...l.a, ...l.b]).concat(s.body, s.headYaw, s.drop).every(Number.isFinite), id).toBe(true);
+    }
+    expect(stills.filter((id) => Math.abs(stillStance(id, {}).body) >= 30).length).toBeGreaterThanOrEqual(8);
+  });
+
+  it("swings hair as people move: a lot in a hair flip, hardly at all standing, and round again without a jump", () => {
+    const most = (id: keyof typeof MOTION) => Math.max(...looseHair(MOTION[id]).flatMap((l) => [Math.abs(l.side[1]), Math.abs(l.ahead[1]), l.out]));
+    expect(most("hairFlip")).toBeGreaterThan(0.8);
+    expect(most("hairFlip")).toBeLessThanOrEqual(1.81);
+    expect(most("dance")).toBeGreaterThan(0.1);
+    expect(most("hairFlip")).toBeGreaterThan(most("walk"));
+    const flip = looseHair(MOTION.hairFlip);
+    const step = flip.map((l, i) => Math.abs(flip[(i + 1) % flip.length].side[1] - l.side[1]));
+    expect(step[step.length - 1]).toBeLessThanOrEqual(Math.max(...step.slice(0, -1)) * 1.6 + 0.2);
   });
 });
 

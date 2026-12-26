@@ -167,7 +167,15 @@ export interface PoseP {
   hipX?: number;
   headRoll?: number;
   headX?: number;
+  /** Turned a little, as people stand (−1 … 1). */
   turn?: number;
+  /** Turned round, in degrees (90: seen from the side, facing right; 180: from behind), and the shoulders further than the hips. */
+  body?: number;
+  twist?: number;
+  /** Long hair swinging (see sway.ts). */
+  hair?: { mid: number; tip: number; out: number; near: number };
+  /** Worked out in the round instead (STILLS in motions.ts), but for a portrait. */
+  still?: string;
   arms: [ArmPose, ArmPose];
   legs: [LegPose, LegPose];
 }
@@ -192,6 +200,12 @@ export interface LegPose {
   foot?: number;
   lift?: number;
   drop?: number;
+}
+
+/** How far the body is turned (degrees: 90 with its left side to us, facing the right of the page; 180 from behind), and the shoulders further than the hips. Nothing: as the pose has it. */
+export interface TurnP {
+  body?: number;
+  twist?: number;
 }
 
 /** Which way the head looks: turned (−1 left … 1 right), tilted (degrees), up or down (−1 … 1). */
@@ -245,6 +259,37 @@ export const POSES: With<PoseP>[] = [
   c("ready", "Ready stance", undefined, { shoulders: 2, hips: 1, hipX: 1, arms: [{ up: 33, fore: -113, kFore: 0.96, hand: "fist", front: true }, { up: 34, fore: 142, kUp: 0.92, kFore: 0.82, hand: "fist", front: true }], legs: [{ up: 17, low: -2, foot: 0.8 }, { up: 18, low: 2, foot: 0.85 }] }),
   c("guard", "On guard", undefined, { shoulders: -5, hips: 2, hipX: -2, leanX: 1, headRoll: 2, arms: [{ up: 30, fore: -80, kUp: 0.94, hand: "fist", front: true, to: "guard" }, { up: 62, fore: 158, kUp: 0.8, kFore: 0.94, hand: "open", handTurn: 162, front: true, raised: true }], legs: [{ up: 6, low: 10, foot: 0.8 }, { up: 17, low: -3, foot: 0.8 }] }),
   c("cast", "Casting", undefined, { shoulders: 6, hips: -3, hipX: 4, leanX: 3, headRoll: 2, arms: [{ up: 96, fore: 152, kUp: 0.76, kFore: 0.8, hand: "open", handTurn: 146, front: false, raised: true }, { up: 52, fore: 84, kUp: 0.72, kFore: 0.56, hand: "open", handTurn: 156, front: true, raised: true }], legs: [{ up: 20, low: 24, foot: 0.8 }, { up: 25, low: -5, foot: 0.85 }] }),
+  // turned from us (in the round: see STILLS in motions.ts)
+  c("strut", "Strutting", undefined, { still: "strut", ...left, arms: [hang, loose], legs: weightLeft }),
+  c("lookback", "Looking back", undefined, { still: "lookback", ...left, arms: [hang, loose], legs: weightLeft }),
+  c("sideon", "Side on", undefined, { still: "sideon", ...left, arms: [hang, loose], legs: weightLeft }),
+  c("backhips", "Back turned, hands on hips", undefined, { still: "backhips", ...left, arms: [hang, loose], legs: weightLeft }),
+  c("shoulder", "Over one shoulder", undefined, { still: "shoulder", ...left, arms: [hang, loose], legs: weightLeft }),
+  c("toss", "Hair toss", undefined, { still: "toss", ...left, arms: [hang, loose], legs: weightLeft }),
+  c("groove", "Mid-dance", undefined, { still: "groove", ...left, arms: [hang, loose], legs: weightLeft }),
+  c("twirl", "Twirling", undefined, { still: "twirl", ...left, arms: [hang, loose], legs: weightLeft }),
+  c("dash", "Running past", undefined, { still: "dash", ...left, arms: [hang, loose], legs: weightLeft }),
+  c("lunge", "Long lunge", undefined, { still: "lunge", ...left, arms: [hang, loose], legs: weightLeft }),
+  c("reach", "Reaching up", undefined, { still: "reach", ...left, arms: [hang, loose], legs: weightLeft }),
+  c("lean", "Leaning back", undefined, { still: "lean", ...left, arms: [hang, loose], legs: weightLeft }),
+  c("stroll", "Strolling off", undefined, { still: "stroll", ...left, arms: [hang, loose], legs: weightLeft }),
+  c("salsa", "Salsa step", undefined, { still: "salsa", ...left, arms: [hang, loose], legs: weightLeft }),
+];
+
+export const BODY_TURNS: With<TurnP>[] = [
+  c("own", "As the pose has it", undefined, {}),
+  c("front", "Straight on", undefined, { body: 0 }),
+  c("right-little", "A little right", undefined, { body: 26 }),
+  c("left-little", "A little left", undefined, { body: -26 }),
+  c("right", "Three-quarter right", undefined, { body: 50 }),
+  c("left", "Three-quarter left", undefined, { body: -50 }),
+  c("right-twist", "Hips right, shoulders to us", undefined, { body: 62, twist: -46 }),
+  c("left-twist", "Hips left, shoulders to us", undefined, { body: -62, twist: 46 }),
+  c("right-side", "Side on, facing right", undefined, { body: 90 }),
+  c("left-side", "Side on, facing left", undefined, { body: -90 }),
+  c("right-away", "Turned away, to the right", undefined, { body: 138 }),
+  c("left-away", "Turned away, to the left", undefined, { body: -138 }),
+  c("away", "From behind", undefined, { body: 180 }),
 ];
 
 export const ANGLES: With<AngleP>[] = [
@@ -1035,6 +1080,7 @@ export const LOOK_PARTS = {
   arms: { label: "Arms", list: ARMS as Choice[] },
   legs: { label: "Legs", list: LEGS as Choice[] },
   pose: { label: "Pose", list: POSES as Choice[] },
+  turn: { label: "Body turn", list: BODY_TURNS as Choice[] },
   angle: { label: "Head", list: ANGLES as Choice[] },
   light: { label: "Light", list: LIGHTINGS as Choice[] },
   skin: { label: "Skin", list: SKINS as Choice[] },
@@ -1080,8 +1126,8 @@ export function choiceOf<T extends Choice = Choice>(look: Look, part: LookPart):
 }
 
 const DEFAULT_IDS: Record<Sex, Partial<Record<LookPart, string>>> = {
-  f: { build: "f.average", pose: "relaxed", angle: "right", light: "day", hairMid: "none", hairBand: "ring", hairTips: "none", skin: "fair", eyes: "f.doe", eyeColour: "brown", mouth: "f.smile", face: "f.blush", hair: "f.long", hairColour: "brown", facialHair: "none", top: "f.tee", topColour: "coral", accentColour: "white", bottom: "f.jeans", bottomColour: "denim", shoes: "f.sneakers", shoeColour: "white", hat: "none", hatColour: "red", glasses: "none", jewellery: "none" },
-  m: { build: "m.average", pose: "relaxed", angle: "right", light: "day", hairMid: "none", hairBand: "ring", hairTips: "none", skin: "light", eyes: "m.bright", eyeColour: "brown", mouth: "m.smile", face: "m.plain", hair: "m.side", hairColour: "brown", facialHair: "none", top: "m.tee", topColour: "teal", accentColour: "white", bottom: "m.jeans", bottomColour: "denim", shoes: "m.sneakers", shoeColour: "white", hat: "none", hatColour: "navy", glasses: "none", jewellery: "none" },
+  f: { build: "f.average", pose: "relaxed", turn: "own", angle: "right", light: "day", hairMid: "none", hairBand: "ring", hairTips: "none", skin: "fair", eyes: "f.doe", eyeColour: "brown", mouth: "f.smile", face: "f.blush", hair: "f.long", hairColour: "brown", facialHair: "none", top: "f.tee", topColour: "coral", accentColour: "white", bottom: "f.jeans", bottomColour: "denim", shoes: "f.sneakers", shoeColour: "white", hat: "none", hatColour: "red", glasses: "none", jewellery: "none" },
+  m: { build: "m.average", pose: "relaxed", turn: "own", angle: "right", light: "day", hairMid: "none", hairBand: "ring", hairTips: "none", skin: "light", eyes: "m.bright", eyeColour: "brown", mouth: "m.smile", face: "m.plain", hair: "m.side", hairColour: "brown", facialHair: "none", top: "m.tee", topColour: "teal", accentColour: "white", bottom: "m.jeans", bottomColour: "denim", shoes: "m.sneakers", shoeColour: "white", hat: "none", hatColour: "navy", glasses: "none", jewellery: "none" },
 };
 
 /** The same kind of thing for the other body (a woman's T-shirt for a man's), if there is one. */
@@ -1355,6 +1401,8 @@ export function randomLook(body: Sex, random: () => number = Math.random): Look 
   if (random() < 0.8) out.hairTips = "none";
   if (random() < 0.85) out.hairMid = "none";
   if (random() < 0.7) out.light = "day";
+  // (mostly as the pose has it, and never with their face hidden)
+  if (random() < 0.6 || out.turn === "away") out.turn = "own";
   return out;
 }
 
@@ -1408,7 +1456,7 @@ export type Focus = "any" | "hair" | "face" | "body" | "clothes" | "extras";
 export const FOCUS_PARTS: Record<Exclude<Focus, "any">, LookPart[]> = {
   hair: ["hair", "hairColour", "hairMid", "hairBand", "hairTips", "facialHair"],
   face: ["skin", "eyes", "eyeColour", "mouth", "face"],
-  body: ["build", ...SHAPE_PARTS, "pose", "angle", "light"],
+  body: ["build", ...SHAPE_PARTS, "pose", "turn", "angle", "light"],
   clothes: ["top", "topColour", "accentColour", "bottom", "bottomColour", "shoes", "shoeColour"],
   extras: ["hat", "hatColour", "glasses", "jewellery"],
 };
