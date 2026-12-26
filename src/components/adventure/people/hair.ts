@@ -85,7 +85,9 @@ function swung(w: Sway | null, list: readonly P[], side = 0): P[] {
   const run = [0];
   for (let i = 1; i < list.length; i++) run.push(run[i - 1] + Math.hypot(list[i][0] - list[i - 1][0], list[i][1] - list[i - 1][1]));
   const all = run[run.length - 1] || 1;
-  const bend = bendOf({ ...w, out: w.out * 1.1 }, side, 0);
+  // (one at the side of the head comes to rest against it, rather than going right round behind it)
+  const held = (v: number) => (v * side < 0 ? v * lerp(1, 0.42, Math.min(1, Math.abs(side))) : v);
+  const bend = bendOf({ ...w, mid: held(w.mid), tip: held(w.tip), out: w.out * 1.1 }, side, 0);
   const out: P[] = [list[0]];
   for (let i = 1; i < list.length; i++) {
     const a = -bend((run[i] + run[i - 1]) / 2 / all) * 1.15;

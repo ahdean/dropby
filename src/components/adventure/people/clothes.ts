@@ -5,13 +5,13 @@
  * seams, plackets, zips, drawcords, pockets.
  */
 import { bottomOf, choiceOf, type BottomP, type Fabric, type Look, type TopP } from "@/lib/adventure/looks";
-import { BASE, DEEP, LIGHT, LINE, SHADE, SHINE, clamp, hash, lerp, oval, smooth, smoothstep, type Art, type Mask, type P, type Pt } from "./canvas";
+import { byRow, BASE, DEEP, LIGHT, LINE, SHADE, SHINE, Mask, clamp, hash, lerp, oval, smooth, smoothstep, type Art, type P, type Pt } from "./canvas";
 import { button, flap, fold, fur, gloss, rib, seam, surface } from "./cloth";
 import { around, armless, has, isDress, type Outfit } from "./fit";
 import { CUT_PRINTS, pattern, type Place } from "./prints";
 import { backStraps, blocks, cutOut, hoodFur, layerUnder, sleeveBlocks, sleeveTrims, trims } from "./trims";
-import { M, trunkCore, armLine, armRegion, makeHand, topPoints, trunkLine, trunkRows, trunkShoulders } from "./body";
-import { CX, along, armSeam, hipAt, hipLine, hipsOf, sidesOf, thighTop, drape, easeBy, limbShape, limbT, on, seamAt, wide, yoke, type Arm, type Profile, type HipLine, type Rig } from "./rig";
+import { M, foldsBack, foreLine, foreOf, trunkCore, armLine, armRegion, makeHand, topPoints, trunkLine, trunkRows, trunkShoulders } from "./body";
+import { CX, along, armSeam, crouched, hipAt, hipLine, hipsOf, sidesOf, thighTop, drape, easeBy, folded, limbShape, limbT, on, seamAt, standing, wide, yoke, type Arm, type Profile, type HipLine, type Rig } from "./rig";
 import { chestEdge, shadeArm, legLight, shadeLeg, shadeTrunk, type Fold } from "./form";
 
 const FITS = { fitted: [0.8, 0.08, 0.8], regular: [1.7, 0.3, 1.4], relaxed: [2.7, 0.56, 2.3], oversized: [4.8, 0.86, 3.9] } as const;
@@ -31,8 +31,8 @@ function legReach(R: Rig, top: number, hem: number, ease: number): (y: number, s
 
 /** What of a top shows from behind: no opening, buttons, pockets or collar's leaves. */
 const REAR = new Set<string>(["hem", "cuffs", "belt", "panels", "colourBlock", "bracers", "tuck", "sleevesInner", "cape", "patch", "racer", "furCollar", "thumbholes",
-  "racing", "vyoke", "bands", "split", "ringer", "cricket", "cinch", "epaulettes", "braces", "peplum", "asymhem", "crossback", "lowback", "tails", "waistseam", "frills", "smock", "elbows", "gilet", "furCuffs"]);
-const fromBehind = (p: TopP): TopP => ({ ...p, open: undefined, neck: p.neck === "strap" ? "scoop" : ["turtle", "stand", "funnel", "halter", "oneshoulder"].includes(p.neck) ? p.neck : "crew", extras: p.extras?.filter((x) => REAR.has(x)) });
+  "racing", "vyoke", "bands", "split", "ringer", "cricket", "cinch", "epaulettes", "braces", "peplum", "asymhem", "crossback", "lowback", "tails", "waistseam", "frills", "smock", "elbows", "gilet", "furCuffs", "sash", "wrapSash"]);
+const fromBehind = (p: TopP): TopP => ({ ...p, open: undefined, neck: p.neck === "strap" ? "scoop" : ["turtle", "stand", "funnel", "halter", "oneshoulder", "collar", "polo", "camp", "peterpan", "sailor"].includes(p.neck) ? p.neck : "crew", extras: p.extras?.filter((x) => REAR.has(x)) });
 
 export function makeOutfit(look: Look, R: Rig): Outfit {
   const worn = (choiceOf(look, "top") as unknown as { p: TopP }).p;
@@ -109,7 +109,9 @@ function sideOf(R: Rig, o: Outfit, side: number, hem = o.hem): Pt[] {
   const n = R.neckW + 1.6;
   const slope = m.shoulder - m.neck;
   // the shoulders themselves are added by `shoulders`, from the line they share with the arms
-  const pts: Pt[] = R.aside ? topPoints(R, 1 + o.lift * 0.6, side) : [[n, m.neck - 4 - o.lift], [n + 1.4, m.neck], [R.shoulderX * 0.5, m.neck + slope * 0.7], [Math.min(R.shoulderX * 0.62, R.back(m.armpit) - 3), m.shoulder + 6], [o.gw(m.armpit, side) - 1, m.armpit - 2]];
+  // (from the side, a thick or loose top stands out more and more from the neck down to the armpit, with no step there)
+  const stands = R.aside ? Math.max(0, o.gw(m.armpit + 1, side) - R.bw(m.armpit + 1, side) - 1 - o.lift * 0.6) : 0;
+  const pts: Pt[] = R.aside ? topPoints(R, 1 + o.lift * 0.6, side).map((q): Pt => [q[0] + stands * smoothstep((q[1] - m.neck) / (m.armpit - m.neck)), q[1], q[2]] as unknown as Pt) : [[n, m.neck - 4 - o.lift], [n + 1.4, m.neck], [R.shoulderX * 0.5, m.neck + slope * 0.7], [Math.min(R.shoulderX * 0.62, R.back(m.armpit) - 3), m.shoulder + 6], [o.gw(m.armpit, side) - 1, m.armpit - 2]];
   const rows = trunkRows(R, m.armpit + 1, hem, hem > m.hip ? 7 : 5);
   for (const y of rows) pts.push([o.gw(y, side), y, y === hem ? 1 : 0]);
   // a woman's top follows her chest out from the armpit (or round its armhole) to the fullest place
@@ -178,7 +180,8 @@ function chestOver(g: Art, R: Rig, o: Outfit, arm: Arm, was: ReturnType<Art["cop
     if (end > 1) fore = fore.or(g.mask(limbShape(arm, prof, 0.94, flat)));
   }
   // (beside an arm that hangs, it ends in its own round, and from there down the arm is in front)
-  if (wrist[1] < R.m.armpit && inside(elbow) > -2) return { over: body.where(() => false), round: null, fore };
+  // (and so is one that reaches across the front of her from the shoulder)
+  if ((wrist[1] < R.m.armpit && inside(elbow) > -2) || (inside(elbow) > 9 && elbow[1] < R.m.waist - 6)) return { over: body.where(() => false), round: null, fore };
   const hangs = inside(wrist) < 8;
   const [from, to] = [armless(o) ? 0 : chestFrom(R, o), R.bustY + R.bustR + (hangs ? 0 : 5)];
   const wide = o.gw(R.bustY, arm.side) + 0.6;
@@ -324,20 +327,24 @@ export function drawTopBack(g: Art, R: Rig, o: Outfit) {
     for (let i = 0; i < 6; i++) fold(g, c, M.accent, R.T(w * (-1.4 + i * 0.56), m.knee - 8), R.T(w * (-1.05 + i * 0.42), m.waist), 2, 3.4, DEEP, false);
   }
   if (o.p.neck === "hood") {
-    const c = R.facing(m.neck)[1] * -5;
-    const n = R.neckW;
-    const h = g.mask(smooth([[...R.T(-n - 12, m.neck + 3)], [...R.T(-n - 11 + c, m.neck - 9)], [...R.T(-n * 0.7 + c, m.neck - 17)], [...R.T(n * 0.7 + c, m.neck - 17)], [...R.T(n + 11 + c, m.neck - 9)], [...R.T(n + 12, m.neck + 3)]] as unknown as Pt[]));
-    g.paint(h, o.mat, { tone: SHADE });
-    g.shade(g.mask(smooth([[...R.T(-n - 6, m.neck)], [...R.T(-n * 0.6 + c, m.neck - 13)], [...R.T(n * 0.6 + c, m.neck - 13)], [...R.T(n + 6, m.neck)]] as unknown as Pt[])).and(h), o.mat, DEEP);
+    // (from the side it's one bag of cloth down the back: `sideHood`)
+    if (!R.aside) {
+      const n = R.neckW;
+      // how far each side of it comes out: turned, it hangs on the side of the back
+      const out = (s: number) => n + 9.4 + clamp(-s * R.turn * 1.8, -4.6, 2.4);
+      const low = (s: number) => Math.max(0, -s * R.turn) * 7;
+      const h = g.mask(smooth([[...R.T(-out(-1) - 0.6, m.neck + 4 + low(-1))], [...R.T(-out(-1), m.neck - 6 + low(-1) * 0.5)], [...R.T(-n * 0.8, m.neck - 13)], [...R.T(n * 0.8, m.neck - 13)], [...R.T(out(1), m.neck - 6 + low(1) * 0.5)], [...R.T(out(1) + 0.6, m.neck + 4 + low(1))]] as unknown as Pt[]));
+      g.paint(h, o.mat, { tone: SHADE });
+      g.shade(g.mask(smooth([[...R.T(-n - 5, m.neck + 1)], [...R.T(-n * 0.7, m.neck - 10)], [...R.T(n * 0.7, m.neck - 10)], [...R.T(n + 5, m.neck + 1)]] as unknown as Pt[])).and(h), o.mat, DEEP);
+    }
   } else if (["collar", "polo", "stand", "turtle", "funnel", "camp", "peterpan"].includes(o.p.neck)) {
     const n = R.neckW + 1.6;
     const h = g.mask(smooth([[...R.T(-n, m.neck - 1)], [...R.T(-n + 0.6, m.neck - 10)], [...R.T(n - 0.6, m.neck - 10)], [...R.T(n, m.neck - 1)]] as unknown as Pt[]));
     g.paint(h, o.mat, { tone: DEEP });
   }
-  if (o.p.neck === "hood" && has(o, "furHood")) {
-    const c = R.facing(m.neck)[1] * -5;
+  if (o.p.neck === "hood" && has(o, "furHood") && !R.aside) {
     const n = R.neckW;
-    hoodFur(g, R, [R.T(-n - 12, m.neck + 1), R.T(-n - 11 + c, m.neck - 9), R.T(-n * 0.7 + c, m.neck - 17), R.T(n * 0.7 + c, m.neck - 17), R.T(n + 11 + c, m.neck - 9), R.T(n + 12, m.neck + 1)], 6, 5);
+    hoodFur(g, R, [R.T(-n - 10, m.neck + 1), R.T(-n - 9, m.neck - 7), R.T(-n * 0.7, m.neck - 13), R.T(n * 0.7, m.neck - 13), R.T(n + 9, m.neck - 7), R.T(n + 10, m.neck + 1)], 6, 5);
   }
 }
 
@@ -423,6 +430,12 @@ export function drawTop(g: Art, R: Rig, o: Outfit) {
 
   // the opening down the front
   const gap = (top: number, mid: number, bottom: number, from: number, to: number): P[] => {
+    if (R.aside) {
+      // (from the side: what's under it shows down the front, past the nearer edge)
+      const w = Math.sign(R.turn);
+      const edge = (y: number, k: number): Pt => [...R.T(w * R.bw(Math.min(y, m.hip), w) * k, y)] as unknown as Pt;
+      return smooth([edge(from, 0.42), edge(m.shoulder + 8, 0.76), edge(m.chest, 0.84), edge(m.waist, 0.8), edge(to + 8, 0.74), [...R.T(w * 60, to + 8), 1] as unknown as Pt, [...R.T(w * 60, from), 1] as unknown as Pt]);
+    }
     return smooth([[...R.C(-top, from), 1], [...R.C(-mid, lerp(from, to, 0.5))], [...R.C(-bottom, to + 8), 1], [...R.C(bottom, to + 8), 1], [...R.C(mid, lerp(from, to, 0.5))], [...R.C(top, from), 1]] as unknown as Pt[]);
   };
   if (p.open === "jacket" || p.open === "shirt") body = body.minus(g.mask(gap(R.neckW * 0.8, 5.4, 8.6, m.neck - 4, o.hem)));
@@ -564,6 +577,7 @@ function drawNeck(g: Art, R: Rig, o: Outfit, body: Mask, line: P[], F: (a: numbe
     g.paint(b, trim, { tone, lineTone: DEEP });
     return b;
   };
+  if (R.rear && backCollar(g, R, o, body)) return;
   switch (p.neck) {
     case "crew":
       if (!p.open) {
@@ -660,6 +674,10 @@ function drawNeck(g: Art, R: Rig, o: Outfit, body: Mask, line: P[], F: (a: numbe
       return;
     }
     case "hood": {
+      if (R.aside) {
+        sideHood(g, R, o);
+        return;
+      }
       // the hood's rolled edges, crossing below the throat
       for (const s of R.aside ? sidesOf(R) : R.turn > 0 ? [1, -1] : [-1, 1]) {
         const roll = g.mask(smooth([[...T(s * (n + 0.2), m.neck - 11), 1], [...T(s * (n + 7), m.neck - 6)], [...T(s * (n + 9), m.neck + 1)], [...T(c * 0.6 + s * 8, m.neck + 9)], [...T(c - s * 2.6, m.neck + 13.6), 1], [...T(c * 0.7 + s * 3, m.neck + 6)], [...T(s * (n - 1), m.neck - 1)]] as unknown as Pt[]));
@@ -716,6 +734,83 @@ function drawNeck(g: Art, R: Rig, o: Outfit, body: Mask, line: P[], F: (a: numbe
     default:
       // v, scoop, square, boat: a narrow bound edge
       inHole(1.3, DEEP);
+  }
+}
+
+/** A collar from behind: a shirt's folded over its band, a stand-up one all round the neck, a sailor's square flap down the back. */
+function backCollar(g: Art, R: Rig, o: Outfit, body: Mask): boolean {
+  const { p, mat } = o;
+  const m = R.m;
+  const n = R.neckW + 1.6;
+  const T = R.T;
+  /** A shape the same on both sides, from its places on the right: down from the neck to the middle of its lower edge. */
+  const leaf = (top: number, ...right: readonly (readonly [number, number, 1?])[]) =>
+    g.mask(smooth([[...T(0, top)], ...right.map(([u, y, k]) => [...T(u, y), k ?? 0]), ...[...right].reverse().filter(([u]) => u > 0).map(([u, y, k]) => [...T(-u, y), k ?? 0])] as unknown as Pt[]));
+  const put = (k: Mask, to: number) => {
+    g.cast(k, 0.6, 1.8, mat);
+    g.paint(k, to);
+    g.turn(k, to, 4);
+  };
+  switch (p.neck) {
+    case "collar":
+    case "polo":
+    case "camp": {
+      if (o.worn.extras?.includes("sherpa")) return false;
+      const big = p.neck === "camp" || o.worn.open === "blazer" || o.worn.extras?.includes("lapels") ? 1.5 : 0;
+      const to = p.neck === "polo" && p.pattern === "stripes" ? M.accent : mat;
+      const k = leaf(m.neck - 3.8, [n * 0.7, m.neck - 5], [n - 0.2, m.neck - 6.4, 1], [n + 3.4, m.neck - 2.6], [n + 6.6 + big, m.neck + 3 + big, 1], [n * 0.8, m.neck + 5 + big], [0, m.neck + 5.8 + big]);
+      put(k, to);
+      return true;
+    }
+    case "peterpan": {
+      const k = leaf(m.neck - 2.6, [n * 0.7, m.neck - 4], [n - 0.4, m.neck - 6, 1], [n + 6.4, m.neck], [n + 9.8, m.neck + 6], [n + 4.6, m.neck + 12], [n * 0.4, m.neck + 13], [0, m.neck + 10, 1]);
+      put(k, M.accent);
+      g.shade(g.stroke([T(0, m.neck - 1.6), T(0, m.neck + 10)], 0.8).and(k), M.accent, DEEP);
+      return true;
+    }
+    case "stand": {
+      const k = leaf(m.neck - 6.8, [n * 0.7, m.neck - 7.6], [n - 0.4, m.neck - 8.6, 1], [n + 1.4, m.neck - 4], [n + 2, m.neck + 0.8], [n * 0.6, m.neck + 3.6], [0, m.neck + 4.4]);
+      put(k, mat);
+      surface(g, k, mat, o.fabric);
+      if (o.worn.extras?.includes("glow")) g.paint(g.stroke(smooth([[...T(-n + 0.8, m.neck - 7)], [...T(0, m.neck - 5.2)], [...T(n - 0.8, m.neck - 7)]] as unknown as Pt[], false), 0.8).and(k), M.glow, { line: false });
+      return true;
+    }
+    case "sailor": {
+      const [w, low] = [R.shoulderX * 0.82, m.chest + 7];
+      const k = leaf(m.neck - 2.4, [n * 0.7, m.neck - 4], [n - 0.4, m.neck - 6, 1], [w * 0.7, m.neck + 0.6], [w, m.neck + 6], [w, m.chest - 6], [w * 0.96, low, 1], [0, low + 1.6]).and(body.or(g.mask([T(-n, m.neck - 9), T(n, m.neck - 9), T(n, m.neck + 4), T(-n, m.neck + 4)])));
+      put(k, M.accent);
+      g.recolour(g.stroke(smooth([[...T(-w * 0.8, m.neck + 3)], [...T(-w * 0.84, m.chest - 4)], [...T(-w * 0.8, low - 3.4), 1], [...T(0, low - 2)], [...T(w * 0.8, low - 3.4), 1], [...T(w * 0.84, m.chest - 4)], [...T(w * 0.8, m.neck + 3)]] as unknown as Pt[], false), 1.2).and(k), M.accent, M.jewel);
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+/** A hood that's down, from the side: soft cloth round the throat that opens at the nape and hangs down the back. */
+function sideHood(g: Art, R: Rig, o: Outfit) {
+  const { mat } = o;
+  const m = R.m;
+  const n = R.neckW;
+  const w = Math.sign(R.turn);
+  const N = (u: number, y: number): Pt => [...R.T(w * u, y)] as unknown as Pt;
+  const h = g.mask(smooth([N(-n * 0.5, m.neck - 9), N(-n - 6, m.neck - 9), N(-n - 11.4, m.neck - 2), N(-n - 11.6, m.neck + 9), N(-n - 6, m.shoulder + 14), N(-n + 2, m.shoulder + 11), N(0, m.neck + 12), N(n + 1, m.neck + 12.4), [...N(n + 3.6, m.neck + 9.6).slice(0, 2), 1] as unknown as Pt, N(n - 0.6, m.neck + 3), N(1, m.neck - 1)]));
+  g.cast(h, 0.6, 2.4, mat);
+  g.paint(h, mat);
+  g.turn(h, mat, 4, 3);
+  // into it, behind the neck
+  const open = g.mask(smooth([N(-n * 0.4, m.neck - 8), N(-n - 5.4, m.neck - 7.4), N(-n - 8, m.neck - 3), N(-n - 3, m.neck + 0.4), N(0.4, m.neck + 1.4), N(n - 0.4, m.neck + 4.6), N(1, m.neck - 1)])).and(h);
+  g.shade(open, mat, DEEP);
+  g.shade(g.rim(open), mat, LINE);
+  // (one long soft fold from the throat round to the back)
+  fold(g, h, mat, N(n - 1, m.neck + 9) as unknown as P, N(-n - 6, m.neck + 6) as unknown as P, w * -3, 2.2, SHADE, false);
+  surface(g, h, mat, o.fabric);
+  if (has(o, "furHood")) hoodFur(g, R, [N(n + 2, m.neck + 8), N(2, m.neck + 1.6), N(-n - 3, m.neck - 0.4), N(-n - 9, m.neck - 4)].map((q) => [q[0], q[1]] as P), 6.4, 9);
+  if (has(o, "drawstrings")) {
+    const a = N(n + 0.6, m.neck + 10.4);
+    g.paint(g.stroke(smooth([[a[0], a[1]], [a[0] + w * 0.6, a[1] + 6], [a[0] + w * 0.2, a[1] + 13]], false), 1.3), M.accent, { line: false });
+    button(g, [a[0], a[1]], 0.9, M.metal);
+    g.paint(g.stroke([[a[0] + w * 0.2, a[1] + 13], [a[0] + w * 0.2, a[1] + 15]], 1.5), M.metal, { line: false, tone: SHADE });
   }
 }
 
@@ -813,11 +908,11 @@ function drawFront(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: numb
     g.paint(k, mat, { lineTone: DEEP });
     g.shade(g.away(k, 3.4, 0), mat, SHADE);
     surface(g, k, mat, o.fabric);
-  } else if (has(o, "pocket")) patch(g, R, o, F, -0.46, m.chest - 7, 9, 10);
+  } else if (has(o, "pocket") && !(R.aside && R.turn < 0)) patch(g, R, o, F, -0.46, m.chest - 7, 9, 10);
   if (has(o, "pockets")) {
     if (p.pattern === "denim" || p.pattern === "plaid") {
-      for (const s of [-1, 1]) flap(g, mat, F(s * 0.5, m.chest - 6), 10.4, 9.6, denim);
-      if (denim) for (const s of [-1, 1]) seam(g, body, mat, [F(s * 0.3, m.chest + 6), F(s * 0.4, o.hem - 5)], true);
+      for (const s of sidesOf(R)) if (!R.aside) flap(g, mat, F(s * 0.5, m.chest - 6), 10.4, 9.6, denim);
+      if (denim && !R.aside) for (const s of [-1, 1]) seam(g, body, mat, [F(s * 0.3, m.chest + 6), F(s * 0.4, o.hem - 5)], true);
     } else
       for (const s of [-1, 1]) {
         const a = F(s * 0.44, lerp(m.waist, o.hem, 0.52));
@@ -829,7 +924,7 @@ function drawFront(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: numb
   if (denim && p.open) {
     seam(g, body, mat, [F(-0.96, m.shoulder + 8), F(-0.2, m.shoulder + 10)], true);
     seam(g, body, mat, [F(0.96, m.shoulder + 8), F(0.2, m.shoulder + 10)], true);
-    for (let i = 0; i < 4; i++) button(g, T(8.4, lerp(m.neck + 18, o.hem - 8, i / 3)), 1, M.metal);
+    if (!R.aside) for (let i = 0; i < 4; i++) button(g, T(8.4, lerp(m.neck + 18, o.hem - 8, i / 3)), 1, M.metal);
   }
 }
 
@@ -933,13 +1028,13 @@ function skirtFolds(g: Art, R: Rig, o: Outfit, body: Mask, mat: number, F: (a: n
 function drawExtras(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: number) => P) {
   const { p, mat } = o;
   const m = R.m;
-  const sashOn = (y: number, h: number, to: number, knot: "bow" | "buckle" | "tails") => {
+  const sashOn = (y: number, h: number, to: number, knot: "bow" | "buckle" | "tails", behind = false) => {
     const s = g.mask(smooth([[...F(-1, y), 1], [...F(0, y + 1.8)], [...F(1, y), 1], [...F(1, y + h), 1], [...F(0, y + h + 2)], [...F(-1, y + h), 1]] as unknown as Pt[]));
     g.cast(s, 0, 1.8, mat);
     g.paint(s, to);
     g.turn(s, to, 6);
-    const q = R.C(knot === "buckle" ? 0 : -5, y + h / 2 + 1.4);
-    if (R.rear) {
+    const q = R.C(knot === "buckle" || behind ? 0 : -5, y + h / 2 + 1.4);
+    if (R.rear && !behind) {
       // (tied or buckled in front: from behind it just goes round)
       g.crease(s, to, smooth([[...F(-0.96, y + h * 0.55)], [...F(0, y + h * 0.55 + 1.8)], [...F(0.96, y + h * 0.55)]] as unknown as Pt[], false), 1.2, 40);
     } else if (knot === "buckle") {
@@ -967,6 +1062,13 @@ function drawExtras(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: num
     const s = sashOn(m.waist - 5, 9, M.accent, "tails");
     for (const d of [2.6, 5.6]) g.shade(g.stroke(smooth([[...F(-0.98, m.waist - 5 + d)], [...F(0, m.waist - 3.4 + d)], [...F(0.98, m.waist - 5 + d)]] as unknown as Pt[], false), 0.9).and(s), M.accent, DEEP);
   }
+  if (R.rear && o.worn.extras?.includes("apron")) {
+    // (an apron from behind: the loop round the neck, and the ties in a bow at the waist)
+    const loop = g.stroke(smooth([[...R.T(-R.neckW - 6.4, m.neck - 2)], [...R.T(-R.neckW * 0.5, m.neck + 1.6)], [...R.T(R.neckW * 0.5, m.neck + 1.6)], [...R.T(R.neckW + 6.4, m.neck - 2)]] as unknown as Pt[], false), 2.6).and(body);
+    g.cast(loop, 0.3, 1.2, mat);
+    g.paint(loop, M.accent);
+    sashOn(m.waist - 1.6, 3.2, M.accent, "bow", true);
+  }
   if (has(o, "bow")) {
     const q = R.C(0, p.neck === "sailor" ? m.neck + 21 : m.neck + 17);
     for (const s of [-1, 1]) {
@@ -985,7 +1087,7 @@ function drawExtras(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: num
         const r = 1 + wave * Math.sin(i * 1.9);
         return [...around(R)(Math.cos(a) * rx * r, m.neck - 5 + Math.sin(a) * ry * r)] as unknown as Pt;
       });
-    for (const [rx, ry, wave] of [[R.neckW + 21, 31, 0.035], [R.neckW + 13, 23, 0.04]] as const) {
+    for (const [rx, ry, wave] of R.aside ? ([[R.neckW + 9, 17, 0.03]] as const) : ([[R.neckW + 21, 31, 0.035], [R.neckW + 13, 23, 0.04]] as const)) {
       const inner = ring(R.neckW + 3.5, 12.5, 0);
       const r = g.mask([...smooth(ring(rx, ry, wave), false), ...smooth(inner, false).reverse()]).and(body);
       g.cast(r, 0.4, 1.8, mat);
@@ -1000,7 +1102,7 @@ function drawExtras(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: num
   }
   if (has(o, "ruffle") && p.sleeves === "offShoulder") {
     const y = p.sleeves === "offShoulder" ? m.armpit - 8 : m.neck + 7;
-    const wide2 = p.sleeves === "offShoulder" ? 1.02 : 0.52;
+    const wide2 = p.sleeves === "offShoulder" ? (R.turned > 0.2 ? 1 : 1.02) : 0.52;
     const pts: Pt[] = [];
     for (let i = 0; i <= 10; i++) {
       const a = lerp(-wide2, wide2, i / 10);
@@ -1012,7 +1114,8 @@ function drawExtras(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: num
       const q = F(clamp(a, -1, 1), y + 11 + (1 - Math.abs(a)) * 3 + (i % 2 ? 2 : 0));
       pts.push([q[0] + (Math.abs(a) > 1 ? Math.sign(a) * 3 : 0), q[1]]);
     }
-    const r = g.mask(smooth(pts));
+    // (from the side it ends on the outline, and the arm's own band carries it on)
+    const r = R.turned > 0.2 ? g.mask(smooth(pts)).and(body) : g.mask(smooth(pts));
     g.cast(r, 0.6, 2, mat);
     g.paint(r, mat);
     for (let i = 1; i < 10; i++) {
@@ -1021,16 +1124,16 @@ function drawExtras(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: num
       g.crease(r, mat, [[q[0], q[1] + 1], [q[0] + a * 1.4, q[1] + 12]], i % 2 ? [0.6, 4] : [2, 0.5], 92, i % 2 ? { from: 0.7, to: 0.02 } : { from: 0.02, to: 0.8 });
     }
   }
-  if (has(o, "star")) {
+  if (has(o, "star") && !R.aside) {
     // a printed emblem: a sun going down into the sea
     const q = F(0, m.chest + 1);
     const d = g.mask(oval(q[0], q[1], 8.4, 8.4));
     g.recolour(d.and(body), mat, M.accent);
     for (const [y, w] of [[0.6, 1], [3.4, 1.4], [6.4, 1.8]] as const) g.recolour(g.mask([[q[0] - 10, q[1] + y], [q[0] + 10, q[1] + y], [q[0] + 10, q[1] + y + w], [q[0] - 10, q[1] + y + w]]).and(d), M.accent, mat);
   }
-  if (has(o, "patch")) {
+  if (has(o, "patch") && !R.aside && !R.rear && !(R.turned > 0.5 && R.turn < 0)) {
     const q = F(-0.46, m.chest - 1);
-    g.paint(g.mask([[q[0] - 3.6, q[1] - 4], [q[0] + 0.4, q[1] - 4], [q[0] + 0.4, q[1] + 1.6], [q[0] + 4, q[1] + 1.6], [q[0] + 4, q[1] + 5], [q[0] - 3.6, q[1] + 5]]), M.accent, { lineTone: DEEP });
+    g.paint(g.mask([[q[0] - 3.6, q[1] - 4], [q[0] + 0.4, q[1] - 4], [q[0] + 0.4, q[1] + 1.6], [q[0] + 4, q[1] + 1.6], [q[0] + 4, q[1] + 5], [q[0] - 3.6, q[1] + 5]]).and(body), M.accent, { lineTone: DEEP });
   }
   if (has(o, "laces")) {
     // a bodice cut to sit just under the chest, in to the waist, down to a point in front; laced up the middle
@@ -1070,7 +1173,8 @@ function drawExtras(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: num
     const wideAt = full ? ([[lerp(hw * 0.92, 0.8, full), R.bustY], [lerp(hw, 0.93, full), R.bustY + R.bustR * 0.9]] as const) : ([[hw, m.under]] as const);
     const bib = g.mask(smooth([[...F(-hw * 0.84, top), 1], [...F(0, top + 1.4)], [...F(hw * 0.84, top), 1], ...wideAt.map(([u, y]) => [...F(u, y)]), [...F(0.98, m.waist + 1), 1], [...(apron ? F(0.9, Math.min(low, o.hem)) : F(1, low)), 1], ...(apron && low > o.hem ? [[...R.T(o.gw(o.hem) * 0.86, low), 1], [...R.T(-o.gw(o.hem) * 0.86, low), 1]] : [[...F(0, low + 2)]]), [...(apron ? F(-0.9, Math.min(low, o.hem)) : F(-1, low)), 1], [...F(-0.98, m.waist + 1), 1], ...wideAt.map(([u, y]) => [...F(-u, y)]).reverse()] as unknown as Pt[]));
     g.cast(bib, 0.6, 1.8, apron || isDress(o) ? [mat, M.bottom, M.accent] : [mat]);
-    for (const s of [-1, 1]) {
+    // (from the side they're drawn after the arm: `sideStrap`)
+    if (!R.aside) for (const s of [-1, 1]) {
       const st = onShoulders(g, R, o, g.stroke([F(s * hw * 0.7, top + 2), R.T(s * (R.neckW + 7), m.neck - 3)], apron ? 2.6 : 4));
       g.paint(st, bm);
       if (!apron) button(g, F(s * hw * 0.7, top + 2.6), 1.6, M.metal);
@@ -1115,6 +1219,28 @@ function drawExtras(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: num
   if (has(o, "glow")) {
     for (const s of [-1, 1]) g.paint(g.stroke([F(s * 0.62, m.chest - 8), F(s * 0.62, m.chest + 8), F(s * 0.8, m.waist)], 0.9).and(body), M.glow, { line: false });
   }
+}
+
+/** From the side: the strap of overalls, an apron or braces, from the shoulder down the front of the chest, over the top of the sleeve. */
+export function sideStrap(g: Art, R: Rig, o: Outfit) {
+  const x = o.worn.extras ?? [];
+  const [apron, bib, braces] = [x.includes("apron"), x.includes("bib"), x.includes("braces")];
+  if (!R.aside || R.rear || !(apron || bib || braces)) return;
+  const m = R.m;
+  const w = Math.sign(R.turn);
+  const near = (y: number, k: number) => R.T(w * R.bw(y, w) * k, y);
+  const low = braces ? o.hem + 2 : m.chest - 6;
+  const run = smooth([[...R.T(w * 0.6, m.neck + 0.6)], [...near(m.shoulder + 3, 0.62)], [...near(lerp(m.shoulder, m.chest, 0.6), 0.74)], [...near(m.chest - 6, 0.78)], ...(braces ? [[...near(m.under, 0.74)], [...near(m.waist, 0.7)], [...near(low, 0.66)]] : [])] as unknown as Pt[], false);
+  const mat = apron || braces ? M.accent : isDress(o) ? o.mat : M.bottom;
+  // (an arm that's raised is in front of it)
+  const arm = R.arms.find((a) => a.side !== w);
+  const up = arm && arm.joints[1][1] < m.under - 4 ? g.mask(limbShape(arm, arm.skin, 0.1, 2.1)) : null;
+  const cloth = g.where(o.mat).or(g.where(M.accent)).or(g.where(M.inner)).or(g.where(M.bottom));
+  const st = g.stroke(run, apron ? 2.6 : braces ? 3.4 : 4).and(cloth);
+  const k = up ? st.minus(up) : st;
+  g.cast(k, 0.5, 1, [o.mat, M.accent, M.inner]);
+  g.paint(k, mat, { lineTone: apron || braces ? DEEP : LINE });
+  if (!apron && !up) button(g, run[run.length - 1], 1.5, M.metal);
 }
 
 /** The front of a travelling cloak, over the shoulders and arms, and its collar of fur. */
@@ -1181,7 +1307,7 @@ function sleeveCut(o: Outfit, arm: Arm) {
   const ribbed = kind === "balloon" || cuffed && p.neck !== "collar" && p.neck !== "polo";
   const loose = (t: number): number => {
     if (kind === "puff") return e + 4.6 * Math.sin(clamp((t + 0.05) / 0.62, 0, 1) * Math.PI) + 0.6;
-    if (kind === "flutter") return e + 0.6 + 7 * clamp(t / 0.4, 0, 1.1) ** 1.2;
+    if (kind === "flutter") return e + 0.6 + 4.4 * clamp(t / 0.4, 0, 1.1) ** 1.3;
     if (kind === "balloon") return e + 0.6 + 6.4 * Math.sin(clamp((t - 0.08) / 1.8, 0, 1) * Math.PI) ** 0.8;
     if (kind === "bell") return e * lerp(1, 0.7, clamp(t, 0, 1)) + 10 * clamp((t - 0.9) / 0.96, 0, 1.1) ** 1.6;
     if (kind === "threequarter") return lerp(e, e * 0.8, clamp(t - 0.6, 0, 1)) + 0.5;
@@ -1199,7 +1325,7 @@ function sleeveCut(o: Outfit, arm: Arm) {
 /** A sleeve's outline: the limb below, and the shoulder up to the seam it shares with the body. */
 function sleeveMask(g: Art, R: Rig, o: Outfit, arm: Arm): Mask {
   const { kind, prof, flat, e } = sleeveCut(o, arm);
-  const limb = g.mask(limbShape(arm, prof, kind === "offShoulder" ? 0.14 : kind === "puff" ? 0 : 0.2, flat, { hem: kind === "long" || kind === "balloon" ? 0.8 : kind === "bell" ? 3 : 1.6 }));
+  const limb = g.mask(limbShape(arm, prof, kind === "offShoulder" ? 0.14 : kind === "puff" ? 0 : 0.2, flat, { hem: kind === "long" || kind === "balloon" ? 0.8 : kind === "bell" ? 3 : kind === "flutter" ? 1.8 : 1.6 }));
   if (kind === "offShoulder") return limb;
   const m = armRegion(g, R, arm, limb, o.lift, e);
   return kind === "cap" ? m.where((x, y) => limbT(arm, g.dx(x), g.dy(y)) < end0) : m;
@@ -1218,15 +1344,16 @@ export function sleeve(g: Art, R: Rig, o: Outfit, arm: Arm) {
   const body = g.once("top", () => bodyMask(g, R, o));
   let m = g.seal(sleeveMask(g, R, o, arm), body);
   // (a forearm folded back up is in front of its own short sleeve)
-  const [up, down] = [0, 1].map((i) => Math.atan2(arm.joints[i + 1][1] - arm.joints[i][1], arm.joints[i + 1][0] - arm.joints[i][0]));
-  if (end < 0.9 && Math.cos(up - down) < -0.5) m = m.minus(g.mask(limbShape(arm, arm.skin, 1.12, 2.03)));
+  const fore = foldsBack(arm) ? (end < 0.98 ? foreOf(g, R, arm, 1.1) : foreOf(g, R, arm, flat, arm.skin)) : null;
+  if (fore) m = m.minus(fore);
   const whole = m.or(body);
   const line = armLine(g, R, arm, whole);
   // the shadow of the sleeve on the arm, and of the arm on the body
   g.cast(m, 0.2, ["long", "balloon"].includes(kind) ? 1 : 2.4, M.skin);
   // (a woman's upper arm is behind her chest, so there only the forearm throws one)
   if (arm.front) g.cast(R.sex === "f" ? m.where((x, y) => limbT(arm, g.dx(x), g.dy(y)) > 0.95) : m, 1.8, 1.4, [M.top, M.accent, M.inner, M.bottom]);
-  g.paint(m, mat, { line: kind === "offShoulder" ? true : line });
+  // (the arm that lies on it has its own line)
+  g.paint(m, mat, { line: kind === "offShoulder" ? true : fore ? (x, y, px, py) => !fore.has(px, py) && line(x, y, px, py) : line });
   const w = (t: number, k: 1 | 2) => wide(prof, t, k);
   const at = (t: number, a: number) => on(arm, t, a >= 0 ? a * w(t, 1) : a * w(t, 2));
   const long = ["long", "bell", "balloon", "threequarter"].includes(kind);
@@ -1298,6 +1425,7 @@ export function sleeve(g: Art, R: Rig, o: Outfit, arm: Arm) {
       return { u: (x - q[0]) * dy - (y - q[1]) * dx + 40, v, d: v + 5, t: limbT(arm, x, y) / Math.max(end, 0.9) };
     });
   if (!inner) sleeveBlocks(g, R, o, arm, m, at, end);
+  if (fore && end > 0.98) foreLine(g, foreOf(g, R, arm, 1.16, prof, flat), g.mask(limbShape(arm, prof, 0, 0.9)), [mat, M.accent]);
   if (has(o, "glow")) g.paint(g.stroke([at(0.1, 0.72), at(0.9, 0.72), at(1.6, 0.72)], 0.9).and(m), M.glow, { line: false });
   if (p.pattern === "raglan" && has(o, "cuffs") === false) g.shade(g.stroke(smooth([[...at(flat - 0.05, 1)], [...at(flat - 0.03, 0)], [...at(flat - 0.05, -1)]] as unknown as Pt[], false), 0.9).and(m), mat, DEEP);
 
@@ -1340,6 +1468,9 @@ export function sleeve(g: Art, R: Rig, o: Outfit, arm: Arm) {
     g.cast(cuff, 0.2, 1.8, M.skin);
     g.paint(cuff, mat);
     g.shade(g.away(cuff, 2.6, 0), mat, SHADE);
+  } else if (kind === "flutter") {
+    // (light cloth: just a narrow rolled edge)
+    g.shade(g.stroke(smooth([[...at(end - 0.02, 1)], [...at(end + 0.005, 0.4)], [...at(end - 0.01, -0.2)], [...at(end - 0.02, -1)]] as unknown as Pt[], false), 0.7).and(m), mat, SHADE);
   } else {
     // a stitched hem, or a band in the second colour
     if (has(o, "ringer")) g.recolour(g.stroke(smooth([[...at(end - 0.04, 1.1)], [...at(end - 0.015, 0)], [...at(end - 0.04, -1.1)]] as unknown as Pt[], false), 3.4).and(m), mat, M.accent);
@@ -1478,16 +1609,25 @@ export function drawBottom(g: Art, R: Rig, o: Outfit, p: BottomP) {
   const top = o.waistband;
   const legs = [...R.legs].sort((x, y) => +x.front - +y.front);
   const lines = new Map<number, HipLine>();
+  const profs = new Map<number, Profile>();
   // (where a stripe down the side of each leg goes, for those whose side is seen)
-  const stripes = new Map<number, (t: number) => P>();
+  const stripes = new Map<number, (t: number, q?: number) => P>();
+  // (bent or lifted, the thighs leave less of the seat to be seen under them)
+  const hang = clamp(Math.min(...R.legs.map((leg) => (leg.joints[1][1] - m.crotch) / (m.knee - m.crotch))) * 1.5, 0, 1);
   // the seat, between the tops of the legs
-  const gap = g.where(M.skin).where((x, y) => g.dy(y) > top + 2 && g.dy(y) < m.crotch + 9 && Math.abs(g.dx(x) - R.T(0, m.crotch)[0]) < R.bw(m.hip) * 0.6);
+  const gap = g.where(M.skin).where((x, y) => g.dy(y) > top + 2 && g.dy(y) < m.crotch + 9 - 16 * (1 - standing(R)) && Math.abs(g.dx(x) - R.T(0, m.crotch)[0]) < R.bw(m.hip) * 0.6);
   gap.each((_x, _y, i) => {
     g.mat[i] = mat;
-    g.tone[i] = DEEP;
+    g.tone[i] = hang < 0.6 ? SHADE : DEEP;
   });
+  // (no more of the bare legs under the cloth: a lifted thigh would show slivers of it at the edge)
+  if (!R.seat || R.hipsAside) {
+    const low = R.legs.reduce((v, leg) => v.or(g.mask(limbShape(leg, leg.skin, end - 0.08, 2.1))), new Mask(g.w, g.h));
+    const hid = R.legs.reduce((v, leg) => v.or(g.mask(limbShape(leg, leg.skin, 0.04, Math.max(0.1, end - 0.08)))), trunkCore(g, R).or(g.once("trunk", () => trunkCore(g, R).or(trunkShoulders(g, R, 0, 0)))));
+    hid.minus(low).each((_x, y, i) => { if (g.mat[i] === M.skin && g.dy(y) > top + 3) g.mat[i] = 0; });
+  }
   // sitting down, the cloth goes round the hips and under them: no skin between the waistband and the thighs
-  if (R.seat && !R.rear) {
+  if (R.seat && !R.rear && !R.hipsAside) {
     const hips = legs.reduce((v, leg) => v.or(g.mask(limbShape(leg, leg.skin, -0.14, Math.min(0.4, end)))), trunkCore(g, R));
     hips.and(g.where(M.skin)).where((_x, y) => g.dy(y) > top - 1).each((_x, _y, i) => {
       g.mat[i] = mat;
@@ -1495,16 +1635,27 @@ export function drawBottom(g: Art, R: Rig, o: Outfit, p: BottomP) {
     });
   }
   // from the side, the hips are one round piece with the nearer leg
-  const hips = R.hipsAside && !R.seat ? g.neat(g.mask(hipsOf(R, top, a * 0.8 + 0.2)).or(trunkCore(g, R).where((_x, y) => g.dy(y) > top - 0.5))) : null;
+  const hips = R.hipsAside ? g.neat(g.mask(hipsOf(R, top, a * 0.8 + 0.2)).or(trunkCore(g, R).where((_x, y) => g.dy(y) > top - 0.5))) : null;
   let near: Mask | null = null;
   let own: Mask | null = null;
   let far: Mask | null = null;
+  let outline = new Mask(g.w, g.h);
   // (turned, the cloth of the hips runs on over the further thigh: no line there, only the leg's own edge)
   const step = Math.ceil(g.lw) + 1;
   const runsOn = (m: Mask, px: number, py: number) => !!far && [[0, 1], [1, 0], [-1, 0]].some(([dx, dy]) => !m.has(px + dx * step, py + dy * step) && [1, 2].some((k) => far!.has(px + dx * k * step, py + dy * k * step)));
   // (where the seam down the outside of a leg is seen: at its edge from the front, down its middle from the side)
   const beside = R.turn > 0 ? -1 : 1;
   const out = Math.abs(R.facing(m.crotch)[0]);
+  // (what runs down the side of a leg starts at the waistband, as far across the hips as it is across the top of the leg)
+  const upTo = (from: P): P[] => {
+    const mid = R.T(0, m.hip)[0];
+    const dir = from[0] < mid ? -1 : 1;
+    const u = clamp(Math.abs(from[0] - mid) / R.bw(m.hip, dir), 0, 0.94) * dir;
+    return [top + 3, m.hipTop + 2].map((y) => R.T(u * (R.bw(y, dir) + 1), y));
+  };
+  const across = (at: (t: number) => P) => smooth([...upTo(at(0.16)), ...[0.16, 0.24, 0.32, 0.4].map(at)].map((q) => [...q]) as unknown as Pt[], false);
+  // (the seam round the thigh and down the calf of close ones: from the outside of the hip, or, when that's seen, from the waistband)
+  const shaped = (at: (t: number, q: number) => P) => smooth([...(R.turned > 0.5 ? upTo(at(0.16, 0.95)) : []), at(0.16, 0.95), at(0.6, 0.42), at(1, 0.3), at(1.4, 0.5), at(end, 0.62)] as unknown as Pt[], false);
   for (const [i, leg] of legs.entries()) {
     const seen = R.turned < 0.5 || leg.side === beside;
     const Q = (q: number) => (R.turned ? lerp(q, q * out - (1 - out) * (0.84 - q), R.turned) : q);
@@ -1512,24 +1663,45 @@ export function drawBottom(g: Art, R: Rig, o: Outfit, p: BottomP) {
     const prof = drape(easeBy(leg.skin, room, (t) => room(t) * (t < 0.3 ? 0.4 : 0.9)), HANG[cut]);
     const line = hipLine(R, leg, prof, a * 0.8 + 0.2);
     lines.set(leg.side, line);
-    const lm0 = g.neat(g.mask(limbShape(leg, prof, hips ? 0.08 : -0.1, end, { hem: shorts || cut === "culottes" ? 2.4 : 1.4 })).where((x, y) => line.inside(g.dx(x), g.dy(y))).or(g.mask(thighTop(leg, line, m.hipTop, Math.min(0.4, end - 0.08)))));
-    const lm = hips && i === 1 ? g.neat(lm0.or(hips)) : lm0;
+    profs.set(leg.side, prof);
+    // (a shin folded away behind its knee: the cloth goes round the knee, and there's no hem to see)
+    const back = !shorts && folded(leg);
+    const knee = back ? g.mask(oval(leg.joints[1][0], leg.joints[1][1] - 1, (wide(prof, 1, 1) + wide(prof, 1, 2)) / 2, 11)) : null;
+    let lm0 = g.neat(g.mask(limbShape(leg, prof, hips ? 0.08 : -0.1, back ? 0.98 : end, { hem: shorts || cut === "culottes" ? 2.4 : 1.4 })).where((x, y) => line.inside(g.dx(x), g.dy(y))).or(g.mask(thighTop(leg, line, m.hipTop, Math.min(0.4, end - 0.08)))));
+    if (knee) lm0 = g.neat(lm0.or(knee));
+    let lm = hips && i === 1 ? g.neat(lm0.or(hips)) : lm0;
+    // (between the thighs one curve runs from leg to leg, wider the further they're apart, and nothing hangs under it)
+    let joined: Mask | null = null;
+    if (far && i === 1 && !R.seat) {
+      const all: Mask = lm.or(far);
+      const apart = clamp((Math.abs(R.legs[0].joints[1][0] - R.legs[1].joints[1][0]) - 22) / 34, 0, 1);
+      const soft = Math.max(1, g.px(lerp(1.6, 7, apart)));
+      const arch = g.round(all.where((_x, y) => Math.abs(g.dy(y) - m.crotch - 8) < 56), soft).minus(all).where((_x, y) => g.dy(y) > m.crotch - 14 && g.dy(y) < m.crotch + 12 + 22 * apart);
+      lm = lm.or(arch);
+      const kept = all.or(arch);
+      // (the inside of the further leg has no line of its own where the curve starts)
+      if (!arch.empty) joined = arch.or(arch.shift(2, 0)).or(arch.shift(-2, 0)).or(arch.shift(0, -2)).and(kept).minus(g.rim(kept, g.lw));
+      g.where(mat).minus(kept).each((_x, y, j) => { if (g.dy(y) > m.crotch - 6 && g.dy(y) < m.crotch + 30) g.mat[j] = 0; });
+    }
     if (hips && i === 1) [near, own] = [lm, lm0];
     if (shorts || cut === "culottes") g.cast(lm, 0.4, 3, M.skin);
     if (i === 1) g.cast(hips ? lm0 : lm, 1.4, 0.6, mat);
     if (i === 0) far = lm;
     g.paint(lm, mat, { line: (x, y, px, py) => (hips ? i === 0 || !(!lm0.has(px, py) && runsOn(lm, px, py)) : y > m.crotch - 1 || i === 0 || line.near(x, y, 2)) });
+    joined?.each((_x, _y, j) => { if (g.mat[j] === mat && g.tone[j] === LINE) g.tone[j] = SHADE; });
+    outline = outline.or(lm);
     const w = (t: number, k: 1 | 2) => wide(prof, t, k);
     const at = (t: number, q: number) => on(leg, t, q >= 0 ? q * w(t, 1) : q * w(t, 2));
     const s = leg.side;
-    if (seen) stripes.set(s, (t) => at(t, Q(0.8)));
+    if (seen) stripes.set(s, (t, q = 0.8) => at(t, Q(q)));
     const folds: Fold[] = [];
     const creases: (() => void)[] = [];
     const add = (from: P, to: P, bow: number, width: number, deep: number, line = true, crisp = false) => {
-      folds.push([from, to, width * 1.2, deep, bow]);
-      if (line) creases.push(() => fold(g, lm, mat, from, to, bow, width * 0.85, SHADE, crisp));
+      // (a gentle swell in the light: where shade begins it runs in and out softly, not in teeth)
+      folds.push([from, to, width * 1.7, deep * 0.62, bow]);
+      if (line) creases.push(() => fold(g, lm, mat, from, to, bow, width * 0.8, SHADE, crisp));
     };
-    const full = shorts || cut === "culottes" ? 0 : 1;
+    const full = shorts || back || cut === "culottes" ? 0 : 1;
     const loose = HANG[cut];
     // from the crotch, across the thigh
     if (!close && !R.rear) {
@@ -1567,12 +1739,13 @@ export function drawBottom(g: Art, R: Rig, o: Outfit, p: BottomP) {
     if (fabric === "nylon") g.shade(g.stroke([at(0.3, s < 0 ? 0.45 : -0.2), at(0.78, s < 0 ? 0.4 : -0.2)], [0.5, 1.8, 0.4]).and(lm), mat, LIGHT);
     if (close) {
       g.shade(g.stroke([at(1.2, s < 0 ? 0.4 : -0.2), at(1.5, s < 0 ? 0.4 : -0.2)], [0.4, 1.4, 0.4]).and(lm), mat, LIGHT);
-      if (seen) seam(g, lm, mat, [at(0.1, Q(0.5)), at(0.6, Q(0.62)), at(1, Q(0.5)), at(1.8, Q(0.5))], false, 0.6);
+      // (too fine a seam to show on someone small or moving: there it would only be scraps of a line)
+      if (seen && g.S > 1.2 && !wears("seams")) seam(g, lm, mat, smooth([at(0.1, Q(0.5)), at(0.6, Q(0.6)), at(1, Q(0.52)), at(1.4, Q(0.52)), at(1.8, Q(0.5))] as unknown as Pt[], false), false, 0.6);
     }
     surface(g, lm, mat, fabric === "nylon" ? "jersey" : fabric);
     if ((cut === "suit" || wears("crease")) && !hips) g.crease(lm, mat, [at(0.3, 0), at(1, 0), at(end - 0.02, 0)], [1, 2.2, 2.2], 84, { lean: -1, lift: 34, from: 0.1, to: 0.02 });
     if (denim) {
-      if (seen) seam(g, lm, mat, [at(0.06, Q(0.84)), at(0.9, Q(0.84)), at(end, Q(0.84))], true, 0.6);
+      if (seen) seam(g, lm, mat, [at(0.06, Q(0.84)), at(back ? 0.6 : 0.9, Q(0.84)), at(back ? 0.96 : end, Q(0.84))], true, 0.6);
       // worn paler on the thigh and knee
       const wc = at(0.56, s < 0 ? 0.22 : -0.12);
       const worn = g.mask(oval(wc[0], wc[1], 5.4, 25)).and(lm);
@@ -1586,11 +1759,13 @@ export function drawBottom(g: Art, R: Rig, o: Outfit, p: BottomP) {
       });
     }
     if (p.pattern && !CUT_PRINTS.includes(p.pattern)) pattern(g, lm, mat, p.pattern, legPlace(R, leg, top, end));
-    legTrims(g, lm, mat, { at, w, Q, seen, end, s, denim, leg, wears, hips: !!hips });
+    legTrims(g, lm, mat, { at, w, Q, shaped: () => shaped((t, q) => at(t, Q(q))), seen, end, s, denim, leg, wears, hips: !!hips });
     if (cut === "track" && seen) for (const q of [Q(0.62), Q(0.86)]) g.paint(g.stroke([at(0, q), at(0.5, q), at(1, q), at(end - 0.02, q)], 1.2).and(lm), M.accent, { line: false });
     // the ends
     const hemAt = (t: number) => smooth([[...at(t, 1)], [...at(t + 0.018, 0)], [...at(t, -1)]] as unknown as Pt[], false);
-    if (cut === "jogger" || cut === "tech" || cut === "performance" || cut === "harem") {
+    if (back) {
+      // (nothing below the knee)
+    } else if (cut === "jogger" || cut === "tech" || cut === "performance" || cut === "harem") {
       const h = cut === "performance" ? 0.05 : 0.09;
       const cp: Profile = [[end - 0.02, wide(leg.skin, end, 1) + (cut === "performance" ? 1.1 : 1), wide(leg.skin, end, 2) + 1], [end + h, wide(leg.skin, end + h, 1) + 0.9, wide(leg.skin, end + h, 2) + 0.9]];
       const cuff = g.mask(limbShape(leg, cp, end - 0.02, end + h, { hem: 0.8 }));
@@ -1655,10 +1830,18 @@ export function drawBottom(g: Art, R: Rig, o: Outfit, p: BottomP) {
     const l = lines.get(s)!;
     return [[...R.T(s * (R.bw(top) + 0.9), top), 1], ...l.pts.filter((q) => q[1] > top + 5 && q[1] < m.hip + 3).map((q) => [q[0], q[1]] as Pt)] as unknown as Pt[];
   };
-  const fork = R.T(0, m.crotch + (cut === "wrapped" ? 6 : 2));
+  const mid0 = R.T(0, m.crotch + (cut === "wrapped" ? 6 : 2) - (1 - hang) * 7);
+  // (turned, it ends where the nearer leg's inside edge is seen, not in the middle)
+  const nearest = legs[1];
+  const inner = Array.from({ length: 26 }, (_, i) => { const t = -0.05 + i * 0.02; return on(nearest, t, -wide(profs.get(nearest.side)!, t, 2)); }).reduce((q, v) => (Math.abs(v[1] - mid0[1] - 1) < Math.abs(q[1] - mid0[1] - 1) ? v : q));
+  // (nor where the nearer leg reaches over the further one)
+  const over = smoothstep(((mid0[0] - inner[0]) * nearest.side - 1.5) / 5);
+  const fork: P = [lerp(mid0[0], inner[0], Math.max(clamp(R.turned * 2, 0, 1), over)), mid0[1]];
+  // (the line between the two sides of the seat: from the front of the waistband down to it)
+  const split = byRow((y: number) => lerp(lerp(R.T(0, y)[0], R.C(0, y)[0], R.turned), fork[0], smoothstep((y - m.hipTop) / (fork[1] - m.hipTop))));
   // (where slim legs stand apart, it curves down into the inside of each, so the gap between them is an arch)
   const room0 = Math.min(...R.legs.map((leg) => Math.abs(on(leg, 0.16, -wide(leg.skin, 0.16, 2))[0] - fork[0]))) - 1;
-  const arch = clamp(room0, 0, 9) * (1 - R.turned);
+  const arch = clamp(room0, 0, 9) * (1 - R.turned) * smoothstep((hang - 0.5) / 0.3);
   const under = (s: number): Pt[] => (arch > 1.2 ? [[fork[0] + s * (arch + 3.4), fork[1] + 5.5], [fork[0] + s * (arch + 0.4), fork[1] + 4.6], [fork[0] + s * arch * 0.6, fork[1] + 1.2]] : [[fork[0] + s * 7, fork[1] - 1]]);
   const seat = hips ?? g.mask([...smooth(side(-1), false), ...smooth([[...(side(-1).at(-1) as Pt)].slice(0, 2) as unknown as Pt, ...under(-1), [fork[0], fork[1], arch > 1.2 ? 0 : 1], ...under(1).reverse(), [...(side(1).at(-1) as Pt)].slice(0, 2) as unknown as Pt], false), ...smooth(side(1), false).reverse()]);
   const sides = near ? (_x: number, _y: number, px: number, py: number) => !g.inside(near!, px, py) && (own!.has(px, py) || !runsOn(near!, px, py)) : (x: number, y: number) => y < m.hip + 6 && (y < top + 2 || [...lines.values()].some((l) => l.near(x, y, 2.2)));
@@ -1666,36 +1849,57 @@ export function drawBottom(g: Art, R: Rig, o: Outfit, p: BottomP) {
   // (its shade turns into the thighs' on the way down, so they read as one form)
   // (stripes down the sides run on up to the waistband)
   const stripe = wears("sidestripe") || wears("snaps");
-  const thighs = R.legs.map((leg) => ({ side: leg.side, v: legLight(leg, drape(easeBy(leg.skin, room, (t) => room(t) * (t < 0.3 ? 0.4 : 0.9)), HANG[cut]), shorts || cut === "culottes" ? 0 : 1) }));
+  const thighs = R.legs.map((leg) => ({ side: leg.side, v: legLight(leg, profs.get(leg.side)!, shorts || cut === "culottes" ? 0 : 1) }));
   shadeTrunk(g, seat, mat, R, (y) => R.bw(y) + ease, {
     chest: 0,
-    into: { from: m.hipTop - 1, to: m.hip + 4, v: (x, y) => (thighs.find((l) => l.side === (x < fork[0] ? -1 : 1)) ?? thighs[0]).v(x, y) },
+    into: { from: hips && (R.seat || crouched(R)) ? top - 2 : lerp(m.hipTop - 1, lerp(m.hipTop, m.hip, 0.4), R.turned), to: hips && (R.seat || crouched(R)) ? top + 5 : m.hip + 4, v: (x, y) => (thighs.find((l) => l.side === (x < split(y) ? -1 : 1)) ?? thighs[0]).v(x, y) },
   });
+  // (where the seat lies over the edge of a leg, the one line round both of them goes on)
+  if (!R.seat) {
+    const whole = outline.or(seat);
+    const edge = g.rim(whole, g.lw);
+    const [reach, deep] = [Math.round(g.lw) + 4, Math.round(g.lw) + 6];
+    // (and bits of the old one beside it go)
+    whole.minus(edge).each((x, y, i) => {
+      if (g.tone[i] !== LINE || g.mat[i] !== mat || g.dy(y) < top + 4 || g.dy(y) > m.crotch - 1.5) return;
+      for (const d of [-1, 1]) for (let k = 1; k <= reach; k++) if (!whole.has(x + d * k, y)) {
+        const j = i - d * deep;
+        g.tone[i] = g.mat[j] === mat && g.tone[j] !== LINE ? g.tone[j] : BASE;
+        g.tex[i] = g.mat[j] === mat ? g.tex[j] : 0;
+        return;
+      }
+    });
+    edge.each((_x, y, i) => { if (g.mat[i] === mat && g.dy(y) > top + 4 && g.dy(y) < m.crotch + 10) { g.tone[i] = LINE; g.tex[i] = 0; } });
+  }
   surface(g, seat, mat, fabric === "nylon" ? "jersey" : fabric);
   if (p.pattern && !CUT_PRINTS.includes(p.pattern)) {
     // (the same print as on each thigh, so it runs on down them)
     const by = R.legs.map((leg) => ({ side: leg.side, at: legPlace(R, leg, top, end) }));
     const nearer = by.find((l) => l.side === beside) ?? by[0];
-    pattern(g, seat, mat, p.pattern, (x, y) => (hips ? nearer : by.find((l) => l.side === (x < fork[0] ? -1 : 1)) ?? by[0]).at(x, y));
+    pattern(g, seat, mat, p.pattern, (x, y) => (hips ? nearer : by.find((l) => l.side === (x < split(y) ? -1 : 1)) ?? by[0]).at(x, y));
   }
   if (stripe) for (const at of stripes.values()) {
     // (as far across the hips as it is across the top of the leg, so it's one line all the way down)
-    const from = at(0.16);
-    const mid = R.T(0, m.hip)[0];
-    const dir = from[0] < mid ? -1 : 1;
-    const u = clamp(Math.abs(from[0] - mid) / R.bw(m.hip, dir), 0, 0.94) * dir;
-    const place = (y: number) => R.T(u * (R.bw(y, dir) + 1), y);
-    const run = smooth([place(top + 3), place(m.hipTop + 2), ...[0.16, 0.24, 0.32, 0.4].map(at)].map((q) => [...q]) as unknown as Pt[], false);
+    const run = across((t) => at(t));
     const edge = g.stroke(run, wears("snaps") ? 4.4 : 4).and(seat);
     g.recolour(edge, mat, M.accent);
     if (wears("sidestripe")) g.recolour(g.stroke(run, 1).and(edge), M.accent, M.jewel);
   }
+  if (wears("seams") && R.turned > 0.5) for (const at of stripes.values()) {
+    const line = shaped(at);
+    const s = at(1, 2)[0] > at(1, 0)[0] ? 1 : -1;
+    const side = R.T(s * 80, 0)[0];
+    const [first, last] = [line[0], line[line.length - 1]];
+    g.recolour(g.mask([...line, [side, last[1]], [side, first[1]]]).and(seat), mat, M.accent);
+    g.shade(g.stroke(line, 0.7).and(seat), [mat, M.accent], DEEP);
+  }
+  if (cut === "track") for (const at of stripes.values()) for (const q of [0.62, 0.86]) g.paint(g.stroke(across((t) => at(t, q)), 1.2).and(seat), M.accent, { line: false });
   const Fr = (q: number, y: number) => R.F(q, y, ease);
   if (!hips) for (const s of [-1, 1]) {
     if (!close && !R.rear) fold(g, seat, mat, [fork[0] + s * 0.6, fork[1] - 1], Fr(s * 0.62, m.hip - 3), s * -1.6, 2.2, SHADE, false);
   }
   if (R.rear) behind(g, R, seat, mat, { top: top + (close ? 8 : 5), fork, denim, thick: !close, pockets: denim || cut === "suit" || cut === "slouchy" || cut === "cargo" || cut === "straight" || cut === "slim" || cut === "rolled" });
-  else if (!hips) g.shade(g.stroke(smooth([[...R.C(0, top + 4)], [...R.C(0.6, m.hip - 4)], [fork[0], fork[1]]] as unknown as Pt[], false), [0.6, 0.9, 1.2]), mat, close ? SHADE : DEEP);
+  else if (!hips) g.shade(g.stroke(Array.from({ length: 9 }, (_, i): P => { const y = lerp(top + 4, fork[1], i / 8); return [split(y), y]; }), [0.6, 0.9, 1.2]), mat, close ? SHADE : DEEP);
   // the waistband
   const bh = close ? 8 : woman && !denim ? 6 : 5;
   const bandShape = g.mask(smooth([[...R.F(-1, top - 0.6, 1.2), 1], [...R.F(0, top + 1.4, 1.2)], [...R.F(1, top - 0.6, 1.2), 1], [...R.F(1, top + bh, 1.8), 1], [...R.F(0, top + bh + 2, 1.8)], [...R.F(-1, top + bh, 1.8), 1]] as unknown as Pt[]));
@@ -1714,7 +1918,8 @@ export function drawBottom(g: Art, R: Rig, o: Outfit, p: BottomP) {
       g.paint(g.stroke(smooth([[q[0], q[1]], [q[0] + s * 2, q[1] + 6], [q[0] + s * 1.4, q[1] + (s < 0 ? 13 : 10)]], false), 1.1), M.jewel, { line: false });
     }
     if (!R.rear) for (const s of sidesOf(R)) g.shade(g.stroke([Fr(s * (hips ? 0.4 : 0.66), m.hipTop + 9), Fr(s * (hips ? 0.72 : 0.93), m.hip + 5)], 1), mat, DEEP);
-    if (cut === "performance" || cut === "track") g.paint(g.stroke([Fr(0.7, m.hipTop + 10), Fr(0.93, m.hip + 4)], 0.8), M.metal, { line: false, tone: SHADE });
+    // (a zip in the pocket)
+    if (!R.rear && !hips && (cut === "performance" || cut === "track")) for (const s of R.turned > 0.5 ? [beside] : [1]) g.recolour(g.stroke([Fr(s * 0.68, m.hipTop + 10), Fr(s * 0.91, m.hip + 4)], 0.8).and(g.where(mat)), mat, M.metal);
   } else if (!close) {
     if (!R.rear) for (const s of sidesOf(R)) seam(g, seat, mat, smooth([[...Fr(s * (hips ? 0.36 : 0.5), top + bh + 1)], [...Fr(s * (hips ? 0.48 : 0.62), m.hipTop + 8)], [...Fr(s * (hips ? 0.78 : 0.96), m.hipTop + 11)]] as unknown as Pt[], false), denim, 0.8);
     if (denim && !R.rear && !hips) seam(g, seat, mat, smooth([[...R.C(4.4, top + bh + 1)], [...R.C(4.2, m.hipTop + 11)], [...R.C(0.6, m.hipTop + 16)]] as unknown as Pt[], false), true, 0.7);
@@ -1775,7 +1980,7 @@ const legPlace = (R: Rig, leg: Rig["legs"][number], top: number, end: number) =>
 };
 
 /** What's sewn down the legs of trousers. */
-function legTrims(g: Art, lm: Mask, mat: number, o: { at: (t: number, q: number) => P; w: (t: number, k: 1 | 2) => number; Q: (q: number) => number; seen: boolean; end: number; s: number; denim: boolean; leg: Rig["legs"][number]; hips: boolean; wears: (x: NonNullable<BottomP["extras"]>[number]) => boolean }) {
+function legTrims(g: Art, lm: Mask, mat: number, o: { at: (t: number, q: number) => P; w: (t: number, k: 1 | 2) => number; Q: (q: number) => number; shaped: () => P[]; seen: boolean; end: number; s: number; denim: boolean; leg: Rig["legs"][number]; hips: boolean; wears: (x: NonNullable<BottomP["extras"]>[number]) => boolean }) {
   const { at, Q, seen, end, s, wears } = o;
   const run = (q: number, a = 0, b = end + 0.02) => Array.from({ length: 9 }, (_, i) => at(lerp(a, b, i / 8), Q(q)));
   const over = (t: number, k = 1.05) => smooth([[...at(t, k)], [...at(t + 0.02, 0)], [...at(t, -k)]] as unknown as Pt[], false);
@@ -1789,9 +1994,10 @@ function legTrims(g: Art, lm: Mask, mat: number, o: { at: (t: number, q: number)
   }
   if (wears("seams") && seen) {
     // seams that curve round the thigh and down the calf, with a shaped panel between them
-    const panel = g.mask([...smooth([at(0.16, Q(0.95)), at(0.6, Q(0.42)), at(1, Q(0.3)), at(1.4, Q(0.5)), at(end, Q(0.62))] as unknown as Pt[], false), at(end, 1.2), at(1.2, 1.2), at(0.6, 1.2)]).and(lm);
+    const line = o.shaped();
+    const panel = g.mask([...line, at(end, 1.2), at(1.2, 1.2), at(0.6, 1.2), at(0.1, 1.2)]).and(lm);
     g.recolour(panel, mat, M.accent);
-    g.shade(g.stroke(smooth([at(0.16, Q(0.95)), at(0.6, Q(0.42)), at(1, Q(0.3)), at(1.4, Q(0.5)), at(end, Q(0.62))] as unknown as Pt[], false), 0.7).and(lm), [mat, M.accent], DEEP);
+    g.shade(g.stroke(line, 0.7).and(lm), [mat, M.accent], DEEP);
   }
   if (wears("calfmesh")) {
     const band = lm.where((x, y) => { const t = limbT(o.leg, g.dx(x), g.dy(y)); return t > 1.16 && t < 1.62; });
@@ -1937,10 +2143,22 @@ function drawSkirt(g: Art, R: Rig, o: Outfit, p: BottomP) {
     if (style === "tennis") g.recolour(g.stroke(smooth(Array.from({ length: 9 }, (_, i) => { const a = lerp(-1, 1, i / 8); const q = F(a, hem - 4); return [q[0], q[1] + (1 - a * a) * 3.2] as Pt; }), false), 1.4).and(body), mat, M.jewel);
   } else if (style === "denim") {
     surface(g, body, mat, "denim");
-    g.shade(g.stroke([C(0, top + 5), C(0, hem + 4)], 1).and(body), mat, LINE, true);
-    seam(g, body, mat, [C(3, top + 5), C(3, hem + 4)], true);
-    for (let i = 0; i < 4; i++) button(g, C(1.4, lerp(top + 8, hem - 4, i / 3)), 1.1, M.metal);
-    for (const s of [-1, 1]) seam(g, body, mat, smooth([[...F(s * 0.46, top + 6)], [...F(s * 0.6, m.hipTop + 9)], [...F(s * 0.96, m.hipTop + 11)]] as unknown as Pt[], false), true);
+    if (R.rear) {
+      // (behind: a seam down the middle, a yoke and two patch pockets)
+      if (!R.aside) seam(g, body, mat, [C(0, top + 5), C(0, hem + 4)], true);
+      for (const s of sidesOf(R)) {
+        seam(g, body, mat, smooth([C(0, m.hipTop + 7), F(s * 0.5, m.hipTop + 4.4), F(s * 0.97, m.hipTop + 2)] as unknown as Pt[], false), true);
+        const [a, y, h] = [0.47, m.hipTop + 9, 13];
+        const box = [F(s * (a - 0.23), y + 1), F(s * (a + 0.24), y - 0.4), F(s * (a + 0.21), y + h - 2.4), F(s * a, y + h), F(s * (a - 0.2), y + h - 1.4), F(s * (a - 0.23), y + 1)];
+        seam(g, body, mat, box, true);
+        seam(g, body, mat, [F(s * (a - 0.23), y + 3), F(s * (a + 0.24), y + 1.6)], true);
+      }
+    } else {
+      g.shade(g.stroke([C(0, top + 5), C(0, hem + 4)], 1).and(body), mat, LINE, true);
+      seam(g, body, mat, [C(3, top + 5), C(3, hem + 4)], true);
+      for (let i = 0; i < 4; i++) button(g, C(1.4, lerp(top + 8, hem - 4, i / 3)), 1.1, M.metal);
+    }
+    if (!R.rear) for (const s of [-1, 1]) seam(g, body, mat, smooth([[...F(s * 0.46, top + 6)], [...F(s * 0.6, m.hipTop + 9)], [...F(s * 0.96, m.hipTop + 11)]] as unknown as Pt[], false), true);
     seam(g, body, mat, smooth(Array.from({ length: 7 }, (_, i) => { const a = lerp(-0.98, 0.98, i / 6); const q = F(a, hem - 2.6); return [q[0], q[1] + (1 - a * a) * 3] as Pt; }), false), true);
     for (const s of [-1, 1]) fold(g, body, mat, F(s * 0.96, m.hip), F(s * 0.3, m.hip + 5), s, 2);
   } else if (style === "wrap") {
@@ -2076,12 +2294,24 @@ export function drawSeat(g: Art, R: Rig, o: Outfit, p: BottomP) {
   const dress = isDress(o);
   const mat = dress ? o.mat : M.bottom;
   const top = dress ? m.waist : o.waistband;
+  if (R.hipsAside) {
+    // (in one piece with the nearer thigh)
+    const under = g.where(mat);
+    const seat = g.neat(g.mask(hipsOf(R, top, 1.8)).or(trunkCore(g, R).where((_x, y) => g.dy(y) > top - 0.5)));
+    g.paint(seat, mat, { line: (_x, y, px, py) => !g.inside(under.or(seat), px, py) && y > top + 1 });
+    const near = R.legs.find((l) => l.front) ?? R.legs[0];
+    const v = legLight(near, near.skin, 1);
+    shadeTrunk(g, seat, mat, R, (y) => R.bw(y) + 1.8, { chest: 0, into: { from: top - 2, to: top + 5, v } });
+    return;
+  }
   const w = (y: number) => R.bw(Math.min(y, m.hip)) + (p.kind === "skirt" || dress ? 3 : 1.8);
-  const rows = [top, m.hipTop, m.hip, m.crotch + 2];
-  const seat = g.mask(smooth([...rows.map((y) => [...R.T(w(y), y)] as unknown as Pt), [...R.T(w(m.crotch) * 0.8, m.crotch + 9)] as unknown as Pt, [...R.T(-w(m.crotch) * 0.8, m.crotch + 9)] as unknown as Pt, ...[...rows].reverse().map((y) => [...R.T(-w(y), y)] as unknown as Pt)]));
+  const rows = [top, m.hipTop, m.hip, m.crotch - 1];
+  const seat = g.mask(smooth([...rows.map((y) => [...R.T(w(y), y)] as unknown as Pt), ...[[0.94, 5], [0.78, 9], [0.42, 10.4], [0, 9.2], [-0.42, 10.4], [-0.78, 9], [-0.94, 5]].map(([k, d]) => [...R.T(w(m.crotch) * k, m.crotch + d)] as unknown as Pt), ...[...rows].reverse().map((y) => [...R.T(-w(y), y)] as unknown as Pt)]));
   g.paint(seat, mat);
-  g.turn(seat, mat, 6, 2);
-  if (p.kind !== "skirt" && !dress) g.shade(g.stroke([R.C(0, top + 6), R.C(0, m.crotch + 6)], 0.9).and(seat), mat, DEEP);
+  shadeTrunk(g, seat, mat, R, w, { chest: 0 });
+  g.shade(g.away(seat, 0.4, 3), mat, SHADE);
+  const line = g.stroke([R.C(0, top + 6), R.C(0, m.hip), R.C(0, m.crotch + 9)], [0.5, 0.9, 1.4]).and(seat);
+  if (p.kind !== "skirt" && !dress) g.shade(line, mat, DEEP);
 }
 
 /** From behind: a cloak over the whole back. */
@@ -2098,21 +2328,48 @@ export function drawCloak(g: Art, R: Rig) {
 /** From behind: the straps of overalls, crossed. */
 export function drawStraps(g: Art, R: Rig, o: Outfit) {
   const m = R.m;
-  const top = o.waistband - 4;
-  const panel = g.mask(smooth([[...R.F(-0.5, top - 16, 1)], [...R.F(0.5, top - 16, 1)], [...R.F(0.98, top + 8, 1.4), 1], [...R.F(-0.98, top + 8, 1.4), 1]] as unknown as Pt[]));
-  g.paint(panel, M.bottom);
-  g.turn(panel, M.bottom, 5, 1);
-  for (const s of [-1, 1]) g.paint(g.stroke([R.F(s * 0.4, top - 13, 1), R.T(-s * R.shoulderX * 0.62, m.shoulder - 6)], 5), M.bottom);
+  const dress = isDress(o);
+  const mat = dress ? o.mat : M.bottom;
+  const F = (a: number, y: number): P => {
+    const q = R.across(a, y);
+    // (below the waist it's as close as the trousers it joins)
+    return R.T(Math.min(o.gw(y, q), dress || y < m.waist + 3 ? 999 : R.bw(y, q) + 1.6) * q, y);
+  };
+  const body = g.where(o.mat);
+  if (dress) g.recolour(body.where((_x, y) => g.dy(y) < m.waist + 1), o.mat, M.accent);
+  // the back comes up to a point where the straps cross, and goes down into the seat of the trousers or the skirt
+  const top = lerp(m.under, m.waist, 0.34);
+  const low = dress ? m.waist + 5 : Math.max(m.hipTop + 2, o.hem + 3);
+  const straps = ([-1, 1] as const).map((s) => onShoulders(g, R, o, g.stroke([R.C(-s * 2.6, top + 3), R.T(s * (R.neckW + 7), m.neck - 3)], 4)));
+  for (const k of straps) {
+    g.cast(k, 0.5, 1.2, [o.mat, M.accent]);
+    g.paint(k, mat);
+  }
+  const panel = g.mask(smooth([[...R.C(-6, top), 1], [...R.C(6, top), 1], [...F(0.52, lerp(top, m.waist, 0.7))], [...F(1, m.waist + 1), 1], [...F(1, low), 1], [...F(0, low + 2)], [...F(-1, low), 1], [...F(-1, m.waist + 1), 1], [...F(-0.52, lerp(top, m.waist, 0.7))]] as unknown as Pt[]));
+  const under = g.where(mat);
+  g.cast(panel, 0.5, 1.6, [o.mat, M.accent]);
+  g.paint(panel, mat, { line: (_x, _y, px, py) => !g.inside(under, px, py) || g.dy(py) < m.waist });
+  g.turn(panel, mat, 5, 1);
+  if (!dress) surface(g, panel, mat, "denim");
+  seam(g, panel, mat, smooth([[...F(-0.97, m.waist + 1)], [...F(0, m.waist + 3)], [...F(0.97, m.waist + 1)]] as unknown as Pt[], false), !dress);
+  for (const s of [-1, 1]) button(g, R.C(s * 3, top + 3.4), 1.2, M.metal);
 }
 
 /** From behind: a hood lying on the shoulders. */
 export function drawHoodDown(g: Art, R: Rig, o: Outfit) {
   const n = R.neckW;
   const m = R.m;
-  const h = g.mask(smooth([[...R.T(-n - 10, m.neck - 2)], [...R.T(-n * 0.6, m.neck - 9)], [...R.T(n * 0.6, m.neck - 9)], [...R.T(n + 10, m.neck - 2)], [...R.T(n + 7, m.shoulder + 8)], [...R.T(0, m.shoulder + 19)], [...R.T(-n - 7, m.shoulder + 8)]] as unknown as Pt[]));
+  const h = g.mask(smooth([[...R.T(-n - 10, m.neck - 1)], [...R.T(-n - 3, m.neck - 7.4)], [...R.T(0, m.neck - 6.4)], [...R.T(n + 3, m.neck - 7.4)], [...R.T(n + 10, m.neck - 1)], [...R.T(n + 8.6, m.shoulder + 7)], [...R.T(n * 0.5, m.shoulder + 16.6)], [...R.T(-n * 0.5, m.shoulder + 16.6)], [...R.T(-n - 8.6, m.shoulder + 7)]] as unknown as Pt[]));
   g.cast(h, 0.8, 3, o.mat);
   g.paint(h, o.mat);
   g.turn(h, o.mat, 5, 3);
+  // its seam down the middle, and the folds where its weight pulls from each side
+  g.shade(g.stroke([R.T(0, m.neck - 5), R.T(0, m.shoulder + 15)], 0.8).and(h), o.mat, SHADE);
+  for (const s of [-1, 1]) {
+    fold(g, h, o.mat, R.T(s * (n + 8), m.neck + 1), R.T(s * n * 0.4, m.shoulder + 8), s * -3.4, 2.2, SHADE, false);
+    fold(g, h, o.mat, R.T(s * (n + 4), m.neck - 4), R.T(s * n * 0.3, m.neck + 3), s * -2, 1.6, SHADE, false);
+  }
+  surface(g, h, o.mat, o.fabric);
   if (o.worn.extras?.includes("furHood")) hoodFur(g, R, [R.T(-n - 10, m.neck), R.T(-n * 0.7, m.neck - 7), R.T(n * 0.7, m.neck - 7), R.T(n + 10, m.neck)], 6.4, 4);
 }
 

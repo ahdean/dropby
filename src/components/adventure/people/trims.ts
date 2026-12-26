@@ -33,11 +33,13 @@ export function blocks(g: Art, R: Rig, o: Outfit, body: Mask, F: On, place: (x: 
   if (has(o, "bands")) for (const [from, high, to] of BANDS) g.recolour(body.where((x, y) => { const d = place(g.dx(x), g.dy(y)).v - m.chest - 1; return d > from && d < from + high; }), mat, to);
   if (has(o, "split")) {
     const s = half(R);
-    g.recolour(body.where((x, y) => (g.dx(x) - R.C(0, g.dy(y))[0]) * s > 0), mat, M.accent);
+    // (from the side it's all the nearer half)
+    g.recolour(R.aside ? body.where(() => sidesOf(R)[0] === s) : body.where((x, y) => (g.dx(x) - R.C(0, g.dy(y))[0]) * s > 0), mat, M.accent);
     if (!R.aside) g.shade(g.stroke(line(R.C(0, m.neck), R.C(0, m.waist), R.C(0, o.hem + 4)), 0.9).and(body), [mat, M.accent], DEEP);
   }
   if (has(o, "racing")) for (const s of sidesOf(R)) for (const [a, w, to] of [[0.95, 2.6, M.accent], [0.82, 1.1, M.jewel]] as const) {
-    const at = (y: number) => F(s * (R.aside ? a - 0.88 : a), y);
+    // (from the side it's straight down the middle of what's seen)
+    const at = (y: number) => (R.aside ? R.T(s * (a - 0.88) * 22, y) : F(s * a, y));
     g.recolour(g.stroke(line(at(m.armpit + 1), at(m.under), at(m.waist), at(m.hipTop), at(o.hem + 3)), w).and(body), mat, to);
   }
   if (has(o, "cricket")) for (const [d, w] of [[4.2, 1.7], [8, 1]] as const) g.recolour(body.where((x, y) => { const v = place(g.dx(x), g.dy(y)).v; return v > o.hem - 3 - d - w && v < o.hem - 3 - d; }), mat, M.accent);
@@ -48,7 +50,10 @@ export function sleeveBlocks(g: Art, R: Rig, o: Outfit, arm: Arm, m: Mask, at: (
   const marks = R.m;
   const len = Math.hypot(arm.joints[1][0] - arm.joints[0][0], arm.joints[1][1] - arm.joints[0][1]) || 40;
   const down = (y: number) => (y - marks.shoulder + 2) / Math.max(len, 36);
-  const between = (from: number, to: number, mats: number) => g.recolour(m.where((x, y) => { const t = limbT(arm, g.dx(x), g.dy(y)); return t > from && t < to; }), mat, mats);
+  // (straight across the upper arm, right up to a bent elbow)
+  const [a0, a1] = arm.joints;
+  const upper = (x: number, y: number) => ((x - a0[0]) * (a1[0] - a0[0]) + (y - a0[1]) * (a1[1] - a0[1])) / (len * len);
+  const between = (from: number, to: number, mats: number) => g.recolour(m.where((x, y) => { const [X, Y] = [g.dx(x), g.dy(y)]; const [t, u] = [limbT(arm, X, Y), upper(X, Y)]; return to < 1.16 ? t < 1.3 && u > from && u < to : t > from && t < to; }), mat, mats);
   if (has(o, "vyoke")) {
     const t = down(marks.shoulder + 7);
     between(-9, t, M.accent);
@@ -61,14 +66,17 @@ export function sleeveBlocks(g: Art, R: Rig, o: Outfit, arm: Arm, m: Mask, at: (
 }
 
 /** A strip of cloth gathered along its top edge and falling in waves. */
-function frill(g: Art, mat: number, F: On, y: number, deep: number, to = 1, seed = 0) {
+function frill(g: Art, mat: number, F: On, y: number, deep: number, to = 1, seed = 0, within?: Mask) {
   const n = 18;
   const top = Array.from({ length: n + 1 }, (_, i): P => { const a = lerp(-to, to, i / n); const q = F(a, y); return [q[0], q[1] + (1 - a * a) * 2.4]; });
   const low = top.map((q, i): P => [q[0] + (i / n - 0.5) * 2.4, q[1] + deep + Math.sin(i * 1.75 + seed) * 1.15]);
-  const m = g.mask(smooth([...top.map((q, i) => (i === 0 || i === n ? ([q[0], q[1], 1] as const) : q)), ...[...low].reverse().map((q, i) => (i === 0 || i === n ? ([q[0], q[1], 1] as const) : q))]));
+  const all = g.mask(smooth([...top.map((q, i) => (i === 0 || i === n ? ([q[0], q[1], 1] as const) : q)), ...[...low].reverse().map((q, i) => (i === 0 || i === n ? ([q[0], q[1], 1] as const) : q))]));
+  const m = within ? all.and(within) : all;
   g.cast(m, 0.4, 2);
   g.paint(m, mat, { lineTone: DEEP });
   g.turn(m, mat, 5);
+  // (its ends are on the outline of the body)
+  if (within) g.shade(g.rim(within).and(m), mat, LINE);
   for (let i = 1; i < n; i++) {
     const [a, b] = [top[i], low[i]];
     if (Math.sin(i * 1.75 + seed) > -0.2) g.crease(m, mat, [[a[0], a[1] + 0.6], [lerp(a[0], b[0], 0.6), lerp(a[1], b[1], 0.6)], b], [0.6, 1.6, 2.2], 84, { lean: 1, lift: 16, from: 0.05, to: 0.05 });
@@ -94,28 +102,30 @@ export function trims(g: Art, R: Rig, o: Outfit, body: Mask, F: On) {
   const N = around(R);
   const C = R.C;
   const front = !R.rear;
+  // (from the side, what's on the middle of the chest is seen edge on, and what's on the far side of it not at all)
+  const facing = front && !R.aside;
   const cloth = [mat, M.accent, M.jewel, M.inner];
 
   // --- figures (on the front) ---
-  if (front && has(o, "sunset")) {
+  if (facing && has(o, "sunset")) {
     // a low sun with lines of light on the water
     const y = m.chest + 4;
     const disc = g.mask(Array.from({ length: 25 }, (_, i): P => { const a = Math.PI + (i / 24) * Math.PI; return C(Math.cos(a) * 9.6, y + Math.sin(a) * 9.6); })).and(body);
     disc.each((x, py, i) => { if (g.tone[i] === LINE) return; const d = y - g.dy(py); g.mat[i] = d > 6 ? M.denimThread : d > 2.8 ? M.petal : M.accent; g.tex[i] = d > 6 ? 30 : 0; void x; });
     for (const [d, w, to] of [[2, 11, M.accent], [4.6, 8.4, M.petal], [7.2, 5, M.denimThread]] as const) g.recolour(g.stroke([C(-w, y + d), C(w, y + d)], 1.3).and(body), mat, to);
   }
-  if (front && has(o, "ridge")) {
+  if (facing && has(o, "ridge")) {
     const y = m.chest + 8;
     const hill = g.mask([C(-13, y), C(-6, y - 10), C(-3, y - 6), C(3, y - 15), C(13, y)]).and(body);
     g.paint(hill, M.accent, { lineTone: DEEP });
     g.recolour(g.mask([C(3, y - 15), C(6, y - 10.4), C(4, y - 9), C(2.4, y - 11), C(0.4, y - 8.6), C(-0.4, y - 9.6)]).and(hill), M.accent, M.jewel);
     g.recolour(g.mask([C(-6, y - 10), C(-4.2, y - 7.6), C(-6, y - 6.4), C(-8.4, y - 6.6)]).and(hill), M.accent, M.jewel);
   }
-  if (front && has(o, "swell")) for (const [i, w] of [11, 11, 8].entries()) {
+  if (facing && has(o, "swell")) for (const [i, w] of [11, 11, 8].entries()) {
     const y = m.chest - 2 + i * 4.4;
     g.recolour(g.stroke(line(...Array.from({ length: 13 }, (_, k): P => C(lerp(-w, w, k / 12), y - Math.abs(Math.sin((k / 12) * Math.PI * (w > 9 ? 3 : 2))) * 2.6))), 1.4).and(body), mat, i === 1 ? M.jewel : M.accent);
   }
-  if (front && has(o, "number")) {
+  if (facing && has(o, "number")) {
     const y = m.chest - 6;
     for (const [w, to] of [[5, M.jewel], [2.9, M.accent]] as const) g.paint(g.stroke([C(-5.4, y), C(5.4, y), C(-1.4, y + 15)], w).and(body), to, { line: false });
   }
@@ -135,7 +145,7 @@ export function trims(g: Art, R: Rig, o: Outfit, body: Mask, F: On) {
     const run = line(at(m.neck + 12), at(m.under), at(m.waist - 2));
     g.crease(body, mat, run, 1.4, 92, { lean: 1, lift: 26, to: 0.2 });
   }
-  if (has(o, "frills")) for (const [i, y] of [m.chest - 5, m.under - 1, m.waist - 3].entries()) frill(g, mat, F, y, 9, 0.98, i * 2);
+  if (has(o, "frills")) for (const [i, y] of [m.chest - 5, m.under - 1, m.waist - 3].entries()) frill(g, mat, F, y, 9, 1.06, i * 2, body);
   if (has(o, "waistseam")) {
     const y = m.waist + 1;
     const run = line(...[-1, -0.5, 0, 0.5, 1].map((a): P => { const q = F(a, y); return [q[0], q[1] + (1 - a * a) * 2.2]; }));
@@ -178,7 +188,7 @@ export function trims(g: Art, R: Rig, o: Outfit, body: Mask, F: On) {
       button(g, [q[0] + s * 1.2, q[1] + 6], 1.3, M.ink);
     }
   }
-  if (front && has(o, "chestzip")) {
+  if (front && !(R.aside && R.turn > 0) && has(o, "chestzip")) {
     const [a, b] = [F(0.3, m.chest - 3), F(0.72, m.chest - 7)];
     g.paint(g.stroke([a, b], 1.2).and(body), M.metal, { line: false, tone: SHADE });
     g.paint(g.stroke([b, [b[0] + 0.4, b[1] + 3]], 1.3), M.metal, { line: false, tone: LIGHT });
@@ -207,7 +217,7 @@ export function trims(g: Art, R: Rig, o: Outfit, body: Mask, F: On) {
     g.shade(g.away(k, 2, 1.4), mat, SHADE);
     flap(g, mat, [c[0], c[1] - 0.6], 12.8, 0.1, false);
   }
-  if (front && has(o, "flapchest")) flap(g, mat, F(0.46, m.chest - 7), 9, 8.6, o.fabric === "denim");
+  if (front && !(R.aside && R.turn > 0) && has(o, "flapchest")) flap(g, mat, F(0.46, m.chest - 7), 9, 8.6, o.fabric === "denim");
 
   // --- on the shoulders ---
   if (R.rear && o.worn.extras?.includes("sherpa")) {
@@ -225,7 +235,8 @@ export function trims(g: Art, R: Rig, o: Outfit, body: Mask, F: On) {
   if (has(o, "braces")) {
     const low = o.hem + 2;
     const up = (s: number) => N(s * (R.neckW + 6), m.neck - 2);
-    const runs: P[][] = R.rear ? [...[-1, 1].map((s) => line(up(s), C(s * 6, m.chest), C(0, m.under + 4))), line(C(0, m.under + 3), C(0, m.waist), C(0, low))] : sidesOf(R).map((s) => line(up(s), F(s * 0.52, m.chest), F(s * 0.5, m.waist), F(s * 0.46, low)));
+    // (from the side: `sideStrap`)
+    const runs: P[][] = R.rear ? [...[-1, 1].map((s) => line(up(s), C(s * 6, m.chest), C(0, m.under + 4))), line(C(0, m.under + 3), C(0, m.waist), C(0, low))] : R.aside ? [] : sidesOf(R).map((s) => line(up(s), F(s * 0.52, m.chest), F(s * 0.5, m.waist), F(s * 0.46, low)));
     for (const r of runs) {
       const k = g.stroke(r, 3.4).and(body);
       g.cast(k, 0.6, 0.8, cloth);

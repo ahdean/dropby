@@ -258,7 +258,7 @@ export const MOTIONS = M({
       const i = Math.min(7, Math.floor(t * 8 + 0.001));
       const [flat, up, down] = [limb([4, 82], [90, 4], "open"), limb([4, 84], [180, 4], "open"), limb([4, 84], [2, 4], "open")];
       const side = limb([2, 9], [90, 2], "open");
-      const [a, b] = ([[down, up], [flat, up], [up, flat], [up, down], [side, down], [side, side], [flat, flat], [down, flat]] as const)[i];
+      const [a, b] = ([[down, up], [flat, up], [up, flat], [down, up], [side, down], [side, side], [flat, flat], [down, flat]] as const)[i];
       return { right: both(a, limb([i === 4 ? 24 : 2, 5], [i === 4 ? -22 : 0, 4])), left: both(b, limb([i === 1 ? 24 : 2, 5], [i === 1 ? -22 : 0, 4])), turn: [0, 45, 45, 90, 45, 0, -45, -45][i], twist: [0, 0, 30, 0, -30, 0, 0, 30][i], head: { yaw: [0, 0.7, 0.4, -0.8, -0.7, 0, 0, -0.7][i], roll: [0, 0, 6, 6, 0, 0, -6, 0][i] } };
     },
   },
@@ -415,7 +415,8 @@ export const MOTIONS = M({
       const [s, c] = [sin(u), cos(u)];
       const round = from(t, 0.54, 0.94);
       const arm = (k: number) => limb([20 - 10 * k, 24], [88 + 14 * k, -6], "open");
-      const up = limb([150, 26], [176, -28], "open");
+      // (an arm overhead goes up past the ear, not across the face)
+      const up = limb([200, 30], [184, -16], "open");
       const lead = t > 0.5 ? 1 : 0;
       return { right: both(blend(arm(s), up, lead), limb([20 * s + 10 * Math.max(0, c), 5], [2 * s - 24 * Math.max(0, c), 3])), left: both(arm(-s), limb([-20 * s + 10 * Math.max(0, -c), 5], [-4 * s - 24 * Math.max(0, -c), 3])), turn: 40 + 26 * c * (1 - round) + 360 * round, twist: -24 * c, hips: 9 * c, shoulders: -6 * c, push: [0, 1.4, 2 * s], head: { yaw: -0.4 * c, roll: 4 * c } };
     },
@@ -462,7 +463,7 @@ export const MOTIONS = M({
       const frame = limb([150, 44], [178, -62], "open");
       const P: Frame3[] = [
         { right: both(ON_HIP, limb([2, 5], [0, 3])), left: both(frame, limb([26, 12], [-24, 2])), turn: 38, twist: -20, hips: 8, shoulders: -7, push: [-2, 3, 2], head: { yaw: -0.8, roll: -6, pitch: -0.1 } },
-        { right: both(limb([176, 16], [178, -8], "open"), limb([-14, 4], [-18, 2])), left: both(limb([-30, 20], [-34, 10], "open"), limb([24, 4], [4, 2])), turn: 86, twist: -8, push: [-6, 5, 3], head: { pitch: -0.7, yaw: -0.1 } },
+        { right: both(limb([204, 22], [190, 2], "open"), limb([-14, 4], [-18, 2])), left: both(limb([-30, 20], [-34, 10], "open"), limb([24, 4], [4, 2])), turn: 86, twist: -8, push: [-6, 5, 3], head: { pitch: -0.7, yaw: -0.1 } },
         { right: both(ON_HIP, limb([6, 14], [0, 8])), left: both(limb([10, 14], [30, 2], "relaxed"), limb([-4, 6], [-10, 4])), turn: 142, twist: -26, hips: -7, shoulders: 6, head: { yaw: -1.4, roll: 6 } },
         { right: both(limb([104, 40], [176, -70], "open"), limb([40, 22], [-34, 6])), left: both(limb(aside(2), aside(6), "open"), limb([40, 24], [-34, 6])), turn: -42, twist: 18, lean: -4, push: [4, 0, -5], head: { yaw: 0.7, roll: 8, pitch: 0.15 } },
         { right: both(limb([-20, 40], [36, -36], "fist"), limb([30, 6], [-20, 0])), left: both(limb([-20, 40], [36, -36], "fist"), limb([-8, 6], [-12, 3])), turn: -78, twist: 14, push: [-5, 5, 0], head: { yaw: 0.5, pitch: -0.25, roll: -3 } },
@@ -528,8 +529,10 @@ export const MOTIONS = M({
     at: (t) => {
       const [s, c] = [sin(t), cos(t)];
       const stamp = Math.max(0, sin(t * 4)) ** 0.6;
-      const [high, low] = [limb([158 + 8 * s, 34], [176, -52 + 16 * s], "open"), limb([-10, 40], [60, -52 - 8 * s], "open")];
-      return { right: both(blend(low, high, 0.5 + 0.5 * s), limb([26 * stamp, 4], [-26 * stamp, 2])), left: both(blend(high, low, 0.5 + 0.5 * s), limb([4, 6], [-4, 3])), turn: 62 * c, twist: 26 * s, hips: 6 * s, shoulders: -6 * s, push: [-5, 4.6, 1], head: { yaw: -0.6 * c, pitch: -0.2 + 0.24 * s, roll: 5 * s } };
+      // (they change over quickly, so neither is long in front of the face)
+      const k = Math.min(1, Math.max(0, 0.5 + s * 0.95));
+      const [high, low] = [limb([200 + 6 * s, 40], [188, -34 + 14 * s], "open"), limb([-10, 40], [60, -52 - 8 * s], "open")];
+      return { right: both(blend(low, high, k), limb([26 * stamp, 4], [-26 * stamp, 2])), left: both(blend(high, low, k), limb([4, 6], [-4, 3])), turn: 62 * c, twist: 26 * s, hips: 6 * s, shoulders: -6 * s, push: [-5, 4.6, 1], head: { yaw: -0.6 * c, pitch: -0.2 + 0.24 * s, roll: 5 * s } };
     },
   },
   /** Back to us, hips swinging, and a look over one shoulder and then the other. */
@@ -538,7 +541,7 @@ export const MOTIONS = M({
     at: (t) => {
       const s = sin(t);
       const hold = Math.sign(s) * Math.abs(s) ** 0.5;
-      const arm = (u: number) => blend(limb([-6, 26], [24, 6], "open"), limb([70, 58], [170, -30], "open"), Math.max(0, u));
+      const arm = (u: number) => blend(limb([-6, 26], [24, 6], "open"), limb([64, 66], [158, 26], "open"), Math.max(0, u));
       return { right: both(arm(-hold), limb([12 + 12 * Math.max(0, s), 8], [-16 * Math.max(0, s), 4])), left: both(arm(hold), limb([12 + 12 * Math.max(0, -s), 8], [-16 * Math.max(0, -s), 4])), turn: 180 - 34 * hold, twist: -30 * hold, hips: 10 * sin(t * 2), shoulders: -6 * hold, head: { yaw: -1.7 * hold, roll: 5 * hold, pitch: -0.08 } };
     },
   },
@@ -667,6 +670,10 @@ export interface LimbStance {
   /** The two bones on the page (in their own lengths): right and down. */
   a: readonly [number, number];
   b: readonly [number, number];
+  /** Which way the lower bone points: right, down, and towards us. */
+  way: readonly [number, number, number];
+  /** How high a foot is off the ground (of a leg's length). */
+  off: number;
   /** Nearer to us than the body. */
   front: boolean;
   hand: HandShape;
@@ -730,7 +737,9 @@ const yawOf = (deg: number) => {
 export function stanceOf(id: MotionId, frame: number, facing: 0 | 1 | 2 | 3 | 4): Stance {
   const m = MOTION[id];
   const F = m.at(frame / m.frames);
-  return stanceFrom(F, facing * 45 + (F.turn ?? 0), { sits: m.sits, meet: m.meet, hair: m.frames > 2 ? swayOf(looseOf(id)[frame], facing) : undefined });
+  // (a jump moves the whole of them, but their feet are off the ground all the same: about 170 to a leg)
+  const lift = m.whole ? Math.max(0, m.whole(frame / m.frames).lift ?? 0) / 170 : 0;
+  return stanceFrom(F, facing * 45 + (F.turn ?? 0), { sits: m.sits, meet: m.meet, lift, hair: m.frames > 2 ? swayOf(looseOf(id)[frame], facing) : undefined });
 }
 
 /** How far a head can turn past the way the body faces (degrees). */
@@ -746,7 +755,7 @@ export function headFor(body: number, yaw: number): { yaw: number; over: boolean
 }
 
 /** A moment of a body in the round, turned this far, on the page. */
-export function stanceFrom(F: Frame3, turned: number, m: { sits?: boolean; meet?: number; hair?: Sway } = {}): Stance {
+export function stanceFrom(F: Frame3, turned: number, m: { sits?: boolean; meet?: number; lift?: number; hair?: Sway } = {}): Stance {
   const body = round360(turned);
   const twist = F.twist ?? 0;
   const [turn, chest] = [body * RAD, (body + twist) * RAD];
@@ -757,8 +766,10 @@ export function stanceFrom(F: Frame3, turned: number, m: { sits?: boolean; meet?
     const d = way3(w);
     const out = d.out * side;
     const near = d.fwd * Math.cos(by) - out * Math.sin(by);
-    return { x: d.fwd * Math.sin(by) + out * Math.cos(by), y: d.down + near * (m.sits ? FLAT : FLAT_STEP), near };
+    return { x: d.fwd * Math.sin(by) + out * Math.cos(by), down: d.down, y: d.down + near * (m.sits ? FLAT : FLAT_STEP), near };
   };
+  // (how far down a foot is, of the leg's length)
+  const tall = (l: Limb3) => way3(l.a).down * THIGH + way3(l.b).down * SHIN;
   const make = (l: Limb3, side: -1 | 1, arm: boolean): LimbStance => {
     const by = arm ? chest : turn;
     const [a, b] = [flat(l.a, side, by), flat(l.b, side, by)];
@@ -770,6 +781,8 @@ export function stanceFrom(F: Frame3, turned: number, m: { sits?: boolean; meet?
     return {
       a: [a.x, a.y],
       b: [b.x, b.y],
+      way: [b.x, b.down, b.near],
+      off: arm || m.sits ? 0 : Math.max(tall(F.right.leg), tall(F.left.leg)) - tall(l) + Math.max(0, F.up ?? 0) + (m.lift ?? 0),
       front: near > (arm ? (back ? 0.02 : -0.04) : 0) || (arm && !back && straight),
       hand: l.hand ?? "relaxed",
       foot: Math.max(0.2, Math.abs(Math.sin(turn))),
@@ -788,7 +801,6 @@ export function stanceFrom(F: Frame3, turned: number, m: { sits?: boolean; meet?
     legs[1 - nearer] = { ...legs[1 - nearer], front: false };
   }
   // how high the hips are, standing on the lower foot
-  const tall = (l: Limb3) => way3(l.a).down * THIGH + way3(l.b).down * SHIN;
   const drop = m.sits ? 0 : 1 - Math.max(tall(F.right.leg), tall(F.left.leg)) - (F.up ?? 0);
   const tip = Math.cos(turn);
   // (a head can look a little further round than the shoulders, and is kept on the side of us that they are)

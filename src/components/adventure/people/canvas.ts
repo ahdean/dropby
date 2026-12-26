@@ -112,13 +112,17 @@ export function table(rows: readonly (readonly [number, number])[], at: number):
   if (at >= rows[n - 1][0]) return rows[n - 1][1];
   let i = 0;
   while (rows[i + 1][0] < at) i++;
-  const [x0, y0] = rows[i];
-  const [x1, y1] = rows[i + 1];
-  const h = x1 - x0;
+  const x0 = rows[i][0];
+  const y0 = rows[i][1];
+  const y1 = rows[i + 1][1];
+  const h = rows[i + 1][0] - x0;
+  // (how steep it is before, here and after)
+  const here = (y1 - y0) / h;
+  const before = i > 0 ? (y0 - rows[i - 1][1]) / (x0 - rows[i - 1][0]) : 0;
+  const after = i + 2 < n ? (rows[i + 2][1] - y1) / (rows[i + 2][0] - rows[i + 1][0]) : 0;
   const slope = (j: number) => {
-    if (j <= 0 || j >= n - 1) return 0;
-    const a = (rows[j][1] - rows[j - 1][1]) / (rows[j][0] - rows[j - 1][0]);
-    const b = (rows[j + 1][1] - rows[j][1]) / (rows[j + 1][0] - rows[j][0]);
+    const a = j === i ? before : here;
+    const b = j === i ? here : after;
     return a * b <= 0 ? 0 : (2 * a * b) / (a + b);
   };
   const t = (at - x0) / h;

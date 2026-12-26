@@ -38,8 +38,8 @@ import { LIGHTS, mix, mixC, ramp, rgb, skinRamp, type RGB, type Ramp, hairRamp }
 import { M, drawArm, drawLeg, drawTrunk, neckShadow } from "./people/body";
 import { drawBeard, drawEyes, drawHead, drawHeadBack, drawMarks, drawMouth, drawNose, makeFace, type Face } from "./people/face";
 import { makeHair } from "./people/hair";
-import { makeRig, type Rig } from "./people/rig";
-import { drawBottom, drawCape, drawCloak, drawHoodDown, drawSeat, drawStraps, drawWaistband, chestInFront, drawTop, drawTopBack, intoPocket, makeOutfit, sleeve, type Outfit } from "./people/clothes";
+import { folded, makeRig, type Leg, type Rig } from "./people/rig";
+import { drawBottom, drawCape, drawCloak, drawHoodDown, drawSeat, drawStraps, drawWaistband, chestInFront, drawTop, drawTopBack, intoPocket, makeOutfit, sideStrap, sleeve, type Outfit } from "./people/clothes";
 import { drawShoe, shoeLift } from "./people/shoes";
 import { drawGlasses, drawEarrings, drawNeckwear, drawWrist } from "./people/extras";
 import { coversHair, drawHat, drawHatBack, hatFit, isTallHat } from "./people/hats";
@@ -205,6 +205,14 @@ function hairOf(look: Look): HairP {
   return hatFit(hat).line !== null && hair.tie ? { ...hair, tie: LOWER[hair.tie] ?? hair.tie } : hair;
 }
 
+/** A bare leg and what's on its foot. A foot behind its own knee is drawn first. */
+function legAndShoe(g: Art, R: Rig, leg: Leg, shoe: ShoeP) {
+  const behind = folded(leg);
+  if (behind) for (const pass of ["under", "over"] as const) drawShoe(g, R, leg, shoe, pass);
+  drawLeg(g, R, leg);
+  if (!behind) drawShoe(g, R, leg, shoe, "under");
+}
+
 /** Draw a look on a board: materials and tones, not yet coloured. */
 function draw(look: Look, view: ViewName, quality: Quality, moving?: Stance): Person {
   const { still } = p<PoseP>(look, "pose");
@@ -237,17 +245,14 @@ function draw(look: Look, view: ViewName, quality: Quality, moving?: Stance): Pe
       drawWrist(g, R, arm, jewel, fit);
     }
   if (full) {
-    for (const leg of [...R.legs].sort((a, b) => +a.front - +b.front)) {
-      drawLeg(g, R, leg);
-      drawShoe(g, R, leg, p<ShoeP>(look, "shoes"), "under");
-    }
+    for (const leg of [...R.legs].sort((a, b) => +a.front - +b.front)) legAndShoe(g, R, leg, p<ShoeP>(look, "shoes"));
   }
   drawTrunk(g, R);
   neckShadow(g, R, F.outline);
   if (full) {
     // tall boots go over trousers but under a skirt or wide trouser legs
     const skirt = hidesBoots(bottomOf(look));
-    const boots = () => R.legs.forEach((leg) => drawShoe(g, R, leg, p<ShoeP>(look, "shoes"), "over"));
+    const boots = () => R.legs.forEach((leg) => folded(leg) || drawShoe(g, R, leg, p<ShoeP>(look, "shoes"), "over"));
     if (skirt) boots();
     drawBottom(g, R, fit, bottomOf(look));
     if (!skirt) boots();
@@ -270,6 +275,7 @@ function draw(look: Look, view: ViewName, quality: Quality, moving?: Stance): Pe
       drawWrist(g, R, arm, jewel, fit);
       if (under && arm.hand === "pocket") intoPocket(g, R, arm, under);
     }
+  sideStrap(g, R, fit);
   drawCape(g, R, fit);
   drawFace(g, R, F, look, hair, hat, jewel, stance?.shut ?? false);
   for (const arm of last) {
@@ -320,11 +326,8 @@ function drawFromBehind(look: Look, R: Rig, v: typeof MOVING, view: ViewName, qu
     drawWrist(g, R, a, jewel, fit);
   };
   for (const a of R.arms) if (!a.front) arm(a);
-  if (full) for (const leg of [...R.legs].sort((a, b) => +a.front - +b.front)) {
-    drawLeg(g, R, leg);
-    drawShoe(g, R, leg, shoe, "under");
-  }
-  const boots = () => R.legs.forEach((leg) => drawShoe(g, R, leg, shoe, "over"));
+  if (full) for (const leg of [...R.legs].sort((a, b) => +a.front - +b.front)) legAndShoe(g, R, leg, shoe);
+  const boots = () => R.legs.forEach((leg) => folded(leg) || drawShoe(g, R, leg, shoe, "over"));
   // sitting in trousers, the legs are in front of them: behind the hips, seen from here
   const seat = R.seat && bottom.kind !== "skirt";
   if (seat) {
@@ -369,6 +372,7 @@ function finish(g: Art, look: Look, R: Rig) {
   // (a sailor collar has a stripe of its own)
   closeSlits(g, R.m.waist, p<TopP>(look, "top").neck === "sailor" ? M.jewel : null);
   closePinholes(g);
+  closeOutline(g);
   // (a cable knit and tight coils are made of small marks, so they're left alone)
   const coils = p<HairP>(look, "hair").texture;
   smoothTones(g, [M.skin, M.bottom, M.inner, M.shoe, ...(p<TopP>(look, "top").pattern === "cable" ? [] : [M.top, M.accent]), ...(coils === "coily" || coils === "locs" ? [] : [M.hair, M.tips, M.mid])]);
@@ -396,6 +400,27 @@ function tidy(g: Art) {
       }
     }
     if (part.length < 14) for (const j of part) mat[j] = 0;
+  }
+}
+
+/** Where the edge of a body or of clothes has no line (a thigh lifted over the hips, a seat over bent legs), it gets one, as wide as the rest. */
+function closeOutline(g: Art) {
+  const { w, h, mat, tone, tex } = g;
+  const solid: readonly number[] = [M.skin, M.top, M.accent, M.inner, M.bottom];
+  let edge: number[] = [];
+  for (let y = 1; y < h - 1; y++)
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      if (solid.includes(mat[i]) && tone[i] !== LINE && (!mat[i - 1] || !mat[i + 1] || !mat[i - w] || !mat[i + w])) edge.push(i);
+    }
+  for (let k = Math.max(1, Math.round(g.lw)); k > 0 && edge.length; k--) {
+    const next = new Set<number>();
+    for (const i of edge) {
+      tone[i] = LINE;
+      tex[i] = 0;
+    }
+    if (k > 1) for (const i of edge) for (const n of [i - 1, i + 1, i - w, i + w]) if (mat[n] === mat[i] && tone[n] !== LINE) next.add(n);
+    edge = [...next];
   }
 }
 

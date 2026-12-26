@@ -117,6 +117,10 @@ export class Last {
   private slim = 1;
   /** How far the shin leans. */
   private lean = 0;
+  /** How a lifted foot is turned: where along the foot, across it and up it go, each as [along, across, up]. */
+  private tilt: readonly [V, V, V] | null = null;
+  /** The way the shin runs on the page, past the ankle (straight down for a foot on the ground). */
+  private run: P = [0, 1];
 
   constructor(
     readonly g: Art,
@@ -132,10 +136,11 @@ export class Last {
     this.inner = -leg.side * this.tx * (R.rear ? -1 : 1);
     this.squash = 1 - ((l.rise ?? 0) / 32.5) ** 2 * 0.9;
     this.joint = bed(l, 0.26) + JOINT;
+    this.tilted();
     const a = leg.joints[2];
     const r = 34 * this.k;
-    const top = 16 * this.k;
-    const low = (this.joint + 9) * this.k;
+    const top = (this.tilt ? 34 : 16) * this.k;
+    const low = (this.tilt ? 34 : this.joint + 9) * this.k;
     this.x0 = Math.max(0, Math.floor((a[0] - r - g.dx(0)) * g.S));
     this.y0 = Math.max(0, Math.floor((a[1] - top - g.dy(0)) * g.S));
     this.w = Math.max(1, Math.min(g.w - 1, Math.ceil((a[0] + r - g.dx(0)) * g.S)) - this.x0 + 1);
@@ -153,9 +158,53 @@ export class Last {
 
   // --- the shape ---
 
+  /**
+   * A foot off the ground goes with its shin, toes pointing down a little:
+   * only as far as leaves nothing of it under the ground (so a heel that has
+   * just come up still stands on its toes).
+   */
+  private tilted() {
+    const { leg, R, k, sin, cos, tx } = this;
+    if (!leg.way) return;
+    const [right, down, near] = leg.way;
+    // (the shin's way, in the foot's own space)
+    const d = unit([right * tx * sin + near * cos, right * tx * cos - near * sin, -down]);
+    const swing = Math.acos(clamp(-d[2], -1, 1));
+    const most = R.seat ? smoothstep((swing - 1.05) / 0.35) : 1;
+    if (most <= 0) return;
+    const over = Math.hypot(d[0], d[1]);
+    // (round the line across both: from straight down to the shin's way)
+    const axis: V = over < 1e-3 ? [0, 1, 0] : [d[1] / over, -d[0] / over, 0];
+    const point = lerp(0.26, 0.66, smoothstep(swing / 1.2));
+    const turned = (w: number): readonly [V, V, V] => {
+      const p = point * w;
+      const flex = (v: V): V => [v[0] * Math.cos(p) + v[2] * Math.sin(p), v[1], v[2] * Math.cos(p) - v[0] * Math.sin(p)];
+      const go = (v: V) => spin(flex(v), axis, swing * w);
+      return [go([1, 0, 0]), go([0, 1, 0]), go([0, 0, 1])];
+    };
+    const free = R.seat ? 99 : ((leg.off ?? 0) * (R.m.ankle - leg.joints[0][1])) / k;
+    const clear = (w: number) => {
+      const [x, v, h] = turned(w);
+      return [[23, 0], [-8, 0], [15, 5], [15, -5]].every(([a, b]) => a * x[2] + b * v[2] - this.joint * h[2] > -this.joint - free - 0.4);
+    };
+    let w = most;
+    if (!clear(w)) for (let [lo, hi, i] = [0, most, 0]; i < 8; i++) { w = (lo + hi) / 2; if (clear(w)) lo = w; else hi = w; }
+    if (w < 0.03) return;
+    this.tilt = turned(w);
+    const on2 = [lerp(0, right, w), lerp(1, down, w)];
+    const long = Math.max(0.2, Math.hypot(on2[0], on2[1]));
+    this.run = [on2[0] / long, on2[1] / long];
+  }
+  /** How far a place on the page is past the ankle, the way the shin runs (units of the picture). */
+  past = (x: number, y: number) => (x - this.leg.joints[2][0]) * this.run[0] + (y - this.leg.joints[2][1]) * this.run[1];
+
   /** A place in the foot's own space on the page, and how near it is (units). */
   page(x: number, v: number, h: number): V {
-    const { k, sin, cos, tx } = this;
+    const { k, sin, cos, tx, tilt } = this;
+    if (tilt) {
+      const up = h - this.joint;
+      [x, v, h] = [x * tilt[0][0] + v * tilt[1][0] + up * tilt[2][0], x * tilt[0][1] + v * tilt[1][1] + up * tilt[2][1], this.joint + x * tilt[0][2] + v * tilt[1][2] + up * tilt[2][2]];
+    }
     const a = this.leg.joints[2];
     const z = x * cos - v * sin;
     return [a[0] + tx * (x * sin + v * cos) * k, a[1] + (this.joint - h + z * PITCH) * k, z * k];
@@ -276,14 +325,17 @@ export class Last {
     const { leg, k } = this;
     const up = on(leg, 1.6);
     const a = leg.joints[2];
-    const lean = (up[0] - a[0]) / Math.max(1, a[1] - up[1]);
-    this.lean = Math.abs(lean);
+    const far = Math.max(1, Math.hypot(up[0] - a[0], up[1] - a[1]));
+    const [ux, uy] = [(up[0] - a[0]) / far, (up[1] - a[1]) / far];
+    this.lean = this.tilt ? 0 : Math.abs(ux) / Math.max(0.2, -uy);
     const r = (wide(leg.skin, 1.99, 1) + wide(leg.skin, 1.99, 2)) / 2 / k;
     const at = (round: number, h: number, rr = r): V => {
       const c = Math.cos(round * Math.PI * 2);
       const s = Math.sin(round * Math.PI * 2);
-      const mid = this.page(0.4, 0, h);
-      return [mid[0] + lean * (h - this.joint) * k + c * rr * k, mid[1] + s * rr * PITCH * k, mid[2] + s * rr * k];
+      // (up the shin from the ankle, and round it)
+      const mid = this.page(0.4, 0, this.joint);
+      const along = (h - this.joint) * k;
+      return [mid[0] + ux * along - uy * c * rr * k, mid[1] + uy * along + ux * c * rr * k + s * rr * PITCH * k, mid[2] + s * rr * k];
     };
     this.column = at;
     this.sheet(Part.LEG, 0, this.n(20), 3, (s, t) => ({ p: at(s, this.joint - 3.4 + t * 13), u: this.joint - 3.4 + t * 13, q: s }), (_s, t) => at(0, this.joint - 3.4 + t * 13, 0));
@@ -465,6 +517,8 @@ export class Last {
       const o = a ? i - 1 : i + 1;
       for (const at of [this.part, this.near, this.us, this.qs, this.lit, this.glint]) at[i] = at[o];
     }
+    // (nor does one stick out on its own)
+    for (let i = this.w; i < n - this.w; i++) if (this.part[i] > Part.LEG && !this.part[i - 1] && !this.part[i + 1] && !this.part[i - this.w] !== !this.part[i + this.w]) this.part[i] = Part.NONE;
     // the end of the leg's own line goes: the foot carries on from it
     for (let i = 0; i < n; i++) {
       if (this.part[i] !== Part.LEG || this.us[i] > this.joint + 1.6) continue;
@@ -538,9 +592,8 @@ export class Last {
     // no line where the shaft runs into the foot
     if (shaft && boot) {
       const edge = g.rim(whole, g.lw);
-      const to = this.leg.joints[2][1] - 16 * this.k;
       shaft.mask.each((x, y, i) => {
-        if (tone[i] !== LINE || edge.d[i] || g.dy(y) < to) return;
+        if (tone[i] !== LINE || edge.d[i] || this.past(g.dx(x), g.dy(y)) < -16 * this.k) return;
         const beside = [1, 2, 3, 4].map((d) => [x + d, x - d]).flat().find((u) => shaft.mask.has(u, y) && tone[y * g.w + u] !== LINE);
         tone[i] = beside === undefined ? BASE : tone[y * g.w + beside];
         tex[i] = 0;
@@ -566,7 +619,7 @@ export class Last {
   private above(i: number): boolean {
     const p = this.part[i];
     if (p !== Part.UPPER && p !== Part.LINING) return true;
-    return this.us[i] < 0.44 && this.near[i] < 4.2 * this.k && Math.floor(i / this.w) + this.y0 < (this.leg.joints[2][1] + 1.2 * this.k - this.g.dy(0)) * this.g.S;
+    return this.us[i] < 0.44 && this.near[i] < 4.2 * this.k && this.past(this.g.dx((i % this.w) + this.x0), this.g.dy(Math.floor(i / this.w) + this.y0)) < 1.2 * this.k;
   }
   private toneOf(i: number, look: Look): number {
     if (look.tone !== undefined && look.tone <= DEEP) return look.tone;
@@ -602,7 +655,7 @@ export class Last {
       g.tone[i] = y < m.y0 + g.lw ? LINE : DEEP;
       g.tex[i] = 0;
     });
-    g.paint(m, look.mat, { line: (_x, y) => y < leg.joints[2][1] + 1 });
+    g.paint(m, look.mat, { line: (x, y) => this.past(x, y) < 1 });
     // the light on a round leg
     const row = new Map<number, [number, number]>();
     m.each((x, y) => { const r = row.get(y); if (!r) row.set(y, [x, x]); else r[1] = x; });
@@ -829,4 +882,10 @@ const BARE_TOES: readonly (readonly [number, number, number, number])[] = [[3, 1
 
 const cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+/** A way turned round a line of length 1 by an angle. */
+const spin = (v: V, round: V, by: number): V => {
+  const [c, s, d] = [Math.cos(by), Math.sin(by), dot(round, v)];
+  const x = cross(round, v);
+  return [v[0] * c + x[0] * s + round[0] * d * (1 - c), v[1] * c + x[1] * s + round[1] * d * (1 - c), v[2] * c + x[2] * s + round[2] * d * (1 - c)];
+};
 const unit = (v: V): V => { const d = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / d, v[1] / d, v[2] / d]; };

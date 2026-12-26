@@ -870,8 +870,8 @@ export function drawShoe(g: Art, R: Rig, leg: Leg, p: ShoeP, pass: "under" | "ov
     sock(to, mat = M.sock) {
       if (mat === M.skin) return;
       const m = g.mask(limbShape(leg, easeBy(leg.skin, () => 0.5), to, 2.06));
-      const low = leg.joints[2][1] - 2 * footFrame(R, leg).k;
-      g.paint(m, mat, { line: (_x, y) => y < low });
+      const low = -2 * footFrame(R, leg).k;
+      g.paint(m, mat, { line: (x, y) => s.past(x, y) < low });
       g.shade(g.away(m, 2.2, 0), mat, SHADE);
       // its ribbed top
       if (g.S > 0.8 && to < 1.9) g.shade(g.stroke([on(leg, to + 0.045, 9), on(leg, to + 0.05, 0), on(leg, to + 0.045, -9)], 0.7).and(m), mat, SHADE);

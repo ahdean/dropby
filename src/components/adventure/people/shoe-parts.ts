@@ -202,7 +202,7 @@ export function footbed(s: Last) {
 /** A strap round the shaft of a boot. */
 export function belt(s: Last, t: number, w: number, mat: number) {
   const { g, leg } = s;
-  const m = g.stroke([on(leg, t, 14), on(leg, t + 0.012, 0), on(leg, t, -14)], w).and(s.all).where((_x, y) => g.dy(y) < leg.joints[2][1]);
+  const m = g.stroke([on(leg, t, 14), on(leg, t + 0.012, 0), on(leg, t, -14)], w).and(s.all).where((x, y) => s.past(g.dx(x), g.dy(y)) < 0);
   g.paint(m, mat, { line: false });
   g.shade(g.away(m, 0, 0.8), mat, SHADE);
   g.shade(m.shift(0, g.px(0.5, 1)).minus(m), M.shoe, DEEP);
@@ -292,7 +292,7 @@ export function riding(s: Last, c: Ctx, top: number) {
 /** Cloth wound round the shin, over and over. */
 export function wound(s: Last, c: Ctx, top: number) {
   const { g, leg } = c;
-  const m = s.all.where((_x, y) => g.dy(y) < leg.joints[2][1] - 0.5).where((_x, _y, i) => g.mat[i] === M.shoe);
+  const m = s.all.where((x, y) => s.past(g.dx(x), g.dy(y)) < -0.5).where((_x, _y, i) => g.mat[i] === M.shoe);
   m.each((_x, _y, i) => { g.mat[i] = M.pale; });
   if (s.fine) {
     const n = 7;
@@ -326,6 +326,7 @@ export function ring(s: Last, c: Ctx, t: number, w: number) {
 /** Whether a pixel is by this leg's shin (not the other's). */
 export const near = (g: Art, leg: Leg, x: number, y: number) => {
   const [a, b] = [leg.joints[1], leg.joints[2]];
-  const f = clamp((g.dy(y) - a[1]) / (b[1] - a[1] || 1), 0, 1);
-  return Math.abs(g.dx(x) - lerp(a[0], b[0], f)) < 13;
+  const [u, v] = [b[0] - a[0], b[1] - a[1]];
+  const f = clamp(((g.dx(x) - a[0]) * u + (g.dy(y) - a[1]) * v) / (u * u + v * v || 1), 0, 1);
+  return Math.hypot(g.dx(x) - a[0] - u * f, g.dy(y) - a[1] - v * f) < 13;
 };

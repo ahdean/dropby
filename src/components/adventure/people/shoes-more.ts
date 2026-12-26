@@ -682,8 +682,8 @@ export const MORE = {
       leatherSole(s, 1.3);
       s.paint();
       // white cloth over the ankle and the top of the shoe, buttoned up the side
-      const { g, leg } = s;
-      const over = s.all.where((x, y, i) => g.mat[i] === M.shoe && (g.dy(y) < leg.joints[2][1] - 1 || false) && x >= 0);
+      const { g } = s;
+      const over = s.all.where((x, y, i) => g.mat[i] === M.shoe && s.past(g.dx(x), g.dy(y)) < -1);
       over.each((_x, _y, i) => { g.mat[i] = M.pale; });
       s.panel((u, q) => u < 0.68 - 0.1 * q * q && u > 0.16, { mat: M.pale, seam: LINE });
       s.seam([{ t: 1.81, round: -58 }, { t: 1.97, round: -56 }]);

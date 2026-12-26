@@ -1,6 +1,6 @@
 /** Skin: the trunk, neck, arms, hands, legs and bare feet, drawn on the skeleton. */
-import { BASE, Mask, SHADE, SHINE, add, byRow, clamp, lerp, mixP, oval, smooth, type Art, type P, type Pt } from "./canvas";
-import { GROUND, along, footSize, limbShape, limbT, on, onArm, hipLine, hipsOf, thighTop, wide, yoke, type Arm, type Leg, type Rig } from "./rig";
+import { LINE, BASE, Mask, SHADE, SHINE, add, byRow, clamp, lerp, mixP, oval, smooth, type Art, type P, type Pt } from "./canvas";
+import { GROUND, along, folded, footSize, limbShape, limbT, on, onArm, hipLine, hipsOf, thighTop, wide, yoke, type Arm, type Leg, type Rig, type Profile } from "./rig";
 import { brightest, shadeArm, shadeLeg, shadeTrunk } from "./form";
 import { makeHand as handOf, type Hand } from "./hand";
 
@@ -161,6 +161,33 @@ function crookOf(arm: Arm): P[] | null {
   return [...arc, on(arm, 1.3 + deep), on(arm, 1), on(arm, 0.7 - deep)];
 }
 
+/** Whether a forearm comes back up over its own upper arm, in front of it. */
+export function foldsBack(arm: Arm): boolean {
+  const [a, b, c] = arm.joints;
+  const [u, v] = [[b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]];
+  return arm.front && u[0] * v[0] + u[1] * v[1] < 0.12 * Math.hypot(u[0], u[1]) * Math.hypot(v[0], v[1]);
+}
+/** What of an arm folded back is in front of the rest of it: the hand, and the forearm from `from` on (in a sleeve, as wide as that is). */
+export function foreOf(g: Art, R: Rig, arm: Arm, from: number, prof: Profile = arm.skin, to = 2.03): Mask {
+  const [, b, c] = arm.joints;
+  const long = (c[0] - b[0]) ** 2 + (c[1] - b[1]) ** 2 || 1;
+  const past = (x: number, y: number) => ((x - b[0]) * (c[0] - b[0]) + (y - b[1]) * (c[1] - b[1])) / long;
+  const fore = g.mask(limbShape(arm, prof, from, to));
+  const hand = makeHand(g, R, arm);
+  return hand ? fore.or(hand.shape.where((x, y) => past(g.dx(x), g.dy(y)) > to - 1.06)) : fore;
+}
+/** The line round a forearm where it lies on its own upper arm, and a little of its shadow. */
+export function foreLine(g: Art, fore: Mask, upper: Mask, mats: readonly number[]) {
+  const n = Math.max(1, Math.round(g.lw));
+  const near = Array.from({ length: n }, (_, i) => [[i + 1, 0], [-i - 1, 0], [0, i + 1], [0, -i - 1]]).flat();
+  const on = upper.minus(fore).where((_x, _y, i) => mats.includes(g.mat[i]) && g.tone[i] !== LINE);
+  const under = fore.shift(0, Math.max(1, g.px(1.6))).and(on);
+  under.each((_x, _y, i) => { if (g.tone[i] >= BASE) g.tone[i] = SHADE; });
+  fore.each((x, y, i) => {
+    if (g.tone[i] !== LINE && mats.includes(g.mat[i]) && near.some(([a, b]) => on.has(x + a, y + b))) g.tone[i] = LINE;
+  });
+}
+
 /** A bare arm, with its hand. */
 const skinArm = (g: Art, R: Rig, arm: Arm) =>
   g.once(`arm ${R.arms.indexOf(arm)}`, () => {
@@ -234,6 +261,7 @@ export function drawArm(g: Art, R: Rig, arm: Arm) {
     g.tone[i] = SHADE;
     g.tex[i] = 0;
   });
+  if (foldsBack(arm)) foreLine(g, foreOf(g, R, arm, 1.16), g.mask(limbShape(arm, arm.skin, 0, 0.9)), [M.skin]);
   hand?.detail();
 }
 
@@ -325,7 +353,10 @@ function legMuscles(g: Art, R: Rig, leg: Leg, m: Mask) {
 
 export function drawLeg(g: Art, R: Rig, leg: Leg) {
   const line = hipLine(R, leg, leg.skin, 0);
-  const m = g.neat(g.mask(limbShape(leg, leg.skin, R.hipsAside && !R.seat ? 0.08 : -0.14, 2.06)).where((x, y) => line.inside(g.dx(x), g.dy(y))).or(g.mask(thighTop(leg, line, R.m.hipTop))));
+  // (a shin going straight away from us is behind the knee)
+  const back = folded(leg);
+  const cap = back ? g.mask(oval(leg.joints[1][0], leg.joints[1][1], (wide(leg.skin, 1, 1) + wide(leg.skin, 1, 2)) / 2, 8)) : null;
+  const m = g.neat(g.mask(limbShape(leg, leg.skin, R.hipsAside ? 0.08 : -0.14, back ? 0.98 : 2.06)).or(cap ?? g.mask()).where((x, y) => line.inside(g.dx(x), g.dy(y))).or(g.mask(thighTop(leg, line, R.m.hipTop))));
   g.paint(m, M.skin);
   shadeLeg(g, m, M.skin, leg, leg.skin, { cut: R.legCut, light: 1 });
   legMuscles(g, R, leg, m);
@@ -362,7 +393,7 @@ export const topPoints = (R: Rig, ease = 0, side = 0): Pt[] => {
 export function trunkCore(g: Art, R: Rig): Mask {
   const m = R.m;
   const side = (s = 0): Pt[] => [...topPoints(R, 0, s), ...sidePoints(R, () => 0, m.armpit, m.crotch).map(([w, y, k]): Pt => [s && y < R.bustY + R.bustR ? R.bw(y, s) : w, y, k]), [R.bw(m.crotch) * 0.98, m.crotch + 8], [R.bw(m.crotch) * 0.4, m.crotch + 4], [3, m.crotch + 1]];
-  if (R.hipsAside && !R.seat) {
+  if (R.hipsAside) {
     // (from the side, the hips run into the thighs in one line)
     const all = R.aside ? trunk(R, side(1), side(-1)) : trunk(R, side());
     return g.mask(all).where((_x, y) => g.dy(y) < m.hipTop + 1).or(g.mask(hipsOf(R, m.hipTop, 0)));

@@ -16,7 +16,7 @@ import type { Stance } from "@/lib/adventure/motions";
 import type { Sway } from "@/lib/adventure/sway";
 import type { ArmsP, ChestP, LegsP, ShouldersP, WaistP } from "@/lib/adventure/shapes";
 import { HAND_LENGTH } from "./hand";
-import { byRow, add, clamp, lerp, mixP, smooth, smoothstep, table, type P } from "./canvas";
+import { byRow, add, clamp, lerp, mixP, smooth, smoothstep, table, type P, type Pt } from "./canvas";
 import { depths, legDepth, placeOf, roundOf, roundTo, spreadTo, type Rounds, type Turn } from "./round";
 
 export const GROUND = 362;
@@ -71,6 +71,10 @@ export interface Leg extends Limb {
   foot: number;
   /** The side the toes point to, when it isn't outwards. */
   toe?: -1 | 1;
+  /** Which way the shin points (right, down, towards us), when it's known: a lifted foot goes with it. */
+  way?: readonly [number, number, number];
+  /** How high the foot is off the ground (of the leg's length). */
+  off?: number;
 }
 
 export interface Rig {
@@ -341,6 +345,13 @@ function bend(root: P, end: P, u0: number, f0: number, side: number, hangs = fal
 /** Whether someone turned this far (degrees) has their back to us. */
 export const behindUs = (deg: number): boolean => Math.abs(((((deg + 180) % 360) + 360) % 360) - 180) > 100;
 
+/** Whether a shin goes straight away from us, behind its own knee: then the knee is the end of the leg we see, with the foot under it. */
+export const folded = (leg: Leg): boolean => {
+  const [, k, a] = leg.joints;
+  const [r] = leg.joints;
+  return !!leg.way && leg.way[2] < -0.55 && Math.hypot(a[0] - k[0], a[1] - k[1]) < Math.hypot(k[0] - r[0], k[1] - r[1]) * 0.42;
+};
+
 /** The size of someone's feet: units of their shoes to units of the picture. */
 export const footSize = (sex: Sex, footK: number) => (sex === "m" ? 1.14 : 1) * footK;
 
@@ -554,7 +565,10 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP & { o
     // (a raised arm takes the shoulder up with it)
     const rise = clamp((root[1] - elbow[1]) / U, 0, 1);
     if (rise > 0) root = [root[0] - s * rise * 2.4, root[1] - rise * 6.5];
-    return { side: s, joints: [root, elbow, wrist], skin: armSkin(), front: stance ? stance.arms[i].front : p.front ?? (s * turn <= 0 || p.hand === "relaxed"), hand: stance ? stance.arms[i].hand : p.hand, handTurn: stance ? Math.atan2((wrist[0] - elbow[0]) * s, wrist[1] - elbow[1]) : p.handTurn !== undefined ? p.handTurn * RAD : Math.atan2((wrist[0] - elbow[0]) * s, wrist[1] - elbow[1]), raised: stance ? stance.arms[i].front && wrist[1] < m.shoulder : p.raised ?? false };
+    // (a hand that comes back up in front of its own arm has its fingers together)
+    const [u, v] = [[elbow[0] - root[0], elbow[1] - root[1]], [wrist[0] - elbow[0], wrist[1] - elbow[1]]];
+    const folds = stance && stance.arms[i].front && stance.arms[i].hand === "open" && u[0] * v[0] + u[1] * v[1] < -0.2 * Math.hypot(u[0], u[1]) * Math.hypot(v[0], v[1]);
+    return { side: s, joints: [root, elbow, wrist], skin: armSkin(), front: stance ? stance.arms[i].front : p.front ?? (s * turn <= 0 || p.hand === "relaxed"), hand: folds ? "relaxed" : stance ? stance.arms[i].hand : p.hand, handTurn: stance ? Math.atan2((wrist[0] - elbow[0]) * s, wrist[1] - elbow[1]) : p.handTurn !== undefined ? p.handTurn * RAD : Math.atan2((wrist[0] - elbow[0]) * s, wrist[1] - elbow[1]), raised: stance ? stance.arms[i].front && wrist[1] < m.shoulder : p.raised ?? false };
   }) as [Arm, Arm];
   if (stance?.meet !== undefined) {
     // both hands on one thing: they come together halfway, and the elbows follow
@@ -734,7 +748,7 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP & { o
       const lean = stance.sits ? 0 : s * Math.sin(converge * RAD) * Math.max(0, q.a[1]) * Math.abs(cosH);
       const k: P = [root[0] + (q.a[0] - lean) * thighLen, root[1] + q.a[1] * thighLen];
       const a: P = [k[0] + q.b[0] * shin, k[1] + q.b[1] * shin];
-      return { side: s, joints: [root, k, a], skin: legSkin(s), front: q.front, foot: q.foot, toe: q.toe };
+      return { side: s, joints: [root, k, a], skin: legSkin(s), front: q.front, foot: q.foot, toe: q.toe, way: q.way, off: q.off };
     }
     // knees that lean in or out: the feet stay where they are
     const lean = lP.lean ?? 0;
@@ -781,7 +795,7 @@ export function along(j: readonly [P, P, P], t: number): P {
   const [a, b, c] = j;
   const [ux, uy, vx, vy] = [b[0] - a[0], b[1] - a[1], c[0] - b[0], c[1] - b[1]];
   const cos = (ux * vx + uy * vy) / (Math.hypot(ux, uy) * Math.hypot(vx, vy) || 1);
-  const round = lerp(0.17, 0.5, smoothstep((cos + 0.1) / 0.95));
+  const round = lerp(0.16, 0.5, smoothstep((cos - 0.36) / 0.6));
   if (t <= 1 - round) return mixP(a, b, t);
   if (t >= 1 + round) return mixP(b, c, t - 1);
   const p = mixP(a, b, 1 - round);
@@ -1072,8 +1086,13 @@ export function hipLine(R: Rig, leg: Leg, prof: Profile, ease: number): HipLine 
   // (from the side, the seat and the front of the hips are curves of their own, and run on into the leg wherever it goes)
   const round0 = smoothstep((Math.abs(sinH) - 0.25) / 0.3);
   const low = [0.12, 0.2, 0.28].map((t): P => out(t));
-  const pts = smooth([side(m.waist), side(lerp(m.waist, m.hipTop, 0.55)), a, ...(round0 ? [side(lerp(m.hipTop, m.hip, 0.5)), mixP(hip, side(m.hip), round0), ...low.map((q, i): P => mixP(q, side(q[1]), (0.75 - i * 0.3) * round0)).filter((q) => q[1] > m.hip + 3)] : [hip]), b, out(0.48), out(0.6)].map((q) => [q[0], q[1]] as const), false).filter((q, i, all) => i === 0 || q[1] > all[i - 1][1]);
+  // (a leg lifted well out to the side: the side of the body goes down to the top of the thigh, and turns out along it)
+  const [root, knee] = leg.joints;
+  const lifted = Math.atan2((knee[0] - root[0]) * s, knee[1] - root[1]) > 0.7;
+  const start = lifted ? Math.max(0.02, Array.from({ length: 18 }, (_, i) => i * 0.02).find((t) => { const q = out(t); return (q[0] - side(q[1])[0]) * s > 0.5; }) ?? 0.34) : 0;
+  const pts = smooth(lifted ? [side(m.waist), side(lerp(m.waist, out(start)[1], 0.6)), ...[start + 0.04, lerp(start + 0.04, 0.36, 0.5), 0.36, 0.48, 0.6].map(out)].map((q) => [q[0], q[1]] as const).filter((q) => q[1] >= side(m.waist)[1]) : [side(m.waist), side(lerp(m.waist, m.hipTop, 0.55)), a, ...(round0 ? [side(lerp(m.hipTop, m.hip, 0.5)), mixP(hip, side(m.hip), round0), ...low.map((q, i): P => mixP(q, side(q[1]), (0.75 - i * 0.3) * round0)).filter((q) => q[1] > m.hip + 3)] : [hip]), b, out(0.48), out(0.6)].map((q) => [q[0], q[1]] as const), false).filter((q, i, all) => i === 0 || q[1] > all[i - 1][1]);
   const end = b[1];
+  if (!pts.length) return { pts: [], x: () => leg.joints[0][0], inside: () => true, near: () => false };
   const rows = pts.map((q) => [q[1], q[0]] as const);
   const x = (y: number) => {
     if (y <= rows[0][0]) return rows[0][1];
@@ -1115,16 +1134,46 @@ export function hipAt(R: Rig): (y: number, side: number) => number {
   };
 }
 /** How upright the straighter of someone's thighs is (1 standing, 0 in the splits): the seat ends higher as both go out. */
-const standing = (R: Rig) => clamp(Math.max(...R.legs.map(({ joints: [a, b] }) => (b[1] - a[1]) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1))) * 1.4, 0, 1);
+export const standing = (R: Rig) => clamp(Math.max(...R.legs.map(({ joints: [a, b] }) => (b[1] - a[1]) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1))) * 1.4, 0, 1);
 /** The hips from the side, from `from` down to under the seat, `ease` out from the skin: both the front and the back of them. */
-export function hipsOf(R: Rig, from: number, ease: number, to = R.m.crotch + 2 + 11 * standing(R)): P[] {
+export function hipsOf(R: Rig, from: number, ease: number, to = R.m.crotch - 5 + 18 * standing(R)): P[] {
+  if (R.seat || crouched(R)) return seatedHips(R, from, ease);
   const rows = Array.from({ length: 10 }, (_, i) => lerp(from, to, i / 9));
   const half = hipAt(R);
   const line = (s: number) => rows.map((y, i): P => R.T(s * (half(y, s) + ease * Math.min(1, 0.4 + i * 0.2)), y));
   // (between the thighs they end at the crotch, however far apart those are)
   const [r, l] = [line(1), line(-1)];
-  const fork: P = R.T(0, R.m.crotch + 1);
+  const fork: P = R.T(0, R.m.crotch + 1 - 5 * (1 - standing(R)));
   return smooth([...r.map((q, i) => (i === 0 || i === 9 ? ([q[0], q[1], 1] as const) : q)), [...fork, 1] as const, ...l.reverse().map((q, i) => (i === 0 || i === 9 ? ([q[0], q[1], 1] as const) : q))]);
+}
+/** Whether both of someone's thighs go forwards from the side: squatting, tucked up, or about to jump. */
+export const crouched = (R: Rig) => {
+  const ways = R.legs.map(({ joints: [a, b] }) => (b[0] - a[0]) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1));
+  return R.hipsAside && ways.every((w) => Math.abs(w) > 0.5 && w * ways[0] > 0);
+};
+/** The hips of someone sitting, from the side: down their back, round the seat, along under the nearer thigh, and back over it to the lap. */
+function seatedHips(R: Rig, from: number, ease: number): P[] {
+  const leg = R.legs.find((l) => l.front) ?? R.legs[0];
+  const [a, b] = leg.joints;
+  const way = b[0] >= a[0] ? 1 : -1;
+  const over = (t: number, up: number, out = ease): P => {
+    const [p, q] = [on(leg, t, wide(leg.skin, t, 1) + out), on(leg, t, -wide(leg.skin, t, 2) - out)];
+    return up > 0 === p[1] < q[1] ? p : q;
+  };
+  const half = hipAt(R);
+  const at = (y: number, s: number): P => R.T(s * (half(y, s) + ease), y);
+  const low = over(0.14, -1);
+  const back = at(Math.min(R.m.hip, a[1]), -way);
+  const deep = Math.max(low[1], a[1] + 9);
+  const rows = [0, 0.25, 0.5, 0.75, 1];
+  const down = rows.map((k) => at(lerp(from, Math.min(R.m.hip, a[1]) - 2, k), -way));
+  const lap = [0, 0.5].map((k) => at(lerp(from, Math.max(from + 1, R.m.hipTop), k), way));
+  return smooth([
+    [...lap[0], 1], [...lap[1]], over(0.3, 1), [...over(0.44, 1, -1.5), 1],
+    [...over(0.44, -1, -1.5), 1], over(0.32, -1, ease * 0.4), [low[0], Math.max(low[1], deep - 1)],
+    [lerp(back[0], low[0], 0.42), deep + 0.6], [lerp(back[0], low[0], 0.1), lerp(back[1], deep, 0.72)],
+    ...down.reverse().map((q, i) => (i === 4 ? ([q[0], q[1], 1] as const) : q)),
+  ] as unknown as Pt[]);
 }
 /** Which sides of someone are seen (−1 the left of the page, 1 the right): from the side, only the nearer one. */
 export const sidesOf = (R: Rig): readonly (-1 | 1)[] => (R.aside ? [R.turn > 0 ? -1 : 1] : [-1, 1]);
