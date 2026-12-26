@@ -23,6 +23,10 @@ export function pctText(p: number): string {
 const icon = (o: Outcome) => (o.kind === "cancer" ? "🎗️" : o.kind === "onset" ? "🩺" : "🕯️");
 const timesText = (rr: number) => `×${rr >= 10 ? rr.toFixed(0) : rr.toFixed(rr >= 1 ? 1 : 2)}`;
 
+/** Where the made-up profile is kept on this device, and the event sent when it changes. */
+export const heroKey = (storageKey: string) => `wheet:hero-health:${storageKey}`;
+export const HERO_CHANGED = "wheet:hero-health";
+
 function load(key: string): Hero {
   try {
     const raw = window.localStorage.getItem(key);
@@ -72,10 +76,10 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
  * numbers come from.
  */
 /** The hero as the tab uses them: with the state estimates hidden, living in the country as a whole. */
-const nationwide = (h: Hero): Hero => (SHOW_STATE_ESTIMATES || !h.place ? h : { ...h, place: "" });
+export const nationwide = (h: Hero): Hero => (SHOW_STATE_ESTIMATES || !h.place ? h : { ...h, place: "" });
 
 export function HeroHealth({ storageKey }: { storageKey: string }) {
-  const key = `wheet:hero-health:${storageKey}`;
+  const key = heroKey(storageKey);
   // With the state estimates hidden (burden.ts SHOW_STATE_ESTIMATES), a hero always lives in "the United States as a whole".
   const [hero, setHero] = useState<Hero>(() => (typeof window === "undefined" ? AVERAGE_HERO : nationwide(load(key))));
   const [baseline, setBaseline] = useState<Baseline | null>(null);
@@ -100,6 +104,7 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
     setHero(h);
     try {
       window.localStorage.setItem(key, JSON.stringify(h));
+      window.dispatchEvent(new Event(HERO_CHANGED));
     } catch {
       // Storage may be off: the profile just won't be kept.
     }

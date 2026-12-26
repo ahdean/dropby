@@ -60,6 +60,14 @@ All three are explained, with a check against the data, on the "How your hero's 
   - Tested against scipy and statsmodels.
 - **Ordering:** guideline first choices, then FDA-approved drugs, then the rest; most recently tested first.
 
+### Food and disease (`src/lib/health/nutrition.ts`; evidence: `docs/nutrition-evidence.md`)
+- **Shown as reported:** every number on the map, food label, swaps, diets, supplements, trials check and disagreements, with its interval and level, and the paper's words. Colour only says which side of 1 the whole interval lies (an interval touching 1 is grey).
+- **Never pooled by us:** where reviews differ, they're listed side by side. Swaps are the reviews' own substitution models.
+- **Dose curves:** the reviews' own points, joined by straight lines.
+- **Deep dives:** effect sizes and descriptions read from abstracts by a program, labelled so, with the accuracy of a hand check of 100. They feed nothing else in the tab.
+- **Your hero's food chart:** the risk engine above, run again with one habit changed; nothing new is assumed. It says that it treats each link as cause.
+- **NHANES numbers** (`scripts/nutrition/surveys.py`): US adults 20 and over with two reliable recalls in 2017–March 2020 (6,640 people), two-day dietary weights, standardised to the year 2000 population's ages and to equal numbers of women and men, with jackknife intervals. "Ate it" means on either of two days, so it isn't usual intake.
+
 ### FDA approval and standard of care
 - **FDA approval:** Drugs@FDA through openFDA. Names are matched after dropping salts, esters and biologic suffixes. "FDA ✓" means approved for at least one use.
 - **Standard of care:** what each condition's main guideline recommends for most adults (first choices and other recommended drugs, curated by drug class), linked to the guideline.
@@ -84,6 +92,12 @@ These are allowed (obvious calculations), and each is marked where shown:
 | US distributions: shares, band means, nine equal slices | NHIS 2019 and NHANES 2017–2020 records, weighted with the surveys' own weights; drinks a week from how often (each answer's middle: "nearly every day" 5.5 a week, "2–3 times a month" 2.5 a month…) × drinks on a drinking day | centring your hero's risks |
 | Diet distributions | NCI's published percentiles, joined by straight lines and held at the 5th and 95th beyond; fruit and vegetables' two spreads added slice by slice (an assumption, said on screen) | centring |
 | Weight's part through blood pressure in dying of any cause | Lu 2014's total and blood-pressure-adjusted hazard ratios, × the hero's heart disease and stroke deaths | your hero's risks |
+| E-values (VanderWeele and Ding 2017: RR + √(RR × (RR − 1)), of the estimate and of the interval's end nearer 1). Hazard ratios are used as risk ratios, which is close when the outcome is rare | each food's lead results | food page; "Why food evidence is hard" |
+| "108 of these 125 lie between 0.85 and 1.18" | counted from the map | map |
+| Shares of people who eat a food and smoke, exercise, have a degree and so on; and which foods are eaten together | NHANES 2017–March 2020 recalls and interviews | food page; "Why food evidence is hard" |
+| Day-to-day reliability (intraclass correlation) of 6 nutrients per calorie, energy and the foods, and the days of recall for a correlation of 0.9 or 0.8 with usual intake (r² ÷ (1 − r²) × (1 − ICC) ÷ ICC) | the same two recalls | "Why food evidence is hard" |
+| Cured meat's usual intakes in grams | NCI's published percentiles in ounces × 28.35 | "Why food evidence is hard" |
+| People in 1,000 over ten years with one habit changed, and how many would have to change for one fewer case | the risk engine | your hero's food chart |
 | Diabetes deaths' rate among people with diabetes | everyone's rate ÷ the share with diabetes (CDC) | your hero's risks |
 
 ## Made-up numbers and large assumptions
@@ -106,6 +120,12 @@ These are allowed (obvious calculations), and each is marked where shown:
 | H11 | Burden by factor, healthy twin | Healthiest levels chosen by me, some unlike GBD's: total cholesterol 170 mg/dL (GBD uses LDL), 300 minutes' exercise, 10 servings of fruit and vegetables, 3 of whole grains, 20 g nuts, no alcohol at any age | Partly | Use GBD 2021's published healthiest levels (TMRELs) exactly | open |
 | H12 | Your hero, "what habits cost" | Relative risks from observational studies read as what changing a habit would do (confounding, reverse causation) | Inherent in the evidence | Kept, with a caveat on screen; could show each study's range | open (caveated) |
 | H13 | Your hero, getting diabetes | Meat's effect uses Schwingshackl 2017's curves (processed meat 1.29 at 35 g a day). A 2024 pooling of 1.97 million adults (Li 2024, PubMed 39174161) reports less: 1.15 (1.11–1.20) per 50 g of processed meat, 1.10 (1.06–1.15) per 100 g of red meat | Published figures, but newer and larger evidence disagrees | Use Li 2024 for meat, once the user approves | open |
+| N1 | "Make a harmless food look good" | A false link from smoking and exercise alone (Bross 1966): relative risks of 2.8 (Thun 2013) and 1.45 (1 ÷ 0.69, Arem 2015), the two habits unrelated, former smokers counted as non-smokers, adjusting removes the same share of both | A teaching sum, not an estimate for a food; said on screen | Joint shares from NHANES (smoking and exercise together) | open (labelled) |
+| N2 | "What the mistakes do to the answer" | Classical error: mistakes are random, unrelated to the truth, disease or other foods, so seen = truth to the power λ. Real reporting is also biased | A simplification; said on screen, with papers showing error can exaggerate | None planned | open (labelled) |
+| N3 | "The curve that's true, and the curve a study draws" | Made-up: 20,000 people, 5 servings on average with a spread of 2, three invented true curves, normal errors | Simulated; the figure itself says so | None planned | open (labelled) |
+| N4 | Deep dives | Food, disease, direction and contrast read from abstracts by rules; 12 of 100 checked results had at least one of these wrong | Yes, for anything but browsing | Hand-check the results of a food before using them for a number | open (labelled) |
+| N5 | "Watch for" | Which biases apply to each paper: one reader's judgement from a fixed list, not ROBINS-E or RoB 2 | Partly | Formal risk-of-bias ratings for the lead reviews (AMSTAR 2) | open (labelled) |
+| N6 | "In short" on each food | Our own reading of the evidence, one or two sentences | A judgement; labelled "our reading" | | open (labelled) |
 | T2 | Trials | Comparators, treatment names, outcome kinds, measure families and "change from the start" found from words in titles and arm types; misclassification possible | A judgement | Review by hand for the main conditions; flag uncertain ones | open |
 | T3 | Trials | Odds ratios shown for common outcomes, where they overstate the risk ratio | Misleading | Counted main results now show risk ratios (Katz's interval), worked out from the counts; deaths and serious side effects stay as odds ratios (rare, so close to risk ratios, and pooled by Mantel–Haenszel) | **fixed 2026-12-23** |
 | T4 | Trials | "Time to first…" outcomes shown as counts, ignoring follow-up | Yes | Left out of the counted plot; the trial's own hazard ratio is shown instead, where it posted one | **fixed 2026-12-23** |
@@ -136,3 +156,4 @@ Things that are standard practice, not flagged: period rates held fixed (as in a
 | 2026-12-23 | f87c7fa | H1: Lu 2014's blood-pressure-adjusted hazard ratios for weight in heart disease and stroke, weight's part through blood pressure taken off dying of any cause, Lu's total figures for weight's burden. H2: Zhao 2023's relative risks for alcohol and dying of any cause. H3, H10: centring from NHIS 2019, NHANES 2017–2020 and NCI's published percentiles (`scripts/health_surveys.py`). H4: family history against none. H5: diabetes deaths only in people with it. H6: floor removed. H7: years lived with illness only from relative risks for getting or having a disease. T3: risk ratios for counted main results. T4: timed outcomes left to hazard ratios |
 | 2026-12-22 | 840df0d | Rule 1 applied: posted values no longer rounded; values in other units no longer converted (charted apart); differences posted as comparison minus treatment shown as posted (⇄), negated only for pooling; 90%/99% intervals shown as posted, at their level. This log and `CLAUDE.md` added |
 | 2026-12-26 | 59ce6ce | Nutrition evidence collected: 224 effect sizes from 92 papers, exactly as printed (`docs/nutrition-evidence.md`). Not in the app yet; no change to the tab's numbers |
+| 2026-12-26 | this commit | **Food and disease added**: map, food page with deep dives, dose curves, trials check, whole diets, swaps, your hero, supplements, disagreements, and the page "Why food evidence is hard" (N1–N6 above). Evidence grown to 259 effect sizes from 112 papers with each paper's people, methods and likely biases, and 17 dose curves. No change to your hero's numbers; H13 is still open |

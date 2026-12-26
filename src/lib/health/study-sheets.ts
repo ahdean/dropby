@@ -449,7 +449,7 @@ t: Polygenic risk score :: thousands of common variants, each nudging risk a lit
     title: "Measuring habits, food, drugs and air",
     emoji: "🥗",
     blurb: "How exposures are measured: food questionnaires and servings, usual intake, drug use cohorts, air pollution models, and why their risks are uncertain.",
-    reading: [wiki("Food frequency questionnaire"), wiki("Nutritional epidemiology"), wiki("Particulates"), wiki("Standardized mortality ratio"), { name: "NCI: usual dietary intakes", url: "https://epi.grants.cancer.gov/diet/usualintakes/", site: "NCI" }],
+    reading: [{ name: "Why food evidence is hard, with movable examples", url: "/study/foodevidence", site: "this app" }, wiki("Food frequency questionnaire"), wiki("Nutritional epidemiology"), wiki("Particulates"), wiki("Standardized mortality ratio"), { name: "NCI: usual dietary intakes", url: "https://epi.grants.cancer.gov/diet/usualintakes/", site: "NCI" }],
     source: String.raw`
 # How exposures are measured, and why their risks are less certain than they look.
 ## Food

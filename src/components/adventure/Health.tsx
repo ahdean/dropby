@@ -2,6 +2,7 @@
 
 import { BurdenChart } from "./health/BurdenChart";
 import { HeroHealth } from "./health/HeroHealth";
+import { Nutrition } from "./health/nutrition/Nutrition";
 import { SheetLinks } from "./health/SheetLinks";
 import { TrialsExplorer } from "./health/TrialsExplorer";
 
@@ -10,15 +11,16 @@ import { TrialsExplorer } from "./health/TrialsExplorer";
  * they do, and the evidence behind every number. Being built: so far it
  * says how the evidence is labelled, so the two kinds (randomised trials and
  * observational studies) are never mixed up, then the hero's made-up health
- * and their risks (HeroHealth, observational) and the clinical trials'
- * results (TrialsExplorer, randomised).
+ * and their risks (HeroHealth, observational), what is known about food and
+ * disease (Nutrition, every kind of study) and the clinical trials' results
+ * (TrialsExplorer, randomised).
  */
 export function Health({ storageKey = "solo" }: { storageKey?: string }) {
   return (
     <div className="space-y-4">
       <div>
         <h2 className="text-[20px] text-ink">🩺 Health</h2>
-        <p className="text-[16px] text-ink-dim">Your hero&apos;s body, the risks that come with who they are and what they do, and the evidence behind each number. It&apos;s being built: your hero&apos;s risks and healthy years, the burden of disease and the clinical trials are here so far.</p>
+        <p className="text-[16px] text-ink-dim">Your hero&apos;s body, the risks that come with who they are and what they do, and the evidence behind each number. It&apos;s being built: your hero&apos;s risks and healthy years, food and disease, the burden of disease and the clinical trials are here so far.</p>
       </div>
 
       <div className="space-y-2">
@@ -58,6 +60,8 @@ export function Health({ storageKey = "solo" }: { storageKey?: string }) {
       </div>
 
       <HeroHealth storageKey={storageKey} />
+
+      <Nutrition storageKey={storageKey} />
 
       <BurdenChart />
 

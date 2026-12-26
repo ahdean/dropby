@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""Checks docs/nutrition-evidence.json against the papers themselves.
+"""Checks public/health/nutrition/evidence.json against the papers themselves.
 
 Every row holds an estimate, its interval and the words of the paper they were read from. This fetches each paper's
 abstract from PubMed (and the open full text from PubMed Central for the rows that needed it) and checks that the words
-are there, that the numbers are in the words, that the interval holds the estimate, and that the paper isn't retracted.
+are there, that the numbers are in the words, that the interval holds the estimate, and that the paper isn't retracted. The
+dose curves read from abstracts are checked the same way, and every paper must have its study details.
 
-    python3 scripts/nutrition-check.py
+    python3 scripts/nutrition/check.py
 """
+
 import html, json, re, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 
 EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
-DATA = Path(__file__).resolve().parent.parent / "docs" / "nutrition-evidence.json"
+DATA = Path(__file__).resolve().parents[2] / "public" / "health" / "nutrition" / "evidence.json"
 
 
 def fetch(**params) -> str:
@@ -23,7 +25,7 @@ def fetch(**params) -> str:
         except OSError:
             if attempt == 3:
                 raise
-            time.sleep(2 ** attempt)
+            time.sleep(2**attempt)
     raise RuntimeError("unreachable")
 
 
@@ -37,7 +39,8 @@ def plain(text: str) -> str:
 def main() -> int:
     data = json.loads(DATA.read_text())
     rows = data["rows"]
-    pmids = sorted({r["pmid"] for r in rows})
+    curves = [c for c in data["curves"] if c.get("quote")]
+    pmids = sorted({r["pmid"] for r in rows + curves})
     papers = {}
     for i in range(0, len(pmids), 100):
         xml = fetch(db="pubmed", id=",".join(pmids[i : i + 100]), retmode="xml")
@@ -62,10 +65,24 @@ def main() -> int:
         abstract = plain(" ".join(re.findall(r"<AbstractText[^>]*>(.*?)</AbstractText>", paper, re.S)))
         if words not in (full[r["fulltext"]] if r.get("fulltext") else abstract):
             problems.append(f"{name}: words not in the paper: {r['quote'][:80]}")
-        problems += [f"{name}: {r[k]} not in the words" for k in ("v", "lo", "hi") if plain(r[k]) not in words]
+        # `signed`: the paper writes the size of a fall without its minus sign
+        problems += [f"{name}: {r[k]} not in the words" for k in ("v", "lo", "hi") if plain(r[k]).lstrip("-" if r.get("signed") else "") not in words]
         if not float(r["lo"]) <= float(r["v"]) <= float(r["hi"]):
             problems.append(f"{name}: estimate outside its interval")
-    print(f"{len(rows)} numbers from {len(pmids)} papers checked; {len(problems)} problems")
+        if not data["studies"].get(r["pmid"], {}).get("type"):
+            problems.append(f"{name}: no study details")
+    for c in curves:
+        name = f"curve {c['name']} / {c['out']} (PubMed {c['pmid']})"
+        paper = papers.get(c["pmid"], "")
+        words = plain(c["quote"])
+        if "Retracted Publication" in paper:
+            problems.append(f"{name}: retracted")
+        if words not in plain(" ".join(re.findall(r"<AbstractText[^>]*>(.*?)</AbstractText>", paper, re.S))):
+            problems.append(f"{name}: words not in the paper")
+        for dose, v, lo, hi in c["p"]:
+            if lo and not all(plain(x) in words for x in (v, lo, hi)):
+                problems.append(f"{name}: the point at {dose} isn't in the words")
+    print(f"{len(rows)} numbers and {len(curves)} dose curves from {len(pmids)} papers checked; {len(problems)} problems")
     print("\n".join(problems))
     return 1 if problems else 0
 
