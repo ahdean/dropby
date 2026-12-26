@@ -52,11 +52,13 @@ export function drawGlasses(g: Art, R: Rig, F: Face, p: GlassesP) {
     return;
   }
   const list = p.kind === "monocle" ? [F.s] : [-1, 1];
+  // women's eyes are larger, so their frames are too: the eye sits inside the lens, not under its rim
+  const big = R.sex === "f" ? ({ round: 1.28, oval: 1.2, cateye: 1.12, square: 1.14, rimless: 1.2, heart: 1.14 }[p.kind as string] ?? 1.02) : 1;
   // the arm back to the ear, on the side we see
   if (p.kind !== "monocle") g.paint(g.stroke([F.at(near * 26, 54), hinge(54)], Math.max(1.2, w) * k), M.frame, { line: false, tone: SHADE });
   for (const side of list) {
     const at = (x: number, y: number): P => F.at(side * (16.8 + x), 57 + y);
-    const shape = LENS[p.kind].map(([x, y, c]) => [...at(x, y), c] as unknown as Pt);
+    const shape = LENS[p.kind].map(([x, y, c]) => [...at(x * big, y * big + (big - 1) * 6), c] as unknown as Pt);
     const outline = smooth(shape);
     const m = g.mask(outline);
     if (p.lens) {
@@ -85,12 +87,13 @@ export function drawGlasses(g: Art, R: Rig, F: Face, p: GlassesP) {
   }
   if (p.kind === "monocle") {
     const a = F.at(F.s * 27, 62);
-    g.paint(g.stroke(smooth([[a[0], a[1]], [a[0] + F.s * 3, a[1] + 14], [a[0] + F.s * 1, a[1] + 28]], false), 0.8), M.metal, { line: false, tone: SHADE });
+    // (the chain hangs by the cheek and goes behind the jaw to the collar)
+    g.paint(g.stroke(smooth([[a[0] - F.s * 1, a[1]], [a[0] - F.s * 0.6, a[1] + 9], [a[0] - F.s * 4, a[1] + 19], [a[0] - F.s * 7, a[1] + 30]], false), 0.8), M.metal, { line: false, tone: SHADE });
     return;
   }
   // the bridge
   const inner = Math.min(...LENS[p.kind].map((q) => q[0]));
-  const b = 16.8 + inner + 0.6;
+  const b = 16.8 + inner * big + 0.6;
   g.paint(g.stroke(smooth([[...F.at(-b, 54.6)], [...F.at(0, 52.8)], [...F.at(b, 54.6)]] as unknown as Pt[], false), Math.max(1, w * 0.9) * k), M.frame, { line: false, tone: p.kind === "rimless" ? LIGHT : 3 });
   if (p.kind === "aviators") g.paint(g.stroke([F.at(-9, 49.6), F.at(9, 49.6)], 1.2 * k), M.frame, { line: false });
 }
@@ -101,6 +104,8 @@ export function drawEarrings(g: Art, R: Rig, F: Face, p: JewelP) {
     const q = earLobe(R, F, side);
     if (!q) continue;
     const [x, y] = q;
+    // (the far one is seen from the side)
+    const z = side * F.s > 0 ? 1 - F.t * 0.4 : 1;
     switch (p.ears) {
       case "studs":
         g.paint(g.mask(oval(x, y - 1.6, 1.25, 1.25)), M.metal, { line: g.S > 1.7 });
@@ -109,7 +114,7 @@ export function drawEarrings(g: Art, R: Rig, F: Face, p: JewelP) {
         g.paint(g.mask(oval(x, y - 0.8, 1.9, 1.9)), M.jewel, { lineTone: DEEP });
         break;
       case "hoops": {
-        const m = g.mask(oval(x, y + 4.2, 4.4, 5.4)).minus(g.mask(oval(x, y + 4.2, 3, 4)));
+        const m = g.mask(oval(x, y + 3.4, 3.9 * z, 4.8)).minus(g.mask(oval(x, y + 3.4, 2.7 * z, 3.6)));
         g.paint(m, M.metal, { line: false });
         g.shade(m.where((px) => g.dx(px) > x + 1), M.metal, SHADE);
         g.shade(m.where((px, py) => g.dx(px) < x - 1 && g.dy(py) < y + 3), M.metal, SHINE);
@@ -117,16 +122,16 @@ export function drawEarrings(g: Art, R: Rig, F: Face, p: JewelP) {
       }
       case "drops":
         g.paint(g.mask(oval(x, y - 1.4, 1.1, 1.1)), M.metal, { line: false });
-        g.paint(g.stroke([[x, y], [x, y + 4]], 0.7), M.metal, { line: false, tone: SHADE });
-        g.paint(g.mask(smooth([[x, y + 3, 1], [x + 2.2, y + 8], [x, y + 10.4], [x - 2.2, y + 8]])), M.accent);
+        g.paint(g.stroke([[x, y], [x, y + 3]], 0.7), M.metal, { line: false, tone: SHADE });
+        g.paint(g.mask(smooth([[x, y + 2.2, 1], [x + 1.9 * z, y + 6.4], [x, y + 8.6], [x - 1.9 * z, y + 6.4]])), M.accent);
         break;
       case "long": {
         // a slim bar on a short link, with a bead under it
-        g.paint(g.stroke([[x, y - 1], [x, y + 4]], 0.7), M.metal, { line: false, tone: SHADE });
-        const bar = g.mask([[x - 1.4, y + 4], [x + 1.4, y + 4], [x + 1.7, y + 15], [x - 1.7, y + 15]]);
+        g.paint(g.stroke([[x, y - 1], [x, y + 2.6]], 0.7), M.metal, { line: false, tone: SHADE });
+        const bar = g.mask([[x - 1.1 * z, y + 2.4], [x + 1.1 * z, y + 2.4], [x + 1.4 * z, y + 10.6], [x - 1.4 * z, y + 10.6]]);
         g.paint(bar, M.accent);
         g.shade(g.away(bar, 1, 0), M.accent, SHADE);
-        g.paint(g.mask(oval(x, y + 16, 1.6, 1.6)), M.metal, { line: g.S > 1.7 });
+        g.paint(g.mask(oval(x, y + 11.6, 1.4, 1.4)), M.metal, { line: g.S > 1.7 });
         break;
       }
     }

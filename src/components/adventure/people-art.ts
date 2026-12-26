@@ -180,8 +180,8 @@ function draw(look: Look, view: ViewName, quality: Quality, stance?: Stance): Pe
   const g = new Art(v, FINENESS[view][quality]);
   const F = makeFace(g, R);
   const fit = makeOutfit(look, R);
-  const at = hatFit(hat.kind, R);
-  const hair = makeHair(g, R, F, p<HairP>(look, "hair"), { tips: choiceOf<ColourChoice>(look, "hairTips").hex !== "", mid: choiceOf<ColourChoice>(look, "hairMid").hex ? p<HairBandP>(look, "hairBand").band : null, hatLine: at.line, tieMat: M.hat });
+  const at = hatFit(hat.kind);
+  const hair = makeHair(g, R, F, p<HairP>(look, "hair"), { tips: choiceOf<ColourChoice>(look, "hairTips").hex !== "", mid: choiceOf<ColourChoice>(look, "hairMid").hex ? p<HairBandP>(look, "hairBand").band : null, hatLine: at.line, hatSide: at.side, tieMat: M.hat });
   const jewel = p<JewelP>(look, "jewellery");
   const full = view === "full";
 
@@ -260,7 +260,7 @@ function drawFromBehind(look: Look, R: Rig, quality: Quality): Person {
   const shoe = p<ShoeP>(look, "shoes");
   const bottom = p<BottomP>(look, "bottom");
   const jewel = p<JewelP>(look, "jewellery");
-  const hair = makeHair(g, R, F, p<HairP>(look, "hair"), { tips: choiceOf<ColourChoice>(look, "hairTips").hex !== "", mid: choiceOf<ColourChoice>(look, "hairMid").hex ? p<HairBandP>(look, "hairBand").band : null, hatLine: hatFit(hat.kind, R).line, tieMat: M.hat });
+  const hair = makeHair(g, R, F, p<HairP>(look, "hair"), { tips: choiceOf<ColourChoice>(look, "hairTips").hex !== "", mid: choiceOf<ColourChoice>(look, "hairMid").hex ? p<HairBandP>(look, "hairBand").band : null, hatLine: hatFit(hat.kind).line, hatSide: hatFit(hat.kind).side, tieMat: M.hat });
   const arm = (a: Rig["arms"][number]) => {
     drawArm(g, R, a);
     sleeve(g, R, fit, a);

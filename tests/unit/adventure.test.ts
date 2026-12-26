@@ -58,7 +58,7 @@ import { FINGERS, HAND_LENGTH, HAND_POSES, THUMB, handJoints } from "@/component
 import { shoeLift } from "@/components/adventure/people/shoes";
 import { figureCrop, lookRaster, lookSmall, rasterSize } from "@/components/adventure/hero-art";
 import { SMALL, VIEWS, personMaterials, personRamps } from "@/components/adventure/people-art";
-import { BOTTOMS, EXAMPLES, EYES, GLASSES, GRAN_LOOK, HAIRS, LOOK_PARTS, SHAPE_PARTS, choiceOf, LOOK_PART_IDS, FOCUS_PARTS, NAMES, ROOK_LOOK, SHOES, TOPS, choicesFor as lookChoices, driftOf, firstPicks, focusOf, isPlainBuild, lookKey, shapesOf, variations, lookOf, lookOfIds, nextSurprise, normalizeCharacter, normalizeLook, randomLook, randomName, townsfolkLook, withBody, withBuild, type Look, type LookPart, type ShoeP } from "@/lib/adventure/looks";
+import { BOTTOMS, EXAMPLES, EYES, GLASSES, GRAN_LOOK, HAIRS, LOOK_PARTS, SHAPE_PARTS, choiceOf, LOOK_PART_IDS, FOCUS_PARTS, NAMES, ROOK_LOOK, SHOES, TOPS, choicesFor as lookChoices, driftOf, firstPicks, focusOf, allLocked, isPlainBuild, keepLocked, lockedWith, lookKey, mixShapes, shapesOf, variations, lookOf, lookOfIds, nextSurprise, normalizeCharacter, normalizeLook, randomLook, randomName, townsfolkLook, withBody, withBuild, type Look, type LookPart, type ShoeP } from "@/lib/adventure/looks";
 import { chestRounds } from "@/components/adventure/people/form";
 import { makeRig, shoulderLine, yoke } from "@/components/adventure/people/rig";
 import { hasStoryArt } from "@/components/adventure/StoryArt";
@@ -66,6 +66,31 @@ import { sample } from "@/components/adventure/film/engine";
 import { FILMS } from "@/components/adventure/film/films";
 import { BUILDING_ART, EMPTY_FIELD, EMPTY_PLOT, WILD, fieldArt } from "@/components/adventure/village-art";
 import { parseModel } from "@/components/adventure/lot/models";
+
+/** How many separate pieces a picture is in. */
+const pieces = (look: Look, view: "full" | "portrait" = "full") => {
+  const { w, h, data } = lookRaster(look, view, "low");
+  const seen = new Uint8Array(w * h);
+  let n = 0;
+  for (let s = 0; s < w * h; s++) {
+    if (seen[s] || !data[s * 4 + 3]) continue;
+    n++;
+    const stack = [s];
+    seen[s] = 1;
+    while (stack.length) {
+      const i = stack.pop() as number;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+        const x = (i % w) + dx;
+        const y = Math.floor(i / w) + dy;
+        const j = y * w + x;
+        if (x < 0 || y < 0 || x >= w || y >= h || seen[j] || !data[j * 4 + 3]) continue;
+        seen[j] = 1;
+        stack.push(j);
+      }
+    }
+  }
+  return n;
+};
 
 const A = "player-a";
 const B = "player-b";
@@ -309,53 +334,76 @@ describe("people: looks and the character creator", () => {
     expect(normalizeLook(before)).toEqual(EXAMPLES[10].look);
   });
 
-  it("has ten shapes each of shoulders, chest, waist, arms and legs, different for women and men, that fit together in any mix", () => {
+  it("has ten shapes each (and more legs for women) of shoulders, chest, waist, arms and legs, different for women and men, that fit together in any mix", () => {
     const fitted = {
       f: { top: "f.tank", bottom: "f.runshorts", hair: "f.pixie", hat: "none", pose: "relaxed" },
       m: { top: "m.racer", bottom: "m.runshorts", hair: "m.buzz", hat: "none", pose: "relaxed" },
     };
     const print = (look: Look) => Buffer.from(lookRaster(look, "full", "low").data).toString("base64");
-    /** How many separate pieces a picture is in. */
-    const pieces = (look: Look) => {
-      const { w, h, data } = lookRaster(look, "full", "low");
-      const seen = new Uint8Array(w * h);
-      let n = 0;
-      for (let s = 0; s < w * h; s++) {
-        if (seen[s] || !data[s * 4 + 3]) continue;
-        n++;
-        const stack = [s];
-        seen[s] = 1;
-        while (stack.length) {
-          const i = stack.pop() as number;
-          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
-            const x = (i % w) + dx;
-            const y = Math.floor(i / w) + dy;
-            const j = y * w + x;
-            if (x < 0 || y < 0 || x >= w || y >= h || seen[j] || !data[j * 4 + 3]) continue;
-            seen[j] = 1;
-            stack.push(j);
-          }
-        }
-      }
-      return n;
-    };
     for (const body of ["f", "m"] as const) {
       const base = { ...withBuild(randomLook(body, () => 0), `${body}.average`), ...fitted[body] } as Look;
       for (const part of SHAPE_PARTS) {
         const list = lookChoices(part, body);
-        expect(list, `${part} ${body}`).toHaveLength(10);
-        expect(new Set(list.map((c) => c.name)).size).toBe(10);
+        expect(list, `${part} ${body}`).toHaveLength(part === "legs" && body === "f" ? 17 : 10);
+        expect(new Set(list.map((c) => c.name)).size).toBe(list.length);
         // each is a body of its own
-        expect(new Set(list.map((c) => print({ ...base, [part]: c.id } as Look))).size, `${part} ${body}`).toBe(10);
+        expect(new Set(list.map((c) => print({ ...base, [part]: c.id } as Look))).size, `${part} ${body}`).toBe(list.length);
       }
       // the i-th of one with the (3i)th, (7i)th … of the others: one whole person every time, however they stand
       const poses = lookChoices("pose", body);
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < 17; i++) {
         const mix = { ...base, pose: poses[(i * 7) % poses.length].id } as Look;
-        SHAPE_PARTS.forEach((part, k) => (mix[part] = lookChoices(part, body)[(i * [1, 3, 7, 9, 3][k] + k) % 10].id));
+        SHAPE_PARTS.forEach((part, k) => {
+          const list = lookChoices(part, body);
+          mix[part] = list[(i * [1, 3, 7, 9, 3][k] + k) % list.length].id;
+        });
         expect(pieces(mix), `${body} mix ${i} ${mix.pose}`).toBe(1);
       }
     }
+  });
+
+  it("draws women's legs from very slender to very thick, some with thighs that touch", () => {
+    /** How wide both thighs are together below short shorts, and the row where they part. */
+    const thighs = (legs: string) => {
+      const { w, data } = lookRaster(lookOfIds("f", { legs, bottom: "runshorts", top: "tank", hair: "pixie", pose: "hips", angle: "front" }), "full");
+      let wide = 0;
+      let parts = 0;
+      for (let y = 400; y < 560; y++) {
+        const on = [];
+        for (let x = 60; x < 340; x++) if (data[(y * w + x) * 4 + 3]) on.push(x);
+        const across = on[on.length - 1] - on[0] + 1;
+        if (y > 448 && y < 520) wide = Math.max(wide, across);
+        if (!parts && across > on.length + 1) parts = y;
+      }
+      return { wide, parts };
+    };
+    const [slim, natural, close, full, thickest] = ["veryslender", "natural", "close", "full", "verythick"].map(thighs);
+    // thicker and thicker
+    expect(slim.wide).toBeLessThan(natural.wide - 8);
+    expect(full.wide).toBeGreaterThan(natural.wide);
+    expect(thickest.wide).toBeGreaterThan(full.wide + 20);
+    // and these touch, further and further down, even standing with feet apart (the picture is 748 high)
+    expect(close.parts).toBeGreaterThan(natural.parts + 20);
+    expect(full.parts).toBeGreaterThan(close.parts);
+    expect(thickest.parts).toBeGreaterThan(full.parts);
+  });
+
+  it("draws the hand-drawn cuts and every hat on them in one piece, whichever way the head turns", () => {
+    const cuts = HAIRS.filter((c) => (c as unknown as { p: { style?: string } }).p.style);
+    expect(cuts.length).toBeGreaterThanOrEqual(33);
+    const prints = new Set<string>();
+    for (const [i, cut] of cuts.entries()) {
+      const body = cut.for as "f" | "m";
+      const base = { ...lookOfIds(body, { top: "tee", bottom: "jeans", pose: "relaxed" }), hair: cut.id } as Look;
+      prints.add(Buffer.from(lookRaster({ ...base, angle: "front" }, "portrait", "low").data).toString("base64"));
+      for (const angle of ["front", "right", "left-more"]) expect(pieces({ ...base, angle } as Look, "portrait"), `${cut.id} ${angle}`).toBe(1);
+      const hats = lookChoices("hat", body);
+      for (let j = 0; j < 4; j++) {
+        const hat = hats[(i * 4 + j) % hats.length].id;
+        expect(pieces({ ...base, hat, angle: "right" } as Look, "portrait"), `${cut.id} ${hat}`).toBe(1);
+      }
+    }
+    expect(prints.size).toBe(cuts.length);
   });
 
   it("draws a curvy woman with narrow shoulders and ribs behind a round chest, a high small waist and hips about as wide", () => {
@@ -481,6 +529,42 @@ describe("people: looks and the character creator", () => {
     expect(outside).toBeLessThan(6);
     // a woman's picks never get a beard
     expect(variations(EXAMPLES[0].look, 1, "hair", 5, random).every((l) => l.facialHair === "none")).toBe(true);
+  });
+
+  it("leaves what's locked alone while the rest is made up", () => {
+    const random = randomFrom(11);
+    const start = EXAMPLES.find((e) => e.look.body === "f" && e.look.hat !== "none")!.look;
+    const locked = new Set<LookPart>(["hair", "hat", "legs", ...FOCUS_PARTS.clothes]);
+    const kept = (l: Look) => [...locked].every((part) => l[part] === start[part]);
+    const others = (list: Look[]) => LOOK_PART_IDS.filter((part) => part !== "body" && !locked.has(part) && new Set(list.map((l) => l[part])).size > 1);
+    // someone made up: the locked parts are hers, everything else (but a beard) changes
+    const made = Array.from({ length: 60 }, () => keepLocked(randomLook("f", random), start, locked));
+    expect(made.every(kept)).toBe(true);
+    expect(made.every((l) => lookKey(normalizeLook(l)) === lookKey(l))).toBe(true);
+    expect(others(made)).toHaveLength(LOOK_PART_IDS.length - 1 - locked.size - 1);
+    // the same for body shapes, and for five new people
+    const mixed = Array.from({ length: 40 }, () => mixShapes(start, locked, random));
+    expect(mixed.every(kept)).toBe(true);
+    expect(others(mixed)).toEqual(SHAPE_PARTS.filter((part) => part !== "legs"));
+    const five = firstPicks("f", 5, random, { look: start, locked });
+    expect(five).toHaveLength(5);
+    expect(five.every(kept)).toBe(true);
+    // and for picking from five, round after round: a locked area has no turn, and a new build leaves the locked legs
+    expect([1, 2, 3, 4, 5].map((r) => focusOf("any", r, locked))).toEqual(["hair", "body", "face", "extras", "hair"]);
+    let parent = start;
+    const builds = new Set<string>();
+    for (let round = 1; round <= 16; round++) {
+      const next = variations(parent, round, "any", 5, random, locked);
+      expect(next, `round ${round}`).toHaveLength(5);
+      expect(next.every(kept), `round ${round}`).toBe(true);
+      next.forEach((l) => builds.add(l.build));
+      parent = next[round % 5];
+    }
+    expect(builds.size).toBeGreaterThan(2);
+    // a build is locked with its shapes
+    expect(lockedWith("build")).toEqual(["build", ...SHAPE_PARTS]);
+    expect(allLocked("clothes", locked)).toBe(true);
+    expect(allLocked("hair", locked)).toBe(false);
   });
 
   it("keeps saved characters only when they make sense", () => {

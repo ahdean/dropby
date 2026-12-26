@@ -174,10 +174,12 @@ function legProfile(sex: Sex, p: LegsP, hip: number, k: number, T: number): Prof
   const A = L.ankle * (p.ankle ?? 1) * k;
   const up = p.high ?? 0;
   // thighs bow outwards a little, and shins back in
-  const bow = sex === "f" ? 1.2 : 1;
+  const bow = (sex === "f" ? 1.2 : 1) * (1 - 0.6 * (p.touch ?? 0));
+  // thighs that touch are full on the inside as far down as they do
+  const t = p.touch ?? 0;
   return profile(
     [[-0.14, hip], [0.06, lerp(hip, T, 0.42)], [0.3, lerp(T, K, 0.08) + b * 0.9 * k + bow], [0.62, lerp(T, K, 0.54) + b * 1.5 * k + bow], [1.0, K * 1.02], [1.3 - up, C], [1.74, lerp(C, A, 0.72)], [1.94, A * 1.02], [2.08, A * 1.1]],
-    [[-0.14, T * 0.92], [0.08, T * 0.95], [0.34, T * 0.8 - bow * 0.6], [0.7, lerp(T, K, 0.72) + b * 1.1 * k - bow * 0.8], [1.02, K * 0.96], [1.36 - up, C * 0.95], [1.76, lerp(C, A, 0.76)], [1.94, A * 1.04], [2.08, A * 1.1]],
+    [[-0.14, T * 0.92], [0.08, T * 0.95], [0.34, T * lerp(0.8, 0.97, Math.min(1, t * 2)) - bow * 0.6], [0.7, lerp(T, K, 0.72 - 0.3 * t) + b * 1.1 * k - bow * 0.8], [1.02, K * 0.96], [1.36 - up, C * 0.95], [1.76, lerp(C, A, 0.76)], [1.94, A * 1.04], [2.08, A * 1.1]],
     0.055,
   );
 }
@@ -281,7 +283,8 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP, stan
   // thighs touch at the top, whatever their size; slim hips slim them a little, and hips are as wide as big thighs need
   const thigh = L.thigh * (lP.thigh ?? 1) * wk * (hw < 1 ? lerp(1, hw, 0.6) : lerp(1, hw, 0.25));
   const hipsW = hw * wk;
-  const hipX = Math.max(B.hipX * lerp(wk, hipsW, 0.7), thigh * 0.88);
+  // (and a woman's very slim ones stand closer, rather than leave a square between them)
+  const hipX = Math.max(Math.min(B.hipX * lerp(wk, hipsW, 0.7), sex === "f" ? thigh * 1.0 : Infinity), thigh * 0.88);
   const hip = Math.max(B.width.hip * hipsW, hipX + thigh * 0.86);
   const ribs = B.width.under * (cP.ribs ?? cP.w ?? 1) * lerp(1, give, 0.6) * wk;
   const soft = wP.soft ?? 0;
@@ -460,7 +463,16 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP, stan
     }
   }
 
-  const spread = clamp(((lP.thigh ?? 1) - 1) * 7, -1, 4);
+  const spread = lP.touch ? 0 : clamp(((lP.thigh ?? 1) - 1) * 7, -1, 4);
+  // thighs that touch: the legs stand as close as it takes to meet that far down (a wide stance stays a stance)
+  const together = ((): number => {
+    const t = lP.touch ?? 0;
+    if (!t) return 0;
+    const inner = wide(legProfile(sex, lP, hip - hipX, wk, thigh), t, 2);
+    const now = Math.sin(pose.legs[0].up * RAD) + Math.sin(pose.legs[1].up * RAD);
+    const want = (2 * (inner - 0.6 - hipX)) / ((m.knee - up(B.hipY)) * t);
+    return clamp((now - want) / 2 / RAD, 0, 6.5);
+  })();
   const legs = ([-1, 1] as const).map((s, i): Leg => {
     const p = pose.legs[i];
     const root = T(s * hipX, up(B.hipY));
@@ -472,8 +484,9 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP, stan
       const a: P = [k[0] + q.b[0] * shin, k[1] + q.b[1] * shin];
       return { side: s, joints: [root, k, a], skin: legProfile(sex, lP, hip - hipX, wk, thigh), front: q.front, foot: q.foot, toe: q.toe };
     }
-    const knee = add(root, way(p.up + spread, s, thighLen * (p.kUp ?? 1)));
-    const ankleX = add(knee, way(p.low, s, shin * (p.kLow ?? 1)));
+    const knee = add(root, way(p.up + spread - together, s, thighLen * (p.kUp ?? 1)));
+    // (shins come back out, so the feet stay under the hips)
+    const ankleX = add(knee, way(p.low + together * 0.3, s, shin * (p.kLow ?? 1)));
     const ankle: P = [ankleX[0], p.lift ? ankleX[1] - p.lift : m.ankle + (p.drop ?? 0)];
     return { side: s, joints: [root, knee, ankle], skin: legProfile(sex, lP, hip - hipX, wk, thigh), front: p.front ?? s * turn <= 0, foot: p.foot ?? 0.55 };
   }) as [Leg, Leg];

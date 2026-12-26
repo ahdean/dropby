@@ -1455,6 +1455,14 @@ export function drawBottom(g: Art, R: Rig, o: Outfit, p: BottomP) {
     g.mat[i] = mat;
     g.tone[i] = DEEP;
   });
+  // sitting down, the cloth goes round the hips and under them: no skin between the waistband and the thighs
+  if (R.seat && !R.rear) {
+    const hips = legs.reduce((v, leg) => v.or(g.mask(limbShape(leg, leg.skin, -0.14, Math.min(0.4, end)))), trunkCore(g, R));
+    hips.and(g.where(M.skin)).where((_x, y) => g.dy(y) > top - 1).each((_x, _y, i) => {
+      g.mat[i] = mat;
+      if (g.tone[i] !== LINE) g.tone[i] = SHADE;
+    });
+  }
   for (const [i, leg] of legs.entries()) {
     // tights cling; trousers hang from the thigh over the knee and calf
     const prof = drape(easeBy(leg.skin, room, (t) => room(t) * (t < 0.3 ? 0.4 : 0.9)), HANG[cut]);

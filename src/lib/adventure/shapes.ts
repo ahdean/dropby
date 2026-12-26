@@ -1,6 +1,6 @@
 /**
  * Body shapes: how someone's shoulders, chest, waist (with the hips), arms
- * and legs are made, ten kinds of each for women and ten for men, and the
+ * and legs are made, ten or more kinds of each for women and for men, and the
  * builds, which are well-matched sets of the five. Numbers are times the
  * usual body's (1), unless they say otherwise. The skeleton in
  * components/adventure/people/rig.ts turns them into outlines, and makes
@@ -88,6 +88,8 @@ export interface LegsP {
   foot?: number;
   /** Muscles that show as shade (0 … 1). */
   cut?: number;
+  /** How far down the thighs touch each other, standing (0 only at the top … 1 to the knees). */
+  touch?: number;
 }
 
 export interface BuildP {
@@ -197,15 +199,23 @@ export const ARMS: ShapeChoice<ArmsP>[] = [
 
 export const LEGS: ShapeChoice<LegsP>[] = [
   f<LegsP>("natural", "Natural", {}),
+  // (from the thinnest to the thickest)
+  f<LegsP>("veryslender", "Very slender", { thigh: 0.79, knee: 0.9, calf: 0.82, ankle: 0.92 }),
   f<LegsP>("slender", "Slender", { thigh: 0.9, knee: 0.95, calf: 0.91, ankle: 0.96 }),
-  f<LegsP>("long", "Long", { len: 1.035, thigh: 0.97, knee: 0.98, calf: 0.98 }),
   f<LegsP>("verylong", "Very long", { len: 1.06, thigh: 0.93, knee: 0.96, calf: 0.93, ankle: 0.95 }),
-  f<LegsP>("short", "Short", { len: 0.955, thigh: 1.03, calf: 1.03, foot: 0.97 }),
-  f<LegsP>("dancer", "Dancer's", { len: 1.02, bulge: 0.15, knee: 0.97, calf: 1.06, high: 0.02, ankle: 0.92, cut: 0.25 }),
+  f<LegsP>("long", "Long", { len: 1.035, thigh: 0.97, knee: 0.98, calf: 0.98 }),
   f<LegsP>("runner", "Runner's", { len: 1.015, thigh: 0.98, bulge: 0.3, calf: 1.06, high: 0.015, ankle: 0.95, cut: 0.45 }),
+  f<LegsP>("dancer", "Dancer's", { len: 1.02, bulge: 0.15, knee: 0.97, calf: 1.06, high: 0.02, ankle: 0.92, cut: 0.25 }),
+  f<LegsP>("close", "Close together", { thigh: 1.02, touch: 0.5 }),
+  f<LegsP>("short", "Short", { len: 0.955, thigh: 1.03, calf: 1.03, foot: 0.97 }),
   f<LegsP>("skater", "Skater's", { thigh: 1.06, bulge: 0.3, calf: 1.02, cut: 0.3 }),
-  f<LegsP>("curvy", "Curvy", { len: 1.06, thigh: 1.06, knee: 1.02, calf: 1.06, ankle: 1.02 }),
+  f<LegsP>("curvy", "Curvy", { len: 1.06, thigh: 1.1, knee: 1.03, calf: 1.07, ankle: 1.02, touch: 0.3 }),
+  f<LegsP>("soft", "Soft", { thigh: 1.16, knee: 1.08, calf: 1.08, ankle: 1.03, touch: 0.42 }),
   f<LegsP>("strong", "Strong", { thigh: 1.15, bulge: 0.4, knee: 1.09, calf: 1.18, ankle: 1.05, foot: 1.03, cut: 0.5 }),
+  f<LegsP>("full", "Full", { thigh: 1.27, knee: 1.13, calf: 1.14, ankle: 1.05, touch: 0.56 }),
+  f<LegsP>("powerful", "Thick & strong", { thigh: 1.36, bulge: 0.35, knee: 1.15, calf: 1.3, ankle: 1.1, foot: 1.03, cut: 0.5, touch: 0.5 }),
+  f<LegsP>("thick", "Thick", { thigh: 1.42, knee: 1.22, calf: 1.23, ankle: 1.1, foot: 1.02, touch: 0.7 }),
+  f<LegsP>("verythick", "Very thick", { thigh: 1.58, knee: 1.36, calf: 1.34, ankle: 1.16, foot: 1.04, touch: 0.84 }),
   m<LegsP>("natural", "Natural", {}),
   m<LegsP>("slim", "Slim", { thigh: 0.9, knee: 0.93, calf: 0.9, ankle: 0.94 }),
   m<LegsP>("long", "Long", { len: 1.035, thigh: 0.97, knee: 0.97, calf: 0.97 }),

@@ -14,11 +14,12 @@
 import type { HairBandP, HairP } from "@/lib/adventure/looks";
 import { BASE, DEEP, LIGHT, LINE, SHADE, SHINE, Mask, clamp, hash, lerp, mixP, oval, smooth, smoothstep, table, type Art, type P, type Pt } from "./canvas";
 import { M } from "./body";
+import { cutOf, lineUp, type Kit } from "./cuts";
 import type { Face } from "./face";
 import type { Rig } from "./rig";
 
 /** A ribbon of hair. */
-interface Lock {
+export interface Lock {
   spine: P[];
   /** Half widths at the points it was drawn through, in head units. */
   w: number[];
@@ -42,7 +43,7 @@ export interface Hair {
   tieAt: P[];
 }
 
-export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; mid: HairBandP["band"] | null; hatLine: number | null; tieMat: number }): Hair {
+export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; mid: HairBandP["band"] | null; hatLine: number | null; hatSide?: number; tieMat: number }): Hair {
   const k = R.headK;
   const yaw = R.yaw * 25;
   const cx = -3.5 * R.yaw;
@@ -144,7 +145,10 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
     return out;
   };
   const union = (list: Mask[]) => list.reduce((a, b) => a.or(b), new Mask(g.w, g.h));
-  const hatCut = (m: Mask) => (hat === null ? m : m.minus(g.mask([R.H(-120, -160), R.H(120, -160), R.H(120, hat), R.H(-120, hat)])));
+  /** With a hat on: nothing above its edge, and beside it hair comes out from underneath in a curve. */
+  const hold = Math.max(o.hatSide ?? 0, (hat ?? 0) + 1);
+  const under = hat === null ? null : [...[[-37, hat], [-38.6, hold - 1], [-39.8, hold + 9], [-43, hold + 19], [-50, hold + 34], [-120, hold + 74], [-120, -160]].map(([x, y]) => R.H(cx + x, y)), ...[[120, -160], [120, hold + 74], [50, hold + 34], [43, hold + 19], [39.8, hold + 9], [38.6, hold - 1], [37, hat]].map(([x, y]) => R.H(cx + x, y))];
+  const hatCut = (m: Mask) => (under === null ? m : m.minus(g.mask(under)));
   const HAIR = [M.hair, M.tips] as const;
   const some = F.px > 0.35;
   /** Close enough to see single strands (a portrait). */
@@ -372,6 +376,7 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
   const beyond = (m: Mask, y0: number, y1: number): Mask => {
     const out = new Mask(g.w, g.h);
     const [a, b] = [R.H(0, y0)[1], R.H(0, y1)[1]];
+    const [near, away] = [R.H(cx - 24, 20)[0], R.H(cx + 24, 20)[0]];
     for (let y = Math.max(0, m.y0); y <= m.y1; y++) {
       const v = g.dy(y);
       if (v < a || v > b) continue;
@@ -379,8 +384,9 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
       while (l <= r && !m.has(l, y)) l++;
       while (r >= l && !m.has(r, y)) r--;
       if (l > r) continue;
-      for (let x = 0; x < l; x++) if (headSkin(y * g.w + x)) out.set(x, y);
-      for (let x = r + 1; x < g.w; x++) if (headSkin(y * g.w + x)) out.set(x, y);
+      // (only at the edges of the head: never across the forehead)
+      for (let x = 0; x < l && g.dx(x) < near; x++) if (headSkin(y * g.w + x)) out.set(x, y);
+      for (let x = g.w - 1; x > r && g.dx(x) > away; x--) if (headSkin(y * g.w + x)) out.set(x, y);
     }
     return out;
   };
@@ -958,7 +964,11 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
       if (o.tips) for (const l of list) tip(l, 0.5);
     }
     // cornrows run on into plaits down the back
-    if (cut === "cornrows" && woman) for (const [i, u] of [0, 0.3, -0.3, 0.62, -0.62, 1, -1].entries()) rope(thru([R.H(cx + u * 30, 40), R.H(cx + u * 38, 74), R.H(cx + u * 40, 110), R.H(cx + u * 41, 146 + hash(i, 12) * 8)]), 4.2, true, true);
+    if (cut === "cornrows") {
+      const end = woman ? 142 : 98;
+      for (const [i, u] of [0.1, 0.42, -0.42, 0.74, -0.74, 1, -1].entries())
+        rope(thru([R.H(cx + u * 28, 44), R.H(cx + u * 34, 72), R.H(cx + u * 37, lerp(72, end, 0.6)), R.H(cx + u * 38, end + 8 + hash(i, 12) * 9)]), 4, false, true, true);
+    }
     if (tex === "locs") {
       if (falls) for (let i = 0; i < 9; i++) rope(thru([R.H(cx - 36 + i * 9, 50), R.H(cx - 40 + i * 10, 90), R.H(cx - 42 + i * 10.4, long - 4 + hash(i, 2) * 8)]), 4, true, cut === "box");
       return;
@@ -1006,24 +1016,143 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
     }
   };
 
-  /** Rows of hair plaited flat to the head, from the hairline back. */
-  const cornrows = (m: Mask) => {
-    const rows = [-78, -62, -46, -31, -17, -3, 11, 26, 42, 58, 74];
-    for (const th of rows) {
-      const s = thru([Q(th, line(clamp(th, -62, 62)) + 0.5), Q(th * 0.97, lerp(line(th), top, 0.4), 1.01), Q(th * 0.86, 5, 1.01), Q(th * 0.66, top + 0.8)]);
-      const l: Lock = { spine: s, w: [2.4, 3.5, 3.4, 2.4], root: 0 };
-      const row = g.mask(shapeOf(l)).and(m);
-      g.shade(row, HAIR, BASE);
-      g.shade(g.away(row, 1.8 * k, 0), HAIR, SHADE);
+  // --- cuts drawn one by one (cuts.ts) ------------------------------------------------------------
+
+  /** A place on the hair as seen straight on, turned with the head: most at the front, less over the top, not at all along the outline (a round head turned is just as round). */
+  /** The cut's own half width and top: along that outline nothing turns. */
+  let round = { wide: 38.6, high: -12 };
+  const spot = (x: number, y: number): P => {
+    const W = 38.6;
+    const t = clamp(x / W, -1, 1);
+    const near = clamp((y + 24) / 44, 0.25, 1);
+    const a = Math.asin(t);
+    const phi = (yaw * Math.PI * near) / 180;
+    const rim = Math.abs(x / round.wide) ** 2.2 + (y < 34 ? ((34 - y) / (34 - round.high)) ** 2.2 : 0);
+    const dx = (W * Math.sin(clamp(a + phi, -Math.PI / 2, Math.PI / 2)) - W * t) * smoothstep((0.98 - rim) / 0.24);
+    return R.H(cx + x + dx, y + R.pitch * 2.4 * Math.cos(a + phi) * near);
+  };
+  const kit: Kit = {
+    at: spot,
+    lock: (pts, w, root = 0.3, more = {}) => ({ spine: thru(pts.map(([x, y]) => spot(x, y))), w: [...w], root, ...more }),
+  };
+  /** The hair beside the face, from the temple down in front of the ear to `low`. */
+  const temple = (s: number, low: number, out = 0): Mask =>
+    g.mask(smooth([[...edge(s, out - 1.4, 8)], [...edge(s, out - 1.6, 24)], [...edge(s, out - 2.4, 38)], [...edge(s, out - 3.8, low - 7)], [...spot(s * 35.4, low), 1], [...spot(s * 33.2, low - 9)], [...spot(s * 31.4, 40)], [...spot(s * 28.8, 31.6)], [...spot(s * 23.4, 25)], [...spot(s * 14, 18)]] as unknown as Pt[]));
+  /** Even steps from one tone to the next, in the crossed pattern pixel art fades with. */
+  const DITHER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
+  /** Cropped sides: dark under the hair on top, thinning to skin on the way down to the ear. */
+  const cropped = (m: Mask, from: number, to: number) => {
+    const [a, b] = [R.H(0, from)[1], R.H(0, to)[1]];
+    m.each((x, y, i) => {
+      if (!headSkin(i)) return;
+      const f = clamp((g.dy(y) - a) / (b - a), 0, 1) * 4;
+      const step = Math.min(4, Math.floor(f) + (f % 1 > DITHER[(y % 4) * 4 + (x % 4)] ? 1 : 0));
+      if (step === 4) return;
+      const was = g.tone[i];
+      g.mat[i] = M.shorn;
+      g.tone[i] = was === LINE ? LINE : Math.max(DEEP, DEEP + step - (was < BASE ? 1 : 0));
+    });
+  };
+  /** What's under a lined-up cut: its shape, over a fade. */
+  const linedUp = (high: number) => {
+    round = { wide: 37, high };
+    const solid = hatCut(g.mask(smooth(lineUp(high).map(([x, y, c]) => [...spot(x, y), c ?? 0]) as unknown as Pt[])));
+    for (const s of [-1, 1]) cropped(temple(s, 60, 3).or(g.mask([spot(s * 14, 18), spot(s * 24, 25), edge(s, 3, 30), edge(s, 3, 4), spot(s * 30, -14), spot(0, -14)])).minus(solid), 26, 58);
+    return solid;
+  };
+  /** Brushed waves: rings of light and dark from the crown out, sharp along the forehead. */
+  const ringed = () => {
+    const all = paintAll(linedUp(-6.4), [], { pulled: false });
+    const inner = all.minus(g.rim(all, g.lw));
+    g.shade(g.away(inner, 9 * k, 2 * k), HAIR, SHADE);
+    const ring = (r: number, j: number, dy: number): P[] => Array.from({ length: 49 }, (_, i) => {
+      const a = lerp(-0.16, Math.PI + 0.16, i / 48);
+      const q = r + Math.sin(a * 11 + j * 2.1) * 0.7;
+      return spot(1 + Math.cos(a) * q * 1.24, -8 + dy + Math.sin(a) * q * 0.94);
+    });
+    const gap = F.fine ? 5.6 : 7.4;
+    for (let j = 0; j < 9; j++) {
+      const r = 5 + j * gap;
+      g.shade(g.stroke(ring(r, j, 0), (F.fine ? 1.9 : 2.2) * k).and(inner), HAIR, DEEP);
       if (!some) continue;
-      for (const [i, q] of even(s, 3.3 * k).entries()) {
-        g.shade(g.stroke([[q[0] - 2.8 * k, q[1] - 1.4 * k], [q[0], q[1] + 0.8 * k], [q[0] + 2.8 * k, q[1] - 1.4 * k]], 0.8 * k).and(row), HAIR, DEEP);
-        if (F.fine && i % 2 === 0) g.shade(g.stroke([[q[0] - 1.5 * k, q[1] + 1 * k], [q[0] - 0.7 * k, q[1] + 1.8 * k]], 1.2 * k).and(row), HAIR, LIGHT);
+      const lit = ring(r + gap * 0.52, j, 0);
+      // (the light comes from the left)
+      g.stroke(lit.slice(20, 46), fat([0.2, 1.7, 1.9, 0.3])).and(inner).each((_x, _y, i) => { if (g.tone[i] === BASE) g.tone[i] = LIGHT; });
+    }
+  };
+  /** Cornrows: a row of small plaits, tight to the head, from the forehead back, with the scalp showing between. */
+  const rows = () => {
+    const solid = linedUp(-6);
+    const all = paintAll(solid, [], { cast: true });
+    const inner = all.minus(g.rim(all, g.lw));
+    inner.each((_x, _y, i) => { g.mat[i] = M.shorn; g.tone[i] = SHADE; });
+    const strip = F.fine ? 4.3 : 4.9;
+    // (evenly round the head, so another comes into view as one turns away)
+    const turns = Array.from({ length: 11 }, (_, i) => (i - 5) * 18 + yaw).filter((th) => Math.abs(th) < 82).sort((a, b) => Math.abs(b) - Math.abs(a));
+    for (const th of turns) {
+      const x = 37 * Math.sin((th * Math.PI) / 180);
+      const down = 24.6 + 12 * smoothstep((Math.abs(th - yaw) - 48) / 14);
+      const side = smoothstep((Math.abs(x) - 24) / 10);
+      const s = thru([[x * lerp(0.62, 0.8, side), lerp(-9, -3, side)], [x * lerp(0.86, 0.97, side), lerp(1, 6, side)], [x, lerp(12, 18, side)], [x * 1.03, down]].map(([a, b]) => R.H(cx + a, b + R.pitch * 1.6)));
+      const row = g.mask(shapeOf({ spine: s, w: [strip * 0.8, strip, strip, strip * 0.72], root: 0 })).and(inner);
+      g.paint(row, M.hair, { tone: BASE, line: false });
+      g.shade(g.away(row, strip * 0.9 * k, 0), HAIR, SHADE);
+      g.rim(row).each((x2, _y, i) => { if (!row.has(x2 + 1, _y) || !row.has(x2 - 1, _y)) g.tone[i] = DEEP; });
+      if (!some) continue;
+      for (const q of even(s, 4.6 * k)) {
+        const w = strip * 0.86 * k;
+        g.shade(g.stroke([[q[0] - w, q[1] - 2 * k], [q[0], q[1] + 0.6 * k], [q[0] + w, q[1] - 2 * k]], 0.9 * k).and(row), HAIR, LINE);
+        if (F.fine) g.stroke([[q[0] - w * 0.62, q[1] - 0.2 * k], [q[0] - w * 0.12, q[1] + 1.9 * k]], 1.3 * k).and(row).each((_x, _y, i) => { if (g.tone[i] === BASE) g.tone[i] = LIGHT; });
       }
     }
   };
 
+  const styled = () => {
+    if (p.style === "waves") return ringed();
+    if (p.style === "cornrows") return rows();
+    const c = cutOf(p.style!, kit)!;
+    round = { wide: Math.max(36, ...c.mass.flat().map(([x]) => Math.abs(x))), high: Math.min(...c.mass.flat().map(([, y]) => y)) };
+    const crop = c.sides === "fade" || c.sides === "skin";
+    let solid = union(c.mass.map((m) => g.mask(smooth(m.map(([x, y]) => spot(x, y)) as unknown as Pt[]))));
+    if (hat === null && !crop) solid = solid.or(beyond(solid, -20, 34));
+    const locks = c.locks();
+    if (crop) for (const s of [-1, 1]) cropped(temple(s, 58, 3).or(g.mask([spot(s * 14, 18), spot(s * 24, 25), edge(s, 3, 28), edge(s, 3, 4), spot(s * 30, -14), spot(0, -14)])).minus(solid), c.from ?? 13, c.sides === "skin" ? 44 : 55);
+    else {
+      // (combed back, nothing of the far side shows past the temple)
+      for (const s of [-1, 1]) solid = solid.or(temple(s, c.sides === "taper" ? 58 : c.back ? lerp(56, 42, farOf(s)) : 56));
+      if (c.sides === "taper") locks.unshift(...[-1, 1].flatMap((s) => [
+        { ...lock([[edge(s, -1, 16), 2], [edge(s, -4.6, 30), 3.8], [edge(s, -5, 42), 3.2], [edge(s, -5.6, 54), 0]], 0.3, true) },
+        ...(farOf(s) > 0.3 ? [] : [lock([[spot(s * 28, 24), 2], [spot(s * 33, 36), 2.6], [spot(s * 34.6, 48), 2.2], [spot(s * 35.4, 59), 0]], 0.34, true)]),
+      ]));
+    }
+    if (cut === "lines") {
+      // a pattern shaved into the side: two lines that bend towards the ear
+      const s = -F.s;
+      for (const [d, w] of [[0, 2], [5.6, 1.8]] as const) g.paint(g.stroke(thru([edge(s, 1, 15 + d), spot(s * 34, 17.6 + d), spot(s * 28, 24 + d), spot(s * 25, 31 + d)]), w * k).where((_x, _y, i) => g.mat[i] === M.shorn && g.tone[i] !== LINE), M.skin, { line: false });
+    }
+    if (tie === "topKnot") bun(cx + pony * 3, -17, 13.4);
+    const y0 = R.H(0, 2)[1];
+    const all = paintAll(solid, locks, {
+      gloom: (m) => g.side(m.where((_x, y) => g.dy(y) < R.H(0, 54)[1]), (y) => 8 * k * smoothstep((y - y0) / (14 * k))).and(m),
+      pulled: c.back,
+      shine: [gleam(c.shine ?? 0)],
+    });
+    // a fade runs up into the top without a hard line round it
+    if (crop && !c.parting && some)
+      g.rim(all, g.lw).each((x, y, i) => {
+        if (HAIR.includes(g.mat[i] as never) && [i + g.w, i + 2 * g.w, i + 1, i - 1].some((j) => g.mat[j] === M.shorn && g.tone[j] !== LINE)) g.tone[i] = DEEP;
+      });
+    if (c.parting && some && hat === null) {
+      const run = thru(c.parting.map(([x, y]) => spot(x, y)));
+      g.shade(g.stroke(run, fat([0.4, 1.5, 1.5])).and(all), HAIR, DEEP);
+      g.shade(g.stroke(run.slice(Math.floor(run.length * 0.5)), fat([0.3, 1.1])).and(all), HAIR, LINE);
+    }
+    if (tie === "topKnot") band(R.H(cx + pony * 2, -7), 6.4, 3);
+    if (o.tips) for (const l of locks) if (!l.dull) tip(l, falls ? 0.62 : 0.6);
+  };
+
   const front = () => {
+    if (p.style) return styled();
     if (crown === "bald") {
       g.shade(g.stroke(thru([Q(-34, 6), Q(-22, 2), Q(-8, 2)]), fat([1.2, 3.4, 1.2])), M.skin, LIGHT);
       g.shade(g.stroke(thru([Q(-27, 5), Q(-20, 3.4)]), 1.6 * k), M.skin, SHINE);
@@ -1194,16 +1323,9 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
           // the fade: lighter towards the ears
           const r = hash(x, y);
           if (r < down * 1.1) g.tone[i] = Math.min(LIGHT, g.tone[i] + (down > 0.6 ? 2 : 1));
-        } else if (cut !== "waves") g.tex[i] = (x + y * 2) % 4 < 2 ? (hash(x >> 1, y) < 0.5 ? -46 : -14) : hash(x, y >> 1) < 0.3 ? 40 : 0;
+        } else g.tex[i] = (x + y * 2) % 4 < 2 ? (hash(x >> 1, y) < 0.5 ? -46 : -14) : hash(x, y >> 1) < 0.3 ? 40 : 0;
       });
-      if (crown === "buzz" && cut === "waves") {
-        // brushed into ripples round the crown
-        for (let j = 0; j < 7; j++) {
-          const at = (th: number, up: number) => { const f = j / 6.6 + up; return Q(th * lerp(1, 0.55, 1 - f), lerp(top + 2, line(th), f) + Math.sin(th / 9 + j * 1.7) * 0.9); };
-          g.shade(g.stroke(thru(Array.from({ length: 15 }, (_, i) => at(-70 + i * 10, 0))), fat([0.4, 1.3, 1.3, 0.4])).and(m), M.hair, DEEP);
-          g.shade(g.stroke(thru(Array.from({ length: 8 }, (_, i) => at(-62 + i * 10, 0.07))), fat([0.4, 1.2, 0.4])).and(m), M.hair, LIGHT);
-        }
-      } else if (crown === "buzz") g.shade(g.stroke(thru([Q(-34, 7), Q(-20, 1), Q(0, 0)]), fat([1, 5, 1])).where((x, y) => (x + y) % 2 === 0), M.hair, LIGHT);
+      if (crown === "buzz") g.shade(g.stroke(thru([Q(-34, 7), Q(-20, 1), Q(0, 0)]), fat([1, 5, 1])).where((x, y) => (x + y) % 2 === 0), M.hair, LIGHT);
     }
     if (crown === "balding") {
       g.shade(g.stroke(thru([Q(-34, 6), Q(-22, 2), Q(-8, 2)]), fat([1.2, 3.4, 1.2])), M.skin, LIGHT);
@@ -1220,12 +1342,6 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
       const s = -F.s;
       for (const [d, w] of [[0, 1.5], [4.4, 1.1]] as const) g.paint(g.stroke([R.H(s * 37, 30 + d), R.H(s * 31, 33.4 + d), R.H(s * 28.6, 39 + d)], w * k).where((_x, _y, i) => g.mat[i] === M.shorn && g.tone[i] !== LINE), M.skin, { line: false });
     };
-    if (cut === "cornrows") {
-      const lid = woman ? m : hatCut(g.mask(smooth([...[-60, -42, -22, 0, 22, 42, 60].map((th) => [...Q(th, line(th))] as unknown as Pt), [...edge(1, -1.4, 18)] as unknown as Pt, ...[28, 15, 1, -14, -27].map((x) => [...R.H(cx + x, dome(x))] as unknown as Pt), [...edge(-1, -1.4, 18)] as unknown as Pt]))).and(m);
-      g.paint(lid, M.hair, { tone: DEEP });
-      cornrows(lid.minus(g.rim(lid, 1)));
-      return;
-    }
     if (crown === "mohawk" || crown === "fauxhawk") {
       // a crest from the hairline back over the crown
       const tall = crown === "mohawk";
@@ -1460,6 +1576,52 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
   };
 
   /** The whole of it from behind: the back of the head, the lengths down the back, and whatever it's tied into. */
+  /** The back of a cut drawn by hand, when its sides are short: the top combed down over a fade. False when the usual back will do. */
+  const rearOf = (dome: P[], at: (u: number, y: number) => P, x: number): boolean => {
+    const skull = () => hatCut(g.mask([...dome, at(0.97, 44), at(0.92, 58), at(0.72, 76), at(-0.72, 76), at(-0.92, 58), at(-0.97, 44)]));
+    if (p.style === "cornrows") {
+      const m = skull();
+      g.paint(m, M.shorn, { tone: SHADE });
+      g.shade(g.away(m, 7 * k, 0), M.shorn, DEEP);
+      const end = woman ? 150 : 106;
+      for (const i of [0, 6, 1, 5, 2, 4, 3]) {
+        const u = lerp(-0.88, 0.88, i / 6);
+        rope(thru([R.H(x + u * 17, top + 4), at(u, 22), at(u * 0.92, 46), at(u * 0.6, 68), R.H(x + u * 17, 84), R.H(x + u * (woman ? 24 : 18), end + (i % 2) * 5)]), 4.2, false, true);
+      }
+      return true;
+    }
+    if (p.style === "waves") {
+      const all = paintAll(skull(), [], { pulled: false });
+      const inner = all.minus(g.rim(all, g.lw));
+      g.shade(g.away(inner, 9 * k, 2 * k), HAIR, SHADE);
+      for (let y = 6; y < 74; y += F.fine ? 6 : 8) g.shade(g.stroke(thru([at(-1, y - 7), at(-0.5, y), at(0, y + 2), at(0.5, y), at(1, y - 7)]), 1.8 * k).and(inner), HAIR, DEEP);
+      return true;
+    }
+    const c = cutOf(p.style!, kit);
+    if (!c || (c.sides === "grown" && p.style !== "slick" && p.style !== "pomp")) return false;
+    const knot = tie === "topKnot";
+    const mullet = tie === "mullet";
+    const crop = c.sides === "fade" || c.sides === "skin";
+    // how far down the longer hair comes: in the middle, and at the sides
+    const [mid, side] = mullet ? [108, 58] : p.style === "bowl" ? [50, 50] : crop ? [42, 28] : [66, 50];
+    const solid = mullet
+      ? [...dome, at(0.99, 40), at(0.88, side), R.H(x + 25, 80), R.H(x + 25, mid - 7), R.H(x - 25, mid - 7), R.H(x - 25, 80), at(-0.88, side), at(-0.99, 40)]
+      : [...dome, at(1, Math.min(40, side - 4)), at(0.95, side), at(0.5, mid - 2), at(-0.5, mid - 2), at(-0.95, side), at(-1, Math.min(40, side - 4))];
+    if (!mullet) cropped(skull(), crop ? 30 : 52, c.sides === "skin" ? 68 : 80);
+    const L: Lock[] = [];
+    for (const i of [0, 6, 1, 5, 2, 4, 3]) {
+      const u = lerp(-0.9, 0.9, i / 6);
+      const low = lerp(mid, mullet ? mid - 6 : side, Math.abs(u) ** 1.6) - (p.style === "bowl" ? 0 : hash(i, 23) * 5);
+      const pull = mullet ? 0.72 : 0.94;
+      if (knot) L.push(lock([[at(u * 0.98, low), 3], [at(u * 0.8, 14), 5.4], [R.H(x + u * 5, 0), 2.4]], 0, true));
+      else L.push(lock([[R.H(x + u * 12, top + 5), 3], [at(u * 0.86, Math.min(20, low * 0.5)), 6], [at(u * 0.98, lerp(20, low, 0.5)), 6.4], [at(u * pull, low - 6), 4.6], [at(u * pull * 0.96, low), p.style === "bowl" ? 4 : 0]], 0.12));
+    }
+    paintAll(g.mask(solid), L, { gloom: (m) => g.away(m, 9 * k, 0), shine: [gleam(6)], pulled: false });
+    if (o.tips && !knot) for (const q of L) tip(q, 0.62);
+    if (knot) bun(x, -6, 16);
+    return true;
+  };
+
   const rear = () => {
     if (crown === "bald") return;
     const x = cx + 5 * R.yaw;
@@ -1477,6 +1639,7 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
     const [l, r] = [sideAt(-1), sideAt(1)];
     const at = (u: number, y: number): P => mixP(l(y), r(y), (u + 1) / 2);
     const dome = Array.from({ length: 13 }, (_, i) => crownAt(lerp(-1.45, 1.45, i / 12)));
+    if (p.style && rearOf(dome, at, x)) return;
     if (shaved) {
       // close cut: the shape of the skull, thinning to nothing at the neck
       const buzz = crown === "buzz" || crown === "balding";
