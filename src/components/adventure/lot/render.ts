@@ -1015,6 +1015,10 @@ export interface PersonSprite {
   chin: number;
   /** With their back to us: where the lap ends (what's below is behind the seat). */
   lap: readonly [number, number] | null;
+  /** Their right hand and their left, the middle of the face, and their left ankle. */
+  hands: readonly [readonly [number, number], readonly [number, number]];
+  face: readonly [number, number];
+  ankle: readonly [number, number];
   /** Tipped over, lifted or moved as it's put down (dancing). */
   whole?: Whole | null;
 }

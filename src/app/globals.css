@@ -2068,49 +2068,6 @@ dialog::backdrop {
   .adventure-glint, .adventure-walker { animation: none; }
 }
 
-/* --- The story's films (components/adventure/film/) ----------------------------
-   The films move people and the camera themselves (engine.tsx); these are the
-   little loops in the world: waves, flames, smoke, stars, clouds drifting,
-   birds, fish jumping. Units are the world's own. With reduced motion they
-   stop, and each film shows its last moment. */
-.story-art .sa-drift { animation: sa-drift 40s ease-in-out infinite alternate; }
-@keyframes sa-drift { from { transform: translateX(-30px); } to { transform: translateX(30px); } }
-.story-art .sa-fly { animation: sa-fly 30s linear infinite; }
-@keyframes sa-fly { from { transform: translate(-200px, 10px); } to { transform: translate(900px, -20px); } }
-.story-art .sa-plume { transform-box: fill-box; transform-origin: center; animation: sa-plume 4.8s ease-out infinite; }
-@keyframes sa-plume { from { transform: translate(0, 0) scale(0.5); opacity: 0.9; } to { transform: translate(8px, -46px) scale(2.4); opacity: 0; } }
-.story-art .sa-jump { opacity: 0; animation: sa-jump 7s ease-in-out infinite; }
-@keyframes sa-jump {
-  0%, 80% { opacity: 0; transform: translate(0, 0); }
-  82% { opacity: 1; transform: translate(1px, -2px); }
-  90% { opacity: 1; transform: translate(4px, -6px); }
-  97% { opacity: 1; transform: translate(8px, 0); }
-  100% { opacity: 0; transform: translate(8px, 0); }
-}
-.story-art .sa-waves { animation: sa-waves 2.4s steps(4) infinite; }
-@keyframes sa-waves { to { transform: translateX(-6px); } }
-.story-art .sa-flame-a, .story-art .sa-flap-a { animation: sa-flicker 0.5s steps(1) infinite; }
-.story-art .sa-flame-b, .story-art .sa-flap-b { opacity: 0; animation: sa-flicker 0.5s steps(1) -0.25s infinite; }
-.story-art .sa-flap-a, .story-art .sa-flap-b { animation-duration: 0.3s; }
-.story-art .sa-flap-b { animation-delay: -0.15s; }
-@keyframes sa-flicker { 0% { opacity: 1; } 50% { opacity: 0; } }
-.story-art .sa-smoke { animation: sa-smoke 3s linear infinite; }
-@keyframes sa-smoke { from { transform: translate(0, 0); opacity: 0.8; } to { transform: translate(3px, -14px); opacity: 0; } }
-.story-art .sa-twinkle { animation: sa-twinkle 2s steps(2) infinite; }
-@keyframes sa-twinkle { 50% { opacity: 0.25; } }
-.story-art .sa-zzz { animation: sa-zzz 2.4s linear infinite; }
-@keyframes sa-zzz { 0% { transform: translate(0, 0); opacity: 0; } 20% { opacity: 1; } 100% { transform: translate(4px, -9px); opacity: 0; } }
-.story-art .sa-shake { animation: sa-shake 0.3s steps(2) infinite; }
-@keyframes sa-shake { 50% { transform: translate(0.5px, -0.5px); } }
-@media (prefers-reduced-motion: reduce) {
-  .story-art * { animation: none !important; }
-}
-/* Sad things: tears, a rain cloud. */
-.story-art .sa-tear { animation: sa-tear 1.4s ease-in infinite; }
-@keyframes sa-tear { 0% { transform: translateY(0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(3px); opacity: 0; } }
-.story-art .sa-rain { animation: sa-rain 0.75s linear infinite; }
-@keyframes sa-rain { from { transform: translateY(0); opacity: 1; } to { transform: translateY(3px); opacity: 0; } }
-
 /* The owl and the alpaca popping up with a question (components/adventure/nature/Visitors.tsx). */
 .visitor-bob { animation: visitor-bob 1.6s steps(2) infinite; }
 @keyframes visitor-bob { 50% { transform: translateY(-3px); } }
@@ -2290,13 +2247,6 @@ dialog::backdrop {
   transform: translate(-1px, -1px);
   box-shadow: 2px 2px 0 0 var(--outline, #000);
 }
-
-/* The story films (src/components/adventure/film/engine.tsx) are drawn twice:
-   the scene in 8-bit pixels without its speech bubbles and sounds, then only
-   those, sharp, on top. */
-.film-world .film-crisp { visibility: hidden; }
-.film-overlay { visibility: hidden; }
-.film-overlay .film-crisp { visibility: visible; }
 
 /* The character creator's sliders (src/components/adventure/CharacterCreator.tsx):
    a chunky track (the skin slider shows its tones along it) and a square knob. */

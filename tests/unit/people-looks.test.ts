@@ -3,8 +3,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { M } from "@/components/adventure/people/body";
-import { lookRaster, lookSmall } from "@/components/adventure/hero-art";
-import { SMALL, VIEWS, personMaterials, personRamps } from "@/components/adventure/people-art";
+import { lookRaster } from "@/components/adventure/hero-art";
+import { VIEWS, personMaterials, personRamps } from "@/components/adventure/people-art";
 import { BOTTOMS, EXAMPLES, EYES, GLASSES, GRAN_LOOK, HAIRS, LOOK_PARTS, choiceOf, LOOK_PART_IDS, NAMES, ROOK_LOOK, TOPS, choicesFor as lookChoices, lookKey, variations, lookOfIds, normalizeLook, randomLook, randomName, withBody, type Look, type LookPart } from "@/lib/adventure/looks";
 import { makeRig } from "@/components/adventure/people/rig";
 
@@ -33,8 +33,6 @@ describe("people: looks and the character creator", () => {
     for (const { name, look } of [...EXAMPLES, { name: "Rook", look: ROOK_LOOK }, { name: "Gran", look: GRAN_LOOK }]) {
       const ramps = personRamps(look);
       expect(personMaterials(look).used.filter((m) => ramps[m]?.length !== 6), name).toEqual([]);
-      const small = lookSmall(look);
-      expect([small.art.width, small.art.height], name).toEqual([SMALL.w, SMALL.h]);
       // every example wears only what's made for its body, and a woman's example name is a woman's
       for (const part of LOOK_PART_IDS) expect(lookChoices(part, look.body as "f" | "m").some((c) => c.id === look[part]), `${name} ${part}`).toBe(true);
     }

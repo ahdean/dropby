@@ -9,7 +9,7 @@ import { EXAMPLES, lookKey, type Look } from "@/lib/adventure/looks";
 import { MOTION, seen, type Facing, type MotionId } from "@/lib/adventure/motions";
 import type { PersonSprite } from "./lot/render";
 import { keepLook, lookRaster, lookReady } from "./hero-art";
-import { personMotion, type MotionRaster, type Quality, type Raster, type ViewName } from "./people-art";
+import { personMotion, type MotionRaster, type Quality, type Raster, type Spot, type ViewName } from "./people-art";
 import type { Ask } from "./person-worker";
 
 type Made = Omit<PersonSprite, "mirror" | "lap" | "whole"> & { lap: readonly [number, number] };
@@ -51,7 +51,8 @@ function keep(key: string, quality: Quality, r: Omit<MotionRaster, "data"> & { d
   }
   // (measured in the coarsest picture's pixels, however fine this one is)
   const n = timesOf(quality);
-  made.set(key, { canvas, w: r.w / n, h: r.h / n, x: r.x / n, ground: r.ground / n, seat: r.seat / n, crown: r.crown / n, chin: r.chin / n, lap: [r.lap[0] / n, r.lap[1] / n] });
+  const down = (p: Spot): Spot => [p[0] / n, p[1] / n];
+  made.set(key, { canvas, w: r.w / n, h: r.h / n, x: r.x / n, ground: r.ground / n, seat: r.seat / n, crown: r.crown / n, chin: r.chin / n, lap: down(r.lap), hands: [down(r.hands[0]), down(r.hands[1])], face: down(r.face), ankle: down(r.ankle) });
 }
 
 function hire(): Hand[] | null {
@@ -223,6 +224,15 @@ export function warmUp(look: Look | null, motions: readonly MotionId[], sides: r
     const at = seen(id, f, side);
     request(askFor(look, who, id, at.frame, at.facing, quality), false);
   }
+}
+
+/** Whether one picture is ready; if it isn't, it's asked for (after those asked for before). */
+export function warmFrame(look: Look | null, id: MotionId, frame: number, facing: 0 | 1 | 2 | 3 | 4, quality: Quality): boolean {
+  const key = keyOf(whoIs(look), id, frame, facing, quality);
+  if (made.has(key)) return true;
+  if (!hire()) return true;
+  request(askFor(look, whoIs(look), id, frame, facing, quality), false);
+  return false;
 }
 
 /**

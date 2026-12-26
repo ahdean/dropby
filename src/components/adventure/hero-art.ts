@@ -1,13 +1,11 @@
 /**
  * Pictures of people for every screen: a look in (src/lib/adventure/looks.ts),
  * an image out (drawn by people-art.ts, made once per look): the full body or
- * the portrait, in full detail or smaller, and tiny versions for the films.
- * Someone who hasn't made their character yet shows as a grey figure. Rook
+ * the portrait, in full detail or smaller. Someone who hasn't made their character yet shows as a grey figure. Rook
  * and Gran, from the story, are people too.
  */
-import type { Sprite } from "@/components/mara/sprites";
-import { EXAMPLES, GRAN_LOOK, ROOK_LOOK, type Look } from "@/lib/adventure/looks";
-import { FINENESS, VIEWS, hasRaster, keepRaster, personRaster, personSmall, type Quality, type Raster, type ViewName } from "./people-art";
+import { EXAMPLES, type Look } from "@/lib/adventure/looks";
+import { FINENESS, VIEWS, hasRaster, keepRaster, personRaster, type Quality, type Raster, type ViewName } from "./people-art";
 
 /** The figure shown for someone not made yet (in grey). */
 const NOBODY = EXAMPLES[5].look;
@@ -65,15 +63,6 @@ export function figureCrop(looks: Look[], quality: Quality = "high"): Crop {
   const top = Math.max(0, y0 - room);
   return { x: Math.floor(w / 2 - half), y: top, w: Math.ceil(half * 2), h: Math.min(h, y1 + 1 + room) - top };
 }
-
-/** A person tiny (29 × 53), as pixel rows and colours, for the films. */
-export function lookSmall(look: Look | null): { art: Sprite; palette: Record<string, string> } {
-  return look ? personSmall(look) : personSmall(NOBODY, true);
-}
-
-/** Rook and Gran, tiny, for the films. */
-export const rookSmall = () => personSmall(ROOK_LOOK);
-export const granSmall = () => personSmall(GRAN_LOOK);
 
 /** A picture as a canvas (in the browser), to stamp into a game. */
 export function rasterCanvas(r: Raster): HTMLCanvasElement | null {

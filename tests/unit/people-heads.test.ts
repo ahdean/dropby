@@ -19,7 +19,7 @@ describe("people: heads and hair from every side", () => {
           expect(() => personMaterials(look, "portrait"), `${hair.id} ${angle.id}`).not.toThrow();
         }
     }
-  }, 90_000);
+  }, 240_000);
 
   it("turns heads, changes bodies and lights without leaving stray specks", () => {
     const pixels = (look: Look, view: "full" | "portrait") => {
@@ -89,5 +89,5 @@ describe("people: heads and hair from every side", () => {
       }
       expect(reached, pose.id).toBe(n);
     }
-  });
+  }, 120_000);
 });

@@ -560,6 +560,45 @@ export const MOTIONS = M({
   kiss: { frames: 6, secs: 1.6, faces: 0, at: (t) => { const k = t < 0.4 ? 0 : from(t, 0.4, 0.75); return standing(blend(limb([78, 4], [170, -41], "open"), limb([82, 40], [104, 30], "open"), k), ON_HIP, { head: { pitch: -0.1 - 0.15 * k, roll: 6 - 3 * k }, hips: 5, shoulders: -3, shut: t < 0.4 }); } },
   oops: { frames: 4, secs: 2.2, faces: 0, at: (t) => { const k = wave(t); return standing(limb([108, 20], [178, -50], "open"), HANG, { head: { pitch: 0.7, roll: 4 * sin(t), yaw: 0.25 * sin(t) }, shoulders: 1 + k, shut: true }); } },
 
+  // For the story (components/adventure/film): fishing, getting hurt, being sad, saying sorry…
+  /** Both hands on a fishing rod, watching the water. */
+  fish: { frames: 4, secs: 2.8, meet: 15, at: (t) => { const k = wave(t); return { right: both(limb([32 + 2 * k, 8], [82 + 4 * k, -10], "fist"), limb([5, 4], [1, 2])), left: both(limb([14 + 2 * k, 9], [70 + 4 * k, -14], "fist"), limb([-3, 4], [-6, 2])), head: { pitch: 0.12, roll: 1.4 * sin(t) } }; } },
+  /** Leaning back against a rod with something big on it. */
+  haul: { frames: 6, secs: 0.62, meet: 13, breeze: 0.1, at: (t) => { const k = wave(t); return { right: both(limb([44 + 12 * k, 8], [116 + 12 * k, -10], "fist"), limb([34 - 4 * k, 5], [12 - 6 * k, 2])), left: both(limb([26 + 12 * k, 9], [104 + 12 * k, -14], "fist"), limb([2, 5], [-34 - 6 * k, 2])), push: [-9 - 4 * k, 0, 2], head: { pitch: -0.2, roll: 2 * sin(t) }, shoulders: 2 * sin(t) }; } },
+  /** Walking with a sore foot: a short, stiff step on it, and a heavy one on the other. */
+  limp: { frames: 8, secs: 1.15, breeze: 0.05, at: (t) => { const F = going(13, 34, 12, 20, 3)(t); const sore = Math.max(0, sin(t + 0.5)); return { ...F, left: both(limb([22, 16], [42 + 8 * sin(t), 2]), stride(t + 0.5, 8, 14)), shoulders: 4 * sin(t), hips: -3 * sin(t), push: [2 + 2.4 * sore, 0, 0], head: { pitch: 0.35 + 0.25 * sore, roll: 4 * sin(t) } }; } },
+  /** Hopping on one foot, holding the other. */
+  hop: { frames: 6, secs: 0.56, breeze: 0.1, at: (t) => { const k = Math.max(0, sin(t / 2 + 0.02)) ** 0.8; return { right: both(limb([44, 10], [74, -22], "fist"), knee(0.26 * (1 - k), 3)), left: both(limb([40, 8], [66, -18], "fist"), limb([88, 14], [16, -34])), up: 0.1 * k, push: [4, 0, -2], head: { pitch: -0.25, roll: 7 * sin(t) }, shoulders: 3 * sin(t), shut: true }; } },
+  /** Sitting with one ankle on the other knee, seeing to the foot. */
+  sitFoot: { frames: 4, secs: 1.1, sits: true, at: (t) => ({ right: both(limb([34 + 6 * sin(t), 8], [70, -20 + 10 * sin(t)], "fist"), SEAT), left: both(limb([34 - 6 * sin(t), 8], [70, -20 + 10 * cos(t)], "fist"), limb([84, 34], [66, -72])), push: [6, 0, 0], head: { pitch: 0.95, roll: 2 * sin(t) } }) },
+  /** Crying into their hands. */
+  sob: { frames: 4, secs: 0.9, at: (t) => { const k = Math.abs(sin(t)); return standing(limb([94 + 3 * k, 30], [178, -46], "fist"), limb([94 - 3 * k, 30], [178, -46], "fist"), { shoulders: 1.4 * sin(t), push: [3 + 1.6 * k, 0, 0], head: { pitch: 0.75 + 0.15 * k, roll: 3 * sin(t) }, shut: true }); } },
+  sitSob: { frames: 4, secs: 0.9, sits: true, at: (t) => { const k = Math.abs(sin(t)); return sitting(limb([92 + 3 * k, 26], [176, -44], "fist"), limb([92 - 3 * k, 26], [176, -44], "fist"), { push: [7 + 1.6 * k, 0, 0], head: { pitch: 0.85, roll: 3 * sin(t) }, shut: true }); } },
+  /** Sitting with their arms round themselves, looking down. */
+  sitSad: { frames: 4, secs: 3.6, sits: true, at: (t) => { const k = wave(t); return sitting(limb([26, 16], [98, -58]), limb([22, 16], [92, -58]), { push: [5 + 1.2 * k, 0, 0], head: { pitch: 0.75 + 0.1 * k, roll: 3 } }); } },
+  /** Calling out, hands round their mouth. */
+  shout: { frames: 4, secs: 0.8, at: (t) => { const k = wave(t); return standing(limb([74, 44], [172, -52], "open"), limb([74, 44], [172, -52], "open"), { push: [2.5 + 1.8 * k, 1, 0], head: { pitch: -0.3 - 0.12 * k } }); } },
+  /** Sitting with a stick held over a fire. */
+  toast: { frames: 4, secs: 2.4, sits: true, at: (t) => sitting(limb([50 + 3 * sin(t), 6], [92 + 5 * sin(t), -2], "fist"), LAP, { head: { pitch: 0.3, roll: 1.6 * sin(t) }, push: [3, 0, 0] }) },
+  /** Sitting in a boat with a hand on the tiller behind them. */
+  steer: { frames: 4, secs: 3, sits: true, at: (t) => sitting(limb([-26 + 3 * sin(t), 26], [-6 + 4 * sin(t), 16], "fist"), LAP, { head: { pitch: -0.05, roll: 1.2 * sin(t) }, lean: sin(t) }) },
+  /** Sitting with a rod out over the side. */
+  sitFish: { frames: 4, secs: 2.6, sits: true, meet: 15, at: (t) => sitting(limb([32, 8], [84 + 4 * sin(t), -10], "fist"), limb([18, 9], [74 + 4 * sin(t), -14], "fist"), { head: { pitch: 0.1, roll: 1.4 * sin(t) } }) },
+  /** Sitting with both arms up: hooray. */
+  sitCheer: { frames: 4, secs: 0.8, sits: true, at: (t) => sitting(limb([146 + 8 * sin(t), 44], [160 + 8 * cos(t), 30], "open"), limb([146 - 8 * sin(t), 44], [160 - 8 * cos(t), 30], "open"), { head: { pitch: -0.3, roll: 4 * sin(t) } }) },
+  sitWave: { frames: 4, secs: 0.7, sits: true, at: (t) => sitting(limb([60, 58], [168, 16 + 20 * sin(t)], "open"), LAP, { head: { roll: 2 }, shoulders: 2 }) },
+  sitTalk: { frames: 4, secs: 1.6, sits: true, at: (t) => sitting(limb([18 + 8 * sin(t), 12], [84 + 20 * sin(t), 6], "open"), limb([26, 6], [74, -12]), { head: { roll: 2 * sin(t) } }) },
+  /** Jumping out of their skin. */
+  startle: { frames: 6, secs: 0.7, breeze: 0.3, at: (t) => { const k = Math.max(0, sin(t / 2)); return { right: both(limb([72 + 30 * k, 48], [150, 26], "open"), knee(0.35 * k + 0.1, 8)), left: both(limb([72 + 30 * k, 48], [150, 26], "open"), knee(0.2 * k + 0.1, 8)), up: 0.12 * k, push: [-4, 0, 0], head: { pitch: -0.3 } }; } },
+  /** Rubbing the back of their neck: sorry about that. */
+  sorry: { frames: 4, secs: 1.5, at: (t) => standing(limb([98, 60], [172, -52 + 5 * sin(t)], "open"), HANG, { head: { pitch: 0.55, roll: -6, yaw: 0.12 * sin(t) }, shoulders: 3 }) },
+  /** Holding something out with both hands. */
+  offer: { frames: 4, secs: 2.4, meet: 20, at: (t) => { const k = wave(t); return standing(limb([44 + 4 * k, 8], [92 + 3 * k, -8], "open"), limb([42 + 4 * k, 8], [90 + 3 * k, -8], "open"), { push: [2 + k, 0, 0], head: { pitch: 0.12, roll: 3 } }); } },
+  /** Down on their knees beside someone. */
+  kneel: { frames: 4, secs: 2.6, at: (t) => { const k = wave(t); const leg = limb([8, 7], [-84, 2]); return { right: both(limb([28 + 6 * k, 8], [58 + 8 * k, -6], "open"), leg), left: both(limb([20, 8], [62, -20]), leg), push: [6 + k, 0, 0], head: { pitch: 0.55, roll: 2 * sin(t) } }; } },
+  /** Hands on their knees, out of breath. */
+  puff: { frames: 4, secs: 0.9, at: (t) => { const k = wave(t); return { right: both(limb([24, 16], [30, -4]), knee(0.34, 9)), left: both(limb([24, 16], [30, -4]), knee(0.34, 9)), push: [17 - 3 * k, 1 + 2 * k, -9], head: { pitch: 0.25 - 0.3 * k }, shoulders: 1.2 * sin(t) }; } },
+
   /** On their back, lifting a bar over the chest. */
   press2: { frames: 6, secs: 1.8, meet: 34, at: (t) => { const k = wave(t); return standing(limb([30 + 50 * k, 50 - 34 * k], [130 - 36 * k, 10], "fist"), limb([30 + 50 * k, 50 - 34 * k], [130 - 36 * k, 10], "fist"), {}); } },
   /** Lying down asleep (turned on its side by the scene). */

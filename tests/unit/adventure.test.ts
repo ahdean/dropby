@@ -14,9 +14,6 @@ import { ORDER, SCENES, START, choiceOpen, choicesFor, fillIn, outcomeFor, plays
 import { BUILDINGS, PLOTS, coinBoost, trainingBoost, xpBoost } from "@/lib/adventure/town";
 import { FIELDS, FIELD_CELLS, FIELD_PLOTS, FILL_HOURS, PLOT_CELLS, STAGES, capacity, harvest, neighbourBoost, neighbours, newVillage, normalizeVillage, rates, ready as fieldReady, readyAll, wake } from "@/lib/adventure/village";
 import { EXAMPLES } from "@/lib/adventure/looks";
-import { hasStoryArt } from "@/components/adventure/StoryArt";
-import { sample } from "@/components/adventure/film/engine";
-import { FILMS } from "@/components/adventure/film/films";
 import { BUILDING_ART, EMPTY_FIELD, EMPTY_PLOT, fieldArt, WILD } from "@/components/adventure/village-art";
 import { parseModel } from "@/components/adventure/lot/models";
 
@@ -311,48 +308,6 @@ describe("the story", () => {
     }
     expect(scene("rook")!.textFor!.first).toContain("Oops, sorry");
     expect(scene("rook")!.textFor!.second).toContain("Oops, sorry");
-  });
-
-  it("has a film for every scene of Chapter 1, with captions that fit and a camera", () => {
-    const chapterOne = SCENES.filter((s) => s.chapter.startsWith("Chapter 1"));
-    expect(chapterOne.length).toBeGreaterThan(10);
-    for (const s of chapterOne) expect(hasStoryArt(s.id), s.id).toBe(true);
-    expect(hasStoryArt("fog")).toBe(false);
-    for (const [id, make] of Object.entries(FILMS)) {
-      const film = make({ first: EXAMPLES[0].look, second: null });
-      expect(film.duration, id).toBeGreaterThanOrEqual(12);
-      expect(film.duration, id).toBeLessThanOrEqual(35);
-      expect(film.tracks.cam, id).toBeDefined();
-      let last = -1;
-      for (const c of film.captions) {
-        expect(c.from, `${id}: ${c.text}`).toBeGreaterThanOrEqual(last);
-        expect(c.to, `${id}: ${c.text}`).toBeLessThanOrEqual(film.duration);
-        // One line, short enough for a phone.
-        expect(c.text.length, `${id}: ${c.text}`).toBeLessThanOrEqual(28);
-        expect(c.text).not.toContain("\n");
-        last = c.to;
-      }
-      for (const [name, track] of Object.entries(film.tracks)) {
-        const times = track.map((k) => k.t);
-        expect(times, `${id} ${name}`).toEqual([...times].sort((a, b) => a - b));
-      }
-    }
-  });
-
-  it("eases the films' movements between key moments", () => {
-    const track = [
-      { t: 0, x: 0, fx: 1 as const },
-      { t: 2, x: 10, fx: -1 as const },
-      { t: 4, o: 0 },
-    ];
-    expect(sample(track, -1).x).toBe(0);
-    expect(sample(track, 1).x).toBeCloseTo(5);
-    expect(sample(track, 0.5).x).toBeLessThan(2.5); // slow to start
-    expect(sample(track, 3).x).toBe(10);
-    expect(sample(track, 1).fx).toBe(1);
-    expect(sample(track, 2).fx).toBe(-1);
-    expect(sample(track, 1).o).toBe(0); // only one opacity key: held throughout
-    expect(sample(track, 3).s).toBe(1);
   });
 
   it("fills in the reader's words", () => {

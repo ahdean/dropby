@@ -20,18 +20,21 @@ const box = (c: P, w: number, h: number, turn = 0): P[] =>
   ([[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]] as P[]).map(([x, y]) => [c[0] + x * Math.cos(turn) - y * Math.sin(turn), c[1] + x * Math.sin(turn) + y * Math.cos(turn)]);
 const disc = (c: P, r: number, ry = r): P[] => oval(c[0], c[1], r, ry);
 
-/** The things someone holds, back to front. */
-export function propShapes(R: Rig, prop: PropId): PropShape[] {
-  const [right, left] = R.rear ? [R.arms[1], R.arms[0]] : [R.arms[0], R.arms[1]];
-  /** The middle of a hand: a little past the wrist, the way the forearm points. */
+/** The middle of someone's own right hand and their left: a little past the wrist, the way the forearm points. */
+export function handsOf(R: Rig): readonly [P, P] {
   const hand = (arm: Rig["arms"][number]): P => {
     const [, e, w] = arm.joints;
     const d = Math.hypot(w[0] - e[0], w[1] - e[1]) || 1;
     const k = Math.min(1, d / 24);
     return add(w, [((w[0] - e[0]) / d) * 10 * k, ((w[1] - e[1]) / d) * 10 * k]);
   };
-  const r = hand(right);
-  const l = hand(left);
+  const [right, left] = R.rear ? [R.arms[1], R.arms[0]] : [R.arms[0], R.arms[1]];
+  return [hand(right), hand(left)];
+}
+
+/** The things someone holds, back to front. */
+export function propShapes(R: Rig, prop: PropId): PropShape[] {
+  const [r, l] = handsOf(R);
   const mid = mixP(r, l, 0.5);
   const mouth = R.H(R.yaw * 9, 80);
   const lean = R.yaw * 0.14;

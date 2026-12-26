@@ -5,7 +5,6 @@
  * skeleton with its builds and poses (rig), skin (body), face, hair, clothes,
  * hats and extras. Here they're put together, back to front, and coloured.
  */
-import { sprite, type Sprite } from "@/components/mara/sprites";
 import {
   choiceOf,
   lookKey,
@@ -43,7 +42,7 @@ import { drawBottom, drawCape, drawCloak, drawHoodDown, drawSeat, drawStraps, dr
 import { drawShoe, shoeLift } from "./people/shoes";
 import { drawGlasses, drawEarrings, drawNeckwear, drawWrist } from "./people/extras";
 import { coversHair, drawHat, drawHatBack, hatFit, isTallHat } from "./people/hats";
-import { propShapes, type PropShape } from "./people/props";
+import { handsOf, propShapes, type PropShape } from "./people/props";
 
 export { mix };
 export type { View };
@@ -675,9 +674,14 @@ export interface MotionRaster extends Raster {
   chin: number;
   /** Sitting with their back to us: the end of the lap, under the knees (the shins below it are behind the seat). */
   lap: readonly [number, number];
+  /** Their right hand and their left, the middle of the face, and their left ankle: for what's held, a tear, a bandage. */
+  hands: readonly [Spot, Spot];
+  face: Spot;
+  ankle: Spot;
   /** Pixels for each unit of the drawing. */
   scale: number;
 }
+export type Spot = readonly [x: number, y: number];
 
 const MOVES = new Map<string, MotionRaster>();
 /** How many moments are kept (the oldest go first). */
@@ -717,6 +721,7 @@ export function personMotion(look: Look, id: MotionId, frame: number, facing: 0 
   const px = (x: number) => (x - MOVING.x) * g.S - x0;
   const py = (y: number) => (y - MOVING.y) * g.S - y0;
   const knees = R.legs.map((l) => l.joints[1]);
+  const at = (p: readonly [number, number]): Spot => [px(p[0]), py(p[1])];
   const out: MotionRaster = {
     data,
     w,
@@ -727,6 +732,9 @@ export function personMotion(look: Look, id: MotionId, frame: number, facing: 0 
     crown: py(R.H(0, -6)[1]),
     chin: py(R.H(0, 100)[1]),
     lap: [px(Math.max(knees[0][0], knees[1][0])), py(Math.max(knees[0][1], knees[1][1]) + 9)],
+    hands: handsOf(R).map(([x, y]) => [px(x), py(y)] as const) as unknown as readonly [Spot, Spot],
+    face: at(R.H(R.yaw * 9, 62)),
+    ankle: at(R.legs[stance.back ? 0 : 1].joints[2]),
     scale: g.S,
   };
   if (MOVES.size >= KEEP_MOVES) MOVES.delete(MOVES.keys().next().value!);
@@ -757,59 +765,4 @@ function stamp(g: Art, r: Raster, s: PropShape, behind: boolean) {
 export function personMaterials(look: Look, view: ViewName = "full", quality: Quality = "low"): { w: number; h: number; used: number[] } {
   const { g } = draw(look, view, quality);
   return { w: g.w, h: g.h, used: [...new Set(g.mat)].filter((m) => m !== 0) };
-}
-
-/** The size of the tiny version the films use. */
-export const SMALL = { w: 29, h: 53 } as const;
-
-const SMALLS = new Map<string, { art: Sprite; palette: Record<string, string> }>();
-const CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&()*+,-/:;<=>?@[]^_{|}~";
-
-/** A person tiny, for the films: the picture shrunk, its colours gathered into a small palette. */
-export function personSmall(look: Look, grey = false): { art: Sprite; palette: Record<string, string> } {
-  const key = `${lookKey(look)}/${grey ? 1 : 0}`;
-  const kept = SMALLS.get(key);
-  if (kept) return kept;
-  const r = personRaster(look, "full", "mid", grey);
-  const cells: (RGB | null)[] = [];
-  const fx = r.w / SMALL.w;
-  const fy = r.h / SMALL.h;
-  for (let y = 0; y < SMALL.h; y++)
-    for (let x = 0; x < SMALL.w; x++) {
-      let n = 0;
-      let all = 0;
-      const s = [0, 0, 0];
-      for (let v = Math.floor(y * fy); v < Math.floor((y + 1) * fy); v++)
-        for (let u = Math.floor(x * fx); u < Math.floor((x + 1) * fx); u++) {
-          all++;
-          const o = (v * r.w + u) * 4;
-          if (!r.data[o + 3]) continue;
-          n++;
-          for (let c = 0; c < 3; c++) s[c] += r.data[o + c];
-        }
-      cells.push(n * 2 >= all ? [s[0] / n, s[1] / n, s[2] / n] : null);
-    }
-  // gather near colours together, so there are few enough for a sprite
-  const palette: RGB[] = [];
-  let near = 14;
-  const pick = (): number[] => {
-    palette.length = 0;
-    return cells.map((c) => {
-      if (!c) return -1;
-      const i = palette.findIndex((q) => Math.abs(q[0] - c[0]) + Math.abs(q[1] - c[1]) + Math.abs(q[2] - c[2]) < near);
-      if (i >= 0) return i;
-      palette.push(c);
-      return palette.length - 1;
-    });
-  };
-  let ids = pick();
-  while (palette.length > CHARS.length) {
-    near += 8;
-    ids = pick();
-  }
-  const art: string[] = [];
-  for (let y = 0; y < SMALL.h; y++) art.push(ids.slice(y * SMALL.w, (y + 1) * SMALL.w).map((i) => (i < 0 ? "." : CHARS[i])).join(""));
-  const out = { art: sprite(art), palette: Object.fromEntries(palette.map((c, i) => [CHARS[i], `rgb(${c.map((v) => Math.round(v)).join(",")})`])) };
-  SMALLS.set(key, out);
-  return out;
 }

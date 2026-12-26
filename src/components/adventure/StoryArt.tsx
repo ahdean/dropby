@@ -2,12 +2,12 @@
 
 import { useMemo } from "react";
 import type { Look } from "@/lib/adventure/looks";
-import { FilmPlayer } from "./film/engine";
+import { FilmPlayer } from "./film/FilmPlayer";
 import { FILMS } from "./film/films";
 
 /**
  * The story's films: a short animated pixel film for each scene of Chapter 1
- * (film/films.tsx), above its words. The two heroes appear as themselves
+ * (film/films.ts), above its words. The two heroes appear as themselves
  * (the one who started the adventure is "first", left on the island). Each
  * plays when the scene appears and can be skipped or replayed; with reduced
  * motion it shows its last moment.

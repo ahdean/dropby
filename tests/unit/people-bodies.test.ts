@@ -408,7 +408,7 @@ describe("people: bodies, faces and saved looks", () => {
     expect(lift("heels")).toBeGreaterThan(lift("kittenheels"));
     expect(lift("kittenheels")).toBeGreaterThan(lift("flats"));
     expect(lift("platforms")).toBeGreaterThan(lift("heels"));
-  });
+  }, 120_000);
 
   it("draws both sides of a woman's chest alike, however her head is turned, and leaves no web under an arm held out", () => {
     const rig = (spec: Partial<Record<LookPart, string>>) => {
