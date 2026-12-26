@@ -823,7 +823,7 @@ function EditorDialog({
             {isJoin ? (
               <>
                 <CoverPicture value={picture} {...pictureHandlers} className="aspect-[3/1]" />
-                <input aria-label="Title" className="field" value={form.title} maxLength={80} placeholder="Title" onChange={(e) => setTitle(e.target.value)} />
+                <input aria-label="Title" className="field" value={form.title} maxLength={80} placeholder="Title" spellCheck={false} onChange={(e) => setTitle(e.target.value)} />
                 {locationField(`${ids}-drop-location`, true)}
                 <textarea
                   aria-label="Details"

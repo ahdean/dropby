@@ -129,8 +129,8 @@ export interface Rig {
 
 /** The usual body's widths (half, in units): the shoulder's round, upper arm, elbow, forearm, wrist; thigh, knee, calf, ankle. */
 const LIMBS = {
-  m: { cap: 9.4, upper: 7.3, elbow: 5.6, fore: 6.5, wrist: 3.9, thigh: 13.6, knee: 7.4, calf: 9.4, ankle: 4.6 },
-  f: { cap: 6, upper: 4.8, elbow: 3.7, fore: 4.6, wrist: 2.6, thigh: 13.2, knee: 6.1, calf: 8, ankle: 3.5 },
+  m: { cap: 9.4, upper: 7.3, elbow: 5.6, fore: 6.5, wrist: 3.9, thigh: 14, knee: 7.9, calf: 9.9, ankle: 4.8 },
+  f: { cap: 6, upper: 4.8, elbow: 3.7, fore: 4.6, wrist: 2.6, thigh: 13.5, knee: 6.5, calf: 8.5, ankle: 3.7 },
 } as const;
 
 /** Two outlines of a limb, outside and inside, as one table: long, even curves, with no corner where one width gives way to the next. */
@@ -155,32 +155,52 @@ function armProfile(sex: Sex, p: ArmsP, cap: number, U: number, k: number): Prof
   const L = LIMBS[sex];
   const b = p.bulge ?? 0;
   const D = cap;
-  const E = L.elbow * (p.elbow ?? 1) * k;
   const F = L.fore * (p.fore ?? 1) * k;
+  // (an elbow is slimmer than the arm on either side of it, but only just: arms run past it in one line)
+  const E = lerp(L.elbow * (p.elbow ?? 1) * k, Math.min(U, F), 0.45);
   const W = L.wrist * (p.wrist ?? 1) * k;
   return profile(
-    [[0, D * 0.9], [0.15, D], [0.32, lerp(D, U, 0.6)], [0.42, U * (0.98 - 0.06 * b)], [0.62, U * (1 + 0.1 * b)], [0.98, E * (1.02 - 0.03 * b)], [1.2, F * (1.07 + 0.03 * b)], [1.46, lerp(F, W, 0.36)], [1.76, lerp(F, W, 0.9)], [2.06, W]],
-    [[0, D * 0.86], [0.15, D * 0.86], [0.34, U * (0.97 - 0.02 * b)], [0.58, U * (1.02 + 0.17 * b)], [0.98, E * (0.95 - 0.04 * b)], [1.26, F * (0.98 + 0.03 * b)], [1.5, lerp(F, W, 0.42)], [1.78, lerp(F, W, 0.92)], [2.06, W * 0.98]],
+    [[0, D * 0.9], [0.15, D], [0.32, lerp(D, U, 0.6)], [0.42, U * (0.98 - 0.06 * b)], [0.62, U * (1 + 0.1 * b)], [0.82, lerp(U, E, 0.6) * (1 + 0.03 * b)], [1, E * 1.02], [1.24, F * (1.04 + 0.03 * b)], [1.5, lerp(F, W, 0.4)], [1.78, lerp(F, W, 0.88)], [2.06, W]],
+    [[0, D * 0.86], [0.15, D * 0.86], [0.34, U * (0.97 - 0.02 * b)], [0.58, U * (1.01 + 0.17 * b)], [0.8, lerp(U, E, 0.55) * (1 + 0.05 * b)], [1, E * 0.97], [1.26, F * (0.98 + 0.03 * b)], [1.52, lerp(F, W, 0.44)], [1.78, lerp(F, W, 0.9)], [2.06, W * 0.98]],
     0.05,
   );
 }
 
-/** A leg: from the hip in one line, the thigh narrowing to the knee, a calf fuller and higher on the outside, a slim ankle. `hip` is how far the hip stands out from the leg's root. */
+/**
+ * A leg, as real ones go (shares of the thigh's girth from the ANSUR II and NHANES body surveys): from the hip in one line, the
+ * thigh staying full past its middle and drawing in above the knee, the knee's bone on its inside, a calf fuller and higher on
+ * the outside, a slim ankle with its bones. `hip` is how far the hip stands out from the leg's root.
+ */
 function legProfile(sex: Sex, p: LegsP, hip: number, k: number, T: number): Profile {
   const L = LIMBS[sex];
-  const b = p.bulge ?? 0;
+  const b = (p.bulge ?? 0) * k;
   const K = L.knee * (p.knee ?? 1) * k;
   const C = L.calf * (p.calf ?? 1) * k;
   const A = L.ankle * (p.ankle ?? 1) * k;
   const up = p.high ?? 0;
-  // thighs bow outwards a little, and shins back in
-  const bow = (sex === "f" ? 1.2 : 1) * (1 - 0.6 * (p.touch ?? 0));
   // thighs that touch are full on the inside as far down as they do
   const t = p.touch ?? 0;
+  // thighs bow outwards a little, and shins back in
+  const bow = (sex === "f" ? 1.1 : 1) * (1 - 0.6 * t);
+  const full = p.full ?? 0;
+  const out = (p.outer ?? 0) * k;
+  const inn = (p.inner ?? 0) * k;
+  const pad = (p.pad ?? 0) * k;
+  const g = p.gather ?? 0;
+  const thigh = (f: number) => lerp(T, K, clamp(f, 0, 1));
+  const shin = (f: number) => lerp(C, A, clamp(f, 0, 1));
   return profile(
-    [[-0.14, hip], [0.06, lerp(hip, T, 0.42)], [0.3, lerp(T, K, 0.08) + b * 0.9 * k + bow], [0.62, lerp(T, K, 0.54) + b * 1.5 * k + bow], [1.0, K * 1.02], [1.3 - up, C], [1.74, lerp(C, A, 0.72)], [1.94, A * 1.02], [2.08, A * 1.1]],
-    [[-0.14, T * 0.92], [0.08, T * 0.95], [0.34, T * lerp(0.8, 0.97, Math.min(1, t * 2)) - bow * 0.6], [0.7, lerp(T, K, 0.72 - 0.3 * t) + b * 1.1 * k - bow * 0.8], [1.02, K * 0.96], [1.36 - up, C * 0.95], [1.76, lerp(C, A, 0.76)], [1.94, A * 1.04], [2.08, A * 1.1]],
-    0.055,
+    [
+      [-0.14, hip], [0.06, lerp(hip, T, 0.42) + out * 0.6], [0.22, thigh(0.02) + out + bow * 0.7 + b * 0.5], [0.34, thigh(0.1 - 0.06 * full) + out * 0.75 + b * 1.1 + bow], [0.52, thigh(0.33 - 0.2 * full) + out * 0.3 + b * 1.8 + bow],
+      [0.7, thigh(0.62 - 0.24 * full) + b * 1.6 + bow * 0.7 + pad * 0.3], [0.88, thigh(0.95 - 0.14 * full) + b * 0.3 + pad * 0.7], [1.0, K + pad * 0.3], [1.1, lerp(K, C, 0.5)],
+      [1.26 - up, C * 1.03 * (p.calfOut ?? 1)], [1.42 - up, shin(0.16 + 0.14 * g) * lerp(1, p.calfOut ?? 1, 0.6)], [1.62 - up * 0.6, shin(0.56 + 0.2 * g)], [1.78, shin(0.88 + 0.08 * g)], [1.88, A], [1.97, A * 1.12], [2.08, A * 1.1],
+    ],
+    [
+      [-0.14, T * 0.92], [0.08, T * 0.96], [0.32, T * lerp(0.86, 0.97, Math.min(1, t * 2)) + inn - bow * 0.5], [0.52, thigh(0.44 - 0.22 * full - 0.26 * t) + inn * 0.6 + b * 0.5 - bow * 0.7], [0.7, thigh(0.74 - 0.24 * full - 0.28 * t) + b * 1.3 - bow * 0.6 + pad * 0.4],
+      [0.86, thigh(0.96 - 0.12 * full) + b * 0.7 + pad], [0.97, K * 1.03 + pad * 0.5], [1.1, lerp(K, C, 0.3)], [1.34 - up, C * (p.calfIn ?? 1)], [1.5 - up, shin(0.18 + 0.16 * g) * lerp(1, p.calfIn ?? 1, 0.6)], [1.68 - up * 0.6, shin(0.62 + 0.18 * g)],
+      [1.8, shin(0.9 + 0.06 * g)], [1.88, A * 1.04], [1.95, A * 1.14], [2.08, A * 1.1],
+    ],
+    0.045,
   );
 }
 
@@ -484,9 +504,11 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP, stan
       const a: P = [k[0] + q.b[0] * shin, k[1] + q.b[1] * shin];
       return { side: s, joints: [root, k, a], skin: legProfile(sex, lP, hip - hipX, wk, thigh), front: q.front, foot: q.foot, toe: q.toe };
     }
-    const knee = add(root, way(p.up + spread - together, s, thighLen * (p.kUp ?? 1)));
+    // knees that lean in or out: the feet stay where they are
+    const lean = lP.lean ?? 0;
+    const knee = add(root, way(p.up + spread - together - lean, s, thighLen * (p.kUp ?? 1)));
     // (shins come back out, so the feet stay under the hips)
-    const ankleX = add(knee, way(p.low + together * 0.3, s, shin * (p.kLow ?? 1)));
+    const ankleX = add(knee, way(p.low + together * 0.3 + (lean * thighLen) / shin, s, shin * (p.kLow ?? 1)));
     const ankle: P = [ankleX[0], p.lift ? ankleX[1] - p.lift : m.ankle + (p.drop ?? 0)];
     return { side: s, joints: [root, knee, ankle], skin: legProfile(sex, lP, hip - hipX, wk, thigh), front: p.front ?? s * turn <= 0, foot: p.foot ?? 0.55 };
   }) as [Leg, Leg];
@@ -517,7 +539,7 @@ export function along(j: readonly [P, P, P], t: number): P {
   const [a, b, c] = j;
   const [ux, uy, vx, vy] = [b[0] - a[0], b[1] - a[1], c[0] - b[0], c[1] - b[1]];
   const cos = (ux * vx + uy * vy) / (Math.hypot(ux, uy) * Math.hypot(vx, vy) || 1);
-  const round = lerp(0.1, 0.5, smoothstep((cos - 0.3) / 0.62));
+  const round = lerp(0.17, 0.5, smoothstep((cos + 0.1) / 0.95));
   if (t <= 1 - round) return mixP(a, b, t);
   if (t >= 1 + round) return mixP(b, c, t - 1);
   const p = mixP(a, b, 1 - round);
@@ -553,11 +575,15 @@ export const wide = (prof: Profile, t: number, k: 1 | 2) => read(prof, t, k);
 
 /** The outline of a limb between two places, from its widths. `hem` bows the ends (a sleeve or trouser end is round). */
 export function limbShape(limb: Limb, prof: Profile, from: number, to: number, o: { hem?: number; steps?: number } = {}): P[] {
-  const n = o.steps ?? 34;
+  const even = o.steps ?? 34;
+  // (closer together round the joint, so a bent elbow or knee is a curve, with no flat sides)
+  const ts = Array.from({ length: even + 1 }, (_, i) => lerp(from, to, i / even));
+  for (let i = -10; i <= 10; i++) ts.push(1 + i * 0.022);
+  const steps = ts.filter((t) => t >= from && t <= to).sort((a, b) => a - b);
+  const n = steps.length - 1;
   const left: P[] = [];
   const right: P[] = [];
-  for (let i = 0; i <= n; i++) {
-    const t = lerp(from, to, i / n);
+  for (const t of steps) {
     left.push(on(limb, t, read(prof, t, 1)));
     right.push(on(limb, t, -read(prof, t, 2)));
   }
@@ -725,6 +751,16 @@ export function yoke(R: Rig, arm: Arm, lift = 0, ease = 0): P[] {
     const under = underArm(R, arm, ease);
     const low = under[under.length - 1][1];
     return [...shoulderLine(R, arm, lift, ease), ...under, R.T(s * R.neckW * 0.2, low), R.T(s * R.neckW * 0.2, m.neck - 2)];
+  }
+  // a man's armpit: the inside of the arm turns into his side in a round, the wider the further out the arm is
+  const inside = (t: number): P => on(arm, t, -wide(arm.skin, t, 2) - ease);
+  const from = inside(0.46);
+  const to = R.T(s * (R.back(m.armpit + 5) - 0.6), m.armpit + 5);
+  const pit = R.T(s * (R.back(m.armpit) - 1), m.armpit + 1);
+  // (an arm at the side has no corner to round)
+  if ((from[0] - to[0]) * s > 4) {
+    const curve = [0, 0.2, 0.4, 0.6, 0.8, 1].map((k): P => [(1 - k) ** 2 * from[0] + 2 * k * (1 - k) * pit[0] + k * k * to[0], (1 - k) ** 2 * from[1] + 2 * k * (1 - k) * pit[1] + k * k * to[1]]);
+    return [...shoulderLine(R, arm, lift, ease), inside(0.42), ...curve, R.T(s * R.neckW * 0.2, m.armpit + 5), R.T(s * R.neckW * 0.2, m.neck - 2)];
   }
   return [...shoulderLine(R, arm, lift, ease), on(arm, 0.4, -wide(arm.skin, 0.4, 2) - ease), R.T(s * (R.back(m.armpit) - 1), m.armpit + 1), R.T(s * R.neckW * 0.2, m.armpit), R.T(s * R.neckW * 0.2, m.neck - 2)];
 }

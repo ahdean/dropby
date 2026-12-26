@@ -11,6 +11,7 @@ import { Supplements } from "./Supplements";
 import { Swaps } from "./Swaps";
 import { TrialsCheck } from "./TrialsCheck";
 import { WhyHard } from "./WhyHard";
+import { SheetLinks } from "../SheetLinks";
 import { Choice } from "./bits";
 
 const VIEWS = [
@@ -48,6 +49,7 @@ export function Nutrition({ storageKey }: { storageKey: string }) {
           </a>{" "}
           also opens as a page of its own.
         </p>
+        <SheetLinks ids={["healthratios", "healthbasics"]} label="RR and HR: how many times as likely (1 is no difference). More:" />
       </div>
       <Choice options={VIEWS} value={view} onChange={setView} label="Ways to look at the evidence" />
       {view === "map" && <FoodMap onFood={openFood} />}

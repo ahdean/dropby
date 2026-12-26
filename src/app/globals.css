@@ -2256,6 +2256,11 @@ dialog::backdrop {
   text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.6), -1px -1px 0 rgba(0, 0, 0, 0.25), 0 0 14px rgba(0, 0, 0, 0.25);
   overflow-wrap: anywhere;
 }
+/* While typing in it: a soft tint in place of the focus ring, so no line sits under the words. */
+.event-title-input:focus-visible {
+  outline: none;
+  background-color: rgba(0, 0, 0, 0.22);
+}
 .event-title-input::placeholder {
   color: currentColor;
   opacity: 0.55;

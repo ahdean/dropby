@@ -1,5 +1,5 @@
 /** Skin: the trunk, neck, arms, hands, legs and bare feet, drawn on the skeleton. */
-import { BASE, Mask, SHINE, add, byRow, clamp, lerp, oval, smooth, type Art, type P, type Pt } from "./canvas";
+import { BASE, Mask, SHADE, SHINE, add, byRow, clamp, lerp, oval, smooth, type Art, type P, type Pt } from "./canvas";
 import { GROUND, along, footSize, limbShape, limbT, on, onArm, hipLine, thighTop, wide, yoke, type Arm, type Leg, type Rig } from "./rig";
 import { brightest, shadeArm, shadeLeg, shadeTrunk } from "./form";
 import { makeHand as handOf, type Hand } from "./hand";
@@ -134,22 +134,45 @@ export function trunkLine(g: Art, R: Rig, whole: Mask, from = R.m.armpit - 1) {
   return (x: number, y: number, px: number, py: number) => y > from || Math.abs(x - middle(y)) < R.shoulderX * 0.6 || !g.inside(whole, px, py);
 }
 
+/** In the crook of an arm folded tight, the upper arm and the forearm press together: one hollow curve from one to the other. */
+function crookOf(arm: Arm): P[] | null {
+  const [a, b, c] = arm.joints;
+  const cos = ((b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1])) / (Math.hypot(b[0] - a[0], b[1] - a[1]) * Math.hypot(c[0] - b[0], c[1] - b[1]) || 1);
+  if (cos > -0.1) return null;
+  const s = Math.sign((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])) * -arm.side;
+  const edge = (t: number): P => on(arm, t, s * wide(arm.skin, t, s > 0 ? 1 : 2) * 0.96);
+  const deep = lerp(0, 0.16, clamp((-cos - 0.1) / 0.7, 0, 1));
+  const [p, q] = [edge(0.7 - deep), edge(1.3 + deep)];
+  const mid = edge(1);
+  const pull: P = [lerp((p[0] + q[0]) / 2, mid[0], 0.5), lerp((p[1] + q[1]) / 2, mid[1], 0.5)];
+  const arc = [0, 0.25, 0.5, 0.75, 1].map((k): P => [(1 - k) ** 2 * p[0] + 2 * k * (1 - k) * pull[0] + k * k * q[0], (1 - k) ** 2 * p[1] + 2 * k * (1 - k) * pull[1] + k * k * q[1]]);
+  return [...arc, on(arm, 1.3 + deep), on(arm, 1), on(arm, 0.7 - deep)];
+}
+
 /** A bare arm, with its hand. */
 const skinArm = (g: Art, R: Rig, arm: Arm) =>
   g.once(`arm ${R.arms.indexOf(arm)}`, () => {
-    const limb = g.mask(limbShape(arm, arm.skin, 0.2, 2.03));
+    const crook = crookOf(arm);
+    const limb = crook ? g.mask(limbShape(arm, arm.skin, 0.2, 2.03)).or(g.mask(crook)) : g.mask(limbShape(arm, arm.skin, 0.2, 2.03));
     const hand = makeHand(g, R, arm);
+    let whole = armRegion(g, R, arm, hand ? limb.or(hand.palm) : limb, 0, 0);
+    if (crook) {
+      // (and from the crook up to the shoulder, dents in its edge are filled)
+      const [cx, cy] = crook[2];
+      const near = 15 * R.limbK;
+      whole = whole.or(g.round(whole, Math.max(1, Math.round(4 * g.S))).minus(whole).where((x, y) => Math.hypot(g.dx(x) - cx, g.dy(y) - cy) < near));
+    }
     // (the fingers go on after it's tidied, so the gaps between them stay open)
-    return hand ? armRegion(g, R, arm, limb.or(hand.palm), 0, 0).or(hand.shape) : armRegion(g, R, arm, limb, 0, 0);
+    return hand ? whole.or(hand.shape) : whole;
   });
 /** The bare trunk and its side of both shoulders. */
 const bareTrunk = (g: Art, R: Rig) => g.once("trunk", () => trunkCore(g, R).or(trunkShoulders(g, R, 0, 0)));
 
 const CLOTH: readonly number[] = [M.top, M.accent, M.inner];
 
-/** An arm with the crumbs of cloth it would leave showing at its edge taken in. */
-function overCrumbs(g: Art, m: Mask): Mask {
-  const most = 8 * g.S * g.S;
+/** The crumbs of cloth an arm would leave showing at its edge. */
+function crumbs(g: Art, m: Mask): Mask {
+  const most = 13 * g.S * g.S;
   const seen = new Set<number>();
   const extra = new Mask(g.w, g.h);
   const open = (x: number, y: number) => x >= 0 && y >= 0 && x < g.w && y < g.h && !m.has(x, y) && CLOTH.includes(g.mat[y * g.w + x]);
@@ -169,14 +192,15 @@ function overCrumbs(g: Art, m: Mask): Mask {
       if (part.length <= most) for (const [a, b] of part) extra.set(a, b);
     }
   });
-  return m.or(extra);
+  return extra;
 }
 
 export function drawArm(g: Art, R: Rig, arm: Arm) {
   const hand = makeHand(g, R, arm);
   const bare = skinArm(g, R, arm);
   const body = bareTrunk(g, R);
-  const m = g.seal(overCrumbs(g, bare), body);
+  const m = g.seal(bare, body);
+  const bits = crumbs(g, m);
   const whole = m.or(body);
   const line = armLine(g, R, arm, whole);
   // (and all along the edge of a top it comes out of, or lies on)
@@ -185,6 +209,12 @@ export function drawArm(g: Art, R: Rig, arm: Arm) {
   shadeArm(g, m, M.skin, arm, arm.skin, { cut: R.armCut, light: 1 });
   armMuscles(g, R, arm, m);
   armDetails(g, R, arm, m);
+  // (a scrap too small to be anything is in the shade between the arm and what's beside it)
+  bits.each((_x, _y, i) => {
+    g.mat[i] = M.skin;
+    g.tone[i] = SHADE;
+    g.tex[i] = 0;
+  });
   hand?.detail();
 }
 

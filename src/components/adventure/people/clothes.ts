@@ -8,7 +8,7 @@ import { choiceOf, type BottomP, type Fabric, type Look, type TopP } from "@/lib
 import { BASE, DEEP, LIGHT, LINE, SHADE, SHINE, clamp, hash, lerp, oval, smooth, smoothstep, type Art, type Mask, type P, type Pt } from "./canvas";
 import { M, trunkCore, armLine, armRegion, chestAt, chestOut, makeHand, trunkLine, trunkRows, trunkShoulders } from "./body";
 import { CX, along, armSeam, hipLine, thighTop, drape, easeBy, limbShape, limbT, on, seamAt, wide, yoke, type Arm, type Profile, type HipLine, type Rig } from "./rig";
-import { chestEdge, shadeArm, legLight, shadeLeg, shadeTrunk } from "./form";
+import { chestEdge, shadeArm, legLight, shadeLeg, shadeTrunk, type Fold } from "./form";
 
 export interface Outfit {
   p: TopP;
@@ -190,7 +190,7 @@ export function surface(g: Art, m: Mask, mat: number, f: Fabric) {
     case "twill":
       return g.texture(m, mat, (_x, _y, px, py) => ((px + py) % 4 === 0 ? -16 : 0));
     case "linen":
-      return g.texture(m, mat, (_x, _y, px, py) => (hash(px, py >> 2) < 0.12 ? -22 : hash(px >> 2, py) < 0.12 ? 20 : 0));
+      return g.texture(m, mat, (_x, _y, px, py) => (hash(px, py >> 2) < 0.12 ? -12 : hash(px >> 2, py) < 0.12 ? 11 : 0));
     case "knit":
       return g.texture(m, mat, (_x, _y, px, py) => {
         const c = px % 4;
@@ -232,11 +232,10 @@ function pattern(g: Art, m: Mask, mat: number, kind: NonNullable<TopP["pattern"]
     case "gingham":
       g.texture(m, mat, (x, y) => {
         const q = place(x, y);
-        const a = mod(q.u, 5.6) < 2.8;
-        const b = mod(q.v, 5.6) < 2.8;
-        return a && b ? -96 : 0;
+        // (one band of colour over white: half as strong as where two cross)
+        return mod(q.u, 5.6) < 2.8 && mod(q.v, 5.6) < 2.8 ? -34 : 96;
       });
-      return to((q) => mod(q.u, 5.6) < 2.8 !== mod(q.v, 5.6) < 2.8);
+      return to((q) => mod(q.u, 5.6) >= 2.8 && mod(q.v, 5.6) >= 2.8);
     case "dots":
       return to((q) => {
         const row = Math.floor(q.v / 6.4);
@@ -608,22 +607,39 @@ export function drawTop(g: Art, R: Rig, o: Outfit) {
 
   // form: round under the chest, and the side away from the light
   const snug = (p.fit ?? "regular") === "fitted";
-  shadeTrunk(g, body, mat, R, (y, s) => o.gw(Math.max(y, m.armpit), s), { chest: p.pattern === "quilted" ? 0 : p.open ? 0.5 : snug ? 1 : { fitted: 1, regular: 0.8, relaxed: 0.6, oversized: 0.4 }[p.fit ?? "regular"], round: isDress(o) ? 0.9 : 0.62 });
   // folds: only where the cloth is pulled. One from each armpit, and the side the weight's on gathers at the waist
+  const folds: Fold[] = [];
+  const creases: (() => void)[] = [];
+  const lead = R.turn > 0 ? -1 : 1;
+  const loose = { fitted: 0, regular: 0.35, relaxed: 0.75, oversized: 1 }[p.fit ?? "regular"];
   if (p.pattern !== "quilted") {
-    const lead = R.turn > 0 ? -1 : 1;
+    const add = (from: P, to: P, bow: number, width: number, deep: number, line = true) => {
+      folds.push([from, to, width * 1.25, deep, bow]);
+      if (line) creases.push(() => fold(g, body, mat, from, to, bow, width * 0.8, SHADE, false));
+    };
+    const low = Math.min(m.waist + 6, o.hem - 6);
     for (const s of [-1, 1]) {
       const big = s === lead;
-      if (!woman && !armless(o) && big) fold(g, body, mat, F(s * 1.04, m.armpit - 1), F(s * 0.5, m.under - 1), s * -2.4, 2.6, SHADE, false);
-      const y = Math.min(m.waist + 6, o.hem - 6);
-      if (has(o, "tuck")) {
-        fold(g, body, mat, F(s * 1.02, o.hem - 7), F(s * 0.42, o.hem - 1), s * 1.6, 1.7, SHADE, false);
-      } else if (o.hem > m.waist && big) {
-        fold(g, body, mat, F(s * 1.02, y - 1), F(s * 0.1, y + 3), s * 2.2, snug ? 1.7 : 3, SHADE, false);
-        if (!snug) fold(g, body, mat, F(s * 1.02, y - 11), F(s * 0.46, y - 4), s * 1.6, 2, SHADE, false);
-      } else if (o.hem > m.waist + 4) fold(g, body, mat, F(s * 1.02, y + 3), F(s * 0.5, y + 6), s * 1.4, 1.8, SHADE, false);
+      // from the armpit, down and in
+      if (!woman) add(F(s * 1.02, m.armpit + 1), F(s * 0.42, m.under + 1), s * -2.4, big ? 2.8 : 2.2, big ? 0.5 : 0.36, !armless(o) && big);
+      // at the waist: the side the weight's on gathers, the other is pulled straight
+      if (has(o, "tuck")) add(F(s * 1.02, o.hem - 7), F(s * 0.42, o.hem - 1), s * 1.6, 1.9, 0.4);
+      else if (o.hem > m.waist && big) {
+        const hangs = loose > 0.5;
+        add(F(s * 1.02, low - 1), F(s * (hangs ? 0.36 : 0.1), low + 3), s * 2.2, snug ? 2 : 3.2, hangs ? 0.36 : 0.46);
+        add(F(s * 1.02, low - 11), F(s * (hangs ? 0.56 : 0.4), low - 5), s * 1.6, snug ? 1.7 : 2.6, hangs ? 0.3 : 0.4);
+        if (!snug && !hangs) add(F(s * 1.02, low + 9), F(s * 0.3, low + 11), s * 1.2, 2.4, 0.34, false);
+      } else if (o.hem > m.waist + 4) {
+        add(F(s * 1.02, low + 3), F(s * 0.44, low + 6), s * 1.4, 2.2, 0.4);
+        add(F(s * 1.02, low - 8), F(s * 0.56, low - 4), s * 1.2, 1.9, 0.3, false);
+      }
+      // loose cloth hangs from the chest in one long, soft fold a side
+      if (loose > 0.5 && o.hem > m.waist) add(F(s * 0.5, woman ? R.bustY + R.bustR + 2 : m.under - 2), F(s * 0.36, o.hem - 4), s * -1.2, 3.6, 0.26, false);
     }
   }
+  const chest = p.pattern === "quilted" ? 0 : p.open ? 0.5 : (snug ? 1 : { fitted: 1, regular: 0.8, relaxed: 0.55, oversized: 0.4 }[p.fit ?? "regular"]) * (o.outer && woman ? 0.7 : 1);
+  shadeTrunk(g, body, mat, R, (y, s) => o.gw(Math.max(y, m.armpit), s), { chest, round: isDress(o) ? 0.9 : 0.62, folds });
+  for (const crease of creases) crease();
   if (p.pattern !== "quilted") pulls(g, R, o, body, F);
   if (isDress(o) || p.len === "coat" || p.len === "longcoat" || p.len === "tunic") skirtFolds(g, R, o, body, mat, (a, y) => F(a, y), p.flare ?? 0);
   gloss(g, body, mat, o.fabric, [
@@ -1271,9 +1287,35 @@ export function sleeve(g: Art, R: Rig, o: Outfit, arm: Arm) {
   // (a woman's upper arm is behind her chest, so there only the forearm throws one)
   if (arm.front) g.cast(R.sex === "f" ? m.where((x, y) => limbT(arm, g.dx(x), g.dy(y)) > 0.95) : m, 1.8, 1.4, [M.top, M.accent, M.inner, M.bottom]);
   g.paint(m, mat, { line: kind === "offShoulder" ? true : line });
-  shadeArm(g, m, mat, arm, prof, { join: kind !== "offShoulder" });
   const w = (t: number, k: 1 | 2) => wide(prof, t, k);
   const at = (t: number, a: number) => on(arm, t, a >= 0 ? a * w(t, 1) : a * w(t, 2));
+  // folds: gathered inside the elbow, dragged from it both ways, and pushed up over the cuff
+  const bends = Math.abs(Math.atan2(arm.joints[1][0] - arm.joints[0][0], arm.joints[1][1] - arm.joints[0][1]) - Math.atan2(arm.joints[2][0] - arm.joints[1][0], arm.joints[2][1] - arm.joints[1][1])) > 0.5;
+  const folds: Fold[] = [];
+  const creases: (() => void)[] = [];
+  if (p.pattern !== "quilted") {
+    const add = (from: P, to: P, bow: number, width: number, deep: number, line = true, crisp = false) => {
+      folds.push([from, to, width * 1.2, deep, bow]);
+      if (line) creases.push(() => fold(g, m, mat, from, to, bow, width * 0.85, SHADE, crisp));
+    };
+    const s = arm.side;
+    if (kind === "short" || kind === "offShoulder") {
+      add(at(0.46, -1.02), at(0.24, 0.4), s * 1.2, 2.1, 0.46);
+      add(at(0.3, 1.02), at(0.42, 0), s * -1, 1.8, 0.34, false);
+    }
+    if (kind === "long" || kind === "rolled" || kind === "elbow") {
+      add(at(0.88, -1.02), at(0.64, 0.6), s * 1.5, bends ? 2.8 : 2.1, bends ? 0.55 : 0.42, true, bends);
+      add(at(0.62, -1.02), at(0.42, 0.3), s * 1.2, 2, 0.34, false);
+      add(at(0.8, 1.02), at(0.98, -0.1), s * -1.2, 1.9, 0.34, false);
+    }
+    if (kind === "long") {
+      add(at(1.1, -1.02), at(1.28, 0.6), s * -1.4, bends ? 2.5 : 1.9, bends ? 0.5 : 0.4);
+      add(at(1.36, 1.02), at(1.48, -0.4), s * 1, 1.8, 0.36, false);
+      add(at(1.62, 1.02), at(1.72, -0.4), s, 1.7, 0.44, !ribbed);
+      add(at(1.7, -1.02), at(1.78, 0.4), s * -0.8, 1.5, 0.36, false);
+    }
+  }
+  shadeArm(g, m, mat, arm, prof, { join: kind !== "offShoulder", folds });
 
   // the seam round the shoulder
   if (arm.front && kind !== "offShoulder" && p.pattern !== "raglan") {
@@ -1281,16 +1323,8 @@ export function sleeve(g: Art, R: Rig, o: Outfit, arm: Arm) {
   }
   // (a raglan sleeve's own seam ends at it: the rest of the way down, only on the body's colour)
   if (p.pattern === "raglan") g.shade(g.stroke(armSeam(R, arm), 1), M.top, DEEP);
-  // folds: one inside the elbow, one dragging down the forearm
-  if (p.pattern !== "quilted") {
-    const bends = Math.abs(Math.atan2(arm.joints[1][0] - arm.joints[0][0], arm.joints[1][1] - arm.joints[0][1]) - Math.atan2(arm.joints[2][0] - arm.joints[1][0], arm.joints[2][1] - arm.joints[1][1])) > 0.5;
-    if (kind === "short" || kind === "offShoulder") fold(g, m, mat, at(0.46, -1.02), at(0.26, 0.3), arm.side * 1.2, 1.9, SHADE, false);
-    if (kind === "long" || kind === "rolled" || kind === "elbow") fold(g, m, mat, at(0.88, -1.02), at(0.66, 0.5), arm.side * 1.5, bends ? 2.8 : 2, SHADE, bends);
-    if (kind === "long") {
-      fold(g, m, mat, at(1.1, -1.02), at(1.26, 0.5), arm.side * -1.4, bends ? 2.4 : 1.8, SHADE, false);
-      if (!ribbed) fold(g, m, mat, at(1.6, 1.02), at(1.72, -0.3), arm.side, 1.5, SHADE, false);
-    }
-  } else {
+  for (const crease of creases) crease();
+  if (p.pattern === "quilted") {
     for (let i = 0; i < 9; i++) {
       const t = 0.16 + i * 0.2;
       if (t > flat - 0.05) break;
@@ -1472,32 +1506,47 @@ export function drawBottom(g: Art, R: Rig, o: Outfit, p: BottomP) {
     if (shorts || cut === "culottes") g.cast(lm, 0.4, 3, M.skin);
     if (i === 1) g.cast(lm, 1.4, 0.6, mat);
     g.paint(lm, mat, { line: (x, y) => y > m.crotch - 1 || i === 0 || line.near(x, y, 2) });
-    shadeLeg(g, lm, mat, leg, prof, { knee: shorts || cut === "culottes" ? 0 : 1 });
     const w = (t: number, k: 1 | 2) => wide(prof, t, k);
     const at = (t: number, q: number) => on(leg, t, q >= 0 ? q * w(t, 1) : q * w(t, 2));
     const s = leg.side;
+    const folds: Fold[] = [];
+    const creases: (() => void)[] = [];
+    const add = (from: P, to: P, bow: number, width: number, deep: number, line = true, crisp = false) => {
+      folds.push([from, to, width * 1.2, deep, bow]);
+      if (line) creases.push(() => fold(g, lm, mat, from, to, bow, width * 0.85, SHADE, crisp));
+    };
+    const full = shorts || cut === "culottes" ? 0 : 1;
+    const loose = HANG[cut];
     // from the crotch, across the thigh
     if (cut !== "leggings") {
-      fold(g, lm, mat, at(0.1, -1), at(0.24, 0.5), s * -2.4, 2.8, SHADE, false);
-      if (g.S > 0.8) fold(g, lm, mat, at(0.17, -1), at(0.33, 0.1), s * -1.8, 1.8, SHADE, false);
+      add(at(0.1, -1), at(0.24, 0.5), s * -2.4, 2.8, 0.5);
+      add(at(0.17, -1), at(0.36, 0.2), s * -1.8, 2, 0.42, g.S > 0.8);
+      add(at(0.36, 1.02), at(0.5, 0), s * 1.4, 2.4, 0.3 * (0.4 + loose), false);
+      if (full) add(at(0.5, -1.02), at(0.62, 0.3), s * -1.4, 2.4, 0.34 * (0.4 + loose), false);
     }
-    if (!shorts && cut !== "culottes") {
+    if (full) {
       const tight = cut === "leggings" ? 0.6 : 1;
       // behind the knee, and the cloth over the shin
-      fold(g, lm, mat, at(0.95, -1.02), at(0.87, 0.5), s * 1.6, 2.6 * tight, SHADE, false);
-      if (cut !== "leggings") {
-        fold(g, lm, mat, at(1.0, -1.02), at(1.05, 0.1), s * -1.2, 2, SHADE, false);
-        fold(g, lm, mat, at(1.06, 1.02), at(1.14, -0.3), s * 1.4, 2.2, SHADE, false);
+      if (cut !== "wide") add(at(0.95, -1.02), at(0.86, 0.6), s * 1.6, 2.6 * tight, 0.5 * tight);
+      // (wide ones fall straight past the knee)
+      if (cut !== "leggings" && cut !== "wide") {
+        add(at(1.0, -1.02), at(1.06, 0.2), s * -1.2, 2.1, 0.44);
+        add(at(0.8, 1.02), at(0.9, -0.1), s * -1, 2, 0.36, false);
+        add(at(1.06, 1.02), at(1.15, -0.4), s * 1.4, 2.3, 0.48);
+        if (cut !== "suit") add(at(1.3, -1.02), at(1.42, 0.4), s * -1.4, 2.4, 0.32 * (0.5 + loose), false);
       }
       if (!["leggings", "suit", "wide", "flare"].includes(cut)) {
         // stacked at the ankle
-        fold(g, lm, mat, at(end - 0.19, 1.02), at(end - 0.12, -0.5), s * 1.6, 2.2, SHADE, false);
-        if (cut !== "slim" && cut !== "performance") fold(g, lm, mat, at(end - 0.09, -1.02), at(end - 0.06, 0.3), s * -1.4, 1.8, SHADE, false);
+        add(at(end - 0.32, -1.02), at(end - 0.25, 0.5), s * -1.2, 2, 0.4, false);
+        add(at(end - 0.19, 1.02), at(end - 0.12, -0.6), s * 1.6, 2.2, 0.5);
+        if (cut !== "slim" && cut !== "performance") add(at(end - 0.09, -1.02), at(end - 0.06, 0.4), s * -1.4, 1.8, 0.46);
       }
-      if (cut === "wide" || cut === "flare") for (const q of [-0.3, 0.4]) fold(g, lm, mat, at(end - 0.01, q), at(end - (cut === "wide" ? 0.9 : 0.5), q * 0.4), s, 2.6, SHADE, true);
+      if (cut === "wide" || cut === "flare") for (const q of cut === "wide" ? [-0.42, 0.06, 0.5] : [-0.3, 0.4]) add(at(end - 0.01, q), at(end - (cut === "wide" ? 1.3 - Math.abs(q) * 0.5 : 0.6), q * 0.5), s, 2.8, 0.42, true, true);
     } else {
-      for (const q of [-0.4, 0.36]) if (q > 0 || s < 0) fold(g, lm, mat, at(end + 0.02, q), at(end * 0.46, q * 0.6), s * 0.8, 2.4, SHADE, false);
+      for (const q of [-0.4, 0.36]) add(at(end + 0.02, q), at(end * 0.42, q * 0.6), s * 0.8, 2.6, 0.44, q > 0 || s < 0);
     }
+    shadeLeg(g, lm, mat, leg, prof, { knee: full, folds });
+    for (const crease of creases) crease();
     if (fabric === "nylon") g.shade(g.stroke([at(0.3, s < 0 ? 0.45 : -0.2), at(0.78, s < 0 ? 0.4 : -0.2)], [0.5, 1.8, 0.4]).and(lm), mat, LIGHT);
     if (cut === "leggings") {
       g.shade(g.stroke([at(1.2, s < 0 ? 0.4 : -0.2), at(1.5, s < 0 ? 0.4 : -0.2)], [0.4, 1.4, 0.4]).and(lm), mat, LIGHT);
@@ -1588,7 +1637,11 @@ export function drawBottom(g: Art, R: Rig, o: Outfit, p: BottomP) {
     return [[...R.T(s * (R.bw(top) + 0.9), top), 1], ...l.pts.filter((q) => q[1] > top + 5 && q[1] < m.hip + 3).map((q) => [q[0], q[1]] as Pt)] as unknown as Pt[];
   };
   const fork = R.T(0, m.crotch + (cut === "wrapped" ? 6 : 2));
-  const seat = g.mask([...smooth(side(-1), false), ...smooth([[...(side(-1).at(-1) as Pt)].slice(0, 2) as unknown as Pt, [fork[0] - 7, fork[1] - 1], [fork[0], fork[1], 1], [fork[0] + 7, fork[1] - 1], [...(side(1).at(-1) as Pt)].slice(0, 2) as unknown as Pt], false), ...smooth(side(1), false).reverse()]);
+  // (where slim legs stand apart, it curves down into the inside of each, so the gap between them is an arch)
+  const room0 = Math.min(...R.legs.map((leg) => Math.abs(on(leg, 0.16, -wide(leg.skin, 0.16, 2))[0] - fork[0]))) - 1;
+  const arch = clamp(room0, 0, 9);
+  const under = (s: number): Pt[] => (arch > 1.2 ? [[fork[0] + s * (arch + 3.4), fork[1] + 5.5], [fork[0] + s * (arch + 0.4), fork[1] + 4.6], [fork[0] + s * arch * 0.6, fork[1] + 1.2]] : [[fork[0] + s * 7, fork[1] - 1]]);
+  const seat = g.mask([...smooth(side(-1), false), ...smooth([[...(side(-1).at(-1) as Pt)].slice(0, 2) as unknown as Pt, ...under(-1), [fork[0], fork[1], arch > 1.2 ? 0 : 1], ...under(1).reverse(), [...(side(1).at(-1) as Pt)].slice(0, 2) as unknown as Pt], false), ...smooth(side(1), false).reverse()]);
   const sides = (x: number, y: number) => y < m.hip + 6 && (y < top + 2 || [...lines.values()].some((l) => l.near(x, y, 2.2)));
   g.paint(seat, mat, { line: sides });
   // (its shade turns into the thighs' on the way down, so they read as one form)
@@ -1705,10 +1758,26 @@ function drawSkirt(g: Art, R: Rig, o: Outfit, p: BottomP) {
     for (const s of [-1, 1]) seam(g, body, mat, smooth([[...F(s * 0.46, top + 6)], [...F(s * 0.6, m.hipTop + 9)], [...F(s * 0.96, m.hipTop + 11)]] as unknown as Pt[], false), true);
     seam(g, body, mat, smooth(Array.from({ length: 7 }, (_, i) => { const a = lerp(-0.98, 0.98, i / 6); const q = F(a, hem - 2.6); return [q[0], q[1] + (1 - a * a) * 3] as Pt; }), false), true);
     for (const s of [-1, 1]) fold(g, body, mat, F(s * 0.96, m.hip), F(s * 0.3, m.hip + 5), s, 2);
+  } else if (style === "pencil") {
+    // cut close, with no pleats: pulled across the hips and between the thighs, darts under the waistband, and its slit
+    for (const s of [-1, 1]) {
+      fold(g, body, mat, F(s * 1.0, m.hip - 5), F(s * 0.34, m.hip - 1), s * 1.8, 2, SHADE, false);
+      fold(g, body, mat, F(s * 1.0, m.hip + 6), F(s * 0.2, m.crotch + 9), s * 1.6, 2.4, SHADE, false);
+      g.crease(body, mat, [F(s * 0.42, top + 5), F(s * 0.45, top + 13)], [1, 0.4], 70, { from: 0.02, to: 0.6 });
+    }
+    // over the knees, and down the hollow between them
+    g.crease(body, mat, smooth([F(R.turn * -0.12, m.crotch + 12), F(R.turn * -0.1, lerp(m.crotch, hem, 0.6)), F(R.turn * -0.08, hem + 6)], false), [0.6, 5, 7], 64, { from: 0.4, to: 0.02 });
+    fold(g, body, mat, F(-1.0, hem - 10), F(-0.36, hem - 7), -1.4, 2, SHADE, false);
+    fold(g, body, mat, F(1.0, hem - 13), F(0.4, hem - 9), 1.4, 2, SHADE, false);
+    surface(g, body, mat, p.fabric ?? "wool");
+    const slit = [F(0.52, hem - 13), F(0.55, hem + 5)];
+    g.shade(g.stroke(slit, [0.7, 1]).and(body), mat, LINE, true);
+    g.crease(body, mat, slit, [1, 3], 84, { lean: -1, from: 0.05, to: 0.02 });
+    seam(g, body, mat, smooth(Array.from({ length: 7 }, (_, i) => { const a = lerp(-0.98, 0.98, i / 6); const q = F(a, hem - 2.4); return [q[0], q[1] + (1 - a * a) * 3] as Pt; }), false), false, 0.6);
   } else {
     const fake: Outfit = { ...o, hem, p: { ...o.p, extras: [], len: "tunic", pattern: style === "tiered" ? "tiers" : undefined } };
     const rig: Rig = { ...R, m: { ...m, waist: top, hipTop: top } };
-    skirtFolds(g, rig, fake, body, mat, F, style === "pencil" ? 0 : long ? 3 : 2);
+    skirtFolds(g, rig, fake, body, mat, F, long ? 3 : 2);
     surface(g, body, mat, p.fabric ?? "jersey");
   }
   if (!has(o, "tuck")) drawWaistband(g, R, o);

@@ -1,10 +1,14 @@
 "use client";
 
 import { BurdenChart } from "./health/BurdenChart";
+import { EffectDemo } from "./health/EffectDemo";
 import { HeroHealth } from "./health/HeroHealth";
 import { Nutrition } from "./health/nutrition/Nutrition";
 import { SheetLinks } from "./health/SheetLinks";
 import { TrialsExplorer } from "./health/TrialsExplorer";
+import { HEALTH_SHEETS } from "@/lib/health/study-sheets";
+
+const healthSheets = (ids: string[]) => HEALTH_SHEETS.filter((s) => ids.includes(s.id));
 
 /**
  * Health: the hero's body, the risks that come with who they are and what
@@ -21,6 +25,38 @@ export function Health({ storageKey = "solo" }: { storageKey?: string }) {
       <div>
         <h2 className="text-[20px] text-ink">🩺 Health</h2>
         <p className="text-[16px] text-ink-dim">Your hero&apos;s body, the risks that come with who they are and what they do, and the evidence behind each number. It&apos;s being built: your hero&apos;s risks and healthy years, food and disease, the burden of disease and the clinical trials are here so far.</p>
+      </div>
+
+      <div className="space-y-2">
+        <h3 className="text-[17px] text-ink">New to this? Start here</h3>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {healthSheets(["healthbasics", "healthratios"]).map((s) => (
+            <a key={s.id} href={`/study/${s.id}`} target="_blank" rel="noopener noreferrer" className="block border-2 border-black bg-panel p-3 hover:border-ink-faint">
+              <span className="text-[16px] text-ink underline decoration-dotted">
+                {s.emoji} {s.title}
+              </span>
+              <span className="block text-[14px] text-ink-dim">{s.blurb}</span>
+            </a>
+          ))}
+        </div>
+        <ul className="list-disc space-y-1 pl-5 text-[15px] leading-snug text-ink-dim">
+          <li>
+            <span className="text-ink">RR</span> (risk ratio): how many times as likely. 2 is twice as likely, 0.5 half as likely, 1 no difference.
+          </li>
+          <li>
+            <span className="text-ink">OR</span> (odds ratio): the same idea with odds. Close to the RR when something is rare; when it&apos;s common, it makes the gap look bigger.
+          </li>
+          <li>
+            <span className="text-ink">HR</span> (hazard ratio): how much faster it happens, among people followed over time.
+          </li>
+          <li>
+            <span className="text-ink">Differences</span>: how many more or fewer people (risk difference), or how much higher or lower a reading (mean difference, MD). Here 0 is no difference.
+          </li>
+          <li>
+            <span className="text-ink">The range in brackets</span> (95% CI): the values that fit the data well. If a ratio&apos;s range includes 1, there may be no difference at all.
+          </li>
+        </ul>
+        <EffectDemo />
       </div>
 
       <div className="space-y-2">

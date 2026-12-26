@@ -754,7 +754,7 @@ export function TrialsExplorer() {
                 </ul>
               </li>
               <li>
-                <SheetLinks ids={["healthmeta", "healthuncertainty", "healthmeasures", "healthtrials", "healthevidence"]} label="More on each, on a study sheet:" />
+                <SheetLinks ids={["healthratios", "healthmeta", "healthuncertainty", "healthmeasures", "healthtrials", "healthevidence"]} label="More on each, on a study sheet:" />
               </li>
             </ul>
           </details>

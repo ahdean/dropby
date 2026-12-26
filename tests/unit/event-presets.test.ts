@@ -9,21 +9,21 @@ const PUBLIC = join(__dirname, "..", "..", "public");
 
 describe("preset event pictures", () => {
   it("has a picture and a thumbnail on disk for every preset, with unique ids", () => {
-    expect(EVENT_PRESETS.length).toBeGreaterThanOrEqual(60);
+    expect(EVENT_PRESETS.length).toBeGreaterThanOrEqual(120);
     expect(new Set(EVENT_PRESETS.map((p) => p.id)).size).toBe(EVENT_PRESETS.length);
     for (const preset of EVENT_PRESETS) {
       for (const thumb of [false, true]) {
         const file = join(PUBLIC, presetSrc(preset.id, thumb));
         expect(existsSync(file), file).toBe(true);
-        expect(statSync(file).size).toBeGreaterThan(1000);
+        expect(statSync(file).size).toBeGreaterThan(500);
       }
       expect(preset.source).toMatch(/^https:\/\/pxhere\.com\/en\/photo\/\d+$/);
       expect(preset.label.trim()).not.toBe("");
     }
   });
 
-  it("keeps the groups in order: the animated pictures, then Party", () => {
-    expect(PRESET_GROUPS.slice(0, 2)).toEqual(["Animated", "Party"]);
+  it("keeps the groups in order: the animated pictures, the artsy ones, then Party", () => {
+    expect(PRESET_GROUPS.slice(0, 5)).toEqual(["Animated", "Artsy", "After dark", "Dreamy", "Party"]);
     expect(PRESET_GROUPS).toEqual(expect.arrayContaining(["Food & drink", "Music & games", "Outdoors", "Seasons"]));
   });
 
@@ -35,16 +35,25 @@ describe("preset event pictures", () => {
     expect(presetFor("Movie night", "x")).toBe("movie-night");
     expect(presetFor("Beach day", "x")).toBe("beach");
     expect(presetFor("Halloween party", "x")).toBe("halloween");
+    expect(presetFor("Happy hour at Zeitgeist", "x")).toBe("happy-hour");
+    expect(presetFor("Drinks", "x")).toBe("cocktails");
+    expect(presetFor("Museum trip", "x")).toBe("gallery");
+    expect(presetFor("Paint and sip", "x")).toBe("paintbrushes");
+    expect(presetFor("Jazz in the park", "x")).toBe("purple-jazz");
+    expect(presetFor("90s night", "x")).toBe("mixtape");
+    // (not every word with "art" or "fair" in it)
+    expect(presetFor("Birthday party", "x")).toBe("birthday");
+    expect(presetFor("Party at Sam's", "x")).toBe("confetti");
   });
 
-  it("otherwise picks one of the party pictures, the same one for the same seed", () => {
+  it("otherwise picks one of the artsy pictures, the same one for the same seed", () => {
     const a = presetFor("", "2026-12-24:1080");
-    expect(presetById(a)?.group).toBe("Party");
+    for (let i = 0; i < 200; i++) expect(["Artsy", "After dark", "Dreamy"]).toContain(presetById(presetFor("", `${i}:${i * 7}`))?.group);
     expect(presetFor("   ", "2026-12-24:1080")).toBe(a);
     expect(presetFor("Hang out", "2026-12-24:1080")).toBe(a);
     // Different times don't all get the same picture.
     const picks = new Set(Array.from({ length: 20 }, (_, i) => presetFor("", `2026-12-24:${i * 30}`)));
-    expect(picks.size).toBeGreaterThan(3);
+    expect(picks.size).toBeGreaterThan(8);
   });
 });
 

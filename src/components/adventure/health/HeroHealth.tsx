@@ -430,7 +430,7 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
                 on their risks carry the chance they have it by each age. Tick &ldquo;Has diabetes&rdquo; if they have it now.
               </li>
               <li>
-                <SheetLinks ids={["healthmodel", "healthmeasures", "healthlife", "healthgenes", "healthexposures", "healthevidence"]} label="More on each, on a study sheet:" />
+                <SheetLinks ids={["healthratios", "healthmodel", "healthmeasures", "healthlife", "healthgenes", "healthexposures", "healthevidence"]} label="More on each, on a study sheet:" />
               </li>
               <li>
                 <b>Competing risks</b>: lifetime chances allow for dying of something else first. A healthier hero lives longer, so their lifetime chance of diseases of old age (like Alzheimer&apos;s) can go up.

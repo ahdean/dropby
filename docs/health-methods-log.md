@@ -99,6 +99,11 @@ These are allowed (obvious calculations), and each is marked where shown:
 | Cured meat's usual intakes in grams | NCI's published percentiles in ounces × 28.35 | "Why food evidence is hard" |
 | People in 1,000 over ten years with one habit changed, and how many would have to change for one fewer case | the risk engine | your hero's food chart |
 | Diabetes deaths' rate among people with diabetes | everyone's rate ÷ the share with diabetes (CDC) | your hero's risks |
+| Rate ratio of about 8 for cholera in 1854 | Snow's counts as CDC prints them (419 deaths among 98,862; 80 among 154,615) | "Epidemiology basics" sheet |
+| Odds ratio 7.2 for the prison tuberculosis outbreak | CDC's counts (28, 129, 4, 133); CDC's own risk ratio, 6.1, is shown as printed | "RR, OR, HR" sheet |
+| Risk difference −31.1 points, 1 ÷ 0.311 ≈ 3, and 1 ÷ 0.28 = 3.6 for the chickenpox outbreak | CDC's risks (11.8%, 42.9%) and risk ratio (0.28) | "RR, OR, HR" sheet |
+| The risk ratio behind an odds ratio of 2 | OR ÷ (1 − p + p × OR) | "RR, OR, HR" sheet |
+| 1.17 per 50 g → 1.37 per 100 g | Schwingshackl 2018's reported 1.17, squared (assumes each 50 g multiplies the risk by the same amount; said beside it) | "RR, OR, HR" sheet |
 
 ## Made-up numbers and large assumptions
 
@@ -126,6 +131,7 @@ These are allowed (obvious calculations), and each is marked where shown:
 | N4 | Deep dives | Food, disease, direction and contrast read from abstracts by rules; 12 of 100 checked results had at least one of these wrong | Yes, for anything but browsing | Hand-check the results of a food before using them for a number | open (labelled) |
 | N5 | "Watch for" | Which biases apply to each paper: one reader's judgement from a fixed list, not ROBINS-E or RoB 2 | Partly | Formal risk-of-bias ratings for the lead reviews (AMSTAR 2) | open (labelled) |
 | N6 | "In short" on each food | Our own reading of the evidence, one or two sentences | A judgement; labelled "our reading" | | open (labelled) |
+| N7 | "New to this? Start here" demo, and examples in the two new sheets | Two groups of 100 made-up people; the hazard ratio is worked out as ln(1 − p₁) ÷ ln(1 − p₀), as if the hazards kept the same ratio throughout. In the sheets, the prevalence and incidence example, the screening example (1% have it, 90% and 95%) and the starting risks are made up | Teaching examples; each says "made-up" where it's shown | | open (labelled) |
 | T2 | Trials | Comparators, treatment names, outcome kinds, measure families and "change from the start" found from words in titles and arm types; misclassification possible | A judgement | Review by hand for the main conditions; flag uncertain ones | open |
 | T3 | Trials | Odds ratios shown for common outcomes, where they overstate the risk ratio | Misleading | Counted main results now show risk ratios (Katz's interval), worked out from the counts; deaths and serious side effects stay as odds ratios (rare, so close to risk ratios, and pooled by Mantel–Haenszel) | **fixed 2026-12-23** |
 | T4 | Trials | "Time to first…" outcomes shown as counts, ignoring follow-up | Yes | Left out of the counted plot; the trial's own hazard ratio is shown instead, where it posted one | **fixed 2026-12-23** |
@@ -157,3 +163,4 @@ Things that are standard practice, not flagged: period rates held fixed (as in a
 | 2026-12-22 | 840df0d | Rule 1 applied: posted values no longer rounded; values in other units no longer converted (charted apart); differences posted as comparison minus treatment shown as posted (⇄), negated only for pooling; 90%/99% intervals shown as posted, at their level. This log and `CLAUDE.md` added |
 | 2026-12-26 | 59ce6ce | Nutrition evidence collected: 224 effect sizes from 92 papers, exactly as printed (`docs/nutrition-evidence.md`). Not in the app yet; no change to the tab's numbers |
 | 2026-12-26 | b47619a | **Food and disease added**: map, food page with deep dives, dose curves, trials check, whole diets, swaps, your hero, supplements, disagreements, and the page "Why food evidence is hard" (N1–N6 above). Evidence grown to 259 effect sizes from 112 papers with each paper's people, methods and likely biases, and 17 dose curves. No change to your hero's numbers; H13 is still open |
+| 2026-12-26 | (this commit) | Two new sheets, "Epidemiology basics" and "RR, OR, HR: what they mean", and a demo of the measures (N7). Reported examples are shown as printed: CDC's Principles of Epidemiology (cholera, tuberculosis, chickenpox, cruise ships), Schwingshackl 2018, Iuliano 2021, Sesso 2008, Lane 2024, Chiavaroli 2019. No change to any of the tab's numbers |

@@ -334,7 +334,7 @@ describe("people: looks and the character creator", () => {
     expect(normalizeLook(before)).toEqual(EXAMPLES[10].look);
   });
 
-  it("has ten shapes each (and more legs for women) of shoulders, chest, waist, arms and legs, different for women and men, that fit together in any mix", () => {
+  it("has ten shapes each (and more legs) of shoulders, chest, waist, arms and legs, different for women and men, that fit together in any mix", () => {
     const fitted = {
       f: { top: "f.tank", bottom: "f.runshorts", hair: "f.pixie", hat: "none", pose: "relaxed" },
       m: { top: "m.racer", bottom: "m.runshorts", hair: "m.buzz", hat: "none", pose: "relaxed" },
@@ -344,7 +344,7 @@ describe("people: looks and the character creator", () => {
       const base = { ...withBuild(randomLook(body, () => 0), `${body}.average`), ...fitted[body] } as Look;
       for (const part of SHAPE_PARTS) {
         const list = lookChoices(part, body);
-        expect(list, `${part} ${body}`).toHaveLength(part === "legs" && body === "f" ? 17 : 10);
+        expect(list, `${part} ${body}`).toHaveLength(part === "legs" ? (body === "f" ? 25 : 18) : 10);
         expect(new Set(list.map((c) => c.name)).size).toBe(list.length);
         // each is a body of its own
         expect(new Set(list.map((c) => print({ ...base, [part]: c.id } as Look))).size, `${part} ${body}`).toBe(list.length);
@@ -382,10 +382,54 @@ describe("people: looks and the character creator", () => {
     expect(slim.wide).toBeLessThan(natural.wide - 8);
     expect(full.wide).toBeGreaterThan(natural.wide);
     expect(thickest.wide).toBeGreaterThan(full.wide + 20);
+    // (and really wide apart: the thickest legs are over half as wide again as the slimmest)
+    expect(thickest.wide).toBeGreaterThan(slim.wide * 1.5);
     // and these touch, further and further down, even standing with feet apart (the picture is 748 high)
     expect(close.parts).toBeGreaterThan(natural.parts + 20);
     expect(full.parts).toBeGreaterThan(close.parts);
     expect(thickest.parts).toBeGreaterThan(full.parts);
+  });
+
+  it("draws legs that differ in their own shape: full thighs on slim calves, slim thighs on full calves, straight and tapered", () => {
+    const rig = (body: "f" | "m", legs: string) => {
+      const look = lookOfIds(body, { legs, pose: "hips", angle: "front" });
+      const p = <T,>(part: LookPart) => (choiceOf(look, part) as unknown as { p: T }).p;
+      return makeRig(body, { height: 1, head: 1, shoulders: p("shoulders"), chest: p("chest"), waist: p("waist"), arms: p("arms"), legs: p("legs") }, p("pose"), p("angle")).legs[0].skin;
+    };
+    /** How thick a leg is (both sides of it) at the fullest of its thigh, at the knee, the calf and the ankle. */
+    const thick = (body: "f" | "m", legs: string) => {
+      const skin = rig(body, legs);
+      const at = (t: number) => skin.reduce((best, row) => (Math.abs(row[0] - t) < Math.abs(best[0] - t) ? row : best));
+      const both = (t: number) => at(t)[1] + at(t)[2];
+      return { thigh: both(0.4), knee: both(1), calf: Math.max(both(1.25), both(1.32)), ankle: both(1.88) };
+    };
+    for (const body of ["f", "m"] as const) {
+      const natural = thick(body, "natural");
+      const thighs = thick(body, "fullthighs");
+      const calves = thick(body, "fullcalves");
+      const straight = thick(body, "straight");
+      expect(thighs.thigh).toBeGreaterThan(natural.thigh * 1.2);
+      expect(thighs.calf).toBeLessThan(natural.calf);
+      expect(calves.thigh).toBeLessThan(natural.thigh);
+      expect(calves.calf).toBeGreaterThan(natural.calf * 1.2);
+      // (nearly as wide at the ankle as real straight legs are)
+      expect(straight.ankle / straight.calf).toBeGreaterThan((natural.ankle / natural.calf) * 1.2);
+      // thighs are always wider than knees, calves than ankles
+      for (const { id } of lookChoices("legs", body)) {
+        const t = thick(body, id.slice(2));
+        expect(t.thigh, id).toBeGreaterThan(t.knee);
+        expect(t.calf, id).toBeGreaterThan(t.ankle);
+      }
+    }
+    // knees that lean in are closer together than the ankles are; bowed ones the other way round
+    const gap = (legs: string) => {
+      const look = lookOfIds("f", { legs, pose: "hips", angle: "front" });
+      const p = <T,>(part: LookPart) => (choiceOf(look, part) as unknown as { p: T }).p;
+      const R = makeRig("f", { height: 1, head: 1, shoulders: p("shoulders"), chest: p("chest"), waist: p("waist"), arms: p("arms"), legs: p("legs") }, p("pose"), p("angle"));
+      return Math.abs(R.legs[0].joints[1][0] - R.legs[1].joints[1][0]) - Math.abs(R.legs[0].joints[2][0] - R.legs[1].joints[2][0]);
+    };
+    expect(gap("kneesin")).toBeLessThan(gap("natural") - 5);
+    expect(gap("bowed")).toBeGreaterThan(gap("natural") + 5);
   });
 
   it("draws the hand-drawn cuts and every hat on them in one piece, whichever way the head turns", () => {

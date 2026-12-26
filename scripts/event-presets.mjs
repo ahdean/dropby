@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Preset event pictures: party and get-together photos from pxhere.com, where
+ * Preset event pictures: party, get-together and artsy photos from pxhere.com, where
  * every photo is released under Creative Commons CC0 (no copyright, free to
  * use, no credit needed; we keep the source pages anyway).
  *
@@ -10,17 +10,82 @@
  * public/event-presets/thumbs/<id>.webp (240 × 160), then writes the list to
  * src/lib/event-presets.ts.
  *
- *   node scripts/event-presets.mjs
+ *   node scripts/event-presets.mjs         (only the photos not here yet)
+ *   node scripts/event-presets.mjs --all   (every photo again)
  *
  * It waits a second between requests and sends a plain client name.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import sharp from "sharp";
 
 const UA = "wheet-event-pictures/1.0";
 const OUT = "public/event-presets";
 // [id, label, group, pxhere photo id]: picked by eye from pxhere searches.
 const PICKS = [
+  // Artsy: bold colour, patterns and odd objects (no murals, logos or faces)
+  ["color-waves", "Color waves", "Artsy", 1086762],
+  ["paper-rainbow", "Paper rainbow", "Artsy", 1086763],
+  ["neon-beams", "Neon beams", "Artsy", 1125987],
+  ["yellow-wall", "Yellow wall", "Artsy", 12724],
+  ["golden-drop", "Golden drop", "Artsy", 788515],
+  ["umbrellas", "Floating umbrellas", "Artsy", 572960],
+  ["glass-shapes", "Glass shapes", "Artsy", 1433469],
+  ["soap-bubble", "Soap bubble", "Artsy", 875193],
+  ["van-gogh", "The Starry Night (Van Gogh, 1889)", "Artsy", 741136],
+  ["star-tiles", "Star tiles", "Artsy", 717229],
+  ["paintbrushes", "Paintbrushes", "Artsy", 504694],
+  ["oil-paint", "Oil paint", "Artsy", 1341256],
+  ["melted-color", "Melted color", "Artsy", 962263],
+  ["painted-cubes", "Painted cubes", "Artsy", 1093301],
+  ["purple-geometry", "Purple geometry", "Artsy", 83401],
+  ["mixtape", "Mixtape", "Artsy", 1046922],
+  ["retro-tv", "Retro TV", "Artsy", 826983],
+  ["spiral-stairs", "Spiral stairs", "Artsy", 1155221],
+  ["shell-stairs", "Shell stairs", "Artsy", 502620],
+  ["golden-towers", "Golden towers", "Artsy", 877703],
+  ["gallery", "Gallery", "Artsy", 1134219],
+  ["flamingo-heart", "Flamingo heart", "Artsy", 760195],
+  ["peacock", "Peacock", "Artsy", 868965],
+  ["blue-butterfly", "Blue butterfly", "Artsy", 1350319],
+  ["odd-company", "Odd company", "Artsy", 42895],
+  ["little-cactus", "Little cactus", "Artsy", 129254],
+  ["magenta-leaf", "Magenta leaf", "Artsy", 1018207],
+  ["masquerade", "Masquerade", "Artsy", 1411616],
+  // After dark
+  ["red-umbrella", "Red umbrella", "After dark", 10335],
+  ["city-rain", "City rain", "After dark", 59392],
+  ["happy-hour", "Happy hour", "After dark", 1348764],
+  ["light-trails", "Light trails", "After dark", 8873],
+  ["fairground", "Fairground", "After dark", 771542],
+  ["big-wheel", "Big wheel", "After dark", 922090],
+  ["lasers", "Lasers", "After dark", 981592],
+  ["purple-jazz", "Purple jazz", "After dark", 754135],
+  ["orange-jellyfish", "Orange jellyfish", "After dark", 110820],
+  ["blue-jellyfish", "Blue jellyfish", "After dark", 1257662],
+  ["nebula", "Nebula", "After dark", 1262201],
+  ["galaxy", "Galaxy", "After dark", 1359795],
+  ["star-trails", "Star trails", "After dark", 712354],
+  ["moon-phases", "Moon phases", "After dark", 1055857],
+  ["full-moon", "Full moon", "After dark", 1171605],
+  ["paper-lanterns", "Paper lanterns", "After dark", 1324015],
+  ["warm-bulbs", "Warm bulbs", "After dark", 541374],
+  ["koi", "Koi pond", "After dark", 36048],
+  // Dreamy: soft light and wide skies
+  ["painted-canyon", "Painted canyon", "Dreamy", 1435731],
+  ["mountain-stars", "Mountain stars", "Dreamy", 56824],
+  ["purple-dusk", "Purple dusk", "Dreamy", 628743],
+  ["golden-gate-fog", "Golden Gate fog", "Dreamy", 103066],
+  ["misty-forest", "Misty forest", "Dreamy", 100653],
+  ["pink-fog", "Bridge in pink fog", "Dreamy", 175897],
+  ["desert-sunset", "Desert sunset", "Dreamy", 1126531],
+  ["desert-stars", "Desert stars", "Dreamy", 867419],
+  ["balloons-dusk", "Balloons at dusk", "Dreamy", 628747],
+  ["big-wave", "Big wave", "Dreamy", 1162238],
+  ["lone-tree", "Lone tree", "Dreamy", 1327746],
+  ["lake-dawn", "Lake at dawn", "Dreamy", 1200185],
+  ["frozen-bubble", "Frozen bubble", "Dreamy", 1377005],
+  ["lavender", "Lavender", "Dreamy", 483575],
+  ["skate-sunset", "Skate park", "Dreamy", 21174],
   ["confetti", "Confetti", "Party", 685594],
   ["balloons", "Balloons", "Party", 783382],
   ["birthday", "Birthday candles", "Party", 1098658],
@@ -104,6 +169,10 @@ async function get(url, binary = false) {
 mkdirSync(`${OUT}/thumbs`, { recursive: true });
 const presets = [];
 for (const [id, label, group, photoId] of PICKS) {
+  if (!process.argv.includes("--all") && existsSync(`${OUT}/${id}.webp`) && existsSync(`${OUT}/thumbs/${id}.webp`)) {
+    presets.push({ id, label, group, source: `https://pxhere.com/en/photo/${photoId}` });
+    continue;
+  }
   const page = await get(`https://pxhere.com/en/photo/${photoId}`);
   await sleep(1000);
   if (!/Creative Commons CC0/.test(page)) throw new Error(`${photoId}: the page does not say CC0`);
@@ -118,7 +187,7 @@ for (const [id, label, group, photoId] of PICKS) {
 }
 
 const ts = `/**
- * Preset event pictures (made by scripts/event-presets.mjs): party and
+ * Preset event pictures (made by scripts/event-presets.mjs): artsy, party and
  * get-together photos from pxhere.com, each released under Creative Commons
  * CC0 (no copyright; free to use without credit; the source pages are kept
  * here anyway). Files in public/event-presets (960 × 640) and

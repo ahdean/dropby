@@ -80,7 +80,7 @@ export interface PresetPicture {
   animated: boolean;
 }
 
-/** Every preset: the animated pictures first, then the photos. */
+/** Every preset: the animated pictures first, then the photos (the artsy ones, then by kind of get-together). */
 export const ALL_PRESETS: readonly PresetPicture[] = [
   ...EVENT_GIFS.map((gif) => ({ id: gif.id, label: gif.label, group: "Animated", animated: true })),
   ...EVENT_PRESETS.map((photo) => ({ id: photo.id, label: photo.label, group: photo.group, animated: false })),
@@ -110,6 +110,20 @@ const TITLE_WORDS: readonly [RegExp, string][] = [
   [/halloween|costume|spooky/, "halloween"],
   [/christmas|xmas|holiday|hanukkah|festive/, "holidays"],
   [/snow|ski\b|skiing|winter/, "winter"],
+  [/masquerade/, "masquerade"],
+  [/gallery|museum|exhibit|art show|art walk|opening night/, "gallery"],
+  [/paint|pottery|\bcraft|drawing|life drawing|\bart\b/, "paintbrushes"],
+  [/jazz|\bblues\b|\bsax/, "purple-jazz"],
+  [/aquarium/, "orange-jellyfish"],
+  [/\bzoo\b/, "flamingo-heart"],
+  [/skate(board|park)?\b|skating park/, "skate-sunset"],
+  [/theme park|amusement|fairground|county fair|\bfair\b|ferris/, "big-wheel"],
+  [/\b(80|90)'?s\b|retro|mixtape|throwback/, "mixtape"],
+  [/\btv\b|binge|series night/, "retro-tv"],
+  [/golden gate|\bfog\b/, "golden-gate-fog"],
+  [/desert|joshua tree/, "desert-stars"],
+  [/full moon|\bmoon\b|eclipse/, "full-moon"],
+  [/planetarium|space|astronomy/, "nebula"],
   [/pizza/, "pizza"],
   [/taco|burrito|mexican/, "tacos"],
   [/sushi|japanese|ramen/, "sushi"],
@@ -121,7 +135,8 @@ const TITLE_WORDS: readonly [RegExp, string][] = [
   [/cake|dessert|bake|baking/, "cake"],
   [/cupcake/, "cupcakes"],
   [/wine|cheese/, "wine-cheese"],
-  [/cocktail|drinks|happy hour|\bbar\b|margarita/, "cocktails"],
+  [/happy hour/, "happy-hour"],
+  [/cocktail|drinks|\bbar\b|margarita/, "cocktails"],
   [/champagne|toast|celebrat|engage|anniversary|graduat/, "champagne"],
   [/dinner|supper|potluck|feast|friendsgiving|thanksgiving/, "dinner"],
   [/lunch|salad/, "feast"],
@@ -135,7 +150,8 @@ const TITLE_WORDS: readonly [RegExp, string][] = [
   [/stargaz|stars\b|meteor/, "stargazing"],
   [/road trip|drive/, "road-trip"],
   [/concert|gig|show\b|festival/, "concert"],
-  [/dance|dancing|club|rave/, "dance-party"],
+  [/\brave\b|laser|techno/, "lasers"],
+  [/dance|dancing|club/, "dance-party"],
   [/\bdj\b|disco/, "dj"],
   [/vinyl|record/, "vinyl"],
   [/karaoke|sing/, "karaoke"],
@@ -148,10 +164,13 @@ const TITLE_WORDS: readonly [RegExp, string][] = [
   [/basketball|hoops/, "basketball"],
   [/football|super bowl|game day|soccer|watch the game/, "game-day"],
   [/lantern/, "lanterns"],
-  [/carnival|mardi gras|masquerade/, "carnival"],
+  [/carnival|mardi gras/, "carnival"],
   [/balloon/, "balloons"],
   [/party|celebration|bash/, "confetti"],
 ];
+
+/** What an event with nothing to go on in its title can start with. Not the ones that only suit one kind of event. */
+const SUGGESTED = EVENT_PRESETS.filter((preset) => ["Artsy", "After dark", "Dreamy"].includes(preset.group) && !["happy-hour", "gallery", "masquerade"].includes(preset.id));
 
 /** A cheap, stable number for a piece of text (the same text always gives the same picture). */
 function hashOf(text: string): number {
@@ -162,16 +181,16 @@ function hashOf(text: string): number {
 
 /**
  * The picture a new event starts with: one that suits words in its title,
- * otherwise one of the party pictures, chosen by `seed` (the event's day and
- * time), so neighbouring events don't all look the same.
+ * otherwise one of the artsy ones (Artsy, After dark, Dreamy), chosen by
+ * `seed` (the event's day and time), so neighbouring events don't all look
+ * the same.
  */
 export function presetFor(title: string, seed: string): string {
   const words = title.trim().toLowerCase();
   if (words) {
     for (const [pattern, id] of TITLE_WORDS) if (pattern.test(words) && presetById(id)) return id;
   }
-  const party = EVENT_PRESETS.filter((preset) => preset.group === "Party");
-  return party[hashOf(seed) % party.length].id;
+  return SUGGESTED[hashOf(seed) % SUGGESTED.length].id;
 }
 
 /** A preset picture as a file, so it can be stored with the event like one you chose yourself. */

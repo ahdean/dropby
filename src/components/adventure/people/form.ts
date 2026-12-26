@@ -41,6 +41,41 @@ function tones(g: Art, m: Mask, mats: number | readonly number[], lit: (x: numbe
   });
 }
 
+/** A fold in cloth, from where it's pulled to where it dies away: how wide it is, how deep (0 … 1), and how far it bows. */
+export type Fold = readonly [from: P, to: P, width: number, deep: number, bow?: number];
+
+/**
+ * What folds do to the light on cloth: the side of each that faces the light
+ * is lifted, and the far side falls into shade. So where shade begins it runs
+ * in and out along the folds, as on real cloth, and isn't one straight edge.
+ */
+export function foldLight(folds: readonly Fold[]): ((x: number, y: number) => number) | null {
+  if (!folds.length) return null;
+  const all = folds.map(([a, b, width, deep, bow = 0]) => {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const [ux, uy] = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+    // (square to it, on the side away from the light)
+    const s = -uy * L[0] + ux * L[1] > 0 ? -1 : 1;
+    const pad = width * 2.4 + Math.abs(bow);
+    return { a, len, ux, uy, nx: -uy * s, ny: ux * s, width, deep, bow: bow * s, box: [Math.min(a[0], b[0]) - pad, Math.min(a[1], b[1]) - pad, Math.max(a[0], b[0]) + pad, Math.max(a[1], b[1]) + pad] as const };
+  });
+  return (x, y) => {
+    let v = 0;
+    for (const f of all) {
+      if (x < f.box[0] || y < f.box[1] || x > f.box[2] || y > f.box[3]) continue;
+      const [dx, dy] = [x - f.a[0], y - f.a[1]];
+      const q = (dx * f.ux + dy * f.uy) / f.len;
+      if (q < -0.12 || q > 1.08) continue;
+      // (narrower and shallower towards its far end)
+      const w = f.width * lerp(1.1, 0.5, clamp(q, 0, 1));
+      const d = (dx * f.nx + dy * f.ny - Math.sin(clamp(q, 0, 1) * Math.PI) * f.bow) / w;
+      if (Math.abs(d) > 2.4) continue;
+      v -= f.deep * 2.33 * d * Math.exp(-d * d) * smoothstep((q + 0.12) / 0.2) * (1 - smoothstep((q - 0.45) / 0.63));
+    }
+    return v;
+  };
+}
+
 /** A muscle that stands out of a limb: its middle (along the limb, and across it from −1 inside to 1 outside), its size each way, and how far it stands out. */
 type Mound = readonly [t: number, s: number, rt: number, rs: number, h: number];
 
@@ -98,8 +133,9 @@ const legMounds = (cut: number, knee: number): Mound[] => [
 ];
 
 /** An arm, bare or in a sleeve. `cut`: how much its muscles show; `join`: it runs into the trunk at the shoulder. */
-export function shadeArm(g: Art, m: Mask, mats: number | readonly number[], arm: Arm, prof: Profile, o: { cut?: number; join?: boolean; light?: number; at?: number } = {}) {
+export function shadeArm(g: Art, m: Mask, mats: number | readonly number[], arm: Arm, prof: Profile, o: { cut?: number; join?: boolean; light?: number; at?: number; folds?: readonly Fold[] } = {}) {
   const cut = o.cut ?? 0;
+  const cloth = foldLight(o.folds ?? []);
   const at = onLimb(arm, prof, cut > 0 ? armMounds(cut) : []);
   const join = o.join ?? true;
   tones(
@@ -116,6 +152,7 @@ export function shadeArm(g: Art, m: Mask, mats: number | readonly number[], arm:
       // under the round of the shoulder, and past the forearm's muscle, it turns away a little sooner
       v -= 0.1 * bump(p.t, 0.4, 0.1) - 0.05 * bump(p.t, 0.64, 0.14);
       v -= 0.08 * bump(p.t, 0.98, 0.09) - 0.05 * bump(p.t, 1.2, 0.13) + 0.05 * bump(p.t, 1.5, 0.14);
+      if (cloth) v += cloth(x, y);
       const hot = Math.max(bump(p.t, 0.17, 0.14), 0.8 * bump(p.t, 1.2, 0.2), cut * bump(p.t, 0.6, 0.14)) * (o.light ?? 0);
       return { v, hot: hot * 0.42 > p.off + 0.06 };
     },
@@ -131,8 +168,9 @@ export function brightest(limb: Limb, t: number): number {
 }
 
 /** A leg, bare or in trousers. */
-export function shadeLeg(g: Art, m: Mask, mats: number | readonly number[], leg: Leg, prof: Profile, o: { cut?: number; light?: number; at?: number; knee?: number } = {}) {
+export function shadeLeg(g: Art, m: Mask, mats: number | readonly number[], leg: Leg, prof: Profile, o: { cut?: number; light?: number; at?: number; knee?: number; folds?: readonly Fold[] } = {}) {
   const cut = o.cut ?? 0;
+  const cloth = foldLight(o.folds ?? []);
   const knee = o.knee ?? 1;
   const at = onLimb(leg, prof, legMounds(cut, knee));
   tones(
@@ -146,6 +184,7 @@ export function shadeLeg(g: Art, m: Mask, mats: number | readonly number[], leg:
       v -= knee * 0.04 * bump(p.t, 0.84, 0.1);
       v += knee * 0.06 * bump(p.t, 0.97, 0.08);
       v += knee * 0.03 * bump(p.t, 1.3, 0.16);
+      if (cloth) v += cloth(x, y);
       const hot = Math.max(bump(p.t, 0.5, 0.26), 0.8 * bump(p.t, 1.32, 0.2)) * (o.light ?? 0);
       return { v, hot: hot * 0.36 > p.off + 0.06 };
     },
@@ -231,7 +270,7 @@ function onChest(rounds: readonly [Round, Round], full: number, show: number, x:
 }
 
 /** The trunk, bare or in a top `w` wide (half): a flattened bar, with the chest standing out of it. */
-export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R: Rig, w: (y: number, side: number) => number, o: { chest?: number; at?: number; from?: number; round?: number; into?: { from: number; to: number; v: (x: number, y: number) => number } } = {}) {
+export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R: Rig, w: (y: number, side: number) => number, o: { chest?: number; at?: number; from?: number; round?: number; folds?: readonly Fold[]; into?: { from: number; to: number; v: (x: number, y: number) => number } } = {}) {
   const k = R.m;
   const woman = R.sex === "f";
   const face = R.turn * 0.42;
@@ -243,6 +282,9 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
   const [ru, rd] = [0.47, 9.4];
   const rounds = woman && show > 0.2 && !R.rear ? chestRounds(R, w) : null;
   const stand = standOf(R, show);
+  const cloth = foldLight(o.folds ?? []);
+  // (thick or loose cloth hangs from the chest over the hollow under it: half-shade there, no edge)
+  const veil = lerp(0.43, 0, smoothstep((show - 0.5) / 0.25));
   const ribs = 0.13;
   // what's the same all along a row
   const row = byRow((y: number) => ({
@@ -274,6 +316,9 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
       // where this place is on the front, seen from the body
       const a = Math.sin(Math.asin(s) - R.turn * 0.3);
       const lit = rounds ? onChest(rounds, stand, show, x, y) : null;
+      if (lit) lit.v = Math.max(lit.v, veil);
+      const fold = cloth ? cloth(x, y) : 0;
+      // (folds stop at a woman's chest, and start again under it)
       if (lit && lit.f > 0.98) return { v: lit.v };
       if (high) {
         // (only the one away from the light throws real shade: the other gets a soft line, below)
@@ -293,6 +338,7 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
       // (and under the chest the ribs stay light for a little, so its two sides look the same)
       if (rounds) v += 0.5 * show * (1 - smoothstep((y - (R.bustY + R.bustR - 2)) / 24));
       if (o.into) v = lerp(v, o.into.v(x, y), smoothstep((y - o.into.from) / (o.into.to - o.into.from)));
+      v += fold;
       return { v: lit ? lerp(v, lit.v, lit.f) : v };
     },
     { at: o.at ?? 0.36 },

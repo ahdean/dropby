@@ -1,6 +1,7 @@
 /**
- * The Health tab's study sheets: the methods behind its numbers, one sheet a subject, in the Wisdom Cards' study-sheet
- * markup (lib/adventure/study-markup.ts) and shown the same way, at /study/<id> (the id starts "health").
+ * The Health tab's study sheets: an introduction to epidemiology, what the effect measures mean, then the methods
+ * behind the tab's numbers, one sheet a subject. In the Wisdom Cards' study-sheet markup (lib/adventure/study-markup.ts)
+ * and shown the same way, at /study/<id> (the id starts "health").
  */
 
 export interface HealthSheet {
@@ -16,6 +17,219 @@ export interface HealthSheet {
 const wiki = (name: string, article = name) => ({ name, url: `https://en.wikipedia.org/wiki/${encodeURIComponent(article.replace(/ /g, "_"))}`, site: "Wikipedia" });
 
 export const HEALTH_SHEETS: HealthSheet[] = [
+  {
+    id: "healthbasics",
+    title: "Epidemiology basics",
+    emoji: "🧭",
+    blurb: "What epidemiology is, how illness is counted and compared, and the ways a link can fool you.",
+    reading: [
+      { name: "Principles of Epidemiology in Public Health Practice (free course)", url: "https://archive.cdc.gov/www_cdc_gov/csels/dsepd/ss1978/index.html", site: "CDC" },
+      wiki("Epidemiology"),
+      wiki("1854 Broad Street cholera outbreak"),
+      wiki("Confounding"),
+      wiki("Bradford Hill criteria"),
+      wiki("Prevalence"),
+      wiki("Incidence", "Incidence (epidemiology)"),
+    ],
+    source: String.raw`
+# Why do some groups of people get ill more than others? How that's counted, compared and explained.
+## What it is
+> CDC's definition: "the study of the distribution and determinants of health-related states or events in specified populations", and using it to control health problems
+t: Distribution :: who gets it, where and when: by age, sex, place, season
+t: Determinants :: what brings it on or guards against it: germs, genes, habits, air, work, money
+- A doctor asks what's wrong with this person; an epidemiologist asks why this group has more of it than that one
+flow: Count it → Compare groups → Rule out other explanations → Act | the whole job in four steps
+## The four parts of every question
+t: Population :: everyone the question is about; a study looks at a sample of them
+t: Exposure :: the thing that might matter: a food, a drug, smoking, a job, a gene (not only germs)
+t: Comparison :: the people it's compared with; "more likely" always means more likely than someone
+t: Outcome :: what's counted: a heart attack, a death, a blood pressure
+- "Does eating processed meat (exposure), against eating less of it (comparison), raise adults' (population) chance of bowel cancer (outcome)?"
+## Counting illness
+t: Prevalence :: everyone who has it now, new and old, as a share of the population
+t: Incidence :: only the new cases, over a stretch of time
+| 1,000 people (made-up numbers) | Sum | Result
+| 50 already have it on January 1 | 50 ÷ 1,000 | prevalence 5%
+| 10 of the other 950 get it that year | 10 ÷ 950 | incidence 1.1% a year
+> A bath: incidence is the tap, prevalence is the water in the tub, and getting better or dying is the drain
+f: prevalence ≈ incidence × how long it lasts | when things are steady and it isn't common
+- So a treatment that keeps people alive **raises** prevalence, even as nothing gets worse
+t: Person-years :: people × years watched: 100 people for 2 years, or 200 for 1, are both 200 person-years; rates are counted per person-year when people are followed for different lengths of time
+t: Case fatality :: of those who get it, the share who die of it; mortality counts deaths among everyone
+## Comparing groups: cholera in London, 1854
+- John Snow suspected the water. Two companies' pipes ran down the same streets, so the homes were alike in most other ways
+| Water company | In the homes | Died | Per 1,000
+| Southwark | 98,862 | 419 | 4.2
+| Lambeth | 154,615 | 80 | 0.5
+- Southwark and Vauxhall still took its water from the dirty Thames in London; Lambeth had moved upstream to cleaner water
+f: rate ratio = {419 ÷ 98,862 // 80 ÷ 154,615} ≈ 8 | worked out here from CDC's table of Snow's counts
+- About 8 times the death rate, before germs were known to cause disease: you can often stop something before you know how it works
+> RR, OR and HR are all ways to put "how many times as likely" into one number: see the next sheet
+## Kinds of study, weakest first (for finding a cause)
+| Study | In a sentence | Main weakness
+| Ecological | compares places or years, not people | the ill may not be the exposed
+| Cross-sectional | a survey at one moment | which came first?
+| Case-control | takes the ill and the well, and looks back | memory; who was picked
+| Cohort | follows people forward and waits | the groups differ in other ways
+| Randomised trial | assigns people by chance | short, costly, picked volunteers
+- Reviews and meta-analyses put many studies together: as good as what goes in
+- It depends on the question: no trial can assign smoking or age, and rare harms show up in cohorts, not small trials
+## A link has five possible explanations
+t: Chance :: a fluke of who was in the study; intervals and p-values are about this **only**
+t: Bias :: the way people were picked, measured or lost tilts the answer; a bigger study doesn't fix it
+t: Confounding :: a third thing goes with both. Coffee drinkers once had more lung cancer: more of them smoked
+t: Reverse causation :: the illness came first: people who feel ill lose weight or give up alcohol
+t: Cause :: what's left when the other four don't explain it
+## Common biases
+t: Selection bias :: who joins or stays differs from who doesn't (healthy volunteers, people who drop out)
+t: Recall bias :: ill people search their memory harder than well people do
+t: Measurement error :: people misreport what they eat; random error usually shrinks a link towards "no difference"
+t: Healthy-user bias :: people who do one healthy thing tend to do others
+t: Publication bias :: striking results get published, dull ones stay in a drawer
+## Dealing with confounding
+- **Randomise**: chance evens out everything, even what no one measured
+- **Restrict** or **match**: compare like with like (only non-smokers; same age and sex)
+- **Stratify**: work it out within each group, then combine
+- **Adjust**: a regression model that compares people as if they were alike in what was measured
+> "Adjusted for age, sex and smoking" can't adjust for what wasn't asked or was measured badly: what's left is residual confounding
+## Is it a cause? (Bradford Hill, 1965)
+- **It came first**: the one thing a cause must do
+- Strong link; seen again and again, by different methods, in different people
+- More of it, more illness (a dose-response)
+- Taking it away helps; it fits what's known of the body
+- None of these is proof on its own; he called them viewpoints, not rules
+## When the effect really differs
+t: Effect modification (interaction) :: the same exposure does more in some people than in others, such as a vaccine that protects the young better than the old
+- Confounding is a nuisance to remove; effect modification is a finding to report
+t: Generalising :: a result from 60-year-old men may not hold for 30-year-old women: ask who was studied
+## Tests and screening
+t: Sensitivity :: of those who have it, the share the test catches
+t: Specificity :: of those who don't, the share it clears
+| 1,000 people, 1% have it (made-up) | Test + | Test −
+| Have it: 10 | 9 | 1
+| Don't: 990 | 50 | 940
+f: chance a + is right = {9 // 9 + 50} ≈ 15% | a good test (90% and 95%) for a rare disease is still mostly false alarms
+## Outbreaks
+t: Endemic :: always about at its usual level; **epidemic**: more than expected; **pandemic**: across the world
+t: R₀ :: how many people one case infects, on average, when no one is immune; above 1 it spreads, below 1 it dies out
+flow: Confirm it's real → Define a case → Find cases → When, where, who → Guess the source → Test it → Stop it
+## Prevention
+| Stage | Aim | Example
+| Primary | stop it starting | vaccines, not smoking
+| Secondary | catch it early | screening for bowel cancer
+| Tertiary | limit the harm | rehabilitation after a stroke
+## Reading a health headline
+- What kind of study, in whom, for how long?
+- Compared with whom?
+- How big is it as an **absolute** risk, not only "50% more"?
+- Does the interval include "no difference"?
+- What else could explain it? Is it one study, or many that agree? Who paid?
+`,
+  },
+  {
+    id: "healthratios",
+    title: "RR, OR, HR: what they mean",
+    emoji: "⚖️",
+    blurb: "Risk ratios, odds ratios, hazard ratios and differences in plain words, with real examples and the traps.",
+    reading: [
+      wiki("Relative risk"),
+      wiki("Odds ratio"),
+      wiki("Hazard ratio"),
+      wiki("Effect size"),
+      { name: "Measures of association (Principles of Epidemiology, lesson 3)", url: "https://archive.cdc.gov/www_cdc_gov/csels/dsepd/ss1978/lesson3/section5.html", site: "CDC" },
+      { name: "Processed meat and bowel cancer: Schwingshackl 2018", url: "https://pubmed.ncbi.nlm.nih.gov/29210053/", site: "PubMed" },
+      { name: "Dairy foods and fractures, a trial: Iuliano 2021", url: "https://pubmed.ncbi.nlm.nih.gov/34670754/", site: "PubMed" },
+      { name: "Ultra-processed food: Lane 2024", url: "https://pubmed.ncbi.nlm.nih.gov/38418082/", site: "PubMed" },
+      { name: "DASH diet: Chiavaroli 2019", url: "https://pubmed.ncbi.nlm.nih.gov/30764511/", site: "PubMed" },
+      { name: "Vitamin C trial: Sesso 2008", url: "https://pubmed.ncbi.nlm.nih.gov/18997197/", site: "PubMed" },
+    ],
+    source: String.raw`
+# An effect measure puts the gap between two groups into one number. Ratios: 1 is no difference. Differences: 0 is.
+## In one minute
+- A **ratio** (RR, OR, HR) says how many **times** as likely; **1 means no difference**
+- A **difference** (in risk or in averages) says how many **more or fewer**; **0 means no difference**
+| You read | It means
+| 0.50 | half as likely: 50% lower
+| 0.80 | 20% lower
+| 1.00 | no difference
+| 1.17 | 17% higher
+| 2.00 | twice as likely: 100% higher
+f: % higher or lower = (ratio − 1) × 100
+> Below 1 isn't always good: fewer deaths is good, fewer recoveries isn't. Check what's being counted
+## RR: risk ratio (or relative risk)
+f: RR = {risk in one group // risk in the comparison group}
+- Tuberculosis in a South Carolina prison, 1999 (CDC):
+| | Got TB | Didn't | Risk
+| East wing | 28 | 129 | 28 ÷ 157 = 17.8%
+| West wing | 4 | 133 | 4 ÷ 137 = 2.9%
+f: RR = {17.8 // 2.9} = 6.1 | people in the East wing were 6.1 times as likely to get TB
+- Chickenpox in Oregon, 2002 (CDC): 11.8% of vaccinated children got it and 42.9% of unvaccinated ones: RR 0.28, about a quarter as likely
+- The easiest to understand. It needs everyone's risk, so it comes from cohorts and trials
+## OR: odds ratio
+f: odds = {people who got it // people who didn't} | a 20% risk is odds of 20 : 80, or 0.25
+f: OR = {odds in one group // odds in the other} = {a × d // b × c}
+- The same prison: ⟦{28 × 133 // 129 × 4}⟧ = 7.2 (worked out here), further from 1 than its RR of 6.1
+- **Why use it at all?** A case-control study picks how many ill and well people to include, so it can't know anyone's risk; the OR still comes out right. Logistic regression gives ORs too
+- Read it as "times the **odds**", not "times as likely"
+> Rare outcome (under about 10%): OR ≈ RR. Common outcome: the OR overstates it, always further from 1 than the RR
+## What an odds ratio of 2 really means
+| Comparison group's risk | The RR behind an OR of 2
+| 1% | 1.98
+| 10% | 1.82
+| 20% | 1.67
+| 50% | 1.33
+f: RR = {OR // 1 − p + p × OR} | p: the comparison group's risk (worked out here)
+plot: 2/(1+x) [0,1] [1,2.1] | the RR behind an OR of 2, as the comparison group's risk goes from 0 to 1 (100%)
+## HR: hazard ratio
+t: Hazard :: the chance of it happening right now, to someone it hasn't happened to yet
+- Compares **how fast** events come in over the whole follow-up, so it can use people who left early or were followed for different times
+- A trial in 60 Australian care homes: broken bones with more milk, yoghurt and cheese on the menu, against the usual menu: hazard ratio 0.67, 95% confidence interval 0.48 to 0.93 (Iuliano 2021)
+- Read it as "at any moment, breaks came at 0.67 times the rate", not "33% of people were saved": 121 breaks against 203, among about 7,000 residents
+- One HR assumes the gap holds steady; if a treatment harms early and helps late, one number hides it
+- Close to the RR when few people have the event
+## Others in the same family
+t: Rate ratio (IRR) :: a ratio of rates over time: 11.6 clinic visits for coughs and colds per 1,000 cruise tourists a week in 1998, against 5.3 in 1997, is 2.2 (CDC)
+t: Prevalence ratio :: how many times as many **have** it, from a survey
+t: Standardised mortality ratio (SMR) :: deaths seen ÷ deaths expected at the population's rates
+## Differences: how many more or fewer?
+t: Risk difference (absolute risk) :: one risk minus the other. The chickenpox example: 11.8% − 42.9% = −31.1 points, 31 fewer cases per 100 children (worked out here)
+t: Number needed to treat (NNT) :: 1 ÷ the risk difference: 1 ÷ 0.311 ≈ 3 children vaccinated for each case prevented there (worked out here)
+t: Mean difference (MD) :: the gap between two averages, for things you measure. DASH diet and the top blood pressure number: MD −5.2 mmHg (95% CI −7.0 to −3.4) (Chiavaroli 2019)
+t: Standardised mean difference (SMD) :: a mean difference in standard deviations, to combine different scales. Rule of thumb: 0.2 small, 0.5 medium, 0.8 large
+## The interval in brackets
+- "RR 1.17, 95% CI 1.10, 1.23" (bowel cancer per 50 g of processed meat a day, Schwingshackl 2018): the best estimate is 1.17; true values from 1.10 to 1.23 fit the data well
+- **Leaves out 1** (for a ratio): hard to put down to chance alone
+- **Includes 1**: could be no difference. Vitamin C and heart attacks: HR 1.04 [95% CI 0.87–1.24] (Sesso 2008): somewhere from 13% fewer to 24% more
+- Including 1 doesn't prove "no effect": a wide interval means not enough people to tell
+> The interval covers chance only. Bias and confounding aren't in it: a narrow interval can sit round a wrong answer
+## Per what? Against whom?
+- "Per 50 g a day", "per serving" and "most against least" are different steps, so their numbers can't be lined up side by side
+f: 1.17 per 50 g → 1.17² ≈ 1.37 per 100 g | worked out here, if each 50 g multiplies the risk by the same amount
+- "Most against least": ultra-processed food and type 2 diabetes, odds ratio 1.40, 1.23 to 1.59 (Lane 2024)
+- Always ask who the comparison group is: never smokers, or everyone else?
+## Relative or absolute?
+| Starting risk (made-up) | With RR 1.5 | Extra cases per 1,000
+| 40% | 60% | 200
+| 4% | 6% | 20
+| 0.04% | 0.06% | 0.2
+- The same "50% more" can be a lot or next to nothing: you need the starting risk to tell
+- Percent and percentage **points** differ: from 4% to 6% is 50% more, or 2 points more
+## Which one will I see?
+| Measure | Comes from | No difference
+| RR | cohorts, trials | 1
+| OR | case-control studies, logistic regression | 1
+| HR | anything followed over time | 1
+| Risk difference | trials, cohorts | 0
+| Mean difference | trials of things measured | 0
+- In this tab: food links are mostly RR and HR; the trial plots pool OR; blood pressure, HbA1c and weight use mean differences
+## Traps
+- An OR reported as "times as likely"
+- "6.1 times as likely" is 510% **more** likely, not 610%
+- 0.5 and 2 are the same size of effect in opposite directions; that's why plots of ratios use a log scale
+- Swap the groups and the ratio flips: 1 ÷ 0.28 = 3.6 (unvaccinated against vaccinated)
+- A ratio says how big a link is, not whether it's a cause: a trial's RR is an effect, a cohort's RR is a link
+`,
+  },
   {
     id: "healthevidence",
     title: "Kinds of evidence",

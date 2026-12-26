@@ -11,7 +11,9 @@ function titleSize(style: EventStyle): number {
 /**
  * The event's title, big, in its chosen font and colour, drawn straight onto
  * the background with a dark pixel shadow so it reads on anything. Editable
- * (for the host) it is a box that grows with the words.
+ * (for the host) it is a box that grows with the words. No lines under it:
+ * the browser's red spelling squiggle is off (names, jokes and places are
+ * rarely in its dictionary), and there is no rule under the box.
  */
 export function EventTitle({
   text,
@@ -62,8 +64,12 @@ export function EventTitle({
       maxLength={80}
       value={text}
       placeholder={placeholder}
+      spellCheck={false}
+      // (the same for the writing-helper add-ons people have in their browsers)
+      data-gramm="false"
+      data-ms-editor="false"
       onChange={(e) => onChange(e.target.value.replace(/\n/g, " "))}
-      className="event-title-ink event-title-input block w-full resize-none overflow-hidden border-0 border-b-2 border-dashed border-white/40 bg-transparent px-1 text-center outline-none focus:border-white/90"
+      className="event-title-ink event-title-input block w-full resize-none overflow-hidden border-0 bg-transparent px-1 text-center outline-none"
       style={css}
     />
   );
