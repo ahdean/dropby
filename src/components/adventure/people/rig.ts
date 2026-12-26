@@ -757,8 +757,12 @@ export function yoke(R: Rig, arm: Arm, lift = 0, ease = 0): P[] {
   const from = inside(0.46);
   const to = R.T(s * (R.back(m.armpit + 5) - 0.6), m.armpit + 5);
   const pit = R.T(s * (R.back(m.armpit) - 1), m.armpit + 1);
-  // (an arm at the side has no corner to round)
-  if ((from[0] - to[0]) * s > 4) {
+  // (an arm at the side has no corner to round, nor one folded so its forearm comes up close under the armpit)
+  const folded = [1.2, 1.4, 1.6, 1.8, 2].some((t) => {
+    const q = on(arm, t);
+    return Math.hypot(q[0] - pit[0], q[1] - pit[1]) < 26 * R.limbK && q[1] > pit[1];
+  });
+  if (!folded && (from[0] - to[0]) * s > 4) {
     const curve = [0, 0.2, 0.4, 0.6, 0.8, 1].map((k): P => [(1 - k) ** 2 * from[0] + 2 * k * (1 - k) * pit[0] + k * k * to[0], (1 - k) ** 2 * from[1] + 2 * k * (1 - k) * pit[1] + k * k * to[1]]);
     return [...shoulderLine(R, arm, lift, ease), inside(0.42), ...curve, R.T(s * R.neckW * 0.2, m.armpit + 5), R.T(s * R.neckW * 0.2, m.neck - 2)];
   }

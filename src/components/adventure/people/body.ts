@@ -173,7 +173,8 @@ const CLOTH: readonly number[] = [M.top, M.accent, M.inner];
 /** The crumbs of cloth an arm would leave showing at its edge. */
 function crumbs(g: Art, m: Mask): Mask {
   const most = 13 * g.S * g.S;
-  const seen = new Set<number>();
+  // (each place looked at, and whether it's in a piece too big to be a crumb: a search that meets one of those is in the same piece)
+  const seen = new Map<number, boolean>();
   const extra = new Mask(g.w, g.h);
   const open = (x: number, y: number) => x >= 0 && y >= 0 && x < g.w && y < g.h && !m.has(x, y) && CLOTH.includes(g.mat[y * g.w + x]);
   const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
@@ -181,15 +182,21 @@ function crumbs(g: Art, m: Mask): Mask {
     for (const [u, v] of sides) {
       if (!open(x + u, y + v) || seen.has((y + v) * g.w + x + u)) continue;
       const part: [number, number][] = [[x + u, y + v]];
-      seen.add((y + v) * g.w + x + u);
+      seen.set((y + v) * g.w + x + u, false);
+      let big = false;
       for (let i = 0; i < part.length && part.length <= most; i++)
         for (const [p, q] of sides) {
           const [a, b] = [part[i][0] + p, part[i][1] + q];
-          if (!open(a, b) || seen.has(b * g.w + a)) continue;
-          seen.add(b * g.w + a);
+          if (!open(a, b)) continue;
+          if (seen.has(b * g.w + a)) {
+            big ||= seen.get(b * g.w + a)!;
+            continue;
+          }
+          seen.set(b * g.w + a, false);
           part.push([a, b]);
         }
-      if (part.length <= most) for (const [a, b] of part) extra.set(a, b);
+      if (big || part.length > most) for (const [a, b] of part) seen.set(b * g.w + a, true);
+      else for (const [a, b] of part) extra.set(a, b);
     }
   });
   return extra;
