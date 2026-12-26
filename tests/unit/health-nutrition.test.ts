@@ -3,8 +3,9 @@
  * evidence.json (checked against the papers by scripts/nutrition/check.py), the deep-dive files made by
  * scripts/nutrition/dive.py, and the NHANES numbers made by scripts/nutrition/surveys.py.
  */
-import { readFileSync, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { readPacked } from "../packed";
 import {
   CONTRASTS,
   DESIGNS,
@@ -34,7 +35,7 @@ import {
 } from "@/lib/health/nutrition";
 
 const DIR = "public/health/nutrition/";
-const read = <T,>(path: string) => JSON.parse(readFileSync(DIR + path, "utf8")) as T;
+const read = <T,>(path: string) => readPacked<T>(DIR + path);
 const ev = read<Evidence>("evidence.json");
 const nhanes = read<Nhanes>("nhanes.json");
 const index = read<Record<string, number[]>>("foods/index.json");
@@ -110,7 +111,7 @@ describe("the checked evidence", () => {
 
 describe("the deep dive", () => {
   it("has a file for every food, and the counts on the page match it", () => {
-    expect(readdirSync(`${DIR}foods`).filter((f) => f !== "index.json").sort()).toEqual(FOODS.map((f) => `${f.id}.json`).sort());
+    expect(readdirSync(`${DIR}foods`).filter((f) => f !== "index.json.gz").sort()).toEqual(FOODS.map((f) => `${f.id}.json.gz`).sort());
     expect(Object.keys(index).sort()).toEqual(FOODS.map((f) => f.id).sort());
     for (const f of FOODS) {
       const d = files[f.id];

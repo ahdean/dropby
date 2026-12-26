@@ -18,6 +18,8 @@ water of hydration dropped ("sitagliptin phosphate" → "sitagliptin"), and a tr
 """
 import glob, json, os, re, subprocess, sys, zipfile
 
+import packed
+
 CACHE, PUBLIC = sys.argv[1], sys.argv[2]
 os.makedirs(CACHE, exist_ok=True)
 
@@ -68,10 +70,10 @@ def curl(url, path):
 def trial_names():
     """Every drug name in the trials' treatments (their labels, split and normalised)."""
     names = set()
-    for f in glob.glob(f"{PUBLIC}/health/trials/*.json"):
-        if f.endswith("index.json"):
+    for f in glob.glob(f"{PUBLIC}/health/trials/*.json.gz"):
+        if f.endswith("index.json.gz"):
             continue
-        for t in json.load(open(f))["trials"]:
+        for t in packed.read(f.removesuffix(".gz"))["trials"]:
             for e in t["e"]:
                 if e.get("dr"):
                     names.update(parts(e["dr"]))
@@ -183,5 +185,5 @@ if __name__ == "__main__":
         "retrieved": exported,
         "drugs": drugs,
     }
-    json.dump(out, open(f"{PUBLIC}/health/fda.json", "w"), separators=(",", ":"))
-    print("drugs", len(drugs), "with a label", sum("i" in d for d in drugs.values()), "bytes", os.path.getsize(f"{PUBLIC}/health/fda.json"), flush=True)
+    size = packed.write(f"{PUBLIC}/health/fda.json", out)
+    print("drugs", len(drugs), "with a label", sum("i" in d for d in drugs.values()), "bytes", size, flush=True)

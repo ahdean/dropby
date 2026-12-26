@@ -7,6 +7,7 @@
  * antibodies. Vaccines, blood products and cell and gene therapies (approved by another centre, CBER), devices, and
  * anything that isn't a drug (surgery, exercise, therapy) aren't in it; nor are drugs still known by a code name.
  */
+import { loadPacked } from "@/lib/packed";
 
 export interface FdaDrug {
   /** The year first approved ("" when the record has no date: most drugs approved before 1982). */
@@ -32,12 +33,10 @@ export interface FdaData {
 
 let fdaPromise: Promise<FdaData | null> | null = null;
 export function loadFda(): Promise<FdaData | null> {
-  fdaPromise ??= fetch("/health/fda.json")
-    .then((r) => (r.ok ? (r.json() as Promise<FdaData>) : null))
-    .catch(() => {
-      fdaPromise = null;
-      return null;
-    });
+  fdaPromise ??= loadPacked<FdaData>("/health/fda.json").catch(() => {
+    fdaPromise = null;
+    return null;
+  });
   return fdaPromise;
 }
 

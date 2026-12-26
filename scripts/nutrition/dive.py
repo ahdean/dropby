@@ -29,6 +29,9 @@ from pubmed import abstracts, search
 from read import IN, NOTP, best, size, weeks, years
 from terms import FOODS, REVIEWS, query, review_query
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import packed  # noqa: E402
+
 OUT = Path(__file__).resolve().parents[2] / "public" / "health" / "nutrition" / "foods"
 KINDS = [
     (
@@ -142,9 +145,9 @@ def main():
         for out in pool.imap_unordered(one, jobs):
             effects = sum(len(x[7]) for x in out["cohorts"]) + sum(len(x[5]) for x in out["reviews"])
             index[out["id"]] = [len(out[k]) for k in ("reviews", "cohorts", "trials", "genes")] + [effects]
-            (OUT / f"{out['id']}.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
+            packed.write(OUT / f"{out['id']}.json", out, ensure_ascii=False)
             print(out["id"], {k: len(out[k]) for k in ("reviews", "cohorts", "trials", "genes")}, out["left"])
-    (OUT / "index.json").write_text(json.dumps({f: index[f] for f in FOODS}, separators=(",", ":")))
+    packed.write(OUT / "index.json", {f: index[f] for f in FOODS})
 
 
 if __name__ == "__main__":

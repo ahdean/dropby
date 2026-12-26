@@ -3,8 +3,9 @@
  * standardised results in public/health/trials/, made by scripts/trials.py):
  * the maths of odds ratios and pooling, and the data's shape.
  */
-import { readFileSync, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { readPacked } from "../packed";
 import { axisRange } from "@/components/adventure/health/ForestPlot";
 import {
   FAMILIES,
@@ -108,8 +109,8 @@ describe("the maths", () => {
 });
 
 describe("the trials' data", () => {
-  const index = JSON.parse(readFileSync(`${dir}/index.json`, "utf8")) as TrialsIndex;
-  const load = (id: string) => (JSON.parse(readFileSync(`${dir}/${id}.json`, "utf8")) as { trials: Trial[] }).trials;
+  const index = readPacked<TrialsIndex>(`${dir}/index.json`);
+  const load = (id: string) => readPacked<{ trials: Trial[] }>(`${dir}/${id}.json`).trials;
 
   it("has every interventional trial with posted results, sorted into the leading conditions", () => {
     expect(index.source).toBe("ClinicalTrials.gov");
@@ -232,7 +233,7 @@ describe("measured outcomes (a mean a group, not people counted)", () => {
   });
 
   it("has the diabetes trials' HbA1c: semaglutide lowers it against placebo, by about 1–1.5 points pooled", () => {
-    const trials = (JSON.parse(readFileSync("public/health/trials/diabetes.json", "utf8")) as { trials: Trial[] }).trials;
+    const trials = readPacked<{ trials: Trial[] }>("public/health/trials/diabetes.json").trials;
     // Trials that posted HbA1c in mmol/mol keep their own unit (never converted) and are charted apart.
     const rows = measuredRows(trials, (e) => e.dr === "semaglutide" && e.f === "hba1c" && !e.fx && e.ch === 1 && e.k === "p");
     const mmol = measuredRows(trials, (e) => e.f === "hba1c" && !!e.fx && e.k === "p");

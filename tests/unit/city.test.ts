@@ -8,6 +8,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { beforeAll, describe, expect, it } from "vitest";
+import { readPacked } from "../packed";
 import { LANDMARKS, MAP_H, MAP_W, VILLAGE, at, coverAt, describe as whatsHere, groundZ, heightAt, installGround, isLand } from "@/lib/adventure/sf";
 import { DATA_TILE, VILLAGE_HOLE, inRing, parseGround, parseTile, ringArea, type CityTile, type TileJson } from "@/components/adventure/city/data";
 import { MAX_LEVEL, MIN_LEVEL, cutStrip, detailFor, groundUnder, sx, sy } from "@/components/adventure/city/render";
@@ -16,11 +17,11 @@ const here = (lon: number, lat: number) => at(lon, lat);
 const height = (lon: number, lat: number) => heightAt(...here(lon, lat));
 const cover = (lon: number, lat: number) => coverAt(...here(lon, lat));
 const dir = "public/sf-city";
-const index = () => JSON.parse(readFileSync(`${dir}/index.json`, "utf8")) as { tile: number; tiles: string[]; counts: { lots: number; buildings: number; trees: number; homes: number } };
+const index = () => readPacked<{ tile: number; tiles: string[]; counts: { lots: number; buildings: number; trees: number; homes: number } }>(`${dir}/index.json`);
 const tileAt = (x: number, y: number): CityTile => {
   const tx = Math.floor(x / DATA_TILE);
   const ty = Math.floor(y / DATA_TILE);
-  return parseTile(JSON.parse(readFileSync(`${dir}/t/${tx}_${ty}.json`, "utf8")) as TileJson, tx, ty);
+  return parseTile(readPacked<TileJson>(`${dir}/t/${tx}_${ty}.json`), tx, ty);
 };
 
 beforeAll(() => {
@@ -99,7 +100,7 @@ describe("the city's lots, buildings and trees", () => {
     const [cx, cy] = [(house.x0 + house.x1) / 2, (house.y0 + house.y1) / 2];
     expect(inRing(lot.parts[0], cx, cy)).toBe(true);
     // Its homes are in the homes square of the same name, by its lot.
-    const homes = (JSON.parse(readFileSync(`public/sf-homes/${lot.tile}.json`, "utf8")) as unknown[][]).filter((r) => r[15] === "3587009");
+    const homes = readPacked<unknown[][]>(`public/sf-homes/${lot.tile}.json`).filter((r) => r[15] === "3587009");
     expect(homes.some((r) => String(r[3]).includes("Guerrero St"))).toBe(true);
     // Its land's worth: the land under its homes, together.
     expect(lot.land).toBe(homes.reduce((n, r) => n + Number(r[18]), 0));
@@ -135,12 +136,12 @@ describe("the city's lots, buildings and trees", () => {
 
   it("joins every home on the Assessor's roll to a real lot", () => {
     const lots = new Set<string>();
-    for (const f of readdirSync(`${dir}/t`)) for (const l of (JSON.parse(readFileSync(`${dir}/t/${f}`, "utf8")) as TileJson).lots) lots.add(l[0]);
+    for (const f of readdirSync(`${dir}/t`)) for (const l of readPacked<TileJson>(`${dir}/t/${f.replace(/\.gz$/, "")}`).lots) lots.add(l[0]);
     let homes = 0;
     let missing = 0;
     for (const f of readdirSync("public/sf-homes")) {
-      if (f === "index.json") continue;
-      for (const r of JSON.parse(readFileSync(`public/sf-homes/${f}`, "utf8")) as unknown[][]) {
+      if (f === "index.json.gz") continue;
+      for (const r of readPacked<unknown[][]>(`public/sf-homes/${f.replace(/\.gz$/, "")}`)) {
         homes++;
         if (!lots.has(String(r[15]))) missing++;
       }

@@ -15,9 +15,12 @@ standardised to the year 2000 US standard population's ages (20–39, 40–59, 6
 from a delete-one-PSU jackknife that follows the survey's design.
 """
 
-import json, math, os, subprocess, sys
+import math, os, subprocess, sys
 import numpy as np
 import pandas as pd
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import packed  # noqa: E402
 
 CACHE, OUT = sys.argv[1], sys.argv[2]
 os.makedirs(CACHE, exist_ok=True)
@@ -183,11 +186,10 @@ for k, (lab, _) in G.items():
     x = [np.sqrt(P[f"{k}_{d}"].values) for d in (1, 2)]
     rel[k] = {"label": lab, "icc": round(oneday(*x), 2), "food": True, "zero": round(100 * float((wv * (P["eat_" + k].values == 0)).sum() / wv.sum()), 1)}
 
-json.dump(
+packed.write(
+    OUT,
     {"n": len(P), "source": "NHANES 2017–March 2020 pre-pandemic data, NCHS", "traits": {k: v[0] for k, v in Q.items()}, "groups": groups, "days": rel},
-    open(OUT, "w"),
     ensure_ascii=False,
-    separators=(",", ":"),
 )
 print(len(P), "adults")
 for k, r in groups.items():

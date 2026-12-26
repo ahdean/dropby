@@ -3,13 +3,13 @@
  * vegetables, whole grains, nuts, processed and red meat, sugary drinks and salt; regular drug use; and fine particles
  * (PM2.5) where they live.
  */
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { readPacked } from "../packed";
 import { burdenByFactor, habitCosts, healthyLife, healthyTwin, type Burden } from "@/lib/health/burden";
 import { AIR_US, AVERAGE_HERO, DRUGS, OUTCOMES, SODIUM_GUIDELINE, US_SODIUM, cleanHero, effects, lifeExpectancy, randomHero, risks, saltSlope, typicalHero, withSodium, type Baseline, type HeroHealth } from "@/lib/health/risk";
 
-const base = JSON.parse(readFileSync("public/health/baseline.json", "utf8")) as Baseline;
-const b = JSON.parse(readFileSync("public/health/burden.json", "utf8")) as Burden;
+const base = readPacked<Baseline>("public/health/baseline.json");
+const b = readPacked<Burden>("public/health/burden.json");
 const outcome = (id: string) => OUTCOMES.find((o) => o.id === id)!;
 const rrOf = (id: string, factor: string, h: HeroHealth, age = h.age + 0.5) => effects(outcome(id), h, age).find((e) => e.factor === factor)?.rr ?? 1;
 const hero = (x: Partial<HeroHealth> = {}): HeroHealth => ({ ...AVERAGE_HERO, age: 40, ...x });

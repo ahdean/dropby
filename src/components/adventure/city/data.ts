@@ -13,6 +13,7 @@
  * landmarks drawn on their own (City Hall, the Transamerica Pyramid…) take
  * the place of their buildings' plain outlines.
  */
+import { fetchUnzipped, loadPacked } from "@/lib/packed";
 import { COVER_CODES, LANDMARKS, VILLAGE, Z_PER_M, districtAt, groundZ, installGround, realGround, type Ground, type LandmarkId, type Style } from "@/lib/adventure/sf";
 
 /** The data's squares are this many metres across. */
@@ -121,11 +122,6 @@ export function parseGround(bytes: Uint8Array): Ground {
   return { heights, hn, hstep, cover, cn, cstep, built, tall, yard, lots, bn, bstep };
 }
 
-async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
-  const stream = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream("gzip"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
 let groundState: "none" | "loading" | "ready" | "failed" = "none";
 let groundPromise: Promise<boolean> | null = null;
 
@@ -134,11 +130,8 @@ export function loadGround(): Promise<boolean> {
   groundPromise ??= (async () => {
     groundState = "loading";
     try {
-      const res = await fetch("/sf-city/base.bin.gz");
-      if (!res.ok) throw new Error(String(res.status));
-      let bytes: Uint8Array = new Uint8Array(await res.arrayBuffer());
-      // (Some servers unzip it on the way: then it's already plain.)
-      if (bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = await gunzip(bytes);
+      const bytes = await fetchUnzipped("/sf-city/base.bin.gz");
+      if (!bytes) throw new Error("The ground file isn't there");
       installGround(parseGround(bytes));
       groundState = "ready";
       tell();
@@ -392,9 +385,8 @@ export function parseTile(j: TileJson, tx: number, ty: number): CityTile {
 
 let index: Promise<Set<string> | null> | null = null;
 function loadIndex() {
-  index ??= fetch("/sf-city/index.json")
-    .then((r) => (r.ok ? r.json() : null))
-    .then((j: { tiles: string[] } | null) => (j ? new Set(j.tiles) : null))
+  index ??= loadPacked<{ tiles: string[] }>("/sf-city/index.json")
+    .then((j) => (j ? new Set(j.tiles) : null))
     .catch(() => null);
   return index;
 }
@@ -423,9 +415,9 @@ export function cityTile(tx: number, ty: number): CityTile | "none" | null {
       return;
     }
     try {
-      const res = await fetch(`/sf-city/t/${key}.json`);
-      if (!res.ok) throw new Error(String(res.status));
-      tiles.set(key, parseTile((await res.json()) as TileJson, tx, ty));
+      const tile = await loadPacked<TileJson>(`/sf-city/t/${key}.json`);
+      if (!tile) throw new Error("That square isn't there");
+      tiles.set(key, parseTile(tile, tx, ty));
     } catch {
       // Not there: try again next time it's wanted.
       tiles.delete(key);

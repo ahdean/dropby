@@ -21,6 +21,8 @@ of it is trial evidence (🧪); observational studies are kept elsewhere.
 """
 import collections, json, math, os, re, sys, time, urllib.parse, urllib.request
 
+import packed
+
 CACHE, PUBLIC = sys.argv[1], sys.argv[2]
 os.makedirs(CACHE, exist_ok=True)
 
@@ -716,12 +718,11 @@ def build():
     areas = []
     for cid, name, group, _, _ in CONDITIONS:
         ts = sorted(by_area.get(cid, []), key=lambda t: (-t["r"], -t["n"]))
-        json.dump({"id": cid, "name": name, "retrieved": retrieved, "trials": ts}, open(f"{out}/{cid}.json", "w"), separators=(",", ":"))
+        packed.write(f"{out}/{cid}.json", {"id": cid, "name": name, "retrieved": retrieved, "trials": ts})
         areas.append({"id": cid, "name": name, "group": group, "trials": len(ts), "randomised": sum(t["r"] == 1 for t in ts), "effects": sum(len(t["e"]) for t in ts)})
-    json.dump(
+    packed.write(
+        f"{out}/index.json",
         {"source": "ClinicalTrials.gov", "retrieved": retrieved, "trials": total, "randomised": randomised, "withEffects": with_effects, "effects": n_effects, "inAreas": total - unmatched, "areas": areas},
-        open(f"{out}/index.json", "w"),
-        separators=(",", ":"),
     )
     print("trials", total, "randomised", randomised, "with effects", with_effects, "effects", n_effects, "in no area", unmatched, flush=True)
 

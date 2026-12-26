@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { readPacked } from "../packed";
 import { effects, riskWords, rrFromOr } from "@/lib/health/effects";
 import { HEALTH_SHEETS, healthSheet } from "@/lib/health/study-sheets";
 
@@ -56,7 +56,7 @@ describe("the introductory sheets", () => {
   });
 
   it("quote papers' results just as the checked evidence has them", () => {
-    const { rows } = JSON.parse(readFileSync("public/health/nutrition/evidence.json", "utf8")) as { rows: { pmid: string; out: string; m: string; v: string; lo: string; hi: string }[] };
+    const { rows } = readPacked<{ rows: { pmid: string; out: string; m: string; v: string; lo: string; hi: string }[] }>("public/health/nutrition/evidence.json");
     const ratios = healthSheet("healthratios")!.source.replace(/−/g, "-");
     for (const [pmid, out, words] of [
       ["29210053", "crc", "RR 1.17, 95% CI 1.10, 1.23"],

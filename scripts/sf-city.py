@@ -32,8 +32,8 @@ What it writes (into <public>):
   sf-city/base.bin.gz   the ground: heights (20 m grid), what covers it
                         (10 m), and how built-up each 20 m square is, for
                         the map from afar;
-  sf-city/t/X_Y.json    each 500 m square's lots, buildings and trees;
-  sf-city/index.json    which squares there are;
+  sf-city/t/X_Y.json.gz each 500 m square's lots, buildings and trees;
+  sf-city/index.json.gz which squares there are;
   sf-homes/...          the homes, by lot (CityHomes.tsx).
 
   python3 scripts/sf-city.py <cache dir for downloads> public
@@ -41,6 +41,8 @@ What it writes (into <public>):
 import collections, csv, gzip, json, math, os, re, statistics, struct, sys, time, urllib.parse, urllib.request
 import numpy as np
 from PIL import Image, ImageDraw
+
+import packed
 
 CACHE, PUBLIC = sys.argv[1], sys.argv[2]
 os.makedirs(CACHE, exist_ok=True)
@@ -912,7 +914,7 @@ os.makedirs(f"{out}/t", exist_ok=True)
 for f in os.listdir(f"{out}/t"):
     os.remove(f"{out}/t/{f}")
 for (tx, ty), t in tiles.items():
-    json.dump(t, open(f"{out}/t/{tx}_{ty}.json", "w"), separators=(",", ":"))
+    packed.write(f"{out}/t/{tx}_{ty}.json", t)
 
 # The ground in one file: heights as steps along each row (they're small, so it packs well).
 steps = np.diff(terrain.astype(np.int32), axis=1, prepend=0).astype(np.int16)
@@ -930,14 +932,13 @@ body = b"".join(
     ]
 )
 open(f"{out}/base.bin.gz", "wb").write(gzip.compress(body, 9))
-json.dump(
+packed.write(
+    f"{out}/index.json",
     {
         "tile": TILE,
         "tiles": sorted(f"{tx}_{ty}" for tx, ty in tiles),
         "counts": {"lots": sum(len(t["lots"]) for t in tiles.values()), "buildings": sum(len(t["bldgs"]) for t in tiles.values()), "trees": sum(len(t["trees"]) for t in tiles.values()), "homes": len(homes)},
     },
-    open(f"{out}/index.json", "w"),
-    separators=(",", ":"),
 )
 
 # The homes, by the square their lot is in.
@@ -953,11 +954,10 @@ for r in homes:
     htiles[key].append([r["p"], round(r["x"]), round(r["y"]), r["a"], r["k"], r["yr"], r["sq"], r["bd"], r["ba"] if r["ba"] % 1 else int(r["ba"]), r["u"], r["st"], r["sale"], r["av"], r["e"], nbi[r["n"]], r["lot"], r["z"], r["zw"], r["land"], r["rf"]])
 for (tx, ty), lst in htiles.items():
     lst.sort(key=lambda v: (v[15], v[3]))
-    json.dump(lst, open(f"{hout}/{tx}_{ty}.json", "w"), separators=(",", ":"))
-json.dump(
+    packed.write(f"{hout}/{tx}_{ty}.json", lst)
+packed.write(
+    f"{hout}/index.json",
     {"neighbourhoods": NB, "tile": TILE, "tiles": sorted(f"{tx}_{ty}" for tx, ty in htiles), "roll": ROLL_YEAR, "count": len(homes), "zillowMonth": ZHVI_MONTH, "redfinMonth": REDFIN_MONTH, "landYear": LAND_YEAR},
-    open(f"{hout}/index.json", "w"),
-    separators=(",", ":"),
 )
 
 

@@ -2,14 +2,14 @@
  * Burden of disease (src/lib/health/burden.ts, with WHO's estimates in public/health/burden.json made by
  * scripts/health-baselines.py): the United States' DALYs by cause, and the hero's healthy years.
  */
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { readPacked } from "../packed";
 import { CONDITION_CAUSES, OUTCOME_CAUSE, burdenByFactor, causeName, conditionBurden, habitCosts, healthyLife, healthyTwin, heroBurden, usBurden, type Burden } from "@/lib/health/burden";
 import { AVERAGE_HERO, type Baseline, type HeroHealth } from "@/lib/health/risk";
 import type { TrialsIndex } from "@/lib/health/trials";
 
-const b = JSON.parse(readFileSync("public/health/burden.json", "utf8")) as Burden;
-const base = JSON.parse(readFileSync("public/health/baseline.json", "utf8")) as Baseline;
+const b = readPacked<Burden>("public/health/burden.json");
+const base = readPacked<Baseline>("public/health/baseline.json");
 const sum = (xs: number[]) => xs.reduce((s, x) => s + x, 0);
 
 describe("the United States' burden of disease", () => {
@@ -44,7 +44,7 @@ describe("the United States' burden of disease", () => {
   });
 
   it("links the trials' conditions and the hero's risks to WHO's causes", () => {
-    const index = JSON.parse(readFileSync("public/health/trials/index.json", "utf8")) as TrialsIndex;
+    const index = readPacked<TrialsIndex>("public/health/trials/index.json");
     const ids = new Set(index.areas.map((a) => a.id));
     const codes = new Set(b.causes.map((c) => c.code));
     for (const [id, cs] of Object.entries(CONDITION_CAUSES)) {

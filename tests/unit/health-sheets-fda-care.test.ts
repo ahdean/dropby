@@ -2,16 +2,16 @@
  * The Health tab's study sheets (lib/health/study-sheets.ts), FDA approval for the trials' treatments (lib/health/fda.ts,
  * public/health/fda.json from scripts/fda.py) and the guidelines' standard of care (lib/health/care.ts).
  */
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { readPacked } from "../packed";
 import { parseSheet } from "@/lib/adventure/study-markup";
 import { CANCER_PAGES, STANDARD_CARE, careOf } from "@/lib/health/care";
 import { approvalOf, approvalText, drugParts, normDrug, type FdaData } from "@/lib/health/fda";
 import { HEALTH_SHEETS } from "@/lib/health/study-sheets";
 import type { TrialsIndex } from "@/lib/health/trials";
 
-const fda = JSON.parse(readFileSync("public/health/fda.json", "utf8")) as FdaData;
-const index = JSON.parse(readFileSync("public/health/trials/index.json", "utf8")) as TrialsIndex;
+const fda = readPacked<FdaData>("public/health/fda.json");
+const index = readPacked<TrialsIndex>("public/health/trials/index.json");
 
 describe("the Health study sheets", () => {
   it("parse, each with several boxes and further reading, at ids the public study route takes", () => {

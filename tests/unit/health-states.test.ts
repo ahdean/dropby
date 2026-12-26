@@ -3,12 +3,12 @@
  * scripts/health-baselines.py): each state's deaths by cause (NCHS Stats of the States, 2019), cancer deaths by site and sex
  * (U.S. Cancer Statistics) and long-term conditions (BRFSS 2019), applied to WHO's US burden.
  */
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { readPacked } from "../packed";
 import { stateRatios, stateTotals, usBurden, type Burden, type StateData } from "@/lib/health/burden";
 
-const b = JSON.parse(readFileSync("public/health/burden.json", "utf8")) as Burden;
-const d = JSON.parse(readFileSync("public/health/states.json", "utf8")) as StateData;
+const b = readPacked<Burden>("public/health/burden.json");
+const d = readPacked<StateData>("public/health/states.json");
 const sum = (xs: number[]) => xs.reduce((s, x) => s + x, 0);
 
 describe("the states' data", () => {

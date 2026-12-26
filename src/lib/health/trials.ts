@@ -9,6 +9,7 @@
  * randomised; only randomised comparisons go on the forest plots, since only
  * they show what the treatment itself does.
  */
+import { loadPacked } from "@/lib/packed";
 
 /** Who a treatment was compared with: a placebo or sham, no treatment or usual care, another treatment, or not clear from the record. */
 export type Comparator = "placebo" | "none" | "active" | "unclear";
@@ -116,12 +117,10 @@ let indexPromise: Promise<TrialsIndex | null> | null = null;
 const areaFiles = new Map<string, Promise<Trial[]>>();
 
 export function trialsIndex(): Promise<TrialsIndex | null> {
-  indexPromise ??= fetch("/health/trials/index.json")
-    .then((r) => (r.ok ? (r.json() as Promise<TrialsIndex>) : null))
-    .catch(() => {
-      indexPromise = null;
-      return null;
-    });
+  indexPromise ??= loadPacked<TrialsIndex>("/health/trials/index.json").catch(() => {
+    indexPromise = null;
+    return null;
+  });
   return indexPromise;
 }
 
@@ -129,9 +128,8 @@ export function trialsIndex(): Promise<TrialsIndex | null> {
 export function trialsFor(area: string): Promise<Trial[]> {
   let p = areaFiles.get(area);
   if (!p) {
-    p = fetch(`/health/trials/${area}.json`)
-      .then((r) => (r.ok ? (r.json() as Promise<{ trials: Trial[] }>) : { trials: [] }))
-      .then((j) => j.trials)
+    p = loadPacked<{ trials: Trial[] }>(`/health/trials/${area}.json`)
+      .then((j) => j?.trials ?? [])
       .catch(() => {
         areaFiles.delete(area);
         return [];

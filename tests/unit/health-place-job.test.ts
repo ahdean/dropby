@@ -2,14 +2,14 @@
  * Where the hero lives and what they do (src/lib/health/risk.ts): each state's death and cancer rates against the whole
  * country's (public/health/baseline.json), and a job's extra deaths from work injuries (US Bureau of Labor Statistics).
  */
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { readPacked } from "../packed";
 import { AVERAGE_HERO, AVERAGE_WORKER, JOBS, OUTCOMES, cleanHero, heroRate, jobExtra, lifeExpectancy, placeRatio,
   placeShare, risks, type Baseline, type HeroHealth } from "@/lib/health/risk";
 import { habitCosts, type Burden } from "@/lib/health/burden";
 
-const b = JSON.parse(readFileSync("public/health/baseline.json", "utf8")) as Baseline;
-const burden = JSON.parse(readFileSync("public/health/burden.json", "utf8")) as Burden;
+const b = readPacked<Baseline>("public/health/baseline.json");
+const burden = readPacked<Burden>("public/health/burden.json");
 const man = (over: Partial<HeroHealth> = {}): HeroHealth => ({ ...AVERAGE_HERO, sex: "M", age: 35, heightCm: 176, weightKg: 85, ...over });
 const outcome = (id: string) => OUTCOMES.find((o) => o.id === id)!;
 

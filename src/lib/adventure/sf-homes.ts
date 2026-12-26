@@ -14,6 +14,7 @@
  * the lots (city/data.ts), fetched a tile at a time when someone taps the
  * city. The roll carries no owners' names, so neither does this.
  */
+import { loadPacked } from "@/lib/packed";
 
 export type HomeKind = "house" | "condo" | "flats" | "apartments";
 
@@ -63,9 +64,8 @@ let indexPromise: Promise<{ neighbourhoods: string[]; tiles: Set<string>; zillow
 const tiles = new Map<string, Promise<SfHome[]>>();
 
 function loadIndex() {
-  indexPromise ??= fetch("/sf-homes/index.json")
-    .then((r) => (r.ok ? r.json() : null))
-    .then((j: { neighbourhoods: string[]; tiles: string[]; zillowMonth?: string; redfinMonth?: string } | null) =>
+  indexPromise ??= loadPacked<{ neighbourhoods: string[]; tiles: string[]; zillowMonth?: string; redfinMonth?: string }>("/sf-homes/index.json")
+    .then((j) =>
       j ? { neighbourhoods: j.neighbourhoods, tiles: new Set(j.tiles), zillowMonth: j.zillowMonth ?? "", redfinMonth: j.redfinMonth ?? "" } : null,
     )
     .catch(() => null);
@@ -77,9 +77,8 @@ async function loadTile(key: string): Promise<SfHome[]> {
   if (!index || !index.tiles.has(key)) return [];
   let p = tiles.get(key);
   if (!p) {
-    p = fetch(`/sf-homes/${key}.json`)
-      .then((r) => (r.ok ? (r.json() as Promise<Row[]>) : []))
-      .then((rows) => rows.map((v) => homeOf(v, index.neighbourhoods)))
+    p = loadPacked<Row[]>(`/sf-homes/${key}.json`)
+      .then((rows) => (rows ?? []).map((v) => homeOf(v, index.neighbourhoods)))
       .catch(() => {
         tiles.delete(key);
         return [];

@@ -2,11 +2,11 @@
  * The hero's risks (src/lib/health/risk.ts, with the average person's rates in public/health/baseline.json made by
  * scripts/health-baselines.py): checked against what's known about the United States, and each factor's effect.
  */
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { readPacked } from "../packed";
 import { AVERAGE_HERO, OUTCOMES, cleanHero, effects, heroRate, lifeExpectancy, randomHero, rateAt, risks, type Baseline, type HeroHealth } from "@/lib/health/risk";
 
-const b = JSON.parse(readFileSync("public/health/baseline.json", "utf8")) as Baseline;
+const b = readPacked<Baseline>("public/health/baseline.json");
 const woman = (over: Partial<HeroHealth> = {}): HeroHealth => ({ ...AVERAGE_HERO, ...over });
 const man = (over: Partial<HeroHealth> = {}): HeroHealth => ({ ...AVERAGE_HERO, sex: "M", heightCm: 176, weightKg: 90, ...over });
 const outcome = (id: string) => OUTCOMES.find((o) => o.id === id)!;

@@ -3,14 +3,14 @@
  * risk model centres on in a state (populationFrom), the burden by risk factor in a state, and the hero's "where they live",
  * which is only the part of a state's difference its people's habits don't explain (placeShare).
  */
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { readPacked } from "../packed";
 import { burdenByFactor, populationOf, stateExposure, type Burden, type StateData } from "@/lib/health/burden";
 import { OUTCOMES, US_POPULATION, contextEffects, lifeExpectancy, placeShare, risks, typicalHero, type Baseline } from "@/lib/health/risk";
 
-const b = JSON.parse(readFileSync("public/health/burden.json", "utf8")) as Burden;
-const d = JSON.parse(readFileSync("public/health/states.json", "utf8")) as StateData;
-const base = JSON.parse(readFileSync("public/health/baseline.json", "utf8")) as Baseline;
+const b = readPacked<Burden>("public/health/burden.json");
+const d = readPacked<StateData>("public/health/states.json");
+const base = readPacked<Baseline>("public/health/baseline.json");
 const outcome = (id: string) => OUTCOMES.find((o) => o.id === id)!;
 const share = (factor: string, state?: string) => burdenByFactor(b, "all", state ? { data: d, state } : undefined, factor)[0];
 

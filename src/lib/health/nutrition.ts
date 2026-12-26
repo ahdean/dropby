@@ -12,6 +12,7 @@
  * Reported numbers are strings, shown exactly as printed. Anything worked out here (E-values, bias, how error weakens a
  * result) is marked as worked out where it's shown. docs/health-methods-log.md has the assumptions.
  */
+import { loadPacked } from "@/lib/packed";
 
 export type Design = "cohorts" | "trial" | "trials" | "genetic";
 
@@ -122,8 +123,7 @@ export interface Nhanes {
 function once<T>(url: string): () => Promise<T | null> {
   let promise: Promise<T | null> | null = null;
   return () => {
-    promise ??= fetch(url)
-      .then((r) => (r.ok ? (r.json() as Promise<T>) : null))
+    promise ??= loadPacked<T>(url)
       .catch(() => null)
       .then((d) => {
         // A failed download can be tried again.

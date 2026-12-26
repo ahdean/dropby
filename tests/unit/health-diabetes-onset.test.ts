@@ -3,13 +3,13 @@
  * (CDC), raised or lowered by their weight, exercise, smoking, sugary drinks and food; their later years carry the chance
  * they have it by then. And its share of the burden by risk factor (burden.ts).
  */
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { readPacked } from "../packed";
 import { burdenByFactor, healthyLife, type Burden } from "@/lib/health/burden";
 import { OUTCOMES, diabetesState, effects, lifeExpectancy, onsetRate, risks, typicalHero, type Baseline, type HeroHealth } from "@/lib/health/risk";
 
-const base = JSON.parse(readFileSync("public/health/baseline.json", "utf8")) as Baseline;
-const b = JSON.parse(readFileSync("public/health/burden.json", "utf8")) as Burden;
+const base = readPacked<Baseline>("public/health/baseline.json");
+const b = readPacked<Burden>("public/health/burden.json");
 const onset = OUTCOMES.find((o) => o.id === "getdiabetes")!;
 const rrOf = (factor: string, h: HeroHealth) => effects(onset, h, h.age + 0.5).find((e) => e.factor === factor)?.rr ?? 1;
 const woman = (x: Partial<HeroHealth> = {}): HeroHealth => ({ ...typicalHero("F", 45), ...x });

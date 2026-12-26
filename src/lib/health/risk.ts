@@ -1,3 +1,4 @@
+import { loadPacked } from "@/lib/packed";
 import { normalQuantile } from "./trials";
 import { BMI_BANDS_US, CHOLESTEROL_US, DIET_US, DRINKS_US, EXERCISE_US, SMOKING as SMOKING_US, SYSTOLIC_US } from "./survey-data";
 
@@ -121,12 +122,10 @@ export interface Baseline {
 
 let baselinePromise: Promise<Baseline | null> | null = null;
 export function loadBaseline(): Promise<Baseline | null> {
-  baselinePromise ??= fetch("/health/baseline.json")
-    .then((r) => (r.ok ? (r.json() as Promise<Baseline>) : null))
-    .catch(() => {
-      baselinePromise = null;
-      return null;
-    });
+  baselinePromise ??= loadPacked<Baseline>("/health/baseline.json").catch(() => {
+    baselinePromise = null;
+    return null;
+  });
   return baselinePromise;
 }
 

@@ -9,8 +9,11 @@ dose curves read from abstracts are checked the same way, and every paper must h
     python3 scripts/nutrition/check.py
 """
 
-import html, json, re, sys, time, urllib.parse, urllib.request
+import html, re, sys, time, urllib.parse, urllib.request
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import packed  # noqa: E402
 
 EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
 DATA = Path(__file__).resolve().parents[2] / "public" / "health" / "nutrition" / "evidence.json"
@@ -37,7 +40,7 @@ def plain(text: str) -> str:
 
 
 def main() -> int:
-    data = json.loads(DATA.read_text())
+    data = packed.read(DATA)
     rows = data["rows"]
     curves = [c for c in data["curves"] if c.get("quote")]
     pmids = sorted({r["pmid"] for r in rows + curves})

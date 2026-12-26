@@ -3,14 +3,14 @@
  * for weight, Zhao 2023 for alcohol, family history against none, diabetes deaths only in people with diabetes, no floor,
  * and years lived with illness only from relative risks for getting a disease.
  */
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { readPacked } from "../packed";
 import { burdenByFactor, healthyLife, type Burden } from "@/lib/health/burden";
 import { BMI_BANDS_US, DIET_US, DRINKS_US, EXERCISE_US, SMOKING, SYSTOLIC_US } from "@/lib/health/survey-data";
 import { OUTCOMES, allCause, effects, heroRate, typicalHero, type Baseline, type HeroHealth } from "@/lib/health/risk";
 
-const base = JSON.parse(readFileSync("public/health/baseline.json", "utf8")) as Baseline;
-const b = JSON.parse(readFileSync("public/health/burden.json", "utf8")) as Burden;
+const base = readPacked<Baseline>("public/health/baseline.json");
+const b = readPacked<Burden>("public/health/burden.json");
 const outcome = (id: string) => OUTCOMES.find((o) => o.id === id)!;
 const fx = (id: string, h: HeroHealth, factor: string, age = h.age + 0.5) => effects(outcome(id), h, age).find((e) => e.factor === factor);
 const sum = (xs: number[]) => xs.reduce((a, c) => a + c, 0);

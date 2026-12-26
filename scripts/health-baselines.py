@@ -26,7 +26,7 @@ Where it comes from:
     Surveillance System, 2019, by age group, age-standardised to the country's adults). CDC WONDER's web service gives
     national data only, so the states come from these instead.
 
-What it writes: <public>/health/baseline.json (rates per 100,000 people a year, by age group and sex),
+What it writes (zipped, as name.json.gz: packed.py): <public>/health/baseline.json (rates per 100,000 people a year, by age group and sex),
 <public>/health/burden.json (thousands of DALYs and YLDs a year, and thousands of people, by cause, age group and sex) and
 <public>/health/states.json (each state's ratios to the country: deaths by cause, cancer deaths by site and sex, and
 long-term conditions).
@@ -34,6 +34,8 @@ long-term conditions).
   python3 scripts/health-baselines.py <cache dir> public
 """
 import csv, html, json, os, re, subprocess, sys, time, urllib.request, zipfile
+
+import packed
 
 CACHE, PUBLIC = sys.argv[1], sys.argv[2]
 os.makedirs(CACHE, exist_ok=True)
@@ -486,7 +488,8 @@ if __name__ == "__main__":
     print("air", pm25["us"], pm25["sd"], len(pm25["states"]), flush=True)
     os.makedirs(f"{PUBLIC}/health", exist_ok=True)
     sb = state_burden(pm25)
-    json.dump(
+    packed.write(
+        f"{PUBLIC}/health/baseline.json",
         {
             "deaths": {"source": "CDC WONDER, Underlying Cause of Death (NCHS), United States, 2019", "ages": DEATH_AGES, "rates": deaths},
             "cancers": {"source": f"U.S. Cancer Statistics (CDC and NCI), new cancers, United States, {span}", "ages": CANCER_AGES, "rates": cancers},
@@ -505,13 +508,11 @@ if __name__ == "__main__":
             },
             "air": pm25,
         },
-        open(f"{PUBLIC}/health/baseline.json", "w"),
-        separators=(",", ":"),
     )
     print("causes", list(deaths), "cancers", list(cancers), span, flush=True)
     b = burden()
-    json.dump(b, open(f"{PUBLIC}/health/burden.json", "w"), separators=(",", ":"))
-    json.dump(sb, open(f"{PUBLIC}/health/states.json", "w"), separators=(",", ":"))
+    packed.write(f"{PUBLIC}/health/burden.json", b)
+    packed.write(f"{PUBLIC}/health/states.json", sb)
     print("states burden", len(sb["states"]), "causes", len(sb["deaths"]), "cancer sites", len(sb["cancers"]["ratios"]), sb["cancers"]["span"], "conditions", len(sb["illness"]), "US", sb["us"], flush=True)
     total = sum(sum(c["daly"]["F"]) + sum(c["daly"]["M"]) for c in b["causes"] if c["code"] == 0)
     print("burden causes", len(b["causes"]), "leaves", sum(c["leaf"] for c in b["causes"]), "US DALYs (000)", round(total), "population (000)", round(sum(b["population"]["F"]) + sum(b["population"]["M"])), flush=True)

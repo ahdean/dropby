@@ -2,8 +2,9 @@
  * San Francisco homes to buy (sf-homes.ts, the public-record tiles in
  * public/sf-homes/), and the adventure's money in dollars (money.ts).
  */
-import { readFileSync, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { readPacked } from "../packed";
 import { DOLLARS_PER_COIN, dollarText, dollars, unitsFor } from "@/lib/adventure/money";
 import { homeOf, monthText, sameSpot } from "@/lib/adventure/sf-homes";
 import { applyAction, initialState, normalizeState, RuleError } from "@/lib/adventure/state";
@@ -24,7 +25,7 @@ describe("San Francisco homes", () => {
   });
 
   it("has every home on the public record in tiles: an address, its numbers and a price", () => {
-    const index = JSON.parse(readFileSync(`${dir}/index.json`, "utf8")) as { neighbourhoods: string[]; tiles: string[]; count: number; roll: number; zillowMonth: string; redfinMonth: string; landYear: number };
+    const index = readPacked<{ neighbourhoods: string[]; tiles: string[]; count: number; roll: number; zillowMonth: string; redfinMonth: string; landYear: number }>(`${dir}/index.json`);
     expect(index.roll).toBe(2025);
     expect(index.zillowMonth).toMatch(/^20\d\d-\d\d$/);
     expect(index.zillowMonth >= "2025-01").toBe(true);
@@ -32,8 +33,8 @@ describe("San Francisco homes", () => {
     expect(index.redfinMonth >= "2025-01").toBe(true);
     expect(index.landYear).toBeGreaterThanOrEqual(2022);
     expect(index.count).toBeGreaterThan(180_000);
-    expect(readdirSync(dir).filter((f) => f !== "index.json")).toHaveLength(index.tiles.length);
-    const rows = JSON.parse(readFileSync(`${dir}/${index.tiles[Math.floor(index.tiles.length / 2)]}.json`, "utf8"));
+    expect(readdirSync(dir).filter((f) => f !== "index.json.gz")).toHaveLength(index.tiles.length);
+    const rows = readPacked<Parameters<typeof homeOf>[0][]>(`${dir}/${index.tiles[Math.floor(index.tiles.length / 2)]}.json`);
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows.slice(0, 50)) {
       const h = homeOf(row, index.neighbourhoods);
@@ -57,8 +58,8 @@ describe("San Francisco homes", () => {
   });
 
   it("prices a home four ways: the estimate, Zillow's index, Redfin's prices, and the land under it", () => {
-    const index = JSON.parse(readFileSync(`${dir}/index.json`, "utf8")) as { neighbourhoods: string[]; tiles: string[] };
-    const all = index.tiles.flatMap((t) => (JSON.parse(readFileSync(`${dir}/${t}.json`, "utf8")) as Parameters<typeof homeOf>[0][]).map((r) => homeOf(r, index.neighbourhoods)));
+    const index = readPacked<{ neighbourhoods: string[]; tiles: string[] }>(`${dir}/index.json`);
+    const all = index.tiles.flatMap((t) => readPacked<Parameters<typeof homeOf>[0][]>(`${dir}/${t}.json`).map((r) => homeOf(r, index.neighbourhoods)));
     const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
     // Zillow's index lands near the estimate, home for home (sold since 2000).
     const withIndex = all.filter((h) => h.zillow);

@@ -4,9 +4,9 @@ The record behind **Food and disease** in the Health tab (`src/components/advent
 
 | File | What it holds | Made or checked by |
 |---|---|---|
-| `public/health/nutrition/evidence.json` | 259 effect sizes from 112 papers, exactly as printed, with each paper's words, who was studied, how, and what could bias it; 17 dose curves; trials against cohorts; diet trials pooled | `scripts/nutrition/check.py` re-reads every paper from PubMed and PubMed Central (last run 2026-12-26: 259 numbers and 11 curves, 0 problems; the other 6 curves come from tables in the full text and were compared with them by hand) |
+| `public/health/nutrition/evidence.json.gz` | 259 effect sizes from 112 papers, exactly as printed, with each paper's words, who was studied, how, and what could bias it; 17 dose curves; trials against cohorts; diet trials pooled | `scripts/nutrition/check.py` re-reads every paper from PubMed and PubMed Central (last run 2026-12-26: 259 numbers and 11 curves, 0 problems; the other 6 curves come from tables in the full text and were compared with them by hand) |
 | `public/health/nutrition/foods/` | The deep dives: every review, cohort, trial and genetic study found for each of 33 foods and diets (14,025 different papers) | `scripts/nutrition/dive.py` |
-| `public/health/nutrition/nhanes.json` | What US adults who eat a food are like, and how well a day or two of recall measures a diet | `scripts/nutrition/surveys.py` |
+| `public/health/nutrition/nhanes.json.gz` | What US adults who eat a food are like, and how well a day or two of recall measures a diet | `scripts/nutrition/surveys.py` |
 | `docs/nutrition-searches.json` | Every PubMed search, word for word, with its count | |
 
 ## Question

@@ -12,6 +12,7 @@
  * person's DALYs over a lifetime misleads (a longer life gathers more years of illness and still ends in years lost). What
  * a habit costs is the healthy years they'd gain with it changed to a healthy one and everything else the same.
  */
+import { loadPacked } from "@/lib/packed";
 import {
   AIR_GUIDELINE,
   AIR_US,
@@ -62,12 +63,10 @@ export interface Burden {
 
 let burdenPromise: Promise<Burden | null> | null = null;
 export function loadBurden(): Promise<Burden | null> {
-  burdenPromise ??= fetch("/health/burden.json")
-    .then((r) => (r.ok ? (r.json() as Promise<Burden>) : null))
-    .catch(() => {
-      burdenPromise = null;
-      return null;
-    });
+  burdenPromise ??= loadPacked<Burden>("/health/burden.json").catch(() => {
+    burdenPromise = null;
+    return null;
+  });
   return burdenPromise;
 }
 
@@ -168,12 +167,10 @@ export interface StateData {
 
 let statesPromise: Promise<StateData | null> | null = null;
 export function loadStates(): Promise<StateData | null> {
-  statesPromise ??= fetch("/health/states.json")
-    .then((r) => (r.ok ? (r.json() as Promise<StateData>) : null))
-    .catch(() => {
-      statesPromise = null;
-      return null;
-    });
+  statesPromise ??= loadPacked<StateData>("/health/states.json").catch(() => {
+    statesPromise = null;
+    return null;
+  });
   return statesPromise;
 }
 
