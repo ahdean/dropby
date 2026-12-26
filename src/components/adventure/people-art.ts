@@ -82,18 +82,17 @@ export function personRamps(look: Look): Record<number, Ramp> {
   const mid = choiceOf<ColourChoice>(look, "hairMid").hex || hair;
   const top = colour(look, "topColour");
   const accent = colour(look, "accentColour");
-  const lip = p<MouthP>(look, "mouth").lip;
   const woman = look.body === "f";
   const glasses = p<GlassesP | null>(look, "glasses");
   const topP = p<TopP>(look, "top");
   const shiny = topP.fabric === "leather" ? 0.75 : topP.fabric === "nylon" ? 0.6 : 0.4;
   const r = (hex: string, o?: Parameters<typeof ramp>[2]) => ramp(hex, light, o);
   const skinTones = skinRamp(skin.hex, skin.shade, light);
-  const lips = lip ?? mix(skin.hex, woman ? "#d43a4e" : "#a8503f", woman ? 0.4 : 0.2);
+  const lips = mix(skin.hex, woman ? "#d43a4e" : "#a8503f", woman ? 0.4 : 0.2);
   const inner = topP.inner ?? (topP.extras?.includes("innerAccent") || topP.extras?.includes("sleevesInner") ? accent : "#f1eee8");
   return {
     [M.skin]: skinTones,
-    [M.lip]: r(lips, { shine: 0.5, contrast: lip ? 1 : woman ? 0.62 : 1 }),
+    [M.lip]: r(lips, { shine: 0.5, contrast: woman ? 0.62 : 1 }),
     [M.white]: [rgb("#4a3550"), rgb("#8f86a8"), rgb("#c9c4dc"), rgb("#fbf9f8"), rgb("#ffffff"), rgb("#ffffff")],
     [M.iris]: r(colour(look, "eyeColour"), { contrast: 1.15, shine: 0.6 }),
     [M.pupil]: r("#241a28"),

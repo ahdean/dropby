@@ -318,10 +318,10 @@ export function drawMouth(g: Art, R: Rig, F: Face, p: MouthP) {
         g.paint(upper, M.lip, { line: false, tone: woman ? SHADE : BASE });
         g.paint(lower, M.lip, { line: false, tone: BASE });
       }
-      if (F.fine && (woman || p.lip)) {
+      if (F.fine && woman) {
         // the light on the lower lip, left of the middle, and its shade at the far end
         const at = (x: number) => bottom(x) + round(x) * 0.48;
-        g.shade(c([[-hw * 0.46, at(-0.46)], [-hw * 0.12, at(-0.12)], [hw * 0.16, at(0.16)]], [0.7, low * 0.42, 0.5]), M.lip, p.lip ? SHINE : LIGHT);
+        g.shade(c([[-hw * 0.46, at(-0.46)], [-hw * 0.12, at(-0.12)], [hw * 0.16, at(0.16)]], [0.7, low * 0.42, 0.5]), M.lip, LIGHT);
         g.shade(c([[hw * 0.42, at(0.42) + 0.3], [hw * 0.74, bottom(0.74) + 0.6]], [low * 0.4, 0.8]), M.lip, SHADE);
       }
     }
@@ -363,7 +363,6 @@ export function drawMouth(g: Art, R: Rig, F: Face, p: MouthP) {
   const shut = (hw: number, rise: Lips["rise"], up = 1, low = 1) => lips({ hw: W * hw, rise, up: UP * up, low: LOW * low });
   const open = (hw: number, rise: Lips["rise"], gape: number, teeth: number, tongue = false) => lips({ hw: W * hw, rise, up: UP * 0.66, low: LOW * 0.66, gape, teeth, tongue });
   switch (p.kind) {
-    case "lips": return shut(1.02, 1.5, 1.3, 1.36);
     case "kiss": {
       // drawn in to the middle, full and round
       lips({ hw: W * 0.62, rise: 0.4, up: UP * 1.36, low: LOW * 1.2 });

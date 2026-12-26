@@ -140,7 +140,7 @@ describe("people: looks and the character creator", () => {
 
   it("has about five times the choices it had, kept apart for women and men", () => {
     expect(HAIRS).toHaveLength(136);
-    expect(TOPS).toHaveLength(235);
+    expect(TOPS).toHaveLength(233);
     expect(BOTTOMS).toHaveLength(97);
     expect(EYES).toHaveLength(25);
     expect(GLASSES.length).toBeGreaterThanOrEqual(19);
@@ -156,6 +156,14 @@ describe("people: looks and the character creator", () => {
     expect(lookChoices("facialHair", "f").map((c) => c.id)).toEqual(["none"]);
     expect(NAMES.f).toContain(randomName("f", () => 0));
     expect(NAMES.m).toContain(randomName("m", () => 0.99));
+  });
+
+  it("gives people who had a choice that's gone the nearest one there is", () => {
+    const was = { ...lookOfIds("f", { build: "athletic" }), legs: "f.verythick", mouth: "f.berry", top: "f.crewneck" };
+    expect(normalizeLook(was)).toMatchObject({ build: "f.athletic", legs: "f.thick", mouth: "f.soft", top: "f.sweater" });
+    expect(normalizeLook({ ...lookOfIds("m", {}), legs: "m.stilts", top: "m.crewneck" })).toMatchObject({ legs: "m.natural", top: "m.sweater" });
+    for (const [part, name] of [["legs", /^(very )?(long|slender)$|^very thick$/i], ["mouth", /(red|berry|pink) lips/i], ["top", /oversized sweatshirt/i]] as const)
+      for (const body of ["f", "m"] as const) expect(lookChoices(part, body).filter((c) => name.test(c.name))).toEqual([]);
   });
 
   it("has twice the clothes it had", () => {
@@ -376,7 +384,7 @@ describe("people: looks and the character creator", () => {
       const base = { ...withBuild(randomLook(body, () => 0), `${body}.average`), ...fitted[body] } as Look;
       for (const part of SHAPE_PARTS) {
         const list = lookChoices(part, body);
-        expect(list, `${part} ${body}`).toHaveLength(part === "legs" ? (body === "f" ? 25 : 18) : 10);
+        expect(list, `${part} ${body}`).toHaveLength(part === "legs" ? (body === "f" ? 20 : 16) : 10);
         expect(new Set(list.map((c) => c.name)).size).toBe(list.length);
         // each is a body of its own
         expect(new Set(list.map((c) => print({ ...base, [part]: c.id } as Look))).size, `${part} ${body}`).toBe(list.length);
@@ -409,13 +417,13 @@ describe("people: looks and the character creator", () => {
       }
       return { wide, parts };
     };
-    const [slim, natural, close, full, thickest] = ["veryslender", "natural", "close", "full", "verythick"].map(thighs);
+    const [slim, natural, close, full, thickest] = ["runner", "natural", "close", "full", "thick"].map(thighs);
     // thicker and thicker
-    expect(slim.wide).toBeLessThan(natural.wide - 8);
+    expect(slim.wide).toBeLessThan(natural.wide);
     expect(full.wide).toBeGreaterThan(natural.wide);
-    expect(thickest.wide).toBeGreaterThan(full.wide + 20);
-    // (and really wide apart: the thickest legs are over half as wide again as the slimmest)
-    expect(thickest.wide).toBeGreaterThan(slim.wide * 1.5);
+    expect(thickest.wide).toBeGreaterThan(full.wide + 8);
+    // (and really wide apart: the thickest legs are over a quarter as wide again as the slimmest)
+    expect(thickest.wide).toBeGreaterThan(slim.wide * 1.25);
     // and these touch, further and further down, even standing with feet apart (the picture is 748 high)
     expect(close.parts).toBeGreaterThan(natural.parts + 20);
     expect(full.parts).toBeGreaterThan(close.parts);
