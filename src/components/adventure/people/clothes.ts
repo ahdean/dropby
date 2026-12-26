@@ -4,30 +4,15 @@
  * what its surface is like) and the details that make it what it is: ribs,
  * seams, plackets, zips, drawcords, pockets.
  */
-import { choiceOf, type BottomP, type Fabric, type Look, type TopP } from "@/lib/adventure/looks";
+import { bottomOf, choiceOf, type BottomP, type Fabric, type Look, type TopP } from "@/lib/adventure/looks";
 import { BASE, DEEP, LIGHT, LINE, SHADE, SHINE, clamp, hash, lerp, oval, smooth, smoothstep, type Art, type Mask, type P, type Pt } from "./canvas";
+import { button, flap, fold, fur, gloss, rib, seam, surface } from "./cloth";
+import { around, armless, has, isDress, type Outfit } from "./fit";
+import { CUT_PRINTS, pattern, type Place } from "./prints";
+import { backStraps, blocks, cutOut, hoodFur, layerUnder, sleeveBlocks, sleeveTrims, trims } from "./trims";
 import { M, trunkCore, armLine, armRegion, makeHand, topPoints, trunkLine, trunkRows, trunkShoulders } from "./body";
 import { CX, along, armSeam, hipAt, hipLine, hipsOf, sidesOf, thighTop, drape, easeBy, limbShape, limbT, on, seamAt, wide, yoke, type Arm, type Profile, type HipLine, type Rig } from "./rig";
 import { chestEdge, shadeArm, legLight, shadeLeg, shadeTrunk, type Fold } from "./form";
-
-export interface Outfit {
-  p: TopP;
-  fabric: Fabric;
-  /** Half the width of the garment at a height. */
-  gw: (y: number, side?: number) => number;
-  hem: number;
-  /** Its front stays shut, half open or open. */
-  outer: boolean;
-  /** Extra width of the sleeves. */
-  room: number;
-  /** How far the cloth stands above the shoulder: the same for the body and the sleeve, so they meet. */
-  lift: number;
-  mat: number;
-  sleeveMat: number;
-  waistband: number;
-  /** All of it as chosen (`p` leaves out what isn't seen from behind). */
-  worn: TopP;
-}
 
 const FITS = { fitted: [0.8, 0.08, 0.8], regular: [1.7, 0.3, 1.4], relaxed: [2.7, 0.56, 2.3], oversized: [4.8, 0.86, 3.9] } as const;
 
@@ -45,15 +30,16 @@ function legReach(R: Rig, top: number, hem: number, ease: number): (y: number, s
 }
 
 /** What of a top shows from behind: no opening, buttons, pockets or collar's leaves. */
-const REAR = new Set<string>(["hem", "cuffs", "belt", "panels", "colourBlock", "bracers", "tuck", "sleevesInner", "cape", "patch", "racer", "furCollar", "thumbholes"]);
-const fromBehind = (p: TopP): TopP => ({ ...p, open: undefined, neck: p.neck === "strap" ? "scoop" : p.neck === "turtle" || p.neck === "stand" ? p.neck : "crew", extras: p.extras?.filter((x) => REAR.has(x)) });
+const REAR = new Set<string>(["hem", "cuffs", "belt", "panels", "colourBlock", "bracers", "tuck", "sleevesInner", "cape", "patch", "racer", "furCollar", "thumbholes",
+  "racing", "vyoke", "bands", "split", "ringer", "cricket", "cinch", "epaulettes", "braces", "peplum", "asymhem", "crossback", "lowback", "tails", "waistseam", "frills", "smock", "elbows", "gilet", "furCuffs"]);
+const fromBehind = (p: TopP): TopP => ({ ...p, open: undefined, neck: p.neck === "strap" ? "scoop" : ["turtle", "stand", "funnel", "halter", "oneshoulder"].includes(p.neck) ? p.neck : "crew", extras: p.extras?.filter((x) => REAR.has(x)) });
 
 export function makeOutfit(look: Look, R: Rig): Outfit {
   const worn = (choiceOf(look, "top") as unknown as { p: TopP }).p;
   const own = R.rear ? fromBehind(worn) : worn;
-  const bottom = (choiceOf(look, "bottom") as unknown as { p: BottomP }).p;
+  const bottom = bottomOf(look);
   // a close top goes into a skirt's waistband
-  const tucked = R.sex === "f" && bottom.kind === "skirt" && own.fit === "fitted" && own.len === "waist" && !own.open && !own.extras?.includes("hem");
+  const tucked = R.sex === "f" && bottom.kind === "skirt" && own.fit === "fitted" && own.len === "waist" && !own.open && !own.legs && !own.extras?.includes("hem");
   const p: TopP = tucked ? { ...own, extras: [...(own.extras ?? []), "tuck"] } : own;
   const m = R.m;
   const woman = R.sex === "f";
@@ -64,7 +50,8 @@ export function makeOutfit(look: Look, R: Rig): Outfit {
   const box = woman ? box0 : Math.max(box0, 0.34);
   const e = e0 + (outer ? 1.2 : 0) + (p.pattern === "quilted" ? 3 : 0);
   const waistband = woman ? lerp(m.waist, m.hipTop, bottom.cut === "leggings" || bottom.cut === "wide" || bottom.kind === "skirt" ? 0.35 : 0.6) : m.hipTop - 1;
-  const hem = {
+  const peplum = own.extras?.includes("peplum") ?? false;
+  const hem = worn.legs ? waistband + 4 : {
     crop: woman ? Math.min(R.bustY + R.bustR + 13, waistband - 5) : lerp(m.under, m.waist, 0.45),
     waist: p.extras?.includes("tuck") ? waistband + 2 : m.hipTop + (woman ? 1 : 3),
     hip: lerp(m.hipTop, m.hip, 0.72),
@@ -93,7 +80,8 @@ export function makeOutfit(look: Look, R: Rig): Outfit {
     }
     // a loose top hangs from a woman's chest, rather than going in under it
     if (drape && y > R.bustY) w = Math.max(w, lerp(w, lerp(R.bw(R.bustY, side), Math.max(R.bw(m.hipTop), straight * 0.96), clamp((y - R.bustY) / (m.hipTop - R.bustY), 0, 1)), drape));
-    if (p.extras?.some((x) => x === "belt" || x === "sash" || x === "wrapSash" || x === "laces")) w = lerp(w, body, Math.exp(-(((y - m.waist) / 12) ** 2)));
+    if (p.extras?.some((x) => x === "belt" || ["sash", "wrapSash", "laces", "cinch", "peplum", "waistseam"].includes(x))) w = lerp(w, body, Math.exp(-(((y - m.waist) / 12) ** 2)));
+    if (peplum && y > m.waist) w = Math.max(w, lerp(R.bw(m.waist), R.bw(m.hip) + 9, ((y - m.waist) / (hem - m.waist)) ** 0.8));
     if (flared && y > m.hipTop) {
       const t = clamp((y - m.hipTop) / (hem - m.hipTop), 0, 1.1);
       const legs = R.bw(m.hip) + 2;
@@ -109,203 +97,11 @@ export function makeOutfit(look: Look, R: Rig): Outfit {
   };
   const fabric = p.fabric ?? (p.pattern === "denim" ? "denim" : p.pattern === "cable" || p.pattern === "rib" ? "knit" : "jersey");
   const raglan = p.pattern === "raglan";
-  return { p, fabric, gw, hem, outer, room: room + (outer ? 0.8 : 0) + (p.pattern === "quilted" ? 2.6 : 0), lift: p.pattern === "quilted" ? 2 : outer ? 1.2 : 0.6, mat: M.top, sleeveMat: raglan ? M.accent : p.extras?.includes("sleevesInner") ? M.inner : M.top, waistband, worn };
-}
-
-// --- folds, fabrics and patterns -------------------------------------------------------------------
-
-/**
- * A fold in cloth: crisp along the crease, then fading out across the dip, and
- * thinning away to nothing at its far end, with a little light along the
- * ridge beside it. `tone` DEEP is a heavier one; `crisp` makes the crease
- * itself a touch darker.
- */
-export function fold(g: Art, clip: Mask, mat: number, a: P, b: P, bend: number, width: number, tone = SHADE, crisp = true) {
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const d = Math.hypot(dx, dy) || 1;
-  const n: P = [-dy / d, dx / d];
-  const pts = Array.from({ length: 11 }, (_, i): P => {
-    const t = i / 10;
-    const s = Math.sin(t * Math.PI) * bend;
-    return [a[0] + dx * t + n[0] * s, a[1] + dy * t + n[1] * s];
-  });
-  const w = width * 1.4;
-  g.crease(clip, mat, pts, [w * 0.45, w, w * 0.8, w * 0.42, w * 0.12], tone === DEEP ? 118 : crisp ? 84 : 72, { lean: 1, lift: 16, from: 0.16, to: 0.62 });
-  if (crisp) g.crease(clip, mat, pts.slice(0, 9), [0.7, 1.1, 0.5], 46, { lean: 1, from: 0.2, to: 0.6 });
-}
-
-/** Fur or yarn: the edge in soft tufts, lit from the left, with short hairs that lie outwards from `c`. */
-export function fur(g: Art, m: Mask, c: P, mat: number, tuft: number, o: { seed?: number; cast?: number; on?: readonly number[] } = {}): Mask {
-  const seed = o.seed ?? 0;
-  const spots: P[] = [];
-  const every = Math.max(1, Math.round(g.S * tuft * 0.6));
-  const edge = g.rim(m, 1);
-  edge.each((x, y) => {
-    if (hash(Math.floor(x / every), Math.floor(y / every) + seed) < 0.72 && x % every === 0) spots.push([g.dx(x), g.dy(y)]);
-  });
-  edge.each((x, y) => {
-    if (y % every === 0 && hash(x >> 1, y + seed) < 0.8) spots.push([g.dx(x), g.dy(y)]);
-  });
-  const comb = (q: P, len: number, w: number, j: number): Mask => {
-    const a = Math.atan2(q[1] - c[1], q[0] - c[0]) + (hash(j, 41 + seed) - 0.5) * 0.7 + 0.24;
-    return g.stroke([[q[0] - Math.cos(a) * len * 0.8, q[1] - Math.sin(a) * len * 0.8], q, [q[0] + Math.cos(a) * len * 0.5, q[1] + Math.sin(a) * len * 0.5]], [w, w * 0.8, 0.3]);
-  };
-  let all = m;
-  spots.forEach((q, j) => { all = all.or(comb(q, tuft * 0.8, tuft * 0.56, j)); });
-  all = g.neat(all);
-  if (o.cast) g.cast(all, 0.6, o.cast, o.on);
-  g.paint(all, mat);
-  g.shade(g.away(all, tuft * 1.5, tuft * 1.2), mat, SHADE);
-  // rows of short hairs
-  const inner = all.minus(g.rim(all, 1));
-  let j = 0;
-  const box = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
-  all.each((x, y) => { box.x0 = Math.min(box.x0, x); box.x1 = Math.max(box.x1, x); box.y0 = Math.min(box.y0, y); box.y1 = Math.max(box.y1, y); });
-  const step = Math.max(3, Math.round(tuft * g.S * 0.62));
-  for (let y = box.y0 + 1; y <= box.y1; y += step) for (let x = box.x0 + ((((y - box.y0) / step) | 0) % 2) * (step >> 1); x <= box.x1; x += step) {
-    j++;
-    const q: P = [g.dx(x) + (hash(j, 43 + seed) - 0.5) * 1.6, g.dy(y) + (hash(j, 44 + seed) - 0.5) * 1.6];
-    const u = (x - box.x0) / Math.max(1, box.x1 - box.x0) + (y - box.y0) / Math.max(1, box.y1 - box.y0);
-    g.shade(comb(q, tuft * 0.5, 0.8, j).and(inner), mat, u < 0.8 ? (j % 3 ? LIGHT : SHADE) : u < 1.3 ? SHADE : DEEP);
-  }
-  return all;
-}
-
-/** The surface of a fabric. */
-export function surface(g: Art, m: Mask, mat: number, f: Fabric) {
-  switch (f) {
-    case "heather":
-      return g.texture(m, mat, (_x, _y, px, py) => {
-        const r = hash(px >> 1, py);
-        return r < 0.16 ? -6 : r > 0.88 ? 6 : 0;
-      });
-    case "fleece":
-    case "wool":
-      return g.texture(m, mat, (_x, _y, px, py) => {
-        const r = hash(px, py);
-        return r < 0.13 ? (f === "wool" ? -17 : -11) : r > 0.9 ? 14 : 0;
-      });
-    case "denim":
-      return g.texture(m, mat, (_x, _y, px, py) => ((px + py) % 3 === 0 ? 14 : 0));
-    case "twill":
-      return g.texture(m, mat, (_x, _y, px, py) => ((px + py) % 4 === 0 ? -16 : 0));
-    case "linen":
-      return g.texture(m, mat, (_x, _y, px, py) => (hash(px, py >> 2) < 0.12 ? -12 : hash(px >> 2, py) < 0.12 ? 11 : 0));
-    case "knit":
-      return g.texture(m, mat, (_x, _y, px, py) => {
-        const c = px % 4;
-        const r = (py + (c === 1 || c === 2 ? 1 : 0)) % 3;
-        return r === 0 ? -36 : c === 0 ? -14 : 0;
-      });
-    default:
-      return;
-  }
-}
-
-interface Place {
-  /** Across (−1 … 1 on the trunk, units on a sleeve) and down (units). */
-  u: number;
-  v: number;
-}
-
-/** A printed or woven pattern: which places are in the second colour, or a shade off. */
-function pattern(g: Art, m: Mask, mat: number, kind: NonNullable<TopP["pattern"]>, place: (x: number, y: number) => Place) {
-  const to = (test: (q: Place, px: number, py: number) => boolean, colour = M.accent) =>
-    m.each((px, py, i) => {
-      if (g.mat[i] === mat && g.tone[i] !== LINE && test(place(g.dx(px), g.dy(py)), px, py)) g.mat[i] = colour;
-    });
-  const mod = (a: number, n: number) => ((a % n) + n) % n;
-  switch (kind) {
-    case "stripes":
-      return to((q) => mod(q.v, 9.4) < 4);
-    case "thin":
-      return to((q) => mod(q.v, 6) < 1.3);
-    case "plaid": {
-      g.texture(m, mat, (x, y) => {
-        const q = place(x, y);
-        const a = mod(q.u + 1.5, 13) < 6;
-        const b = mod(q.v, 13) < 6;
-        return a && b ? -95 : a || b ? -48 : 0;
-      });
-      return to((q) => mod(q.u + 1.5 - 2.6, 13) < 0.9 || mod(q.v - 2.6, 13) < 0.9);
-    }
-    case "gingham":
-      g.texture(m, mat, (x, y) => {
-        const q = place(x, y);
-        // (one band of colour over white: half as strong as where two cross)
-        return mod(q.u, 5.6) < 2.8 && mod(q.v, 5.6) < 2.8 ? -34 : 96;
-      });
-      return to((q) => mod(q.u, 5.6) >= 2.8 && mod(q.v, 5.6) >= 2.8);
-    case "dots":
-      return to((q) => {
-        const row = Math.floor(q.v / 6.4);
-        const x = mod(q.u + (row % 2 ? 3.8 : 0), 7.6) - 3.8;
-        const y = mod(q.v, 6.4) - 3.2;
-        return x * x + y * y < 2.4;
-      });
-    case "floral":
-    case "hearts":
-    case "stars":
-      return m.each((px, py, i) => {
-        if (g.mat[i] !== mat || g.tone[i] === LINE) return;
-        const q = place(g.dx(px), g.dy(py));
-        const row = Math.floor(q.v / 12);
-        const col = Math.floor((q.u + (row % 2 ? 6.5 : 0)) / 13);
-        const jx = (hash(col, row) - 0.5) * 3;
-        const jy = (hash(row, col + 9) - 0.5) * 3;
-        const x = mod(q.u + (row % 2 ? 6.5 : 0), 13) - 6.5 - jx;
-        const y = mod(q.v, 12) - 6 - jy;
-        const r = Math.hypot(x, y);
-        const a = Math.atan2(y, x);
-        if (kind === "floral") {
-          const petal = 2.1 + 1.3 * Math.cos(a * 5 + hash(col, row) * 6);
-          if (r < 0.95) g.mat[i] = M.denimThread;
-          else if (r < petal) g.mat[i] = M.accent;
-          else if (Math.hypot(x - 4.2, y - 2.6) < 1.25 || Math.hypot(x + 4.4, y - 1.4) < 1.1) g.mat[i] = M.leaf;
-        } else if (kind === "stars" ? r < 1.3 + 1.2 * Math.abs(Math.cos(a * 2.5 + 0.8)) : (x / 2.6) ** 2 + ((y - Math.sqrt(Math.abs(x)) * 0.9) / 2.2) ** 2 < 1) g.mat[i] = M.accent;
-      });
-    case "rib":
-      return g.texture(m, mat, (x, y) => (mod(place(x, y).u, 3) < 1.1 ? -75 : 0));
-    case "cable":
-      return m.each((px, py, i) => {
-        if (g.mat[i] !== mat || g.tone[i] === LINE) return;
-        const q = place(g.dx(px), g.dy(py));
-        const c = mod(q.u + 6, 12) - 6;
-        if (Math.abs(c) > 3.5) {
-          if (Math.abs(c) < 4.3) g.tone[i] = g.tone[i] >= BASE ? SHADE : DEEP;
-          return;
-        }
-        const s = Math.sin((q.v / 9) * Math.PI);
-        const near = Math.abs(c - s * 2.3) < 0.75 || Math.abs(c + s * 2.3) < 0.6;
-        if (near) g.tone[i] = g.tone[i] >= BASE ? SHADE : DEEP;
-        else if (Math.abs(c) < 1.2 && g.tone[i] === BASE) g.tone[i] = LIGHT;
-      });
-    default:
-      return;
-  }
-}
-
-/** Shine for smooth fabrics: hard-edged streaks on the lit side. */
-function gloss(g: Art, m: Mask, mat: number, f: Fabric, streaks: readonly (readonly [P, P, number])[]) {
-  if (f !== "leather" && f !== "nylon") return;
-  for (const [a, b, w] of streaks) {
-    // (bowed a little, as the light runs over something round)
-    const bow = (b[1] - a[1]) * 0.07;
-    const mid: P = [(a[0] + b[0]) / 2 - bow, (a[1] + b[1]) / 2];
-    if (f === "nylon") {
-      g.shade(g.stroke(smooth([a, mid, b], false), [0.2, w, 0.2]).and(m), mat, LIGHT);
-      continue;
-    }
-    g.shade(g.stroke(smooth([a, mid, b], false), [0.4, w * 2, 0.4]).and(m), mat, LIGHT);
-    g.shade(g.stroke(smooth([[lerp(a[0], mid[0], 0.45), lerp(a[1], mid[1], 0.45)], mid, [lerp(b[0], mid[0], 0.5), lerp(b[1], mid[1], 0.5)]], false), [0.2, w * 0.8, 0.2]).and(m), mat, SHINE);
-  }
+  const gilet = p.extras?.includes("gilet") ?? false;
+  return { p, fabric, gw, hem, outer, room: gilet ? 1.4 : room + (outer ? 0.8 : 0) + (p.pattern === "quilted" ? 2.6 : 0), lift: p.pattern === "quilted" ? 2 : outer ? 1.2 : 0.6, mat: M.top, sleeveMat: raglan ? M.accent : gilet || p.extras?.includes("sleevesInner") ? M.inner : M.top, waistband, worn };
 }
 
 // --- tops ---------------------------------------------------------------------------------------------
-
-const has = (o: Outfit, x: NonNullable<TopP["extras"]>[number]) => o.p.extras?.includes(x) ?? false;
-const isDress = (o: Outfit) => ["dress", "midi", "maxi"].includes(o.p.len);
 
 /** One side of a top, from the neck round the shoulder and down to the hem. */
 function sideOf(R: Rig, o: Outfit, side: number, hem = o.hem): Pt[] {
@@ -325,8 +121,6 @@ function sideOf(R: Rig, o: Outfit, side: number, hem = o.hem): Pt[] {
   }
   return pts;
 }
-
-const armless = (o: Outfit) => ["none", "straps", "offShoulder"].includes(o.p.sleeves);
 
 /** Where the side of a woman's chest starts: at the armpit, or up in the armhole of a sleeveless top. */
 const chestFrom = (R: Rig, o: Outfit) => (armless(o) ? Math.min(R.m.shoulder + 2, R.bustY - 12) : R.bustY - 1.2 * R.bustR);
@@ -443,18 +237,20 @@ const onShoulders = (g: Art, R: Rig, o: Outfit, strap: Mask): Mask => {
 
 /** The outline of a top below the shoulders, its hem curved round the body (or in waves, for a full skirt). */
 function bodyShape(R: Rig, o: Outfit, hem = o.hem): P[] {
-  const right = sideOf(R, o, 1, hem);
-  const left = sideOf(R, o, -1, hem);
+  // (a slanting hem: lower on their left)
+  const slant = has(o, "asymhem") ? (R.rear ? -1 : 1) * (hem > R.m.hip ? 13 : 7) : 0;
+  const right = sideOf(R, o, 1, hem + slant);
+  const left = sideOf(R, o, -1, hem - slant);
   const pts: Pt[] = right.map(([u, y, k]) => [...R.T(u, y), k] as unknown as Pt);
   const [w, wl] = [right[right.length - 1][0], left[left.length - 1][0]];
   const flare = o.p.flare ?? 0;
-  const waves = hem > R.m.crotch && flare >= 2;
+  const waves = (hem > R.m.crotch && flare >= 2) || has(o, "peplum");
   const n = waves ? 12 : 6;
   for (let i = 1; i < n; i++) {
     const u = lerp(1, -1, i / n);
     const bow = (1 - u * u) * (hem > R.m.crotch ? 3.4 : 2.2);
     const wob = waves ? Math.sin(i * 2.1 + 0.6) * 1.8 : 0;
-    pts.push([...R.T(lerp(w, -wl, i / n), hem + bow + wob)] as unknown as Pt);
+    pts.push([...R.T(lerp(w, -wl, i / n), hem + slant * u + bow + wob)] as unknown as Pt);
   }
   for (const [u, y, k] of left.reverse()) pts.push([...R.T(-u, y), k] as unknown as Pt);
   return smooth(pts);
@@ -487,7 +283,7 @@ function neckRing(R: Rig, o: Outfit, kind: TopP["neck"]): Pt[] {
   if (R.rear) {
     // the back of a collar is high, and runs down towards the front
     const down = R.facing(m.neck)[1] * 3.6;
-    const low = kind === "scoop" ? 7 : kind === "turtle" || kind === "stand" ? 0 : 1.6;
+    const low = kind === "scoop" ? 7 : ["turtle", "stand", "funnel"].includes(kind) ? 0 : 1.6;
     return [-1, -0.6, 0, 0.6, 1].map((u) => [...R.T(u * (n + (low > 4 ? 2.4 : 0)), m.neck - 3.4 + down * u + (1 - u * u) * low), Math.abs(u) === 1 ? 1 : 0] as unknown as Pt);
   }
   switch (kind) {
@@ -502,6 +298,8 @@ function neckRing(R: Rig, o: Outfit, kind: TopP["neck"]): Pt[] {
       return [at(-n - 4, y0 + 1, 1), at(-n - 2, m.neck + 15, 1), at(0, m.neck + 16), at(n + 2, m.neck + 15, 1), at(n + 4, y0 + 1, 1)];
     case "boat":
       return [at(-n - 6, y0 + 2.4, 1), at(-n * 0.5, m.neck + 2.4), at(0, m.neck + 3.6), at(n * 0.5, m.neck + 2.4), at(n + 6, y0 + 2.4, 1)];
+    case "camp":
+      return [at(-n, y0, 1), at(-n * 0.66, m.neck + 6), at(0, m.neck + (R.sex === "m" ? 15 : 18), 1), at(n * 0.66, m.neck + 6), at(n, y0, 1)];
     case "collar":
     case "polo":
     case "sailor":
@@ -531,37 +329,16 @@ export function drawTopBack(g: Art, R: Rig, o: Outfit) {
     const h = g.mask(smooth([[...R.T(-n - 12, m.neck + 3)], [...R.T(-n - 11 + c, m.neck - 9)], [...R.T(-n * 0.7 + c, m.neck - 17)], [...R.T(n * 0.7 + c, m.neck - 17)], [...R.T(n + 11 + c, m.neck - 9)], [...R.T(n + 12, m.neck + 3)]] as unknown as Pt[]));
     g.paint(h, o.mat, { tone: SHADE });
     g.shade(g.mask(smooth([[...R.T(-n - 6, m.neck)], [...R.T(-n * 0.6 + c, m.neck - 13)], [...R.T(n * 0.6 + c, m.neck - 13)], [...R.T(n + 6, m.neck)]] as unknown as Pt[])).and(h), o.mat, DEEP);
-  } else if (["collar", "polo", "stand", "turtle"].includes(o.p.neck)) {
+  } else if (["collar", "polo", "stand", "turtle", "funnel", "camp", "peterpan"].includes(o.p.neck)) {
     const n = R.neckW + 1.6;
     const h = g.mask(smooth([[...R.T(-n, m.neck - 1)], [...R.T(-n + 0.6, m.neck - 10)], [...R.T(n - 0.6, m.neck - 10)], [...R.T(n, m.neck - 1)]] as unknown as Pt[]));
     g.paint(h, o.mat, { tone: DEEP });
   }
-}
-
-/** Seams stitched in thread: a quiet line, dashed for denim. */
-function seam(g: Art, clip: Mask, mat: number, pts: readonly P[], thread: boolean, w = 0.7) {
-  const s = g.stroke(pts, w).and(clip);
-  if (!thread) return g.shade(s, mat, DEEP);
-  s.each((x, y, i) => {
-    if (g.mat[i] === mat && g.tone[i] !== LINE) {
-      if ((x + y) % 3 !== 0) {
-        g.mat[i] = M.denimThread;
-        g.tone[i] = SHADE;
-      } else g.tone[i] = DEEP;
-    }
-  });
-}
-
-const button = (g: Art, c: P, r: number, mat: number) => {
-  const m = g.mask(oval(c[0], c[1], r, r));
-  if (m.empty) m.set(Math.floor((c[0] - g.dx(0)) * g.S + 0.5), Math.floor((c[1] - g.dy(0)) * g.S + 0.5));
-  g.paint(m, mat, { line: r * g.S > 2.2, tone: r * g.S > 2.2 ? BASE : LIGHT });
-};
-
-/** Ribbing: a band drawn in close vertical ticks. */
-function rib(g: Art, m: Mask, mat: number, across: (x: number, y: number) => number) {
-  g.paint(m, mat, { tone: BASE });
-  g.texture(m, mat, (x, y) => (((across(x, y) % 2.2) + 2.2) % 2.2 < 0.95 ? -90 : 0));
+  if (o.p.neck === "hood" && has(o, "furHood")) {
+    const c = R.facing(m.neck)[1] * -5;
+    const n = R.neckW;
+    hoodFur(g, R, [R.T(-n - 12, m.neck + 1), R.T(-n - 11 + c, m.neck - 9), R.T(-n * 0.7 + c, m.neck - 17), R.T(n * 0.7 + c, m.neck - 17), R.T(n + 11 + c, m.neck - 9), R.T(n + 12, m.neck + 1)], 6, 5);
+  }
 }
 
 export function drawTop(g: Art, R: Rig, o: Outfit) {
@@ -581,7 +358,10 @@ export function drawTop(g: Art, R: Rig, o: Outfit) {
     const mid = R.T(0, y)[0];
     const w = o.gw(clamp(y, m.armpit, o.hem), x < mid ? -1 : 1) + 1.5;
     const u = clamp((x - mid) / w, -0.97, 0.97);
-    return { u: (R.roundAt(u, y) / 1.4) * Math.max(w, R.sex === "f" ? 17 : 24) * 1.1, v: y - 3.2 * (1 - u * u) };
+    const v = y - 3.2 * (1 - u * u);
+    // (how far it's turned counts the same all the way down, so the print doesn't shear)
+    const turned = R.roundAt(0, y);
+    return { u: ((R.roundAt(u, y) - turned) * Math.max(w, R.sex === "f" ? 17 : 24) + turned * (R.sex === "f" ? 24 : 32)) * 0.786, v, d: v - m.neck, t: (v - m.neck) / (o.hem - m.neck) };
   };
 
   // what's worn under an open or sleeveless layer
@@ -609,13 +389,36 @@ export function drawTop(g: Art, R: Rig, o: Outfit) {
 
   const curve = neckCurve(R, o, p.neck === "cowl" ? "scoop" : p.neck);
   let body = bodyMask(g, R, o);
-  if (p.neck !== "turtle") body = body.minus(g.mask(holeOf(R, curve)));
+  if (p.neck !== "turtle" && p.neck !== "funnel") body = body.minus(g.mask(holeOf(R, curve)));
+  if (p.neck === "oneshoulder") {
+    // from over one shoulder down to under the other arm
+    const s = R.rear ? 1 : -1;
+    const at = (a: number, y: number) => R.T(a * s, y);
+    const f = Math.sign(R.turn) || 1;
+    // (from the side: all covered, or bare to under the arm)
+    if (R.aside) {
+      if (f < 0) body = body.minus(g.mask(smooth([[...R.T(-60, m.neck - 30), 1], [...R.T(60, m.neck - 30), 1], [...R.T(60, m.armpit + 3), 1], [...R.T(0, m.armpit + 2)], [...R.T(f * o.gw(m.armpit, f), m.armpit - 12)], [...R.T(-60, m.armpit - 14), 1]] as unknown as Pt[])));
+    } else body = body.minus(g.mask(smooth([[...at(R.neckW + 1, m.neck - 16), 1], [...at(R.neckW * 0.7, m.neck + 6)], [...R.C(-s * 2, lerp(m.neck, m.armpit, 0.62))], [...at(-R.shoulderX * 0.72, m.armpit - 1)], [...at(-60, m.armpit + 4), 1], [...at(-60, m.neck - 30), 1]] as unknown as Pt[])));
+  }
+  const gone = cutOut(g, R, o, F);
+  if (gone) body = body.minus(gone);
   if (p.sleeves === "straps" || p.sleeves === "offShoulder") {
     // the top edge runs across the chest
     const y = m.armpit - (p.sleeves === "straps" ? 6 : 8);
-    const cut = g.mask(smooth([[...R.T(-60, y - 60), 1], [...R.T(60, y - 60), 1], [...R.T(60, y + 2), 1], [...F(0.9, y + 1.4)], [...F(0.45, y - (p.sleeves === "straps" ? 4 : 0))], [...F(0, y + (p.neck === "v" ? 9 : 3.4)), p.neck === "v" ? 1 : 0], [...F(-0.45, y - (p.sleeves === "straps" ? 4 : 0))], [...F(-0.9, y + 1.4)], [...R.T(-60, y + 2), 1]] as unknown as Pt[]));
+    const f = Math.sign(R.turn) || 1;
+    const side = (a: number, dy: number): Pt => { const q = R.T(f * a * o.gw(y + dy, f * a), y + dy); return [q[0], q[1]]; };
+    // (from the side it runs from under the arm up to where the straps start in front)
+    const cut = R.aside ? g.mask(smooth([[...R.T(-f * 60, y - 60), 1], [...R.T(f * 60, y - 60), 1], [...R.T(f * 60, y + 3), 1], side(0.98, 2), side(0.66, p.sleeves === "straps" ? -4 : 0), side(0.2, 2), side(-0.5, 4), [...R.T(-f * 60, y + 4), 1]])) : g.mask(smooth([[...R.T(-60, y - 60), 1], [...R.T(60, y - 60), 1], [...R.T(60, y + 2), 1], [...F(0.9, y + 1.4)], [...F(0.45, y - (p.sleeves === "straps" ? 4 : 0))], [...F(0, y + (p.neck === "v" ? 9 : 3.4)), p.neck === "v" ? 1 : 0], [...F(-0.45, y - (p.sleeves === "straps" ? 4 : 0))], [...F(-0.9, y + 1.4)], [...R.T(-60, y + 2), 1]] as unknown as Pt[]));
     body = body.minus(cut);
-    if (p.sleeves === "straps") for (const s of sidesOf(R)) g.paint(onShoulders(g, R, o, g.stroke([F(s * 0.5, y - 2), R.T(s * (R.neckW + 5.4), m.neck - 3)], 2.2)), mat, { line: g.lw > 1, tone: g.lw > 1 ? BASE : SHADE });
+    const halter = p.neck === "halter";
+    if (halter && R.rear) g.paint(g.stroke(smooth([[...R.T(-R.neckW - 1, m.neck - 5)], [...R.T(0, m.neck - 1)], [...R.T(R.neckW + 1, m.neck - 5)]] as unknown as Pt[], false), 3), mat, { lineTone: DEEP });
+    else if (p.sleeves === "straps" && R.aside) {
+      // one strap, up over the shoulder and down the back (or round the neck)
+      const top = R.T(f * 1.4, m.neck - (halter ? 7 : -0.6));
+      const up = [side(0.66, -2), [...R.T(f * o.gw(m.shoulder, f) * 0.62, m.shoulder + 3)] as unknown as Pt, [top[0], top[1]] as Pt];
+      const down = halter ? [] : [[...R.T(-f * o.gw(m.shoulder, -f) * 0.66, m.shoulder + 3)] as unknown as Pt, side(-0.62, 6)];
+      g.paint(g.stroke(smooth([...up, ...down], false), halter ? 4 : 2.2).and(g.where(M.skin)), mat, { line: g.lw > 1, tone: g.lw > 1 ? BASE : SHADE });
+    } else if (p.sleeves === "straps" && !(R.rear && has(o, "crossback"))) for (const s of sidesOf(R)) g.paint(onShoulders(g, R, o, g.stroke([F(s * 0.5, y - 2), R.T(s * (R.neckW + (halter ? 0.6 : 5.4)), m.neck - (halter ? 6 : 3))], halter ? [5.4, 3.2] : 2.2)), mat, { line: g.lw > 1, tone: g.lw > 1 ? BASE : SHADE });
   }
 
   // the opening down the front
@@ -628,13 +431,18 @@ export function drawTop(g: Art, R: Rig, o: Outfit) {
     body = body.minus(g.mask(smooth([[...R.T(-R.neckW - 2, m.neck - 8), 1], [...R.C(-6, lerp(m.neck, low, 0.55))], [...R.C(0, low), 1], [...R.C(6, lerp(m.neck, low, 0.55))], [...R.T(R.neckW + 2, m.neck - 8), 1]] as unknown as Pt[])));
     if (p.open === "blazer") body = body.minus(g.mask([R.C(0, m.waist + 8), R.C(-6.4, o.hem + 10), R.C(6.4, o.hem + 10)]));
   }
-  if (p.open === "zip") body = body.minus(g.mask(smooth([[...R.C(-R.neckW * 0.62, m.neck - 6), 1], [...R.C(0, lerp(m.chest, m.under, 0.1)), 1], [...R.C(R.neckW * 0.62, m.neck - 6), 1]] as unknown as Pt[])));
+  // (a tall collar is zipped right up)
+  if (p.open === "zip" && p.neck !== "funnel" && p.neck !== "turtle") body = body.minus(g.mask(smooth([[...R.C(-R.neckW * 0.62, m.neck - 6), 1], [...R.C(0, lerp(m.chest, m.under, 0.1)), 1], [...R.C(R.neckW * 0.62, m.neck - 6), 1]] as unknown as Pt[])));
 
+  layerUnder(g, R, o);
   // the shadow a loose hem throws on what's below
-  g.cast(body.where((_x, y) => g.dy(y) > m.hipTop - 8), 0.8, isDress(o) ? 5 : 3);
+  if (!o.worn.legs) g.cast(body.where((_x, y) => g.dy(y) > m.hipTop - 8), 0.8, isDress(o) ? 5 : 3);
   let whole = body;
   if (!armless(o)) for (const arm of R.arms) whole = whole.or(sleeveMask(g, R, o, arm));
-  g.paint(body, mat, { line: trunkLine(g, R, g.solid(whole), woman && !armless(o) ? chestFrom(R, o) + 1 : undefined) });
+  const edge = trunkLine(g, R, g.solid(whole), woman && !armless(o) ? chestFrom(R, o) + 1 : undefined);
+  // (in one piece with its trousers, there's no line where they meet)
+  const legs = o.worn.legs ? g.where(M.bottom) : null;
+  g.paint(body, mat, { line: legs ? (x, y, px, py) => edge(x, y, px, py) && !g.inside(legs, px, py) : edge });
 
   // form: round under the chest, and the side away from the light
   const snug = (p.fit ?? "regular") === "fitted";
@@ -680,7 +488,9 @@ export function drawTop(g: Art, R: Rig, o: Outfit) {
     [F(-0.72, m.waist - 8), F(-0.74, m.waist + 10), 1],
   ]);
   surface(g, body, mat, o.fabric);
-  if (p.pattern && !["denim", "raglan", "quilted", "tiers"].includes(p.pattern)) pattern(g, body, mat, p.pattern, place);
+  if (has(o, "peplum")) peplumFolds(g, R, o, body, F);
+  if (p.pattern && !CUT_PRINTS.includes(p.pattern)) pattern(g, body, mat, p.pattern, place);
+  blocks(g, R, o, body, F, place);
   if (p.pattern === "quilted") quilt(g, body, mat, R, (y) => F(-1, y), (y) => F(1, y), m.neck + 7, o.hem);
   if (p.pattern === "raglan" || has(o, "panels")) for (const s of [-1, 1]) {
     const line = smooth([[...R.T(s * (R.neckW + 3), m.neck - 1)], [...F(s * 0.76, m.shoulder + 6)], [...F(s * 0.95, m.armpit)]] as unknown as Pt[], false);
@@ -693,12 +503,14 @@ export function drawTop(g: Art, R: Rig, o: Outfit) {
   }
 
   if (R.rear) backSeams(g, R, o, body, F);
+  backStraps(g, R, o, (k) => onShoulders(g, R, o, k).minus(body));
 
   // the neck
   const line = smooth(curve, false);
   drawNeck(g, R, o, body, line, F);
   // the front: buttons, zips, pockets
   drawFront(g, R, o, body, F);
+  trims(g, R, o, body, F);
   // the hem
   const hemLine = (y: number, from = -0.99, to = 0.99) => smooth(Array.from({ length: 7 }, (_, i) => { const a = lerp(from, to, i / 6); const q = F(a, y); return [q[0], q[1] + (1 - a * a) * 2.2] as Pt; }), false);
   if (has(o, "hem") || has(o, "cuffs") && ["hoodie", "bomber"].length && (p.neck === "hood" || has(o, "hem"))) {
@@ -714,18 +526,11 @@ export function drawTop(g: Art, R: Rig, o: Outfit) {
       const q = F(a, o.hem - h);
       g.shade(g.stroke([[q[0], q[1] + (1 - a * a) * 2], [q[0] + (hash(i) - 0.5) * 3, q[1] - 4 - hash(i, 2) * 5]], [1.2, 0.3]).and(body), mat, SHADE);
     }
-  } else if (p.len !== "crop" && !has(o, "tuck") && g.S > 0.7 && p.pattern !== "quilted") seam(g, body, mat, hemLine(o.hem - 2.6), o.fabric === "denim", 0.6);
+  } else if (p.len !== "crop" && !has(o, "tuck") && !has(o, "asymhem") && !o.worn.legs && g.S > 0.7 && p.pattern !== "quilted") seam(g, body, mat, hemLine(o.hem - 2.6), o.fabric === "denim", 0.6);
   if (has(o, "tuck"))
     for (const [a, up] of [[-0.3, 4], [0.06, 5.6], [0.34, 3.6]] as const) g.shade(g.stroke([F(a, o.hem + 3), F(a * 1.08, o.hem - up)], [1.2, 0.3]).and(body), mat, SHADE);
   drawExtras(g, R, o, body, F);
 }
-
-/** Places on and round the neck, given straight on (u from the middle): those at the sides of the neck stay there, those lower down lie on the front. */
-const around = (R: Rig) => (u: number, y: number): P => {
-  const [p, q] = [R.T(u, y), R.C(u, y)];
-  const f = smoothstep((y - R.m.neck + 9) / 13);
-  return [lerp(p[0], q[0], f), lerp(p[1], q[1], f)];
-};
 
 /** A shirt's collar: two leaves that fold down from the neck, open at the throat. */
 function shirtCollar(g: Art, R: Rig, o: Outfit, mat: number, big = 1) {
@@ -750,17 +555,20 @@ function drawNeck(g: Art, R: Rig, o: Outfit, body: Mask, line: P[], F: (a: numbe
   const n = R.neckW + 1.6;
   const c = 0;
   const T = around(R);
+  const trim = has(o, "ringer") ? M.accent : mat;
   const inHole = (w: number, tone = BASE) => {
+    // (a V-neck's stripes, under its edge)
+    if (has(o, "cricket")) for (const [a, b] of [[13.6, 10], [8, 4.4]] as const) g.recolour(g.stroke(line, a).minus(g.stroke(line, b)).and(body), mat, M.accent);
     // a band along the edge of the neck
     const b = g.stroke(line, w * 2).and(body);
-    g.paint(b, mat, { tone, lineTone: DEEP });
+    g.paint(b, trim, { tone, lineTone: DEEP });
     return b;
   };
   switch (p.neck) {
     case "crew":
       if (!p.open) {
         const b = inHole(has(o, "ruffle") ? 1.2 : 2.6);
-        if (g.S > 1.7) g.texture(b, mat, (x) => (((x % 1.8) + 1.8) % 1.8 < 0.8 ? -60 : 0));
+        if (g.S > 1.7) g.texture(b, trim, (x) => (((x % 1.8) + 1.8) % 1.8 < 0.8 ? -60 : 0));
       } else inHole(2.4);
       return;
     case "henley": {
@@ -780,17 +588,63 @@ function drawNeck(g: Art, R: Rig, o: Outfit, body: Mask, line: P[], F: (a: numbe
       return;
     }
     case "collar":
-      if (!has(o, "lapels")) shirtCollar(g, R, o, p.pattern === "denim" || p.open ? mat : mat, p.open ? 1.12 : 1);
+      if (has(o, "sherpa")) {
+        // a wide collar of fleece, turned out over the shoulders
+        const big = R.sex === "m" ? 1.22 : 1;
+        for (const s of sidesOf(R)) fur(g, g.mask(smooth([[...T(s * (n - 1.6), m.neck - 10), 1], [...T(s * (n + 4.4), m.neck - 6)], [...T(s * (n + 11.6) * big, m.neck + 4)], [...T(s * (n + 9.4) * big, m.neck + 15)], [...T(s * (n + 0.6) * big, m.neck + 22 * big)], [...T(s * 6, m.neck + 13)], [...T(s * n * 0.86, m.neck + 2)]] as unknown as Pt[])), T(s * (n + 3), m.neck + 6), M.fur, 2.6, { seed: s + 6, cast: 1.8 });
+      } else if (!has(o, "lapels")) shirtCollar(g, R, o, mat, p.open ? 1.12 : 1);
       return;
+    case "camp": {
+      // an open collar that lies flat, with a notch
+      for (const s of sidesOf(R)) {
+        const leaf = g.mask(smooth([[...T(s * (n - 1.4), m.neck - 9), 1], [...T(s * (n + 3.4), m.neck - 3)], [...T(s * (n + 8.6), m.neck + 5), 1], [...T(s * (n + 4.4), m.neck + 9), 1], [...T(s * (n + 6.4), m.neck + 12.6), 1], [...T(s * 5, m.neck + 18)], [...T(s * 0.8, m.neck + (R.sex === "m" ? 17 : 20)), 1], [...T(s * n * 0.68, m.neck + 6)]] as unknown as Pt[]));
+        g.cast(leaf, 0.8, 1.6);
+        g.paint(leaf, mat);
+        if (s > 0) g.shade(g.away(leaf, 2.6, 0), mat, SHADE);
+        g.shade(g.stroke([T(s * (n + 4.4), m.neck + 9), T(s * (n * 0.72), m.neck + 6)], 0.8).and(leaf), mat, DEEP);
+      }
+      return;
+    }
+    case "peterpan": {
+      // a round collar in the second colour
+      for (const s of sidesOf(R)) {
+        const leaf = g.mask(smooth([[...T(s * (n - 1.2), m.neck - 8)], [...T(s * (n + 7), m.neck - 0.6)], [...T(s * (n + 10.4), m.neck + 8)], [...T(s * (n + 4), m.neck + 16)], [...T(s * 5.4, m.neck + 15.6)], [...T(s * 0.7, m.neck + 6.4), 1], [...T(s * n * 0.66, m.neck + 2)]] as unknown as Pt[]));
+        g.cast(leaf, 0.8, 1.8);
+        g.paint(leaf, M.accent);
+        if (s > 0) g.shade(g.away(leaf, 2.8, 0), M.accent, SHADE);
+        g.shade(g.stroke(smooth([[...T(s * (n + 8.2), m.neck + 7.4)], [...T(s * (n + 3), m.neck + 13.4)], [...T(s * 5.6, m.neck + 13.2)]] as unknown as Pt[], false), 0.7).and(leaf), M.accent, DEEP);
+      }
+      return;
+    }
+    case "funnel": {
+      // a tall, wide collar that stands round the chin
+      const f = Math.sign(R.turn);
+      const N = R.aside ? (u: number, y: number) => R.T(u, y) : T;
+      const tube = g.mask(smooth((R.aside
+        ? [N(-f * (n + 5), m.neck + 1), N(-f * (n + 2.4), m.neck - 8), [...N(-f * (n + 0.8), m.neck - 15.4), 1], N(f * 1, m.neck - 12), [...N(f * (n + 3), m.neck - 11.6), 1], N(f * (n + 4.6), m.neck - 3), N(f * (n + 7), m.neck + 7), N(0, m.neck + 6)]
+        : [T(-n - 6, m.neck + 3.4), T(-n - 3.4, m.neck - 9), [...T(-n - 1.4, m.neck - 15.4), 1], T(0, m.neck - 9.6), [...T(n + 1.4, m.neck - 15.4), 1], T(n + 3.4, m.neck - 9), T(n + 6, m.neck + 3.4), T(0, m.neck + 9)]) as unknown as Pt[]));
+      const tm = has(o, "vyoke") ? M.accent : mat;
+      g.cast(tube, 0.6, 2, mat);
+      g.paint(tube, tm);
+      g.turn(tube, tm, 5);
+      for (const d of p.pattern === "quilted" ? [0, 7.4] : [2]) g.crease(tube, tm, smooth((R.aside ? [N(-f * (n + 3), m.neck - 9 + d), N(0, m.neck - 5 + d), N(f * (n + 4.6), m.neck - 4 + d)] : [T(-n - 4, m.neck - 7 + d), T(0, m.neck - 1.4 + d), T(n + 4, m.neck - 7 + d)]) as unknown as Pt[], false), [1.6, 2.4, 1.6], 90, { lift: 26 });
+      surface(g, tube, tm, o.fabric);
+      if (!R.rear && !R.aside && (p.open === "zip" || has(o, "halfZip"))) g.paint(g.stroke([T(0, m.neck - 9), T(0, m.neck + 9)], 1.2).and(tube), M.metal, { line: false, tone: SHADE });
+      return;
+    }
     case "turtle": {
-      const tube = g.mask(smooth([[...T(-n - 0.4, m.neck - 1.4)], [...T(-n + 0.3, m.neck - 13), 1], [...T(c * 0.4, m.neck - 10.6)], [...T(n - 0.3, m.neck - 13), 1], [...T(n + 0.4, m.neck - 1.4)], [...T(c * 0.6, m.neck + 3.4)]] as unknown as Pt[]));
+      const f = Math.sign(R.turn);
+      const N = R.T;
+      const tube = g.mask(smooth((R.aside
+        ? [N(-f * (n + 0.8), m.neck - 2.6), [...N(-f * (n - 0.6), m.neck - 13), 1], N(f * 1, m.neck - 11), [...N(f * (n + 0.6), m.neck - 11), 1], N(f * (n + 2.4), m.neck + 1.4), N(0, m.neck + 2)]
+        : [T(-n - 0.4, m.neck - 1.4), [...T(-n + 0.3, m.neck - 13), 1], T(0, m.neck - 10.6), [...T(n - 0.3, m.neck - 13), 1], T(n + 0.4, m.neck - 1.4), T(0, m.neck + 3.4)]) as unknown as Pt[]));
       const zipUp = p.open === "zip";
       g.cast(tube, 0.4, 1.6, mat);
       if (o.fabric === "knit") rib(g, tube, mat, (x) => x);
       else g.paint(tube, mat);
       g.turn(tube, mat, 4);
-      g.shade(g.stroke(smooth([[...T(-n + 0.2, m.neck - 6.6)], [...T(c * 0.5, m.neck - 3.4)], [...T(n - 0.2, m.neck - 6.6)]] as unknown as Pt[], false), 1), mat, DEEP);
-      if (zipUp) g.paint(g.stroke([T(c * 0.5, m.neck - 10), T(c * 0.8, m.neck + 4)], 1.1), M.metal, { line: false, tone: SHADE });
+      g.shade(g.stroke(smooth((R.aside ? [N(-f * n, m.neck - 7), N(0, m.neck - 5), N(f * (n + 1.4), m.neck - 4.6)] : [T(-n + 0.2, m.neck - 6.6), T(0, m.neck - 3.4), T(n - 0.2, m.neck - 6.6)]) as unknown as Pt[], false), 1).and(tube), mat, DEEP);
+      if (zipUp && !R.aside) g.paint(g.stroke([T(c * 0.5, m.neck - 10), T(c * 0.8, m.neck + 4)], 1.1), M.metal, { line: false, tone: SHADE });
       return;
     }
     case "stand": {
@@ -814,6 +668,7 @@ function drawNeck(g: Art, R: Rig, o: Outfit, body: Mask, line: P[], F: (a: numbe
         g.shade(g.away(roll, 2.4, 1.6), mat, SHADE);
         fold(g, roll, mat, T(s * (n + 6), m.neck - 3), T(c * 0.6 + s * 5, m.neck + 6), s * -1, 1, SHADE, false);
         surface(g, roll, mat, o.fabric);
+        if (has(o, "furHood")) hoodFur(g, R, [T(s * (n + 2), m.neck - 11), T(s * (n + 7.4), m.neck - 6), T(s * (n + 9), m.neck + 1), T(s * 9, m.neck + 9.6), T(-s * 1, m.neck + 14)], 6.4, s + 9);
       }
       if (has(o, "drawstrings")) {
         for (const s of [-1, 1]) {
@@ -915,7 +770,7 @@ function drawFront(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: numb
     if (has(o, "buttons")) for (let i = 0; i < 4; i++) button(g, T(1.8, lerp(low + 5, o.hem - 5, i / 3)), 1.2, M.jewel);
   }
   if (p.open === "zip" || has(o, "halfZip")) {
-    const from = has(o, "halfZip") ? m.neck + 2 : lerp(m.chest, m.under, 0.1);
+    const from = has(o, "halfZip") || p.neck === "funnel" || p.neck === "turtle" ? m.neck + 2 : lerp(m.chest, m.under, 0.1);
     const to = has(o, "halfZip") ? m.chest + 4 : o.hem + 2;
     g.shade(g.stroke(down(-1.5, from, to), 0.7).and(body), mat, DEEP);
     g.shade(g.stroke(down(1.6, from, to), 0.7).and(body), mat, DEEP);
@@ -961,7 +816,7 @@ function drawFront(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: numb
   } else if (has(o, "pocket")) patch(g, R, o, F, -0.46, m.chest - 7, 9, 10);
   if (has(o, "pockets")) {
     if (p.pattern === "denim" || p.pattern === "plaid") {
-      for (const s of [-1, 1]) flap(g, o, F, s * 0.5, m.chest - 6, 10.4, 9.6, denim);
+      for (const s of [-1, 1]) flap(g, mat, F(s * 0.5, m.chest - 6), 10.4, 9.6, denim);
       if (denim) for (const s of [-1, 1]) seam(g, body, mat, [F(s * 0.3, m.chest + 6), F(s * 0.4, o.hem - 5)], true);
     } else
       for (const s of [-1, 1]) {
@@ -981,22 +836,10 @@ function drawFront(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: numb
 /** A plain patch pocket. */
 function patch(g: Art, R: Rig, o: Outfit, F: (a: number, y: number) => P, a: number, y: number, w: number, h: number) {
   const c = F(a, y);
-  const k = g.mask(smooth([[c[0] - w / 2, c[1], 1], [c[0] + w / 2, c[1], 1], [c[0] + w / 2, c[1] + h * 0.8, 1], [c[0], c[1] + h, 1], [c[0] - w / 2, c[1] + h * 0.8, 1]]));
+  const k = g.mask(smooth([[c[0] - w / 2, c[1], 1], [c[0] + w / 2, c[1], 1], [c[0] + w / 2, c[1] + h * 0.8, 1], [c[0], c[1] + h, 1], [c[0] - w / 2, c[1] + h * 0.8, 1]])).and(g.where(o.mat).or(g.where(M.accent)));
   g.paint(k, o.mat, { lineTone: DEEP });
-  g.shade(g.stroke([[c[0] - w / 2, c[1] + 1.8], [c[0] + w / 2, c[1] + 1.8]], 0.6), o.mat, SHADE);
+  g.shade(g.stroke([[c[0] - w / 2, c[1] + 1.8], [c[0] + w / 2, c[1] + 1.8]], 0.6).and(k), o.mat, SHADE);
   void R;
-}
-
-/** A pocket with a buttoned flap. */
-function flap(g: Art, o: Outfit, F: (a: number, y: number) => P, a: number, y: number, w: number, h: number, thread: boolean) {
-  const c = F(a, y);
-  const k = g.mask([[c[0] - w / 2, c[1]], [c[0] + w / 2, c[1]], [c[0] + w / 2 - 0.4, c[1] + h], [c[0], c[1] + h + 1], [c[0] - w / 2 + 0.4, c[1] + h]]);
-  const old = k.where((_x, _y, i) => g.mat[i] === o.mat || g.mat[i] === M.accent);
-  seam(g, old, o.mat, [[c[0] - w / 2, c[1]], [c[0] - w / 2 + 0.4, c[1] + h], [c[0], c[1] + h + 0.6], [c[0] + w / 2 - 0.4, c[1] + h], [c[0] + w / 2, c[1]]], thread);
-  const f = g.mask([[c[0] - w / 2 - 0.4, c[1] - 0.6], [c[0] + w / 2 + 0.4, c[1] - 0.6], [c[0] + w / 2 + 0.4, c[1] + 3], [c[0], c[1] + 4.6], [c[0] - w / 2 - 0.4, c[1] + 3]]);
-  g.cast(f, 0, 1, o.mat);
-  g.paint(f, o.mat, { lineTone: DEEP });
-  button(g, [c[0], c[1] + 2.4], 0.8, M.metal);
 }
 
 /** Puffs of a quilted jacket: each band swells between its seams. */
@@ -1020,7 +863,6 @@ function quilt(g: Art, m: Mask, mat: number, R: Rig, l: (y: number) => P, r: (y:
   void R;
 }
 
-/** Folds of a skirt: long wedges of shade that open towards the hem. */
 /** The small creases where a top is pulled: in from each side under the chest and at the waist, and down from each armpit. A fine line with a sliver of shade under it, a little different on each side. */
 function pulls(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: number) => P) {
   if (g.S < 1.2) return;
@@ -1051,6 +893,17 @@ function pulls(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: number) 
   if (!armless(o) || !woman) for (const s of [-1, 1]) crease(s, armless(o) ? 0.96 : 1, m.armpit - 1, woman ? 0.72 : 0.66, m.armpit + (woman ? 3.4 : 5), woman ? -1.2 : s === lead ? -1.4 : -1, w * 1.2);
 }
 
+/** The short skirt that stands out from the waist of a jacket or a top: its seam, and its folds. */
+function peplumFolds(g: Art, R: Rig, o: Outfit, body: Mask, F: (a: number, y: number) => P) {
+  const y = R.m.waist;
+  g.shade(g.stroke(smooth([-1, -0.5, 0, 0.5, 1].map((a): Pt => { const q = F(a, y); return [q[0], q[1] + (1 - a * a) * 2.2]; }), false), 1).and(body), o.mat, DEEP);
+  for (const [i, a] of [-0.74, -0.36, 0.04, 0.42, 0.78].entries()) {
+    const run = [F(a * 0.94, y + 2), F(a, lerp(y, o.hem, 0.5)), F(a * 1.04, o.hem + 3)];
+    g.crease(body, o.mat, run, [0.5, 2.6, 4.2 + hash(i, 3) * 1.4], 96, { lean: a > 0 ? -1 : 1, lift: 20, from: 0.3, to: 0.02 });
+  }
+}
+
+/** Folds of a skirt: long wedges of shade that open towards the hem. */
 function skirtFolds(g: Art, R: Rig, o: Outfit, body: Mask, mat: number, F: (a: number, y: number) => P, flare: number) {
   const m = R.m;
   const from = has(o, "belt") || has(o, "sash") || isDress(o) ? m.waist + 2 : m.hipTop;
@@ -1321,12 +1174,17 @@ export function drawCape(g: Art, R: Rig, o: Outfit) {
 function sleeveCut(o: Outfit, arm: Arm) {
   const { p } = o;
   const kind = p.sleeves as Exclude<TopP["sleeves"], "none" | "straps">;
-  const end = { cap: 0.2, short: 0.54, elbow: 0.98, long: has(o, "thumbholes") ? 2.03 : 1.95, puff: 0.6, rolled: 0.93, offShoulder: 0.5 }[kind];
+  const end = { cap: 0.2, short: 0.54, flutter: 0.4, elbow: 0.98, threequarter: 1.44, bell: 1.86, balloon: 1.95, long: has(o, "thumbholes") ? 2.03 : 1.95, puff: 0.6, rolled: 0.93, offShoulder: 0.5 }[kind];
   const e = o.room;
-  const cuffed = has(o, "cuffs") || p.neck === "hood" || o.fabric === "nylon";
-  const ribbed = cuffed && p.neck !== "collar" && p.neck !== "polo";
+  const gilet = has(o, "gilet");
+  const cuffed = !gilet && (has(o, "cuffs") || p.neck === "hood" || o.fabric === "nylon");
+  const ribbed = kind === "balloon" || cuffed && p.neck !== "collar" && p.neck !== "polo";
   const loose = (t: number): number => {
     if (kind === "puff") return e + 4.6 * Math.sin(clamp((t + 0.05) / 0.62, 0, 1) * Math.PI) + 0.6;
+    if (kind === "flutter") return e + 0.6 + 7 * clamp(t / 0.4, 0, 1.1) ** 1.2;
+    if (kind === "balloon") return e + 0.6 + 6.4 * Math.sin(clamp((t - 0.08) / 1.8, 0, 1) * Math.PI) ** 0.8;
+    if (kind === "bell") return e * lerp(1, 0.7, clamp(t, 0, 1)) + 10 * clamp((t - 0.9) / 0.96, 0, 1.1) ** 1.6;
+    if (kind === "threequarter") return lerp(e, e * 0.8, clamp(t - 0.6, 0, 1)) + 0.5;
     if (kind === "short" || kind === "cap" || kind === "offShoulder") return e + clamp(t / 0.54, 0, 1) * 1.1;
     if (kind === "elbow") return e + clamp(t, 0, 1) * (p.pattern === "raglan" ? 0.8 : 2.4);
     if (kind === "rolled") return e + 0.6;
@@ -1334,14 +1192,14 @@ function sleeveCut(o: Outfit, arm: Arm) {
     return lerp(e, e * 0.66, clamp(t - 0.6, 0, 1)) + (ribbed ? 1.8 * Math.exp(-(((t - 1.68) / 0.16) ** 2)) : 0);
   };
   const prof = easeBy(arm.skin, loose);
-  const flat = kind === "long" && ribbed ? 1.86 : end;
+  const flat = (kind === "long" || kind === "balloon") && ribbed ? 1.86 : end;
   return { kind, end, e, ribbed, prof, flat };
 }
 
 /** A sleeve's outline: the limb below, and the shoulder up to the seam it shares with the body. */
 function sleeveMask(g: Art, R: Rig, o: Outfit, arm: Arm): Mask {
   const { kind, prof, flat, e } = sleeveCut(o, arm);
-  const limb = g.mask(limbShape(arm, prof, kind === "offShoulder" ? 0.14 : kind === "puff" ? 0 : 0.2, flat, { hem: kind === "long" ? 0.8 : 1.6 }));
+  const limb = g.mask(limbShape(arm, prof, kind === "offShoulder" ? 0.14 : kind === "puff" ? 0 : 0.2, flat, { hem: kind === "long" || kind === "balloon" ? 0.8 : kind === "bell" ? 3 : 1.6 }));
   if (kind === "offShoulder") return limb;
   const m = armRegion(g, R, arm, limb, o.lift, e);
   return kind === "cap" ? m.where((x, y) => limbT(arm, g.dx(x), g.dy(y)) < end0) : m;
@@ -1365,32 +1223,37 @@ export function sleeve(g: Art, R: Rig, o: Outfit, arm: Arm) {
   const whole = m.or(body);
   const line = armLine(g, R, arm, whole);
   // the shadow of the sleeve on the arm, and of the arm on the body
-  g.cast(m, 0.2, kind === "long" ? 1 : 2.4, M.skin);
+  g.cast(m, 0.2, ["long", "balloon"].includes(kind) ? 1 : 2.4, M.skin);
   // (a woman's upper arm is behind her chest, so there only the forearm throws one)
   if (arm.front) g.cast(R.sex === "f" ? m.where((x, y) => limbT(arm, g.dx(x), g.dy(y)) > 0.95) : m, 1.8, 1.4, [M.top, M.accent, M.inner, M.bottom]);
   g.paint(m, mat, { line: kind === "offShoulder" ? true : line });
   const w = (t: number, k: 1 | 2) => wide(prof, t, k);
   const at = (t: number, a: number) => on(arm, t, a >= 0 ? a * w(t, 1) : a * w(t, 2));
+  const long = ["long", "bell", "balloon", "threequarter"].includes(kind);
+  const quilted = p.pattern === "quilted" && !has(o, "gilet");
   // folds: gathered inside the elbow, dragged from it both ways, and pushed up over the cuff
   const bends = Math.abs(Math.atan2(arm.joints[1][0] - arm.joints[0][0], arm.joints[1][1] - arm.joints[0][1]) - Math.atan2(arm.joints[2][0] - arm.joints[1][0], arm.joints[2][1] - arm.joints[1][1])) > 0.5;
   const folds: Fold[] = [];
   const creases: (() => void)[] = [];
-  if (p.pattern !== "quilted") {
+  if (!quilted) {
     const add = (from: P, to: P, bow: number, width: number, deep: number, line = true, crisp = false) => {
       folds.push([from, to, width * 1.2, deep, bow]);
       if (line) creases.push(() => fold(g, m, mat, from, to, bow, width * 0.85, SHADE, crisp));
     };
     const s = arm.side;
-    if (kind === "short" || kind === "offShoulder") {
+    if (kind === "short" || kind === "offShoulder" || kind === "flutter") {
       add(at(0.46, -1.02), at(0.24, 0.4), s * 1.2, 2.1, 0.46);
       add(at(0.3, 1.02), at(0.42, 0), s * -1, 1.8, 0.34, false);
     }
-    if (kind === "long" || kind === "rolled" || kind === "elbow") {
+    if (long || kind === "rolled" || kind === "elbow") {
       add(at(0.88, -1.02), at(0.64, 0.6), s * 1.5, bends ? 2.8 : 2.1, bends ? 0.55 : 0.42, true, bends);
       add(at(0.62, -1.02), at(0.42, 0.3), s * 1.2, 2, 0.34, false);
       add(at(0.8, 1.02), at(0.98, -0.1), s * -1.2, 1.9, 0.34, false);
     }
-    if (kind === "long") {
+    // (a wide sleeve falls in long folds that open at its end)
+    if (kind === "bell") for (const a of [-0.5, 0.06, 0.56]) add(at(end - 0.01, a), at(1.02 + Math.abs(a) * 0.3, a * 0.6), s * 1.4, 2.6, 0.5, true, true);
+    if (kind === "flutter") for (const a of [-0.6, -0.1, 0.42]) add(at(end - 0.01, a), at(0.06, a * 0.5), s * 0.8, 2.2, 0.5, true, true);
+    if (long && kind !== "bell") {
       add(at(1.1, -1.02), at(1.28, 0.6), s * -1.4, bends ? 2.5 : 1.9, bends ? 0.5 : 0.4);
       add(at(1.36, 1.02), at(1.48, -0.4), s * 1, 1.8, 0.36, false);
       add(at(1.62, 1.02), at(1.72, -0.4), s, 1.7, 0.44, !ribbed);
@@ -1406,7 +1269,7 @@ export function sleeve(g: Art, R: Rig, o: Outfit, arm: Arm) {
   // (a raglan sleeve's own seam ends at it: the rest of the way down, only on the body's colour)
   if (p.pattern === "raglan") g.shade(g.stroke(armSeam(R, arm), 1), M.top, DEEP);
   for (const crease of creases) crease();
-  if (p.pattern === "quilted") {
+  if (quilted) {
     for (let i = 0; i < 9; i++) {
       const t = 0.16 + i * 0.2;
       if (t > flat - 0.05) break;
@@ -1419,10 +1282,10 @@ export function sleeve(g: Art, R: Rig, o: Outfit, arm: Arm) {
     [at(0.05, arm.side < 0 ? 0.5 : -0.3), at(0.6, arm.side < 0 ? 0.5 : -0.3), 1.6],
     [at(1.15, arm.side < 0 ? 0.4 : -0.3), at(1.55, arm.side < 0 ? 0.4 : -0.3), 1.2],
   ]);
-  if (o.fabric !== "leather" && o.fabric !== "nylon" && arm.side < 0 && p.pattern !== "quilted") g.shade(g.stroke([at(-0.02, 0.4), at(0.24, 0.5)], [0.6, 1.8, 0.5]).and(m), mat, LIGHT);
-  surface(g, m, mat, inner ? "woven" : o.fabric);
+  if (o.fabric !== "leather" && o.fabric !== "nylon" && arm.side < 0 && !quilted) g.shade(g.stroke([at(-0.02, 0.4), at(0.24, 0.5)], [0.6, 1.8, 0.5]).and(m), mat, LIGHT);
+  surface(g, m, mat, inner ? "woven" : has(o, "gilet") ? "jersey" : o.fabric);
   const len = Math.hypot(arm.joints[1][0] - arm.joints[0][0], arm.joints[1][1] - arm.joints[0][1]);
-  if (p.pattern && !inner && !["denim", "raglan", "quilted", "tiers"].includes(p.pattern))
+  if (p.pattern && !inner && !has(o, "gilet") && !has(o, "sleevesInner") && !CUT_PRINTS.includes(p.pattern))
     pattern(g, m, mat, p.pattern, (x, y) => {
       // (woven along the arm: closer together where the arm points at you)
       const bone = limbT(arm, x, y) < 1 ? 0 : 1;
@@ -1431,20 +1294,23 @@ export function sleeve(g: Art, R: Rig, o: Outfit, arm: Arm) {
       const dx = (w[0] - q[0]) / d;
       const dy = (w[1] - q[1]) / d;
       const down = (x - q[0]) * dx + (y - q[1]) * dy;
-      return { u: (x - q[0]) * dy - (y - q[1]) * dx + 40, v: down * Math.max(1, 40 / d) + (bone ? Math.max(len, 40) : 0) + 2 };
+      const v = down * Math.max(1, 40 / d) + (bone ? Math.max(len, 40) : 0) + 2;
+      return { u: (x - q[0]) * dy - (y - q[1]) * dx + 40, v, d: v + 5, t: limbT(arm, x, y) / Math.max(end, 0.9) };
     });
+  if (!inner) sleeveBlocks(g, R, o, arm, m, at, end);
   if (has(o, "glow")) g.paint(g.stroke([at(0.1, 0.72), at(0.9, 0.72), at(1.6, 0.72)], 0.9).and(m), M.glow, { line: false });
   if (p.pattern === "raglan" && has(o, "cuffs") === false) g.shade(g.stroke(smooth([[...at(flat - 0.05, 1)], [...at(flat - 0.03, 0)], [...at(flat - 0.05, -1)]] as unknown as Pt[], false), 0.9).and(m), mat, DEEP);
 
   // the end of the sleeve
-  if (kind === "long") {
+  if (kind === "long" || kind === "balloon") {
     const c0 = ribbed ? 1.83 : 1.8;
     const c1 = ribbed ? 1.99 : 1.97;
     const cp: Profile = [[c0 - 0.02, wide(arm.skin, 1.85, 1) + (ribbed ? 0.9 : 1.9), wide(arm.skin, 1.85, 2) + (ribbed ? 0.9 : 1.9)], [c1, wide(arm.skin, 1.95, 1) + (ribbed ? 0.7 : 2), wide(arm.skin, 1.95, 2) + (ribbed ? 0.7 : 2)]];
-    const cm = has(o, "patch") ? M.accent : mat;
+    const cm = has(o, "patch") || has(o, "ringer") ? M.accent : mat;
+    if (kind === "balloon") for (const a of [-0.7, -0.36, 0, 0.36, 0.7]) g.crease(m, mat, [at(1.86, a * 0.6), at(1.66, a)], [2.2, 0.5], 92, { from: 0.02, to: 0.8 });
     if (ribbed || p.neck === "collar" || has(o, "cuffs")) {
       const cuff = g.mask(limbShape(arm, cp, c0, c1, { hem: 0.7 }));
-      if (ribbed && o.fabric !== "nylon") {
+      if (ribbed && o.fabric !== "nylon" && !(kind === "balloon" && ["woven", "linen"].includes(o.fabric))) {
         const d = along(arm.joints, 1.9);
         const q = along(arm.joints, 1.8);
         const nx = d[1] - q[1];
@@ -1475,10 +1341,13 @@ export function sleeve(g: Art, R: Rig, o: Outfit, arm: Arm) {
     g.paint(cuff, mat);
     g.shade(g.away(cuff, 2.6, 0), mat, SHADE);
   } else {
-    // a stitched hem
+    // a stitched hem, or a band in the second colour
+    if (has(o, "ringer")) g.recolour(g.stroke(smooth([[...at(end - 0.04, 1.1)], [...at(end - 0.015, 0)], [...at(end - 0.04, -1.1)]] as unknown as Pt[], false), 3.4).and(m), mat, M.accent);
     seam(g, m, mat, smooth([[...at(end - 0.055, 1)], [...at(end - 0.035, 0)], [...at(end - 0.055, -1)]] as unknown as Pt[], false), false, 0.6);
     if (p.pattern === "raglan") seam(g, m, mat, [at(-0.1, -0.2), at(0.3, -0.95)], false);
   }
+  if (has(o, "split")) sleeveBlocks(g, R, { ...o, worn: { ...o.worn, extras: ["split"] } }, arm, m, at, end);
+  if (long) sleeveTrims(g, R, o, arm, m, prof);
   if (has(o, "bracers")) bracer(g, arm);
 }
 
@@ -1542,10 +1411,21 @@ const CUTS: Record<Cut, { room: [number, number, number, number]; end: number; f
   tech: { room: [3, 3.4, 2, 2.2], end: 1.86, fabric: "nylon" },
   track: { room: [2.4, 2.6, 2, 2.8], end: 1.96, fabric: "nylon" },
   wrapped: { room: [3.4, 4, 3.4, 2], end: 1.4, fabric: "linen" },
+  capri: { room: [0.4, 0.35, 0.35, 0.4], end: 1.4, fabric: "nylon" },
+  ski: { room: [0.9, 0.8, 0.6, 0.7], end: 1.98, fabric: "nylon" },
+  flareleg: { room: [0.4, 0.5, 2.6, 7.6], end: 2.03, fabric: "nylon" },
+  barrel: { room: [3, 9, 8.4, 2.4], end: 1.86, fabric: "denim" },
+  harem: { room: [5, 8.4, 8, 1.4], end: 1.84, fabric: "jersey" },
+  palazzo: { room: [3.4, 8, 11, 15.5], end: 2.02, fabric: "woven" },
+  carpenter: { room: [2.6, 4.2, 4.2, 5.4], end: 2.01, fabric: "denim" },
+  insulated: { room: [3.4, 4.2, 4, 4.4], end: 2, fabric: "nylon" },
+  slouchy: { room: [3.2, 5.4, 5, 6.6], end: 2.03, fabric: "wool" },
 };
+/** The ones that cling, with nothing at the waist but a wide band. */
+const CLOSE: readonly Cut[] = ["leggings", "capri", "flareleg", "ski"];
 
 /** How straight each cut hangs over the leg's own shape. */
-const HANG: Record<Cut, number> = { leggings: 0, slim: 0.45, performance: 0.5, ripped: 0.5, jogger: 0.7, tech: 0.7, track: 0.75, rolled: 0.75, straight: 0.8, suit: 0.85, cargo: 0.85, wrapped: 0.6, flare: 0.5, board: 0.7, wide: 1, culottes: 1 };
+const HANG: Record<Cut, number> = { leggings: 0, slim: 0.45, performance: 0.5, ripped: 0.5, jogger: 0.7, tech: 0.7, track: 0.75, rolled: 0.75, straight: 0.8, suit: 0.85, cargo: 0.85, wrapped: 0.6, flare: 0.5, board: 0.7, wide: 1, culottes: 1, capri: 0, ski: 0.12, flareleg: 0.1, barrel: 1, harem: 1, palazzo: 1, carpenter: 0.85, insulated: 0.85, slouchy: 1 };
 
 /** Trousers from behind: the seam down the middle, the yoke and pockets, and the soft shade where the seat meets each leg. */
 function behind(g: Art, R: Rig, seat: Mask, mat: number, o: { top: number; fork: P; denim: boolean; thick: boolean; pockets: boolean }) {
@@ -1583,19 +1463,23 @@ export function drawBottom(g: Art, R: Rig, o: Outfit, p: BottomP) {
   const mat = M.bottom;
   const woman = R.sex === "f";
   // a dress or bibs: only what shows below matters
-  if (["dress", "midi", "maxi"].includes(o.p.len)) return;
+  if (isDress(o)) return;
   if (p.kind === "skirt") return drawSkirt(g, R, o, p);
   const cut: Cut = p.cut ?? "straight";
   const spec = CUTS[cut];
   const fabric = p.fabric ?? (p.kind === "shorts" && !p.cut ? (woman ? "denim" : "nylon") : spec.fabric);
   const shorts = p.kind === "shorts";
+  const close = CLOSE.includes(cut);
+  const wears = (x: NonNullable<BottomP["extras"]>[number]) => p.extras?.includes(x) ?? false;
   const end = shorts ? (p.hem ?? 0.6) : spec.end;
-  const [a, b, c, d] = shorts ? (woman ? [3, 5, 5, 5] : [2, 3.8, 4.2, 4.2]) : spec.room;
+  const [a, b, c, d] = shorts && !close ? (woman ? [3, 5, 5, 5] : [2, 3.8, 4.2, 4.2]) : spec.room;
   const room = (t: number) => (t < 1 ? lerp(a, b, clamp(t, 0, 1)) : t < 1.4 ? lerp(b, c, (t - 1) / 0.4) : lerp(c, d, clamp((t - 1.4) / 0.6, 0, 1)));
   const denim = fabric === "denim";
   const top = o.waistband;
   const legs = [...R.legs].sort((x, y) => +x.front - +y.front);
   const lines = new Map<number, HipLine>();
+  // (where a stripe down the side of each leg goes, for those whose side is seen)
+  const stripes = new Map<number, (t: number) => P>();
   // the seat, between the tops of the legs
   const gap = g.where(M.skin).where((x, y) => g.dy(y) > top + 2 && g.dy(y) < m.crotch + 9 && Math.abs(g.dx(x) - R.T(0, m.crotch)[0]) < R.bw(m.hip) * 0.6);
   gap.each((_x, _y, i) => {
@@ -1613,6 +1497,11 @@ export function drawBottom(g: Art, R: Rig, o: Outfit, p: BottomP) {
   // from the side, the hips are one round piece with the nearer leg
   const hips = R.hipsAside && !R.seat ? g.neat(g.mask(hipsOf(R, top, a * 0.8 + 0.2)).or(trunkCore(g, R).where((_x, y) => g.dy(y) > top - 0.5))) : null;
   let near: Mask | null = null;
+  let own: Mask | null = null;
+  let far: Mask | null = null;
+  // (turned, the cloth of the hips runs on over the further thigh: no line there, only the leg's own edge)
+  const step = Math.ceil(g.lw) + 1;
+  const runsOn = (m: Mask, px: number, py: number) => !!far && [[0, 1], [1, 0], [-1, 0]].some(([dx, dy]) => !m.has(px + dx * step, py + dy * step) && [1, 2].some((k) => far!.has(px + dx * k * step, py + dy * k * step)));
   // (where the seam down the outside of a leg is seen: at its edge from the front, down its middle from the side)
   const beside = R.turn > 0 ? -1 : 1;
   const out = Math.abs(R.facing(m.crotch)[0]);
@@ -1625,13 +1514,15 @@ export function drawBottom(g: Art, R: Rig, o: Outfit, p: BottomP) {
     lines.set(leg.side, line);
     const lm0 = g.neat(g.mask(limbShape(leg, prof, hips ? 0.08 : -0.1, end, { hem: shorts || cut === "culottes" ? 2.4 : 1.4 })).where((x, y) => line.inside(g.dx(x), g.dy(y))).or(g.mask(thighTop(leg, line, m.hipTop, Math.min(0.4, end - 0.08)))));
     const lm = hips && i === 1 ? g.neat(lm0.or(hips)) : lm0;
-    if (hips && i === 1) near = lm;
+    if (hips && i === 1) [near, own] = [lm, lm0];
     if (shorts || cut === "culottes") g.cast(lm, 0.4, 3, M.skin);
-    if (i === 1) g.cast(lm, 1.4, 0.6, mat);
-    g.paint(lm, mat, { line: (x, y) => !!hips || y > m.crotch - 1 || i === 0 || line.near(x, y, 2) });
+    if (i === 1) g.cast(hips ? lm0 : lm, 1.4, 0.6, mat);
+    if (i === 0) far = lm;
+    g.paint(lm, mat, { line: (x, y, px, py) => (hips ? i === 0 || !(!lm0.has(px, py) && runsOn(lm, px, py)) : y > m.crotch - 1 || i === 0 || line.near(x, y, 2)) });
     const w = (t: number, k: 1 | 2) => wide(prof, t, k);
     const at = (t: number, q: number) => on(leg, t, q >= 0 ? q * w(t, 1) : q * w(t, 2));
     const s = leg.side;
+    if (seen) stripes.set(s, (t) => at(t, Q(0.8)));
     const folds: Fold[] = [];
     const creases: (() => void)[] = [];
     const add = (from: P, to: P, bow: number, width: number, deep: number, line = true, crisp = false) => {
@@ -1641,42 +1532,45 @@ export function drawBottom(g: Art, R: Rig, o: Outfit, p: BottomP) {
     const full = shorts || cut === "culottes" ? 0 : 1;
     const loose = HANG[cut];
     // from the crotch, across the thigh
-    if (cut !== "leggings" && !R.rear) {
+    if (!close && !R.rear) {
       add(at(0.1, -1), at(0.24, 0.5), s * -2.4, 2.8, 0.5);
       add(at(0.17, -1), at(0.36, 0.2), s * -1.8, 2, 0.42, g.S > 0.8);
       add(at(0.36, 1.02), at(0.5, 0), s * 1.4, 2.4, 0.3 * (0.4 + loose), false);
       if (full) add(at(0.5, -1.02), at(0.62, 0.3), s * -1.4, 2.4, 0.34 * (0.4 + loose), false);
     }
+    const falls = cut === "wide" || cut === "palazzo" || cut === "slouchy";
     if (full) {
-      const tight = cut === "leggings" ? 0.6 : 1;
+      const tight = close ? 0.6 : 1;
       // behind the knee, and the cloth over the shin
-      if (cut !== "wide") add(at(0.95, -1.02), at(0.86, 0.6), s * 1.6, 2.6 * tight, 0.5 * tight);
+      if (!falls) add(at(0.95, -1.02), at(0.86, 0.6), s * 1.6, 2.6 * tight, 0.5 * tight);
       // (wide ones fall straight past the knee)
-      if (cut !== "leggings" && cut !== "wide") {
+      if (!close && !falls) {
         add(at(1.0, -1.02), at(1.06, 0.2), s * -1.2, 2.1, 0.44);
         add(at(0.8, 1.02), at(0.9, -0.1), s * -1, 2, 0.36, false);
         add(at(1.06, 1.02), at(1.15, -0.4), s * 1.4, 2.3, 0.48);
         if (cut !== "suit") add(at(1.3, -1.02), at(1.42, 0.4), s * -1.4, 2.4, 0.32 * (0.5 + loose), false);
       }
-      if (!["leggings", "suit", "wide", "flare"].includes(cut)) {
+      if (!close && !falls && !["suit", "flare"].includes(cut)) {
         // stacked at the ankle
         add(at(end - 0.32, -1.02), at(end - 0.25, 0.5), s * -1.2, 2, 0.4, false);
         add(at(end - 0.19, 1.02), at(end - 0.12, -0.6), s * 1.6, 2.2, 0.5);
         if (cut !== "slim" && cut !== "performance") add(at(end - 0.09, -1.02), at(end - 0.06, 0.4), s * -1.4, 1.8, 0.46);
       }
-      if (cut === "wide" || cut === "flare") for (const q of cut === "wide" ? [-0.42, 0.06, 0.5] : [-0.3, 0.4]) add(at(end - 0.01, q), at(end - (cut === "wide" ? 1.3 - Math.abs(q) * 0.5 : 0.6), q * 0.5), s, 2.8, 0.42, true, true);
+      if (falls || cut === "flare" || cut === "flareleg") for (const q of falls ? [-0.42, 0.06, 0.5] : [-0.3, 0.4]) add(at(end - 0.01, q), at(end - (falls ? 1.3 - Math.abs(q) * 0.5 : 0.6), q * 0.5), s, 2.8, 0.42, true, true);
+      // (cut round, and gathered in at the ankle)
+      if (cut === "barrel" || cut === "harem") for (const q of [-0.5, 0.5]) add(at(end - 0.02, q * 0.8), at(1.1, q), s * q * 5, 2.8, 0.5, true, true);
     } else {
       for (const q of [-0.4, 0.36]) add(at(end + 0.02, q), at(end * 0.42, q * 0.6), s * 0.8, 2.6, 0.44, q > 0 || s < 0);
     }
     shadeLeg(g, lm, mat, leg, prof, { knee: full, folds });
     for (const crease of creases) crease();
     if (fabric === "nylon") g.shade(g.stroke([at(0.3, s < 0 ? 0.45 : -0.2), at(0.78, s < 0 ? 0.4 : -0.2)], [0.5, 1.8, 0.4]).and(lm), mat, LIGHT);
-    if (cut === "leggings") {
+    if (close) {
       g.shade(g.stroke([at(1.2, s < 0 ? 0.4 : -0.2), at(1.5, s < 0 ? 0.4 : -0.2)], [0.4, 1.4, 0.4]).and(lm), mat, LIGHT);
       if (seen) seam(g, lm, mat, [at(0.1, Q(0.5)), at(0.6, Q(0.62)), at(1, Q(0.5)), at(1.8, Q(0.5))], false, 0.6);
     }
     surface(g, lm, mat, fabric === "nylon" ? "jersey" : fabric);
-    if (cut === "suit" && !hips) g.crease(lm, mat, [at(0.3, 0), at(1, 0), at(end - 0.02, 0)], [1, 2.2, 2.2], 84, { lean: -1, lift: 34, from: 0.1, to: 0.02 });
+    if ((cut === "suit" || wears("crease")) && !hips) g.crease(lm, mat, [at(0.3, 0), at(1, 0), at(end - 0.02, 0)], [1, 2.2, 2.2], 84, { lean: -1, lift: 34, from: 0.1, to: 0.02 });
     if (denim) {
       if (seen) seam(g, lm, mat, [at(0.06, Q(0.84)), at(0.9, Q(0.84)), at(end, Q(0.84))], true, 0.6);
       // worn paler on the thigh and knee
@@ -1691,10 +1585,12 @@ export function drawBottom(g: Art, R: Rig, o: Outfit, p: BottomP) {
         else if (u + grain < 1.05) g.tex[i2] = 20;
       });
     }
+    if (p.pattern && !CUT_PRINTS.includes(p.pattern)) pattern(g, lm, mat, p.pattern, legPlace(R, leg, top, end));
+    legTrims(g, lm, mat, { at, w, Q, seen, end, s, denim, leg, wears, hips: !!hips });
     if (cut === "track" && seen) for (const q of [Q(0.62), Q(0.86)]) g.paint(g.stroke([at(0, q), at(0.5, q), at(1, q), at(end - 0.02, q)], 1.2).and(lm), M.accent, { line: false });
     // the ends
     const hemAt = (t: number) => smooth([[...at(t, 1)], [...at(t + 0.018, 0)], [...at(t, -1)]] as unknown as Pt[], false);
-    if (cut === "jogger" || cut === "tech" || cut === "performance") {
+    if (cut === "jogger" || cut === "tech" || cut === "performance" || cut === "harem") {
       const h = cut === "performance" ? 0.05 : 0.09;
       const cp: Profile = [[end - 0.02, wide(leg.skin, end, 1) + (cut === "performance" ? 1.1 : 1), wide(leg.skin, end, 2) + 1], [end + h, wide(leg.skin, end + h, 1) + 0.9, wide(leg.skin, end + h, 2) + 0.9]];
       const cuff = g.mask(limbShape(leg, cp, end - 0.02, end + h, { hem: 0.8 }));
@@ -1702,13 +1598,13 @@ export function drawBottom(g: Art, R: Rig, o: Outfit, p: BottomP) {
       else g.paint(cuff, mat);
       g.shade(g.away(cuff, 2.6, 0), mat, SHADE);
       for (const q of [-0.6, -0.1, 0.4, 0.8]) g.crease(lm, mat, [at(end - 0.02, q * 0.8), at(end - 0.12, q)], [2, 0.5], 104, { from: 0.02, to: 0.8 });
-    } else if (cut === "rolled") {
+    } else if (cut === "rolled" || wears("turnup")) {
       const cp: Profile = [[end - 0.1, w(end, 1) + 1.2, w(end, 2) + 1.2], [end + 0.02, w(end, 1) + 1.6, w(end, 2) + 1.6]];
       const cuff = g.mask(limbShape(leg, cp, end - 0.1, end + 0.02, { hem: 1.2 }));
       g.cast(cuff, 0, 2, M.skin);
       g.paint(cuff, mat, { tone: LIGHT });
       g.shade(g.away(cuff, 3.4, 0), mat, BASE);
-      surface(g, cuff, mat, "denim");
+      surface(g, cuff, mat, fabric);
     } else if (cut === "wrapped") {
       const cp = easeBy(leg.skin, () => 1.1);
       const wrap = g.mask(limbShape(leg, cp, 1.36, 2.0, { hem: 0.8 }));
@@ -1721,7 +1617,7 @@ export function drawBottom(g: Art, R: Rig, o: Outfit, p: BottomP) {
       for (const q of [-0.6, 0, 0.6]) g.shade(g.stroke([at(1.38, q), at(1.24, q)], [1.4, 0.3]).and(lm), mat, SHADE);
       const tie = on(leg, 1.4, 0);
       g.paint(g.stroke([on(leg, 1.4, wide(cp, 1.4, 1) + 0.4), tie, on(leg, 1.4, -wide(cp, 1.4, 2) - 0.4)], 2), M.leather);
-    } else if (cut !== "leggings") seam(g, lm, mat, hemAt(end - 0.03), denim, 0.6);
+    } else if (!close && !wears("rawhem")) seam(g, lm, mat, hemAt(end - 0.03), denim, 0.6);
     if ((cut === "cargo" || cut === "tech") && seen) {
       const t = shorts ? 0.5 : 0.62;
       const q = at(t, Q(0.52 + 0.3 * R.turned));
@@ -1765,27 +1661,47 @@ export function drawBottom(g: Art, R: Rig, o: Outfit, p: BottomP) {
   const arch = clamp(room0, 0, 9) * (1 - R.turned);
   const under = (s: number): Pt[] => (arch > 1.2 ? [[fork[0] + s * (arch + 3.4), fork[1] + 5.5], [fork[0] + s * (arch + 0.4), fork[1] + 4.6], [fork[0] + s * arch * 0.6, fork[1] + 1.2]] : [[fork[0] + s * 7, fork[1] - 1]]);
   const seat = hips ?? g.mask([...smooth(side(-1), false), ...smooth([[...(side(-1).at(-1) as Pt)].slice(0, 2) as unknown as Pt, ...under(-1), [fork[0], fork[1], arch > 1.2 ? 0 : 1], ...under(1).reverse(), [...(side(1).at(-1) as Pt)].slice(0, 2) as unknown as Pt], false), ...smooth(side(1), false).reverse()]);
-  const sides = near ? (_x: number, _y: number, px: number, py: number) => !g.inside(near!, px, py) : (x: number, y: number) => y < m.hip + 6 && (y < top + 2 || [...lines.values()].some((l) => l.near(x, y, 2.2)));
+  const sides = near ? (_x: number, _y: number, px: number, py: number) => !g.inside(near!, px, py) && (own!.has(px, py) || !runsOn(near!, px, py)) : (x: number, y: number) => y < m.hip + 6 && (y < top + 2 || [...lines.values()].some((l) => l.near(x, y, 2.2)));
   g.paint(seat, mat, { line: sides });
   // (its shade turns into the thighs' on the way down, so they read as one form)
+  // (stripes down the sides run on up to the waistband)
+  const stripe = wears("sidestripe") || wears("snaps");
   const thighs = R.legs.map((leg) => ({ side: leg.side, v: legLight(leg, drape(easeBy(leg.skin, room, (t) => room(t) * (t < 0.3 ? 0.4 : 0.9)), HANG[cut]), shorts || cut === "culottes" ? 0 : 1) }));
   shadeTrunk(g, seat, mat, R, (y) => R.bw(y) + ease, {
     chest: 0,
     into: { from: m.hipTop - 1, to: m.hip + 4, v: (x, y) => (thighs.find((l) => l.side === (x < fork[0] ? -1 : 1)) ?? thighs[0]).v(x, y) },
   });
   surface(g, seat, mat, fabric === "nylon" ? "jersey" : fabric);
+  if (p.pattern && !CUT_PRINTS.includes(p.pattern)) {
+    // (the same print as on each thigh, so it runs on down them)
+    const by = R.legs.map((leg) => ({ side: leg.side, at: legPlace(R, leg, top, end) }));
+    const nearer = by.find((l) => l.side === beside) ?? by[0];
+    pattern(g, seat, mat, p.pattern, (x, y) => (hips ? nearer : by.find((l) => l.side === (x < fork[0] ? -1 : 1)) ?? by[0]).at(x, y));
+  }
+  if (stripe) for (const at of stripes.values()) {
+    // (as far across the hips as it is across the top of the leg, so it's one line all the way down)
+    const from = at(0.16);
+    const mid = R.T(0, m.hip)[0];
+    const dir = from[0] < mid ? -1 : 1;
+    const u = clamp(Math.abs(from[0] - mid) / R.bw(m.hip, dir), 0, 0.94) * dir;
+    const place = (y: number) => R.T(u * (R.bw(y, dir) + 1), y);
+    const run = smooth([place(top + 3), place(m.hipTop + 2), ...[0.16, 0.24, 0.32, 0.4].map(at)].map((q) => [...q]) as unknown as Pt[], false);
+    const edge = g.stroke(run, wears("snaps") ? 4.4 : 4).and(seat);
+    g.recolour(edge, mat, M.accent);
+    if (wears("sidestripe")) g.recolour(g.stroke(run, 1).and(edge), M.accent, M.jewel);
+  }
   const Fr = (q: number, y: number) => R.F(q, y, ease);
   if (!hips) for (const s of [-1, 1]) {
-    if (cut !== "leggings" && !R.rear) fold(g, seat, mat, [fork[0] + s * 0.6, fork[1] - 1], Fr(s * 0.62, m.hip - 3), s * -1.6, 2.2, SHADE, false);
+    if (!close && !R.rear) fold(g, seat, mat, [fork[0] + s * 0.6, fork[1] - 1], Fr(s * 0.62, m.hip - 3), s * -1.6, 2.2, SHADE, false);
   }
-  if (R.rear) behind(g, R, seat, mat, { top: top + (cut === "leggings" ? 8 : 5), fork, denim, thick: cut !== "leggings", pockets: denim || cut === "suit" || cut === "cargo" || cut === "straight" || cut === "slim" || cut === "rolled" });
-  else if (!hips) g.shade(g.stroke(smooth([[...R.C(0, top + 4)], [...R.C(0.6, m.hip - 4)], [fork[0], fork[1]]] as unknown as Pt[], false), [0.6, 0.9, 1.2]), mat, cut === "leggings" ? SHADE : DEEP);
+  if (R.rear) behind(g, R, seat, mat, { top: top + (close ? 8 : 5), fork, denim, thick: !close, pockets: denim || cut === "suit" || cut === "slouchy" || cut === "cargo" || cut === "straight" || cut === "slim" || cut === "rolled" });
+  else if (!hips) g.shade(g.stroke(smooth([[...R.C(0, top + 4)], [...R.C(0.6, m.hip - 4)], [fork[0], fork[1]]] as unknown as Pt[], false), [0.6, 0.9, 1.2]), mat, close ? SHADE : DEEP);
   // the waistband
-  const bh = cut === "leggings" ? 8 : woman && !denim ? 6 : 5;
+  const bh = close ? 8 : woman && !denim ? 6 : 5;
   const bandShape = g.mask(smooth([[...R.F(-1, top - 0.6, 1.2), 1], [...R.F(0, top + 1.4, 1.2)], [...R.F(1, top - 0.6, 1.2), 1], [...R.F(1, top + bh, 1.8), 1], [...R.F(0, top + bh + 2, 1.8)], [...R.F(-1, top + bh, 1.8), 1]] as unknown as Pt[]));
   g.paint(bandShape, mat);
   g.turn(bandShape, mat, 5);
-  const sporty = ["jogger", "performance", "track", "tech", "board"].includes(cut) || (shorts && !denim && cut !== "cargo");
+  const sporty = ["jogger", "performance", "track", "tech", "board", "harem"].includes(cut) || (shorts && !denim && !close && !["cargo", "suit"].includes(cut));
   if (sporty) {
     // elastic, gathered, with a drawcord
     for (let i = 0; i < 9; i++) {
@@ -1799,12 +1715,12 @@ export function drawBottom(g: Art, R: Rig, o: Outfit, p: BottomP) {
     }
     if (!R.rear) for (const s of sidesOf(R)) g.shade(g.stroke([Fr(s * (hips ? 0.4 : 0.66), m.hipTop + 9), Fr(s * (hips ? 0.72 : 0.93), m.hip + 5)], 1), mat, DEEP);
     if (cut === "performance" || cut === "track") g.paint(g.stroke([Fr(0.7, m.hipTop + 10), Fr(0.93, m.hip + 4)], 0.8), M.metal, { line: false, tone: SHADE });
-  } else if (cut !== "leggings") {
+  } else if (!close) {
     if (!R.rear) for (const s of sidesOf(R)) seam(g, seat, mat, smooth([[...Fr(s * (hips ? 0.36 : 0.5), top + bh + 1)], [...Fr(s * (hips ? 0.48 : 0.62), m.hipTop + 8)], [...Fr(s * (hips ? 0.78 : 0.96), m.hipTop + 11)]] as unknown as Pt[], false), denim, 0.8);
     if (denim && !R.rear && !hips) seam(g, seat, mat, smooth([[...R.C(4.4, top + bh + 1)], [...R.C(4.2, m.hipTop + 11)], [...R.C(0.6, m.hipTop + 16)]] as unknown as Pt[], false), true, 0.7);
     if (!R.rear && !R.aside) button(g, R.C(0, top + bh / 2 + 1.2), 1.2, M.metal);
     for (const q of [-0.62, 0.62]) g.shade(g.stroke([R.F(q, top, 1.2), R.F(q, top + bh, 1.6)], 1.3), mat, DEEP);
-    if (cut === "suit" || cut === "slim" || cut === "wrapped") {
+    if ((cut === "suit" || cut === "slim" || cut === "wrapped") && !denim && !wears("paperbag") && !wears("sash")) {
       const belt = g.mask(smooth([[...R.F(-1, top + 0.4, 1.4), 1], [...R.F(0, top + 2.2, 1.4)], [...R.F(1, top + 0.4, 1.4), 1], [...R.F(1, top + 4.4, 1.6), 1], [...R.F(0, top + 6, 1.6)], [...R.F(-1, top + 4.4, 1.6), 1]] as unknown as Pt[]));
       g.paint(belt, M.leather);
       g.turn(belt, M.leather, 5);
@@ -1812,6 +1728,107 @@ export function drawBottom(g: Art, R: Rig, o: Outfit, p: BottomP) {
       if (!R.rear && !R.aside) g.paint(g.mask([[q[0] - 2.8, q[1] - 2.6], [q[0] + 2.8, q[1] - 2.6], [q[0] + 2.8, q[1] + 2.6], [q[0] - 2.8, q[1] + 2.6]]), M.metal);
     }
   } else seam(g, seat, mat, smooth([[...R.F(-0.98, top + bh, 0.6)], [...R.F(0, top + bh + 5, 0.6)], [...R.F(0.98, top + bh, 0.6)]] as unknown as Pt[], false), false, 0.7);
+  if (!R.rear && wears("pleats")) for (const s of sidesOf(R)) for (const k of [0.3, 0.46]) {
+    const run = [Fr(s * k, top + bh + 1), Fr(s * (k + 0.02), m.hip - 2), Fr(s * (k + 0.05), m.crotch + 8)];
+    g.crease(g.where(mat), mat, run, [1.6, 2.6, 1], 96, { lean: s > 0 ? -1 : 1, lift: 24, from: 0.02, to: 0.7 });
+  }
+  if (wears("paperbag")) {
+    // the cloth stands up over a tie in a ruffle
+    const n = 13;
+    const up = Array.from({ length: n + 1 }, (_, i): Pt => { const a = lerp(-1, 1, i / n); const q = R.F(a, top - 4.6, 2.6); return [q[0], q[1] + (1 - a * a) * 1.8 + Math.sin(i * 2.1) * 1]; });
+    const low = Array.from({ length: 5 }, (_, i): Pt => { const a = lerp(1, -1, i / 4); const q = R.F(a, top + 2, 1.4); return [q[0], q[1] + (1 - a * a) * 2]; });
+    const f = g.mask(smooth([...up, ...low]));
+    g.paint(f, mat);
+    g.turn(f, mat, 5);
+    for (let i = 1; i < n; i++) g.crease(f, mat, [[up[i][0], up[i][1] + 0.6], [up[i][0], up[i][1] + 6]], [1.8, 0.8], 88, { from: 0.02, to: 0.3 });
+  }
+  if (wears("paperbag") || wears("sash")) {
+    const b = g.mask(smooth([[...R.F(-1, top + 1.6, 1.6), 1], [...R.F(0, top + 3.6, 1.6)], [...R.F(1, top + 1.6, 1.6), 1], [...R.F(1, top + 6, 1.8), 1], [...R.F(0, top + 8, 1.8)], [...R.F(-1, top + 6, 1.8), 1]] as unknown as Pt[]));
+    g.cast(b, 0, 1.6, mat);
+    g.paint(b, wears("sash") ? M.accent : mat);
+    g.turn(b, wears("sash") ? M.accent : mat, 5);
+    if (!R.rear && !R.aside) {
+      const q = R.C(-3, top + 5.6);
+      for (const [dx, dy] of [[-4.6, 21], [3.4, 17]]) {
+        const e = g.mask(smooth([[q[0] - 1, q[1], 1], [q[0] + dx - 1.8, q[1] + dy, 1], [q[0] + dx + 1.8, q[1] + dy - 0.8, 1], [q[0] + 1.2, q[1], 1]]));
+        g.cast(e, 0.6, 1, mat);
+        g.paint(e, wears("sash") ? M.accent : mat);
+      }
+      g.paint(g.mask(oval(q[0], q[1], 2.3, 2.6)), wears("sash") ? M.accent : mat);
+    }
+  }
+}
+
+/** Places on a leg of trousers, across it from its middle and down it from the hip, for its print. */
+const legPlace = (R: Rig, leg: Rig["legs"][number], top: number, end: number) => {
+  const [a, b, c] = leg.joints;
+  const thigh = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const from = a[1] - top;
+  return (x: number, y: number): Place => {
+    const low = limbT(leg, x, y) >= 1;
+    const [p, q] = low ? [b, c] : [a, b];
+    const d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+    const [dx, dy] = [(q[0] - p[0]) / d, (q[1] - p[1]) / d];
+    const v = (x - p[0]) * dx + (y - p[1]) * dy + (low ? thigh : 0);
+    return { u: (x - p[0]) * dy - (y - p[1]) * dx + 60, v: v + 60, d: v + from, t: (v + from) / (thigh * end + from) };
+  };
+};
+
+/** What's sewn down the legs of trousers. */
+function legTrims(g: Art, lm: Mask, mat: number, o: { at: (t: number, q: number) => P; w: (t: number, k: 1 | 2) => number; Q: (q: number) => number; seen: boolean; end: number; s: number; denim: boolean; leg: Rig["legs"][number]; hips: boolean; wears: (x: NonNullable<BottomP["extras"]>[number]) => boolean }) {
+  const { at, Q, seen, end, s, wears } = o;
+  const run = (q: number, a = 0, b = end + 0.02) => Array.from({ length: 9 }, (_, i) => at(lerp(a, b, i / 8), Q(q)));
+  const over = (t: number, k = 1.05) => smooth([[...at(t, k)], [...at(t + 0.02, 0)], [...at(t, -k)]] as unknown as Pt[], false);
+  if (wears("sidestripe") && seen) {
+    g.recolour(g.stroke(run(0.8), 4).and(lm), mat, M.accent);
+    g.recolour(g.stroke(run(0.8), 1).and(lm), M.accent, M.jewel);
+  }
+  if (wears("snaps") && seen) {
+    g.recolour(g.stroke(run(0.78), 4.4).and(lm), mat, M.accent);
+    for (let i = 1; i < 12; i++) button(g, at((end / 12) * i, Q(0.78)), 0.9, M.metal);
+  }
+  if (wears("seams") && seen) {
+    // seams that curve round the thigh and down the calf, with a shaped panel between them
+    const panel = g.mask([...smooth([at(0.16, Q(0.95)), at(0.6, Q(0.42)), at(1, Q(0.3)), at(1.4, Q(0.5)), at(end, Q(0.62))] as unknown as Pt[], false), at(end, 1.2), at(1.2, 1.2), at(0.6, 1.2)]).and(lm);
+    g.recolour(panel, mat, M.accent);
+    g.shade(g.stroke(smooth([at(0.16, Q(0.95)), at(0.6, Q(0.42)), at(1, Q(0.3)), at(1.4, Q(0.5)), at(end, Q(0.62))] as unknown as Pt[], false), 0.7).and(lm), [mat, M.accent], DEEP);
+  }
+  if (wears("calfmesh")) {
+    const band = lm.where((x, y) => { const t = limbT(o.leg, g.dx(x), g.dy(y)); return t > 1.16 && t < 1.62; });
+    g.texture(band, mat, (_x, _y, px, py) => ((px + py) % 2 ? -64 : -20));
+    for (const t of [1.16, 1.62]) g.shade(g.stroke(over(t), 0.7).and(lm), mat, DEEP);
+  }
+  if (wears("thighpocket") && seen) g.shade(g.stroke([at(0.34, Q(0.5)), at(0.36, Q(0.96)), at(0.72, Q(0.96)), at(0.72, Q(0.5)), at(0.34, Q(0.5))], 0.8).and(lm), mat, DEEP);
+  if (wears("knees")) {
+    // ribbed panels over the knees
+    const knee = lm.where((x, y) => { const t = limbT(o.leg, g.dx(x), g.dy(y)); return t > 0.8 && t < 1.18; });
+    knee.each((_x, _y, i) => { if (g.mat[i] === mat && g.tone[i] !== LINE) g.tex[i] = clamp(g.tex[i] - 26, -120, 120); });
+    for (let i = 0; i <= 7; i++) {
+      const t = lerp(0.8, 1.18, i / 7);
+      g.crease(lm, mat, over(t), 1.5, i % 7 ? 84 : 118, { lift: 24 });
+    }
+  }
+  if (wears("worklegs")) {
+    // a second layer over the knees, and a loop for a hammer
+    const b = lm.where((x, y) => { const t = limbT(o.leg, g.dx(x), g.dy(y)); return t > 0.5 && t < 1.22; });
+    b.each((_x, _y, i) => { if (g.mat[i] === mat && g.tone[i] !== LINE) g.tex[i] = clamp(g.tex[i] + 20, -120, 120); });
+    for (const t of [0.5, 1.22]) seam(g, lm, mat, over(t), o.denim, 0.9);
+    if (s > 0 && seen) {
+      const k = g.stroke(smooth([at(0.22, Q(0.95)), at(0.42, Q(0.6)), at(0.5, Q(0.96))] as unknown as Pt[], false), 2.2).and(lm);
+      g.cast(k, 0.4, 1.2, mat);
+      g.paint(k, mat, { lineTone: DEEP });
+    }
+  }
+  if (wears("ziphem") && seen) {
+    g.paint(g.stroke([at(1.66, Q(0.7)), at(end + 0.02, Q(0.74))], 1.1).and(lm), M.metal, { line: false, tone: SHADE });
+    const q = at(1.67, Q(0.7));
+    g.paint(g.stroke([q, [q[0] + 0.4, q[1] + 3]], 1.3), M.metal, { line: false, tone: LIGHT });
+  }
+  if (wears("slits") && seen) g.shade(g.stroke([at(end - 0.28, 0.02), at(end + 0.05, 0.06)], [0.7, 1.8]).and(lm), mat, LINE, true);
+  if (wears("rawhem")) for (let i = 0; i < 11; i++) {
+    const q = at(end + 0.005, lerp(-0.94, 0.94, i / 10));
+    g.paint(g.stroke([[q[0], q[1] - 1.4], [q[0] + (hash(i, 8) - 0.5) * 1.6, q[1] + 2.4 + hash(i, 6) * 1.6]], 0.8), o.denim ? M.jewel : mat, { line: false, tone: SHADE });
+  }
 }
 
 function drawSkirt(g: Art, R: Rig, o: Outfit, p: BottomP) {
@@ -1822,12 +1839,17 @@ function drawSkirt(g: Art, R: Rig, o: Outfit, p: BottomP) {
   const hem = lerp(m.crotch, m.ankle, p.hem ?? 0.3);
   const legs = R.bw(m.hip) + 2;
   const long = hem > m.knee;
-  const end = legs + (style === "pencil" || style === "denim" ? 1.6 : style === "tiered" ? 17 : style === "tennis" ? 12 : long ? 14 : 11);
+  const kilt = style === "kilt";
+  const wider: Partial<Record<typeof style, number>> = { pencil: 1.6, denim: 1.6, wrap: 5, slip: long ? 8 : 5, knit: 3, asym: 8, quilted: 6, buttoned: long ? 11 : 6, mermaid: 1.4, tiered: 17, tennis: 12, ruffled: 9, bubble: 17, tulle: 21, kilt: 9 };
+  const end = legs + (wider[style] ?? (long ? 14 : 11));
   // (it opens out from under its waistband, or from the hem of a top worn over it)
   const from = o.hem > top + 3 && o.hem < m.hip + 4 ? o.hem - 1 : top + 5;
   const gw = (y: number) => {
     const t = clamp((y - from) / (hem - from), 0, 1.05);
     const body = R.bw(Math.min(y, m.hip)) + 1;
+    // (full round the middle and drawn in at the hem; or close, and opening below the knee)
+    if (style === "bubble") return t > 0 ? Math.max(body, lerp(R.bw(from) + 1, legs + 6, t) + 13 * Math.sin(Math.min(1, t) * Math.PI) ** 0.8) : body;
+    if (style === "mermaid") return t > 0 ? Math.max(body, lerp(R.bw(from) + 1, end, t ** 0.78) + 15 * clamp((t - 0.62) / 0.38, 0, 1.1) ** 1.6) : body;
     return t > 0 ? Math.max(body, lerp(R.bw(from) + 1, end, t ** 0.78)) : body;
   };
   // never narrower than the legs in it: how far out they reach on each side, from the hip down to the hem
@@ -1843,29 +1865,52 @@ function drawSkirt(g: Art, R: Rig, o: Outfit, p: BottomP) {
     const q = R.C(k, v)[0] - R.T(0, v)[0];
     return R.T((q / R.bw(v, q)) * gs(y, q), y);
   };
-  const pleats = style === "pleated" || style === "tennis";
+  const pleats = style === "pleated" || style === "tennis" || kilt;
   const n = style === "pleated" ? 8 : pleats ? 11 : 7;
+  // (a hem that slants: lower on their left; or that's cut away in front where one side wraps over)
+  const slant = (style === "asym" ? 1 : 0) * (R.rear ? -1 : 1) * clamp((hem - m.crotch) * 0.32, 7, 24);
+  const low = (a: number) => hem + slant * a;
   const pts: Pt[] = [];
   // (straight down behind the waistband first)
-  const rows = [top, top + 5, ...Array.from({ length: 8 }, (_, i) => lerp(top + 5, hem, (i + 1) / 8))];
-  const N = rows.length - 1;
+  const rowsTo = (to: number) => [top, top + 5, ...Array.from({ length: 8 }, (_, i) => lerp(top + 5, to, (i + 1) / 8))];
+  const N = 9;
   for (let i = 0; i <= N; i++) {
-    const y = rows[i];
+    const y = rowsTo(low(1))[i];
     pts.push([...R.T(gs(y, 1), y), i === 0 || i === N ? 1 : 0] as unknown as Pt);
   }
   for (let i = 1; i < n; i++) {
     const a = lerp(1, -1, i / n);
-    const q = R.T(gs(hem, a) * a, hem + (1 - a * a) * 3.4 + (pleats ? (i % 2 ? 1.8 : -0.4) : style === "aline" || style === "tiered" ? Math.sin(i * 2.3) * 1.5 : 0));
+    const q = R.T(gs(hem, a) * a, low(a) + (1 - a * a) * 3.4 + (pleats ? (i % 2 ? 1.8 : -0.4) : ["aline", "tiered", "ruffled", "tulle", "mermaid"].includes(style) ? Math.sin(i * 2.3) * 1.5 : 0));
     pts.push([q[0], q[1], pleats ? 1 : 0]);
   }
   for (let i = N; i >= 0; i--) {
-    const y = rows[i];
+    const y = rowsTo(low(-1))[i];
     pts.push([...R.T(-gs(y, -1), y), i === 0 || i === N ? 1 : 0] as unknown as Pt);
   }
   const body = g.mask(smooth(pts));
   g.cast(body, 0.6, 5, [M.skin, M.shoe, M.sock]);
   g.paint(body, mat);
   g.turn(body, mat, 7);
+  /** The print, laid over the shading: it goes round with the skirt. */
+  const printed = () => {
+    if (!p.pattern || CUT_PRINTS.includes(p.pattern)) return;
+    pattern(g, body, mat, p.pattern, (x, y) => {
+      const mid = R.T(0, y)[0];
+      const w = gs(y, x < mid ? -1 : 1) || 1;
+      const u = clamp((x - mid) / w, -1, 1);
+      const wide = Math.max(gs(Math.min(y, hem), 1), 20);
+      return { u: (Math.asin(u * 0.98) / 1.3) * wide * 1.1, v: y - 3.2 * (1 - u * u), d: y - top, t: (y - top) / (hem - top) };
+    });
+  };
+  const hemSeam = (up: number, thread = false) => seam(g, body, mat, smooth(Array.from({ length: 7 }, (_, i) => { const a = lerp(-0.98, 0.98, i / 6); const q = F(a, low(a) - up); return [q[0], q[1] + (1 - a * a) * 3] as Pt; }), false), thread, 0.6);
+  /** Pulled across the hips, as a close skirt is. */
+  const pulled = () => {
+    for (const s of [-1, 1]) {
+      fold(g, body, mat, F(s * 1.0, m.hip - 5), F(s * 0.34, m.hip - 1), s * 1.8, 2, SHADE, false);
+      fold(g, body, mat, F(s * 1.0, m.hip + 6), F(s * 0.2, m.crotch + 9), s * 1.6, 2.4, SHADE, false);
+    }
+    g.crease(body, mat, smooth([C(0, m.crotch + 12), C(0, lerp(m.crotch, hem, 0.6)), C(0, hem + 6)], false), [0.6, 5, 7], 58, { from: 0.4, to: 0.02 });
+  };
   if (pleats) {
     for (let i = 0; i < n; i++) {
       const a = lerp(-0.96, 0.96, i / (n - 1));
@@ -1877,6 +1922,18 @@ function drawSkirt(g: Art, R: Rig, o: Outfit, p: BottomP) {
       g.crease(body, mat, line, [t0 * 1.1, (t0 + t1) * 0.75, t1 * 1.7], 104, { lean: -1, lift: 22, from: 0.05, to: 0.02 });
       g.crease(body, mat, line, [0.7, 0.9, 1], 56, { from: 0.05, to: 0.02 });
     }
+    if (kilt) {
+      printed();
+      if (!R.rear) {
+        // the flat front, laid over the pleats: its fringed edge and the pin
+        const s = R.turn > 0 ? -1 : 1;
+        const run = [F(s * 0.42, top + 5), F(s * 0.44, lerp(top, hem, 0.5)), F(s * 0.46, hem + 6)];
+        g.shade(g.stroke(run, 1).and(body), [mat, M.accent], LINE, true);
+        for (let i = 0; i < 14; i++) { const y = lerp(top + 8, hem, i / 13); const q = F(s * 0.45, y); g.shade(g.stroke([q, [q[0] + s * 2.4, q[1] + 0.8]], 0.7).and(body), [mat, M.accent], DEEP); }
+        const q = F(s * 0.36, hem - 15);
+        g.paint(g.stroke([[q[0], q[1] - 5], [q[0] - s * 0.6, q[1] + 6]], 1.4), M.metal, { line: false, tone: LIGHT });
+      }
+    }
     if (style === "tennis") g.recolour(g.stroke(smooth(Array.from({ length: 9 }, (_, i) => { const a = lerp(-1, 1, i / 8); const q = F(a, hem - 4); return [q[0], q[1] + (1 - a * a) * 3.2] as Pt; }), false), 1.4).and(body), mat, M.jewel);
   } else if (style === "denim") {
     surface(g, body, mat, "denim");
@@ -1886,6 +1943,105 @@ function drawSkirt(g: Art, R: Rig, o: Outfit, p: BottomP) {
     for (const s of [-1, 1]) seam(g, body, mat, smooth([[...F(s * 0.46, top + 6)], [...F(s * 0.6, m.hipTop + 9)], [...F(s * 0.96, m.hipTop + 11)]] as unknown as Pt[], false), true);
     seam(g, body, mat, smooth(Array.from({ length: 7 }, (_, i) => { const a = lerp(-0.98, 0.98, i / 6); const q = F(a, hem - 2.6); return [q[0], q[1] + (1 - a * a) * 3] as Pt; }), false), true);
     for (const s of [-1, 1]) fold(g, body, mat, F(s * 0.96, m.hip), F(s * 0.3, m.hip + 5), s, 2);
+  } else if (style === "wrap") {
+    // one side laid over the other, held with a tie at the hip
+    pulled();
+    surface(g, body, mat, p.fabric ?? "woven");
+    printed();
+    if (!R.rear) {
+      const s = R.turn > 0 ? -1 : 1;
+      const run = smooth([F(s * 0.7, top + 4), F(s * 0.4, m.hip), F(s * 0.05, lerp(m.hip, hem, 0.55)), F(-s * 0.42, hem + 7)] as unknown as Pt[], false);
+      g.crease(body, [mat, M.accent], run, [2, 4, 7], 92, { lean: s > 0 ? -1 : 1, from: 0.02, to: 0.02 });
+      g.shade(g.stroke(run, 1).and(body), [mat, M.accent], LINE, true);
+      // (the under side shows where it opens)
+      for (const [a, y] of [[0.5, m.hip + 6], [0.2, m.crotch + 10]]) fold(g, body, mat, F(s * 0.66, top + 8), F(-s * a, y), s * 2.4, 2, SHADE, false);
+      const q = F(s * 0.72, top + 7);
+      for (const [dx, dy] of [[s * 1, 20], [s * 5.4, 15]]) {
+        const e = g.mask(smooth([[q[0] - 1, q[1], 1], [q[0] + dx - 1.7, q[1] + dy, 1], [q[0] + dx + 1.7, q[1] + dy - 1, 1], [q[0] + 1.2, q[1], 1]]));
+        g.cast(e, 0.6, 1, mat);
+        g.paint(e, mat);
+      }
+      g.paint(g.mask(oval(q[0], q[1], 2.4, 2.4)), mat);
+    }
+    hemSeam(2.4);
+  } else if (style === "slip" || style === "asym") {
+    // cut on the bias: it skims the hips and swings below them, with a long soft shine
+    pulled();
+    printed();
+    for (const [a, from, w] of [[-0.62, 0.3, 2.6], [-0.16, 0.42, 3.2], [0.3, 0.36, 3], [0.68, 0.5, 2.6]] as const) g.crease(body, mat, [F(a * 0.8, lerp(top, hem, from)), F(a, lerp(top, hem, 0.75)), F(a * 1.03, low(a) + 6)], [0.6, w, w * 1.7], 88, { lean: a < 0 ? 1 : -1, lift: 22, from: 0.4, to: 0.02 });
+    if (style === "slip") for (const [a, w] of [[-0.44, 2.4], [0.06, 1.8]]) g.shade(g.stroke(smooth([F(a * 0.8, m.hipTop + 6), F(a * 0.9, lerp(m.hip, hem, 0.4)), F(a, hem - 6)] as unknown as Pt[], false), [0.3, w, 0.4]).and(body), mat, LIGHT);
+    else surface(g, body, mat, p.fabric ?? "wool");
+    hemSeam(1.8);
+  } else if (style === "mermaid") {
+    pulled();
+    printed();
+    const y = lerp(top, hem, 0.62);
+    g.shade(g.stroke(smooth([-0.98, -0.5, 0, 0.5, 0.98].map((a): Pt => { const q = F(a, y); return [q[0], q[1] + (1 - a * a) * 2.6]; }), false), 0.9).and(body), mat, DEEP);
+    for (const [i, a] of [-0.78, -0.46, -0.12, 0.2, 0.52, 0.82].entries()) g.crease(body, mat, [F(a * 0.96, y + 2), F(a, lerp(y, hem, 0.5)), F(a * 1.04, hem + 6)], [0.5, 2.4, 5 + hash(i, 4) * 2], 98, { lean: a > 0 ? -1 : 1, lift: 20, from: 0.2, to: 0.02 });
+  } else if (style === "knit") {
+    // ribbed, and stretched over the hips
+    pulled();
+    g.texture(body, mat, (x, y) => { const mid = R.T(0, y)[0]; const u = clamp((x - mid) / (gs(y, x < mid ? -1 : 1) || 1), -1, 1); return ((((Math.asin(u * 0.98) * 21) % 2.6) + 2.6) % 2.6) < 0.95 ? -78 : 0; });
+    for (const d of [3, 5.4]) hemSeam(d);
+  } else if (style === "quilted") {
+    // light padding in bands, with a zip down the front
+    for (let i = 1; i < 5; i++) {
+      const y = lerp(top + 3, hem, i / 5);
+      const run = smooth([-1, -0.5, 0, 0.5, 1].map((a): Pt => { const q = F(a, y); return [q[0], q[1] + (1 - a * a) * 2.8]; }), false);
+      g.crease(body, mat, run, [5, 7, 7, 7.4], 100, { lean: -1, from: 0.02, to: 0.02 });
+      g.shade(g.stroke(run, 0.9).and(body), mat, DEEP);
+      g.crease(body, mat, run.map((q): P => [q[0], q[1] + 3]), [1.4, 4, 1.4], -70);
+    }
+    if (!R.rear && !R.aside) g.paint(g.stroke([C(0, top + 5), C(0, hem + 5)], 1.2).and(body), M.metal, { line: false, tone: SHADE });
+  } else if (style === "buttoned") {
+    // buttoned all the way down, with patch pockets
+    skirtFolds(g, { ...R, m: { ...m, waist: top, hipTop: top } }, { ...o, hem, p: { ...o.p, extras: [], len: "tunic", pattern: undefined } }, body, mat, F, 1);
+    surface(g, body, mat, p.fabric ?? "linen");
+    printed();
+    if (!R.rear) {
+      for (const k of [-3, 3]) g.shade(g.stroke([C(k, top + 5), C(k, hem + 5)], 0.8).and(body), [mat, M.accent], DEEP);
+      const count = Math.max(4, Math.round((hem - top) / 17));
+      for (let i = 0; i < count; i++) button(g, C(0, lerp(top + 10, hem - 7, i / (count - 1))), 1.4, M.wood);
+      for (const s of sidesOf(R)) {
+        const c = F(s * 0.58, m.hip + 1);
+        const k = g.mask(smooth([[c[0] - 6, c[1], 1], [c[0] + 6, c[1], 1], [c[0] + 6, c[1] + 11], [c[0], c[1] + 14], [c[0] - 6, c[1] + 11]])).and(body);
+        g.paint(k, mat, { lineTone: DEEP });
+        g.shade(g.away(k, 2, 1.6), mat, SHADE);
+      }
+    }
+    hemSeam(2.4);
+  } else if (style === "bubble") {
+    // gathered at the waist and turned under at the hem, so it puffs
+    printed();
+    for (let i = 0; i < 9; i++) {
+      const a = lerp(-0.88, 0.88, i / 8) + (hash(i, 12) - 0.5) * 0.08;
+      g.crease(body, mat, [F(a * 0.94, top + 5), F(a, lerp(top, hem, 0.3 + hash(i, 13) * 0.2))], [2.4, 0.6], 96, { lift: 18, from: 0.02, to: 0.8 });
+      g.crease(body, mat, [F(a * 0.9, hem + 4), F(a * 0.98, hem - 9 - hash(i, 14) * 9)], [3, 0.6], 100, { lift: 18, from: 0.02, to: 0.8 });
+    }
+    g.crease(body, mat, smooth([-0.98, -0.5, 0, 0.5, 0.98].map((a): Pt => { const q = F(a, hem - 1); return [q[0], q[1] + (1 - a * a) * 3]; }), false), 5, 84, { from: 0.02, to: 0.02 });
+  } else if (style === "tulle") {
+    // sheer layers over one another, each a little shorter
+    for (const [i, t] of [0.62, 0.82].entries()) {
+      const y = lerp(top, hem, t);
+      const run = smooth(Array.from({ length: 13 }, (_, k): Pt => { const a = lerp(-1, 1, k / 12); const q = F(a, y); return [q[0], q[1] + (1 - a * a) * 3 + Math.sin(k * 2 + i) * 1.1]; }), false);
+      g.crease(body, mat, run, 3.4, 80, { lean: 1, lift: 30, from: 0.02, to: 0.02 });
+      g.shade(g.stroke(run, 0.7).and(body), mat, DEEP);
+    }
+    for (let i = 0; i < 15; i++) {
+      const a = lerp(-0.94, 0.94, i / 14);
+      g.crease(body, mat, [F(a * 0.9, top + 6), F(a, lerp(top, hem, 0.6)), F(a * 1.03, hem + 5)], [1.4, 1, 2.2], 52, { lift: 14, from: 0.02, to: 0.02 });
+    }
+    g.texture(body, mat, (_x, _y, px, py) => ((px + py) % 2 && (px >> 1) % 2 ? -15 : 0));
+  } else if (style === "ruffled") {
+    skirtFolds(g, { ...R, m: { ...m, waist: top, hipTop: top } }, { ...o, hem, p: { ...o.p, extras: [], len: "tunic", pattern: undefined } }, body, mat, F, 1);
+    surface(g, body, mat, p.fabric ?? "woven");
+    printed();
+    // a deep frill round the hem
+    const y = hem - clamp((hem - top) * 0.2, 8, 16);
+    const run = smooth(Array.from({ length: 11 }, (_, k): Pt => { const a = lerp(-1, 1, k / 10); const q = F(a, y); return [q[0], q[1] + (1 - a * a) * 3 + (k % 2 ? 0.7 : 0)]; }), false);
+    g.crease(body, [mat, M.accent], run, 4, 92, { lean: 1, from: 0.02, to: 0.02 });
+    g.shade(g.stroke(run, 0.9).and(body), [mat, M.accent], DEEP);
+    for (let i = 1; i < run.length - 1; i += 3) g.crease(body, [mat, M.accent], [run[i], [run[i][0] + (hash(i) - 0.5) * 2, hem + 5]], [0.8, 2.6], 62, { lean: i % 2 ? 1 : -1, lift: 18, from: 0.02, to: 0.02 });
   } else if (style === "pencil") {
     // cut close, with no pleats: pulled across the hips and between the thighs, darts under the waistband, and its slit
     for (const s of [-1, 1]) {
@@ -1898,6 +2054,7 @@ function drawSkirt(g: Art, R: Rig, o: Outfit, p: BottomP) {
     fold(g, body, mat, F(-1.0, hem - 10), F(-0.36, hem - 7), -1.4, 2, SHADE, false);
     fold(g, body, mat, F(1.0, hem - 13), F(0.4, hem - 9), 1.4, 2, SHADE, false);
     surface(g, body, mat, p.fabric ?? "wool");
+    printed();
     const slit = [F(0.52, hem - 13), F(0.55, hem + 5)];
     g.shade(g.stroke(slit, [0.7, 1]).and(body), mat, LINE, true);
     g.crease(body, mat, slit, [1, 3], 84, { lean: -1, from: 0.05, to: 0.02 });
@@ -1907,7 +2064,9 @@ function drawSkirt(g: Art, R: Rig, o: Outfit, p: BottomP) {
     const rig: Rig = { ...R, m: { ...m, waist: top, hipTop: top } };
     skirtFolds(g, rig, fake, body, mat, F, long ? 3 : 2);
     surface(g, body, mat, p.fabric ?? "jersey");
+    printed();
   }
+  if (pleats && !kilt) printed();
   if (!has(o, "tuck")) drawWaistband(g, R, o);
 }
 
@@ -1954,6 +2113,7 @@ export function drawHoodDown(g: Art, R: Rig, o: Outfit) {
   g.cast(h, 0.8, 3, o.mat);
   g.paint(h, o.mat);
   g.turn(h, o.mat, 5, 3);
+  if (o.worn.extras?.includes("furHood")) hoodFur(g, R, [R.T(-n - 10, m.neck), R.T(-n * 0.7, m.neck - 7), R.T(n * 0.7, m.neck - 7), R.T(n + 10, m.neck)], 6.4, 4);
 }
 
 /** A skirt's waistband: over the end of a top that's tucked in. */
@@ -1982,3 +2142,4 @@ export function drawWaistband(g: Art, R: Rig, o: Outfit) {
 }
 
 export { CX };
+export type { Outfit } from "./fit";

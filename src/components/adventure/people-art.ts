@@ -11,6 +11,7 @@ import {
   lookKey,
   type AngleP,
   type BeardP,
+  bottomOf,
   type BottomP,
   type ColourChoice,
   type EyeP,
@@ -41,7 +42,7 @@ import { makeRig, type Rig } from "./people/rig";
 import { drawBottom, drawCape, drawCloak, drawHoodDown, drawSeat, drawStraps, drawWaistband, chestInFront, drawTop, drawTopBack, intoPocket, makeOutfit, sleeve, type Outfit } from "./people/clothes";
 import { drawShoe, shoeLift } from "./people/shoes";
 import { drawGlasses, drawEarrings, drawNeckwear, drawWrist } from "./people/extras";
-import { drawHat, drawHatBack, hatFit } from "./people/hats";
+import { coversHair, drawHat, drawHatBack, hatFit, isTallHat } from "./people/hats";
 import { propShapes, type PropShape } from "./people/props";
 
 export { mix };
@@ -104,7 +105,8 @@ export function personRamps(look: Look): Record<number, Ramp> {
     [M.top]: r(top, { shine: shiny }),
     [M.accent]: r(accent, { shine: shiny }),
     [M.inner]: r(inner),
-    [M.bottom]: r(colour(look, "bottomColour")),
+    // (in one piece with the top, the legs are its colour)
+    [M.bottom]: topP.legs ? r(top, { shine: shiny }) : r(colour(look, "bottomColour")),
     [M.shoe]: r(colour(look, "shoeColour"), { shine: 0.6 }),
     [M.sole]: r("#efeae2"),
     [M.gum]: r("#cfa06a"),
@@ -172,7 +174,7 @@ function rigOf(look: Look, view: ViewName, stance?: Stance): Rig {
 const HANG = { up: 0, fore: 0, hand: "relaxed" } as const;
 
 /** Whether something worn on the legs hangs over tall boots, rather than being tucked into them. */
-const hidesBoots = (b: BottomP) => b.kind === "skirt" || (b.kind === "trousers" && ["wide", "flare", "culottes", "suit", "straight", "rolled"].includes(b.cut ?? ""));
+const hidesBoots = (b: BottomP) => b.kind === "skirt" || (b.kind === "trousers" && ["wide", "flare", "culottes", "suit", "straight", "rolled", "flareleg", "barrel", "palazzo", "carpenter", "insulated", "slouchy"].includes(b.cut ?? ""));
 
 /** The picture moved, and if need be seen from a little further away, so that arms up high and long steps are all in it. */
 function roomFor(R: Rig, v: View): View {
@@ -194,6 +196,16 @@ function roomFor(R: Rig, v: View): View {
   return { x: fit(v.x - (w - v.w) / 2, w, x0, x1), y: Math.min(Math.max(v.y + v.h, y1 + edge / 2) - h, y0 - edge), w, h, scale: v.scale / k };
 }
 
+/** Hair tied up high goes lower under a hat. */
+const LOWER: Partial<Record<NonNullable<HairP["tie"]>, HairP["tie"]>> = { ponyHigh: "ponyLow", ponySide: "ponyLow", bunTop: "bunLow", topKnot: "bunLow", spaceBuns: "twinLow", twin: "twinLow" };
+/** Their hair, as it is with what they have on their head. */
+function hairOf(look: Look): HairP {
+  const hat = p<HatP>(look, "hat").kind;
+  const hair = p<HairP>(look, "hair");
+  if (coversHair(hat)) return { crown: "bald" };
+  return hatFit(hat).line !== null && hair.tie ? { ...hair, tie: LOWER[hair.tie] ?? hair.tie } : hair;
+}
+
 /** Draw a look on a board: materials and tones, not yet coloured. */
 function draw(look: Look, view: ViewName, quality: Quality, moving?: Stance): Person {
   const { still } = p<PoseP>(look, "pose");
@@ -204,7 +216,7 @@ function draw(look: Look, view: ViewName, quality: Quality, moving?: Stance): Pe
   if (view === "portrait") {
     const crown = R.H(0, 0);
     const mid = R.H(0, 60);
-    v = { ...v, x: (mid[0] * 2 + 100) / 3 - v.w / 2, y: crown[1] - (["wizard", "witch", "tophat", "chef"].includes(hat.kind) ? 30 : 17.5) };
+    v = { ...v, x: (mid[0] * 2 + 100) / 3 - v.w / 2, y: crown[1] - (isTallHat(hat.kind) ? 30 : 17.5) };
   }
   if (view === "full" && !moving) v = roomFor(R, v);
   if (R.rear) return drawFromBehind(look, R, v, view, quality, stance);
@@ -212,7 +224,7 @@ function draw(look: Look, view: ViewName, quality: Quality, moving?: Stance): Pe
   const F = makeFace(g, R);
   const fit = makeOutfit(look, R);
   const at = hatFit(hat.kind);
-  const hair = makeHair(g, R, F, p<HairP>(look, "hair"), { tips: choiceOf<ColourChoice>(look, "hairTips").hex !== "", mid: choiceOf<ColourChoice>(look, "hairMid").hex ? p<HairBandP>(look, "hairBand").band : null, hatLine: at.line, hatSide: at.side, tieMat: M.hat });
+  const hair = makeHair(g, R, F, hairOf(look), { tips: choiceOf<ColourChoice>(look, "hairTips").hex !== "", mid: choiceOf<ColourChoice>(look, "hairMid").hex ? p<HairBandP>(look, "hairBand").band : null, hatLine: at.line, hatSide: at.side, tieMat: M.hat });
   const jewel = p<JewelP>(look, "jewellery");
   const full = view === "full";
 
@@ -235,10 +247,10 @@ function draw(look: Look, view: ViewName, quality: Quality, moving?: Stance): Pe
   neckShadow(g, R, F.outline);
   if (full) {
     // tall boots go over trousers but under a skirt or wide trouser legs
-    const skirt = hidesBoots(p<BottomP>(look, "bottom"));
+    const skirt = hidesBoots(bottomOf(look));
     const boots = () => R.legs.forEach((leg) => drawShoe(g, R, leg, p<ShoeP>(look, "shoes"), "over"));
     if (skirt) boots();
-    drawBottom(g, R, fit, p<BottomP>(look, "bottom"));
+    drawBottom(g, R, fit, bottomOf(look));
     if (!skirt) boots();
   }
   drawTop(g, R, fit);
@@ -299,10 +311,10 @@ function drawFromBehind(look: Look, R: Rig, v: typeof MOVING, view: ViewName, qu
   const fit = makeOutfit(look, R);
   const hat = p<HatP>(look, "hat");
   const shoe = p<ShoeP>(look, "shoes");
-  const bottom = p<BottomP>(look, "bottom");
+  const bottom = bottomOf(look);
   const jewel = p<JewelP>(look, "jewellery");
   const locks = { tips: choiceOf<ColourChoice>(look, "hairTips").hex !== "", mid: choiceOf<ColourChoice>(look, "hairMid").hex ? p<HairBandP>(look, "hairBand").band : null, hatLine: hatFit(hat.kind).line, hatSide: hatFit(hat.kind).side, tieMat: M.hat };
-  const hair = makeHair(g, H, F, p<HairP>(look, "hair"), locks);
+  const hair = makeHair(g, H, F, hairOf(look), locks);
   const arm = (a: Rig["arms"][number]) => {
     drawArm(g, R, a);
     sleeve(g, R, fit, a);
@@ -338,7 +350,7 @@ function drawFromBehind(look: Look, R: Rig, v: typeof MOVING, view: ViewName, qu
     if (hooded) drawHoodDown(g, R, fit);
     drawHatBack(g, H, F, hat.kind);
     // (the hair down their back is towards us, in the light)
-    makeHair(g, R, F, p<HairP>(look, "hair"), locks).rear();
+    makeHair(g, R, F, hairOf(look), locks).rear();
     drawFace(g, H, F, look, hair, hat, jewel, stance?.shut ?? false);
   } else {
     drawHeadBack(g, R);

@@ -1114,8 +1114,10 @@ export function hipAt(R: Rig): (y: number, side: number) => number {
     return own - leg < 8 * R.limbK ? lerp(own, leg, smoothstep((y - crotch + 4) / 17)) : Math.max(leg, under);
   };
 }
+/** How upright the straighter of someone's thighs is (1 standing, 0 in the splits): the seat ends higher as both go out. */
+const standing = (R: Rig) => clamp(Math.max(...R.legs.map(({ joints: [a, b] }) => (b[1] - a[1]) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1))) * 1.4, 0, 1);
 /** The hips from the side, from `from` down to under the seat, `ease` out from the skin: both the front and the back of them. */
-export function hipsOf(R: Rig, from: number, ease: number, to = R.m.crotch + 13): P[] {
+export function hipsOf(R: Rig, from: number, ease: number, to = R.m.crotch + 2 + 11 * standing(R)): P[] {
   const rows = Array.from({ length: 10 }, (_, i) => lerp(from, to, i / 9));
   const half = hipAt(R);
   const line = (s: number) => rows.map((y, i): P => R.T(s * (half(y, s) + ease * Math.min(1, 0.4 + i * 0.2)), y));

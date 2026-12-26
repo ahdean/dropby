@@ -3,7 +3,9 @@ import type { GlassesP, JewelP } from "@/lib/adventure/looks";
 import { DEEP, LIGHT, LINE, SHADE, SHINE, lerp, oval, smooth, type Art, type P, type Pt } from "./canvas";
 import { M } from "./body";
 import { earLobe, type Face } from "./face";
-import { bracer, fold, type Outfit } from "./clothes";
+import { fold } from "./cloth";
+import { bracer, type Outfit } from "./clothes";
+import { moreEarrings, moreNeckwear, moreWrist } from "./jewels";
 import { limbShape, on, type Arm, type Profile, type Rig } from "./rig";
 
 /** Outlines of a lens: x outwards from its middle, y down. */
@@ -23,11 +25,22 @@ const LENS: Record<GlassesP["kind"], Pt[]> = {
   sport: [[-12, -5, 1], [4, -7.4], [17, -8.6, 1], [15, 0], [8, 6], [-4, 6.4], [-12, 1.6]],
   monocle: [[0, -10.4], [7.6, -7.4], [10.6, 0], [7.6, 7.4], [0, 10.4], [-7.6, 7.4], [-10.6, 0], [-7.6, -7.4]],
   visor: [],
+  browline: [[-10, -7, 1], [2, -8.4], [12, -8, 1], [11, 1.6], [6, 7.6], [-4, 7.6], [-9.6, 2.4]],
+  octagon: [[-4.4, -8.8, 1], [4.4, -8.8, 1], [10, -3.8, 1], [10, 3.8, 1], [4.4, 8.8, 1], [-4.4, 8.8, 1], [-9.6, 3.8, 1], [-9.6, -3.8, 1]],
+  hexagon: [[-6, -8.4, 1], [6, -8.4, 1], [11.6, 0, 1], [6, 8.4, 1], [-6, 8.4, 1], [-10, 0, 1]],
+  // (the two halves of one wide lens)
+  shield: [[-16.8, -7.4, 1], [2, -9.4], [17, -8, 1], [15.4, 2.4], [8, 8], [-3, 7.6], [-10.6, 3], [-16.8, -0.6, 1]],
+  tinyoval: [[0, -4.8], [6.4, -3.4], [8.8, 0], [6.4, 3.4], [0, 4.8], [-6.4, 3.4], [-8.8, 0], [-6.4, -3.4]],
+  oversized: [[-11.6, -9.6, 1], [1, -11], [13.4, -10.4, 1], [13.4, 3], [9, 11.6], [-7, 11.6], [-11.8, 4]],
+  pilot: [[-10, -7.6, 1], [11.4, -7.6, 1], [12, 0], [8, 8.4], [-3, 9], [-9.4, 4]],
+  flattop: [[-11.6, -7.4, 1], [13.4, -7.4, 1], [12.4, 2], [7, 7.4], [-6, 7.4], [-11.4, 2]],
+  butterfly: [[-9.6, -6, 1], [4, -9.6], [14, -11.4, 1], [13, 2], [9, 9.6], [-1, 9], [-8.4, 4]],
+  halfmoon: [[-9.8, 4, 1], [10.2, 4, 1], [8.8, 9.4], [0, 12], [-8.4, 9.4]],
 };
 
 export function drawGlasses(g: Art, R: Rig, F: Face, p: GlassesP) {
   const k = R.headK;
-  const w = { thick: 3, wayfarers: 2.8, cateye: 2.2, square: 2, biground: 1.6, heart: 2.2, sport: 1.6 }[p.kind as string] ?? 1.4;
+  const w = { thick: 3, wayfarers: 2.8, cateye: 2.2, square: 2, biground: 1.6, heart: 2.2, sport: 1.6, browline: 1.4, shield: 1.6, oversized: 2.6, flattop: 2.8, butterfly: 2.4, halfmoon: 1.8, tinyoval: 1.8 }[p.kind as string] ?? 1.4;
   const near = -F.s;
   const X = near * lerp(34, 29, F.t) * 1;
   const hinge = (y: number): P => R.H(X, y + R.pitch * 2);
@@ -53,7 +66,7 @@ export function drawGlasses(g: Art, R: Rig, F: Face, p: GlassesP) {
   }
   const list = p.kind === "monocle" ? [F.s] : [-1, 1];
   // women's eyes are larger, so their frames are too: the eye sits inside the lens, not under its rim
-  const big = R.sex === "f" ? ({ round: 1.28, oval: 1.2, cateye: 1.12, square: 1.14, rimless: 1.2, heart: 1.14 }[p.kind as string] ?? 1.02) : 1;
+  const big = R.sex === "f" ? ({ round: 1.28, oval: 1.2, cateye: 1.12, square: 1.14, rimless: 1.2, heart: 1.14, octagon: 1.24, hexagon: 1.2, halfmoon: 1.1, browline: 1.12, pilot: 1.12 }[p.kind as string] ?? 1.02) : 1;
   // the arm back to the ear, on the side we see
   if (p.kind !== "monocle") g.paint(g.stroke([F.at(near * 26, 54), hinge(54)], Math.max(1.2, w) * k), M.frame, { line: false, tone: SHADE });
   for (const side of list) {
@@ -61,7 +74,11 @@ export function drawGlasses(g: Art, R: Rig, F: Face, p: GlassesP) {
     const shape = LENS[p.kind].map(([x, y, c]) => [...at(x * big, y * big + (big - 1) * 6), c] as unknown as Pt);
     const outline = smooth(shape);
     const m = g.mask(outline);
-    if (p.lens) {
+    if (p.lens && p.tint) {
+      // coloured glass: the skin and the white of the eye take its colour
+      m.each((_x, _y, i) => { if (g.mat[i] === M.skin || g.mat[i] === M.white) { g.mat[i] = M.lens; g.tone[i] = Math.max(SHADE, g.tone[i]); g.tex[i] = 0; } });
+      g.shade(g.stroke([at(-6 * side, 4.6), at(3 * side, -5.4)], [0.4, 1.8 * k, 0.4]).and(m).and(g.where(M.lens)), M.lens, SHINE);
+    } else if (p.lens) {
       g.cast(m, 0.2, 1, M.skin);
       g.paint(m, M.lens, { line: false });
       // darker at the top, with the sky in it
@@ -72,8 +89,16 @@ export function drawGlasses(g: Art, R: Rig, F: Face, p: GlassesP) {
       // a glint
       for (const [a, b] of [[at(-6.6 * side, 2), at(-2.6 * side, -4.6)]] as const) g.paint(g.stroke([a, b], 0.9 * k).and(m), M.white, { line: false, tone: LIGHT });
     }
-    const edge = p.kind === "rimless" ? g.rim(m).where((x, y) => (x + y) % 2 === 0 && g.dy(y) > at(0, 2)[1]) : g.rim(m, Math.max(1, Math.round(w * k * g.S)));
-    if (p.kind === "halfrim") {
+    const all = g.rim(m, Math.max(1, Math.round(w * k * g.S)));
+    const mid = F.at(0, 57)[0];
+    const edge = p.kind === "shield" ? all.where((x) => Math.abs(g.dx(x) - mid) > 2 * k) : p.kind === "rimless" ? g.rim(m).where((x, y) => (x + y) % 2 === 0 && g.dy(y) > at(0, 2)[1]) : all;
+    if (p.kind === "browline") {
+      // a heavy bar along the brow, and fine wire under it
+      g.paint(g.rim(m).and(edge), M.metal, { line: false, tone: SHADE });
+      const bar = g.stroke([at(-10.4 * big, -5.4 * big), at(1 * big, -7.4 * big), at(12 * big, -7 * big)], [3, 4.4, 4.8].map((q) => q * k * (R.sex === "m" ? 0.68 : 1)));
+      g.paint(bar, M.frame, { lineTone: LINE });
+      g.shade(g.stroke([at(-7 * big, -7 * big), at(5 * big, -8.4 * big)], 0.8).and(bar), M.frame, LIGHT);
+    } else if (p.kind === "halfrim") {
       const upper = edge.where((_x, y) => g.dy(y) < at(0, 0.6)[1]);
       g.paint(upper, M.frame, { line: false, tone: LINE });
     } else if (p.kind === "rimless") g.paint(edge, M.frame, { line: false, tone: LIGHT });
@@ -91,11 +116,13 @@ export function drawGlasses(g: Art, R: Rig, F: Face, p: GlassesP) {
     g.paint(g.stroke(smooth([[a[0] - F.s * 1, a[1]], [a[0] - F.s * 0.6, a[1] + 9], [a[0] - F.s * 4, a[1] + 19], [a[0] - F.s * 7, a[1] + 30]], false), 0.8), M.metal, { line: false, tone: SHADE });
     return;
   }
+  if (p.kind === "shield") return;
   // the bridge
   const inner = Math.min(...LENS[p.kind].map((q) => q[0]));
   const b = 16.8 + inner * big + 0.6;
-  g.paint(g.stroke(smooth([[...F.at(-b, 54.6)], [...F.at(0, 52.8)], [...F.at(b, 54.6)]] as unknown as Pt[], false), Math.max(1, w * 0.9) * k), M.frame, { line: false, tone: p.kind === "rimless" ? LIGHT : 3 });
-  if (p.kind === "aviators") g.paint(g.stroke([F.at(-9, 49.6), F.at(9, 49.6)], 1.2 * k), M.frame, { line: false });
+  const drop = p.kind === "halfmoon" ? 9 : 0;
+  g.paint(g.stroke(smooth([[...F.at(-b, 54.6 + drop)], [...F.at(0, 52.8 + drop)], [...F.at(b, 54.6 + drop)]] as unknown as Pt[], false), Math.max(1, w * 0.9) * k), M.frame, { line: false, tone: p.kind === "rimless" ? LIGHT : 3 });
+  if (p.kind === "aviators" || p.kind === "pilot") g.paint(g.stroke([F.at(-9, 49.6), F.at(9, 49.6)], 1.2 * k), M.frame, { line: false });
 }
 
 export function drawEarrings(g: Art, R: Rig, F: Face, p: JewelP) {
@@ -134,6 +161,8 @@ export function drawEarrings(g: Art, R: Rig, F: Face, p: JewelP) {
         g.paint(g.mask(oval(x, y + 11.6, 1.4, 1.4)), M.metal, { line: g.S > 1.7 });
         break;
       }
+      default:
+        moreEarrings(g, p.ears, x, y, z, side);
     }
   }
 }
@@ -141,7 +170,7 @@ export function drawEarrings(g: Art, R: Rig, F: Face, p: JewelP) {
 export function drawNeckwear(g: Art, R: Rig, p: JewelP, layer: "under" | "over") {
   const kind = p.neck;
   if (!kind) return;
-  const over = kind === "scarf" || kind === "neckerchief" || kind === "bowtie";
+  const over = kind === "scarf" || kind === "neckerchief" || kind === "bowtie" || kind === "silkscarf" || kind === "neckphones";
   if (over !== (layer === "over")) return;
   const m = R.m;
   const n = R.neckW + 1;
@@ -260,15 +289,20 @@ export function drawNeckwear(g: Art, R: Rig, p: JewelP, layer: "under" | "over")
       g.paint(g.mask([[q[0] - 2, q[1] - 2.2], [q[0] + 2, q[1] - 2.2], [q[0] + 2, q[1] + 2.4], [q[0] - 2, q[1] + 2.4]]), M.accent);
       return;
     }
+    default:
+      moreNeckwear(g, R, kind, { chain, lay, c });
   }
 }
 
 /** A watch on one wrist, or cloth wound round both forearms. */
 export function drawWrist(g: Art, R: Rig, arm: Arm, p: JewelP, fit: Outfit) {
   if (p.wrist === "wraps") return bracer(g, arm);
-  if (p.wrist !== "watch" || arm.side !== (R.turn > 0 ? -1 : 1)) return;
+  if (!p.wrist) return;
+  const near = arm.side === (R.turn > 0 ? -1 : 1);
+  if (p.wrist === "watch" && !near) return;
   if (arm.hand === "pocket" || arm.hand === "behind") return;
   void fit;
+  if (p.wrist !== "watch") return moreWrist(g, arm, p.wrist, near);
   const prof: Profile = arm.skin.map(([t, a, b]) => [t, a + 0.8, b + 0.8] as const);
   const strap = g.mask(limbShape(arm, prof, 1.86, 1.98));
   g.paint(strap, M.leather);

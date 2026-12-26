@@ -140,8 +140,8 @@ describe("people: looks and the character creator", () => {
 
   it("has about five times the choices it had, kept apart for women and men", () => {
     expect(HAIRS).toHaveLength(136);
-    expect(TOPS).toHaveLength(111);
-    expect(BOTTOMS).toHaveLength(39);
+    expect(TOPS).toHaveLength(235);
+    expect(BOTTOMS).toHaveLength(97);
     expect(EYES).toHaveLength(25);
     expect(GLASSES.length).toBeGreaterThanOrEqual(19);
     for (const part of LOOK_PART_IDS) {
@@ -156,6 +156,38 @@ describe("people: looks and the character creator", () => {
     expect(lookChoices("facialHair", "f").map((c) => c.id)).toEqual(["none"]);
     expect(NAMES.f).toContain(randomName("f", () => 0));
     expect(NAMES.m).toContain(randomName("m", () => 0.99));
+  });
+
+  it("has twice the clothes it had", () => {
+    // (how many there were before, without "None")
+    const were = { f: { top: 57, bottom: 23, shoes: 54, hat: 30, glasses: 10, jewellery: 14 }, m: { top: 54, bottom: 16, shoes: 38, hat: 29, glasses: 10, jewellery: 12 } } as const;
+    for (const body of ["f", "m"] as const) for (const [part, n] of Object.entries(were[body])) expect(lookChoices(part as LookPart, body).filter((c) => c.id !== "none").length, `${body} ${part}`).toBeGreaterThanOrEqual(n * 2);
+  });
+
+  it.each((["f", "m"] as const).flatMap((body) => (["hat", "glasses", "jewellery"] as const).map((part) => [part, body] as const)))("draws every %s its own way (%s)", (part, body) => {
+    const start = lookOfIds(body, { hair: body === "f" ? "bun" : "side", pose: "relaxed", angle: "front" });
+    const seen = new Map<string, string>();
+    for (const ch of lookChoices(part, body)) {
+      const key = Buffer.from(lookRaster({ ...start, [part]: ch.id }, "full", "mid").data).toString("base64");
+      expect(seen.get(key), `${ch.id} looks like another`).toBeUndefined();
+      seen.set(key, ch.id);
+    }
+  });
+
+  it("dresses people from neck to ankle in one piece when the top is one, whatever trousers they had", () => {
+    const suit = (bottom: string) => lookRaster(lookOfIds("f", { top: "jumpsuit", bottom, bottomColour: "red" }), "full", "mid").data;
+    expect(Buffer.compare(Buffer.from(suit("jeans")), Buffer.from(suit("mermaid")))).toBe(0);
+    const tee = (bottom: string) => lookRaster(lookOfIds("f", { top: "tee", bottom, bottomColour: "red" }), "full", "mid").data;
+    expect(Buffer.compare(Buffer.from(tee("jeans")), Buffer.from(tee("mermaid")))).not.toBe(0);
+  });
+
+  it("hides hair under a hijab or a balaclava, and ties it low under a hat", () => {
+    const hairs = (look: Look) => personMaterials(look).used;
+    const M_HAIR = hairs(lookOfIds("f", { hair: "long" })).filter((m) => !hairs(lookOfIds("f", { hair: "long", hat: "hijab" })).includes(m));
+    expect(M_HAIR.length).toBeGreaterThan(0);
+    for (const hat of ["hijab", "balaclava"]) for (const m of M_HAIR) expect(hairs(lookOfIds("f", { hair: "pony", hat })), hat).not.toContain(m);
+    const under = (hair: string) => Buffer.from(lookRaster(lookOfIds("f", { hair, hat: "trucker" }), "full", "mid").data);
+    expect(Buffer.compare(under("pony"), under("bun"))).not.toBe(0);
   });
 
   it("draws every choice of every part, for its body", () => {
@@ -681,8 +713,8 @@ describe("people: looks and the character creator", () => {
   });
 
   it("has a big rack of shoes, each drawn in its own way, and stands people up on their heels", () => {
-    expect(lookChoices("shoes", "f").length).toBeGreaterThanOrEqual(50);
-    expect(lookChoices("shoes", "m").length).toBeGreaterThanOrEqual(35);
+    expect(lookChoices("shoes", "f").length).toBeGreaterThanOrEqual(108);
+    expect(lookChoices("shoes", "m").length).toBeGreaterThanOrEqual(76);
     expect(new Set(SHOES.map((x) => x.id)).size).toBe(SHOES.length);
     for (const body of ["f", "m"] as const) {
       const start = lookOfIds(body, { build: "average", pose: "relaxed", bottom: body === "f" ? "runshorts" : "shorts", shoeColour: "brown" });

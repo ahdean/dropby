@@ -170,10 +170,10 @@ export function roundTo(a: number, ends: readonly [number, number]): number {
   const k = smoothstep((Math.abs(v) - 0.76) / 0.24);
   return Math.sign(v) * lerp(Math.min(Math.abs(b), end), end, k);
 }
-/** The same, spread evenly over all that's seen: for what goes round the whole body, like folds and pleats. */
+/** The same, spread evenly over all that's seen: for what goes round the whole body, like folds, pleats and prints. */
 export function spreadTo(a: number, ends: readonly [number, number]): number {
   const b = Math.asin(clamp(a, -1, 1)) / (Math.PI / 2);
-  return b < 0 ? -b * ends[0] : b * ends[1];
+  return (ends[0] + ends[1]) / 2 + (b * (ends[1] - ends[0])) / 2;
 }
 /** Back from a place on the page (−1 … 1 across what's seen) to how far round it is. */
 export const placeOf = (s: number, ends: readonly [number, number]): number => spreadTo(s, ends);

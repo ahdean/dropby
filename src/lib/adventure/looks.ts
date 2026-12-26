@@ -93,13 +93,30 @@ export interface MouthP {
   lip?: string;
 }
 
+/** What's printed on cloth, or woven or knitted into it (drawn by prints.ts), or how it's cut and sewn (the first four). */
+export type Print =
+  | "raglan" | "quilted" | "denim" | "tiers"
+  | "stripes" | "thin" | "broad" | "ticking" | "pinstripe" | "plaid" | "gingham" | "windowpane" | "checker" | "houndstooth" | "argyle"
+  | "dots" | "bigdots" | "geo" | "chevron" | "waves" | "floral" | "palms" | "hearts" | "stars" | "flakes" | "leopard" | "zebra" | "camo" | "tiedye" | "dip"
+  | "fairisle" | "blanket" | "patchwork" | "tweed" | "cable" | "rib" | "waffle" | "cord" | "eyelet" | "diamond" | "vquilt";
+
 export interface TopP {
-  sleeves: "none" | "straps" | "cap" | "short" | "elbow" | "long" | "puff" | "rolled" | "offShoulder";
-  neck: "stand" | "strap" | "cowl" | "crew" | "v" | "scoop" | "square" | "collar" | "turtle" | "hood" | "boat" | "henley" | "polo" | "wrap" | "sailor";
+  sleeves: "none" | "straps" | "cap" | "short" | "elbow" | "threequarter" | "long" | "puff" | "rolled" | "offShoulder" | "flutter" | "bell" | "balloon";
+  neck: "halter" | "oneshoulder" | "funnel" | "camp" | "peterpan" | "stand" | "strap" | "cowl" | "crew" | "v" | "scoop" | "square" | "collar" | "turtle" | "hood" | "boat" | "henley" | "polo" | "wrap" | "sailor";
   len: "crop" | "waist" | "hip" | "tunic" | "dress" | "midi" | "maxi" | "coat" | "longcoat";
   open?: "cardigan" | "jacket" | "zip" | "blazer" | "shirt";
-  pattern?: "stripes" | "thin" | "plaid" | "gingham" | "dots" | "floral" | "hearts" | "stars" | "cable" | "raglan" | "quilted" | "denim" | "tiers" | "rib";
-  extras?: ("halfZip" | "thumbholes" | "panels" | "strap" | "glow" | "wrapSash" | "cape" | "shawl" | "furCollar" | "bracers" | "tuck" | "racer" | "colourBlock" | "buttons" | "pocket" | "pockets" | "belt" | "bow" | "tie" | "ruffle" | "apron" | "bib" | "vest" | "star" | "laces" | "drawstrings" | "doubleButtons" | "cuffs" | "hem" | "sash" | "patch" | "lapels" | "innerAccent" | "sleevesInner")[];
+  pattern?: Print;
+  extras?: ("halfZip" | "thumbholes" | "panels" | "strap" | "glow" | "wrapSash" | "cape" | "shawl" | "furCollar" | "bracers" | "tuck" | "racer" | "colourBlock" | "buttons" | "pocket" | "pockets" | "belt" | "bow" | "tie" | "ruffle" | "apron" | "bib" | "vest" | "star" | "laces" | "drawstrings" | "doubleButtons" | "cuffs" | "hem" | "sash" | "patch" | "lapels" | "innerAccent" | "sleevesInner"
+    // colours in blocks, and figures
+    | "racing" | "vyoke" | "bands" | "split" | "ringer" | "cricket" | "sunset" | "ridge" | "swell" | "number"
+    // how it's closed and held
+    | "asymzip" | "toggles" | "cinch" | "chestzip" | "anorak" | "utility" | "flapchest" | "epaulettes" | "braces"
+    // its shape
+    | "peplum" | "asymhem" | "keyhole" | "crossback" | "lowback" | "twist" | "tails" | "waistseam"
+    // sewn into it, or on it
+    | "pintucks" | "frills" | "smock" | "elbows" | "sherpa" | "gilet" | "furHood" | "furCuffs")[];
+  /** Trousers in one piece with it (a ski suit, a jumpsuit), in its own colour: what's chosen for the legs isn't seen then. */
+  legs?: BottomP;
   /** How much a dress or coat spreads out below the waist. */
   flare?: number;
   /** How close it's cut. */
@@ -114,11 +131,13 @@ export type Fabric = "jersey" | "heather" | "fleece" | "knit" | "denim" | "woven
 
 export interface BottomP {
   kind: "trousers" | "shorts" | "skirt";
-  cut?: "performance" | "tech" | "track" | "wrapped" | "slim" | "straight" | "wide" | "flare" | "leggings" | "jogger" | "cargo" | "suit" | "rolled" | "ripped" | "culottes" | "board";
+  cut?: "capri" | "ski" | "flareleg" | "barrel" | "harem" | "palazzo" | "carpenter" | "insulated" | "slouchy" | "performance" | "tech" | "track" | "wrapped" | "slim" | "straight" | "wide" | "flare" | "leggings" | "jogger" | "cargo" | "suit" | "rolled" | "ripped" | "culottes" | "board";
   /** Where the hem is: of a skirt, from the top of the legs (0) to the ankle (1); of shorts, from the hip (0) to the knee (1). */
   hem?: number;
-  style?: "aline" | "pleated" | "tiered" | "pencil" | "denim" | "tennis";
+  style?: "aline" | "pleated" | "tiered" | "pencil" | "denim" | "tennis" | "wrap" | "asym" | "bubble" | "ruffled" | "slip" | "mermaid" | "kilt" | "tulle" | "quilted" | "knit" | "buttoned";
   fabric?: Fabric;
+  pattern?: Print;
+  extras?: ("sidestripe" | "ziphem" | "knees" | "snaps" | "paperbag" | "pleats" | "crease" | "seams" | "sash" | "worklegs" | "turnup" | "rawhem" | "slits" | "calfmesh" | "thighpocket")[];
 }
 
 export type ShoeKind =
@@ -128,7 +147,14 @@ export type ShoeKind =
   | "heels" | "kittenheels" | "slingbacks" | "strappyheels" | "blockheels" | "tbars" | "platforms" | "wedges" | "jutewedges"
   | "sandals" | "slides" | "flipflops" | "corksandals" | "gladiators" | "tallgladiators" | "sportsandals" | "wooden"
   | "ankleboots" | "chelsea" | "desert" | "boots" | "workboots" | "moctoes" | "hiking" | "sheepskin" | "cowboy"
-  | "combat" | "platformboots" | "rain" | "snow" | "kneeboots" | "heeledboots" | "thighboots" | "wraps" | "techboots";
+  | "combat" | "platformboots" | "rain" | "snow" | "kneeboots" | "heeledboots" | "thighboots" | "wraps" | "techboots"
+  | "court" | "retrorunners" | "trail" | "knitsock" | "platformsneakers" | "training" | "climbing" | "cycling" | "rollerskates"
+  | "iceskates" | "skiboots" | "puffboots" | "watershoes" | "boxing" | "studs" | "splittoe" | "derbies" | "crepe"
+  | "drivers" | "moccasins" | "woven" | "loafermules" | "gardenclogs" | "suedeclogs" | "velvetslippers" | "strawflats" | "ribbonflats"
+  | "balletslippers" | "meshflats" | "cutouts" | "fisherman" | "jellies" | "fluffyslides" | "puffslides" | "toeloops" | "crossed"
+  | "platformsandals" | "spectators" | "creepers" | "singlemonk" | "spats" | "oxfordheels" | "peeptoes" | "anklestraps" | "coneheels"
+  | "strappymules" | "bowheels" | "tieheels" | "furhikers" | "strapboots" | "zipboots" | "engineer" | "logger" | "duck"
+  | "westernankle" | "anklerain" | "chunkychelsea" | "slouch" | "sockboots" | "gogo" | "buttoned";
 
 export interface ShoeP {
   kind: ShoeKind;
@@ -139,16 +165,18 @@ export interface HatP {
 }
 
 export interface GlassesP {
-  kind: "round" | "oval" | "cateye" | "biground" | "square" | "rect" | "rimless" | "halfrim" | "thick" | "aviators" | "wayfarers" | "heart" | "sport" | "monocle" | "visor";
+  kind: "round" | "oval" | "cateye" | "biground" | "square" | "rect" | "rimless" | "halfrim" | "thick" | "aviators" | "wayfarers" | "heart" | "sport" | "monocle" | "visor" | "browline" | "octagon" | "hexagon" | "shield" | "tinyoval" | "oversized" | "pilot" | "flattop" | "butterfly" | "halfmoon";
   frame: string;
   /** Dark lenses (sunglasses), in this colour. */
   lens?: string;
+  /** The lenses are only tinted: the eyes show through. */
+  tint?: true;
 }
 
 export interface JewelP {
-  ears?: "studs" | "hoops" | "drops" | "pearls" | "long";
-  neck?: "necklace" | "pearls" | "choker" | "pendant" | "chain" | "dogtags" | "neckerchief" | "bowtie" | "scarf" | "stone";
-  wrist?: "watch" | "wraps";
+  ears?: "studs" | "hoops" | "drops" | "pearls" | "long" | "huggies" | "bighoops" | "cluster" | "stars" | "shells" | "chandelier" | "tassels" | "cuffs";
+  neck?: "necklace" | "pearls" | "choker" | "pendant" | "chain" | "dogtags" | "neckerchief" | "bowtie" | "scarf" | "stone" | "layers" | "curb" | "beads" | "bib" | "locket" | "lariat" | "shell" | "arrowhead" | "whistle" | "camera" | "bolo" | "tie" | "silkscarf" | "neckphones";
+  wrist?: "watch" | "wraps" | "bangles" | "cuff" | "beads" | "links" | "strap" | "smart" | "sweatbands" | "corsage";
 }
 
 export interface FaceP {
@@ -712,6 +740,70 @@ export const TOPS: With<TopP>[] = [
   c("f.mockneck", "Mock-neck crop", "f", t({ sleeves: "none", neck: "turtle", len: "crop", pattern: "rib", fit: "fitted" })),
   c("f.slip", "Slip dress", "f", t({ sleeves: "straps", neck: "v", len: "midi", flare: 1, fit: "fitted", fabric: "nylon" })),
   c("f.varsity", "Varsity jacket", "f", t({ sleeves: "long", neck: "crew", len: "waist", open: "jacket", pattern: "raglan", extras: ["patch", "cuffs", "hem"], fit: "relaxed", fabric: "wool" })),
+  c("f.skijacket", "Belted ski jacket", "f", t({ sleeves: "long", neck: "funnel", len: "hip", open: "zip", pattern: "vquilt", extras: ["belt", "racing"], fit: "fitted", fabric: "nylon" })),
+  c("f.furski", "Fur-hood ski jacket", "f", t({ sleeves: "long", neck: "hood", len: "hip", open: "zip", pattern: "quilted", extras: ["furHood", "belt"], fit: "fitted", fabric: "nylon" })),
+  c("f.skisuit", "Ski suit", "f", t({ sleeves: "long", neck: "funnel", len: "waist", open: "zip", extras: ["racing", "belt"], fit: "fitted", fabric: "nylon", legs: { kind: "trousers", cut: "ski", extras: ["sidestripe"] } })),
+  c("f.retrosuit", "Retro ski suit", "f", t({ sleeves: "long", neck: "funnel", len: "waist", open: "zip", extras: ["bands", "belt"], fit: "regular", fabric: "nylon", legs: { kind: "trousers", cut: "insulated" } })),
+  c("f.fairisle", "Fair Isle sweater", "f", t({ sleeves: "long", neck: "crew", len: "hip", pattern: "fairisle", extras: ["cuffs", "hem"], fit: "relaxed", fabric: "knit" })),
+  c("f.flakes", "Snowflake roll-neck", "f", t({ sleeves: "long", neck: "turtle", len: "waist", pattern: "flakes", extras: ["cuffs", "hem"], fit: "regular", fabric: "knit" })),
+  c("f.baselayer", "Racing base layer", "f", t({ sleeves: "long", neck: "turtle", len: "waist", extras: ["halfZip", "racing", "thumbholes"], fit: "fitted", fabric: "nylon" })),
+  c("f.downgilet", "Down gilet", "f", t({ sleeves: "long", neck: "funnel", len: "waist", open: "zip", pattern: "quilted", extras: ["gilet"], fit: "regular", fabric: "nylon" })),
+  c("f.longdown", "Long down coat", "f", t({ sleeves: "long", neck: "hood", len: "coat", open: "zip", pattern: "quilted", extras: ["furHood", "belt"], flare: 1, fit: "regular", fabric: "nylon" })),
+  c("f.croppuffer", "Two-tone short puffer", "f", t({ sleeves: "long", neck: "funnel", len: "waist", open: "zip", pattern: "quilted", extras: ["vyoke"], fit: "relaxed", fabric: "nylon" })),
+  c("f.shell", "Colour-block shell", "f", t({ sleeves: "long", neck: "hood", len: "hip", open: "zip", extras: ["vyoke", "pockets", "chestzip"], fit: "relaxed", fabric: "nylon" })),
+  c("f.fleece", "Fleece half-zip", "f", t({ sleeves: "long", neck: "funnel", len: "hip", extras: ["halfZip", "flapchest", "ringer", "cuffs"], fit: "relaxed", fabric: "fleece" })),
+  c("f.shearling", "Shearling-collar jacket", "f", t({ sleeves: "long", neck: "collar", len: "waist", open: "jacket", pattern: "cord", extras: ["sherpa", "pockets", "cuffs"], fit: "relaxed", fabric: "twill" })),
+  c("f.roundcollar", "Round-collar shirt", "f", t({ sleeves: "long", neck: "peterpan", len: "waist", extras: ["buttons", "cuffs"], fabric: "woven" })),
+  c("f.frills", "Frilled blouse", "f", t({ sleeves: "long", neck: "crew", len: "waist", extras: ["frills"], fabric: "woven" })),
+  c("f.twotone", "Two-tone shirt", "f", t({ sleeves: "long", neck: "collar", len: "hip", extras: ["split", "buttons", "cuffs"], fit: "relaxed", fabric: "woven" })),
+  c("f.slanthem", "Slanted-hem jacket", "f", t({ sleeves: "long", neck: "collar", len: "hip", extras: ["asymhem", "buttons", "flapchest"], fit: "relaxed", fabric: "wool" })),
+  c("f.bigdots", "Big-spot top", "f", t({ sleeves: "threequarter", neck: "boat", len: "hip", pattern: "bigdots", fit: "relaxed", fabric: "woven" })),
+  c("f.patchdress", "Patchwork dress", "f", t({ sleeves: "elbow", neck: "crew", len: "midi", pattern: "patchwork", flare: 2, fit: "relaxed", fabric: "woven" })),
+  c("f.peplum", "Peplum jacket", "f", t({ sleeves: "long", neck: "peterpan", len: "hip", extras: ["peplum", "buttons"], fit: "fitted", fabric: "wool" })),
+  c("f.houndstooth", "Houndstooth coat", "f", t({ sleeves: "long", neck: "collar", len: "coat", pattern: "houndstooth", extras: ["lapels", "doubleButtons"], flare: 1, fabric: "woven" })),
+  c("f.layered", "Sweater over a long shirt", "f", t({ sleeves: "long", neck: "crew", len: "waist", pattern: "checker", extras: ["tails", "cuffs", "hem"], fit: "relaxed", fabric: "knit" })),
+  c("f.studiotank", "Studio crop tank", "f", t({ sleeves: "none", neck: "scoop", len: "crop", extras: ["lowback"], fit: "fitted", fabric: "jersey" })),
+  c("f.crossback", "Cross-back tank", "f", t({ sleeves: "none", neck: "scoop", len: "waist", extras: ["crossback", "racer"], fit: "fitted", fabric: "jersey" })),
+  c("f.studiojacket", "Zip studio jacket", "f", t({ sleeves: "long", neck: "turtle", len: "waist", open: "zip", extras: ["panels", "thumbholes"], fit: "fitted", fabric: "nylon" })),
+  c("f.sportscrop", "Strappy sports crop", "f", t({ sleeves: "straps", neck: "scoop", len: "crop", extras: ["crossback"], fit: "fitted", fabric: "jersey" })),
+  c("f.halter", "Halter top", "f", t({ sleeves: "straps", neck: "halter", len: "waist", fit: "fitted", fabric: "jersey" })),
+  c("f.ballet", "Ballet wrap top", "f", t({ sleeves: "long", neck: "wrap", len: "waist", extras: ["sash"], fit: "fitted", fabric: "jersey" })),
+  c("f.twist", "Twist-front crop", "f", t({ sleeves: "short", neck: "crew", len: "crop", extras: ["twist"], fit: "fitted", fabric: "jersey" })),
+  c("f.unitard", "Studio one-piece", "f", t({ sleeves: "none", neck: "scoop", len: "waist", extras: ["lowback"], fit: "fitted", fabric: "jersey", legs: { kind: "trousers", cut: "leggings", extras: ["seams"] } })),
+  c("f.tennisdress", "Tennis dress", "f", t({ sleeves: "none", neck: "polo", len: "dress", extras: ["ringer", "cricket"], flare: 2, fit: "fitted", fabric: "twill" })),
+  c("f.windbreaker", "Windbreaker", "f", t({ sleeves: "long", neck: "hood", len: "hip", extras: ["anorak", "cinch", "drawstrings"], fit: "relaxed", fabric: "nylon" })),
+  c("f.waffle", "Waffle henley", "f", t({ sleeves: "long", neck: "henley", len: "hip", pattern: "waffle", extras: ["cuffs"], fit: "regular", fabric: "jersey" })),
+  c("f.ringer", "Ringer tee", "f", t({ sleeves: "short", neck: "crew", len: "waist", extras: ["ringer"], fit: "regular" })),
+  c("f.muscle", "Sleeveless sweatshirt", "f", t({ sleeves: "none", neck: "crew", len: "waist", extras: ["hem"], fit: "relaxed", fabric: "fleece" })),
+  c("f.funnelknit", "Half-zip knit", "f", t({ sleeves: "long", neck: "funnel", len: "hip", extras: ["halfZip", "cuffs", "hem"], fit: "relaxed", fabric: "knit" })),
+  c("f.quiltgilet", "Quilted gilet", "f", t({ sleeves: "long", neck: "stand", len: "hip", open: "jacket", pattern: "diamond", extras: ["gilet", "pockets"], fit: "regular", fabric: "woven" })),
+  c("f.quiltjacket", "Quilted jacket", "f", t({ sleeves: "long", neck: "collar", len: "hip", pattern: "diamond", extras: ["buttons", "pockets"], fit: "relaxed", fabric: "woven" })),
+  c("f.clubknit", "Club sweater", "f", t({ sleeves: "long", neck: "v", len: "hip", pattern: "cable", extras: ["cricket", "cuffs"], fit: "relaxed", fabric: "knit" })),
+  c("f.rugbyknit", "Striped rugby knit", "f", t({ sleeves: "long", neck: "polo", len: "hip", pattern: "broad", extras: ["cuffs"], fit: "relaxed", fabric: "wool" })),
+  c("f.knitpolo", "Knitted polo", "f", t({ sleeves: "short", neck: "polo", len: "waist", pattern: "rib", extras: ["ringer"], fit: "fitted", fabric: "jersey" })),
+  c("f.argyle", "Argyle knit vest", "f", t({ sleeves: "none", neck: "v", len: "waist", pattern: "argyle", extras: ["hem", "ringer"], fit: "regular", fabric: "jersey" })),
+  c("f.longcardigan", "Long cardigan", "f", t({ sleeves: "long", neck: "v", len: "coat", open: "cardigan", extras: ["pockets", "cuffs"], fit: "relaxed", fabric: "knit" })),
+  c("f.blanketcoat", "Blanket coat", "f", t({ sleeves: "long", neck: "collar", len: "coat", pattern: "blanket", extras: ["lapels", "belt"], flare: 1, fit: "relaxed", fabric: "wool" })),
+  c("f.bellknit", "Bell-sleeve knit", "f", t({ sleeves: "bell", neck: "v", len: "waist", extras: ["hem"], fit: "regular", fabric: "knit" })),
+  c("f.balloon", "Balloon-sleeve blouse", "f", t({ sleeves: "balloon", neck: "v", len: "waist", extras: ["buttons"], fit: "regular", fabric: "woven" })),
+  c("f.funnelcoat", "Funnel-neck coat", "f", t({ sleeves: "long", neck: "funnel", len: "longcoat", extras: ["buttons", "pockets"], flare: 1, fit: "relaxed", fabric: "wool" })),
+  c("f.tweed", "Tweed jacket", "f", t({ sleeves: "long", neck: "crew", len: "waist", pattern: "tweed", extras: ["ringer", "buttons", "pockets"], fit: "regular", fabric: "woven" })),
+  c("f.moto", "Slant-zip moto jacket", "f", t({ sleeves: "long", neck: "collar", len: "waist", extras: ["asymzip", "epaulettes", "belt"], fit: "regular", fabric: "leather" })),
+  c("f.duffle", "Duffle coat", "f", t({ sleeves: "long", neck: "hood", len: "coat", extras: ["toggles", "pockets"], flare: 1, fit: "relaxed", fabric: "wool" })),
+  c("f.smockdress", "Smocked dress", "f", t({ sleeves: "puff", neck: "square", len: "dress", extras: ["smock"], flare: 3, fit: "fitted", fabric: "linen" })),
+  c("f.eyelet", "Eyelet dress", "f", t({ sleeves: "flutter", neck: "v", len: "midi", pattern: "eyelet", extras: ["sash"], flare: 3, fit: "fitted", fabric: "woven" })),
+  c("f.shirtdress", "Striped shirt dress", "f", t({ sleeves: "rolled", neck: "collar", len: "dress", pattern: "ticking", extras: ["buttons", "belt"], flare: 2, fit: "regular", fabric: "woven" })),
+  c("f.oneshoulder", "One-shoulder top", "f", t({ sleeves: "none", neck: "oneshoulder", len: "waist", fit: "fitted", fabric: "jersey" })),
+  c("f.oneshoulderdress", "One-shoulder dress", "f", t({ sleeves: "none", neck: "oneshoulder", len: "midi", extras: ["asymhem"], flare: 1, fit: "fitted", fabric: "nylon" })),
+  c("f.ginghamdress", "Gingham sundress", "f", t({ sleeves: "straps", neck: "scoop", len: "dress", pattern: "gingham", extras: ["smock"], flare: 3, fit: "fitted", fabric: "woven" })),
+  c("f.leafmaxi", "Leaf-print maxi", "f", t({ sleeves: "straps", neck: "halter", len: "maxi", pattern: "palms", extras: ["sash"], flare: 2, fit: "fitted", fabric: "woven" })),
+  c("f.jumpsuit", "Jumpsuit", "f", t({ sleeves: "short", neck: "v", len: "waist", extras: ["belt"], fit: "regular", fabric: "woven", legs: { kind: "trousers", cut: "wide", fabric: "woven" } })),
+  c("f.playsuit", "Playsuit", "f", t({ sleeves: "short", neck: "camp", len: "waist", pattern: "palms", extras: ["buttons", "waistseam"], fit: "regular", fabric: "woven", legs: { kind: "shorts", hem: 0.42, fabric: "woven", pattern: "palms" } })),
+  c("f.coverall", "Utility coverall", "f", t({ sleeves: "rolled", neck: "collar", len: "waist", extras: ["buttons", "flapchest", "belt"], fit: "regular", fabric: "twill", legs: { kind: "trousers", cut: "carpenter", fabric: "twill", extras: ["worklegs"] } })),
+  c("f.tiedye", "Tie-dye tee", "f", t({ sleeves: "short", neck: "crew", len: "waist", pattern: "tiedye", fit: "relaxed" })),
+  c("f.leopard", "Leopard blouse", "f", t({ sleeves: "balloon", neck: "collar", len: "waist", pattern: "leopard", extras: ["buttons"], fabric: "woven" })),
+  c("f.flutter", "Flutter-sleeve top", "f", t({ sleeves: "flutter", neck: "square", len: "waist", fit: "fitted", fabric: "woven" })),
+  c("f.keyhole", "Keyhole top", "f", t({ sleeves: "cap", neck: "crew", len: "waist", extras: ["keyhole"], fit: "fitted", fabric: "nylon" })),
   // men
   c("m.tee", "T-shirt", "m", t({ sleeves: "short", neck: "crew", len: "hip", fit: "regular" })),
   c("m.vtee", "V-neck tee", "m", t({ sleeves: "short", neck: "v", len: "hip", fit: "fitted" })),
@@ -767,6 +859,66 @@ export const TOPS: With<TopP>[] = [
   c("m.techcoat", "Long tech coat", "m", t({ sleeves: "long", neck: "stand", len: "longcoat", open: "jacket", extras: ["panels", "strap"], flare: 1, fit: "regular", fabric: "nylon", inner: "#2f2d3a" })),
   c("m.harness", "Strapped top", "m", t({ sleeves: "long", neck: "turtle", len: "hip", extras: ["strap", "panels", "thumbholes"], fit: "fitted", fabric: "nylon" })),
   c("m.field", "Field jacket", "m", t({ sleeves: "long", neck: "collar", len: "hip", open: "jacket", extras: ["pockets", "cuffs"], fit: "relaxed", fabric: "twill" })),
+  c("m.quarterzip", "Fleece quarter-zip", "m", t({ sleeves: "long", neck: "funnel", len: "hip", extras: ["halfZip", "flapchest", "ringer", "cuffs"], fit: "relaxed", fabric: "fleece" })),
+  c("m.windbreaker", "Windbreaker", "m", t({ sleeves: "long", neck: "hood", len: "hip", extras: ["anorak", "drawstrings", "cuffs"], fit: "relaxed", fabric: "nylon" })),
+  c("m.coach", "Coach jacket", "m", t({ sleeves: "long", neck: "collar", len: "hip", extras: ["buttons", "pockets"], fit: "relaxed", fabric: "nylon" })),
+  c("m.muscle", "Sleeveless training tee", "m", t({ sleeves: "none", neck: "crew", len: "hip", fit: "relaxed", fabric: "heather" })),
+  c("m.sleevelesshoodie", "Sleeveless hoodie", "m", t({ sleeves: "none", neck: "hood", len: "hip", extras: ["drawstrings", "pocket"], fit: "regular", fabric: "fleece" })),
+  c("m.waffle", "Waffle henley", "m", t({ sleeves: "long", neck: "henley", len: "hip", pattern: "waffle", extras: ["cuffs"], fabric: "jersey" })),
+  c("m.ringer", "Ringer tee", "m", t({ sleeves: "short", neck: "crew", len: "hip", extras: ["ringer"] })),
+  c("m.baselayer", "Racing base layer", "m", t({ sleeves: "long", neck: "turtle", len: "hip", extras: ["halfZip", "racing", "thumbholes"], fit: "fitted", fabric: "nylon" })),
+  c("m.rungilet", "Running gilet", "m", t({ sleeves: "long", neck: "stand", len: "hip", open: "jacket", extras: ["gilet", "racing"], fit: "regular", fabric: "nylon" })),
+  c("m.trackjacket", "Track jacket", "m", t({ sleeves: "long", neck: "turtle", len: "hip", open: "zip", extras: ["racing", "cuffs", "hem"], fit: "regular", fabric: "nylon" })),
+  c("m.fadedtee", "Sun-faded pocket tee", "m", t({ sleeves: "short", neck: "crew", len: "hip", pattern: "dip", extras: ["pocket"] })),
+  c("m.sunset", "Sunset tee", "m", t({ sleeves: "short", neck: "crew", len: "hip", extras: ["sunset"], fit: "relaxed" })),
+  c("m.swell", "Wave tee", "m", t({ sleeves: "long", neck: "crew", len: "hip", extras: ["swell"], fit: "relaxed" })),
+  c("m.ridge", "Mountain tee", "m", t({ sleeves: "short", neck: "crew", len: "hip", extras: ["ridge"], fabric: "heather" })),
+  c("m.cordshirt", "Corduroy shirt", "m", t({ sleeves: "long", neck: "collar", len: "hip", pattern: "cord", extras: ["buttons", "flapchest", "cuffs"], fit: "relaxed", fabric: "woven" })),
+  c("m.stripedknit", "Striped knit crew", "m", t({ sleeves: "long", neck: "crew", len: "hip", pattern: "broad", extras: ["cuffs", "hem"], fit: "regular", fabric: "knit" })),
+  c("m.cabana", "Cabana shirt", "m", t({ sleeves: "short", neck: "camp", len: "hip", pattern: "ticking", extras: ["buttons"], fit: "relaxed", fabric: "woven" })),
+  c("m.palms", "Palm-leaf shirt", "m", t({ sleeves: "short", neck: "camp", len: "hip", pattern: "palms", extras: ["buttons", "pocket"], fit: "relaxed", fabric: "woven" })),
+  c("m.terrypolo", "Towelling polo", "m", t({ sleeves: "short", neck: "polo", len: "hip", extras: ["ringer"], fit: "regular", fabric: "fleece" })),
+  c("m.rashguard", "Surf long-sleeve", "m", t({ sleeves: "long", neck: "turtle", len: "hip", pattern: "raglan", fit: "fitted", fabric: "nylon" })),
+  c("m.wetsuit", "Wetsuit", "m", t({ sleeves: "long", neck: "turtle", len: "waist", extras: ["panels", "vyoke"], fit: "fitted", fabric: "nylon", legs: { kind: "trousers", cut: "leggings", extras: ["knees", "seams"] } })),
+  c("m.breton", "Striped boat-neck", "m", t({ sleeves: "threequarter", neck: "boat", len: "hip", pattern: "thin", fit: "regular" })),
+  c("m.linenpopover", "Linen popover", "m", t({ sleeves: "rolled", neck: "polo", len: "hip", extras: ["pocket"], fit: "relaxed", fabric: "linen" })),
+  c("m.bandcollar", "Band-collar shirt", "m", t({ sleeves: "long", neck: "crew", len: "hip", extras: ["buttons", "cuffs"], fabric: "linen" })),
+  c("m.knitshirt", "Knitted shirt", "m", t({ sleeves: "short", neck: "camp", len: "hip", pattern: "waves", extras: ["buttons", "hem"], fit: "relaxed", fabric: "knit" })),
+  c("m.blanketjacket", "Blanket jacket", "m", t({ sleeves: "long", neck: "collar", len: "hip", pattern: "blanket", extras: ["buttons", "flapchest", "pockets"], fit: "relaxed", fabric: "wool" })),
+  c("m.cordjacket", "Shearling-collar jacket", "m", t({ sleeves: "long", neck: "collar", len: "hip", open: "jacket", pattern: "cord", extras: ["sherpa", "pockets", "cuffs"], fit: "relaxed", fabric: "twill" })),
+  c("m.shawlcardigan", "Shawl-collar cardigan", "m", t({ sleeves: "long", neck: "v", len: "hip", open: "cardigan", pattern: "rib", extras: ["lapels", "buttons", "elbows", "cuffs"], fit: "relaxed", fabric: "wool" })),
+  c("m.fairisle", "Fair Isle sweater", "m", t({ sleeves: "long", neck: "crew", len: "hip", pattern: "fairisle", extras: ["cuffs", "hem"], fit: "relaxed", fabric: "knit" })),
+  c("m.clubknit", "Club sweater", "m", t({ sleeves: "long", neck: "v", len: "hip", pattern: "cable", extras: ["cricket", "cuffs"], fit: "relaxed", fabric: "knit" })),
+  c("m.argyle", "Argyle sweater", "m", t({ sleeves: "long", neck: "v", len: "hip", pattern: "argyle", extras: ["cuffs", "hem"], fit: "regular", fabric: "jersey" })),
+  c("m.merino", "Fine knit over a shirt", "m", t({ sleeves: "long", neck: "crew", len: "hip", extras: ["tails", "cuffs", "hem"], fit: "fitted", fabric: "heather" })),
+  c("m.utilityvest", "Utility vest", "m", t({ sleeves: "short", neck: "stand", len: "hip", open: "jacket", extras: ["gilet", "utility"], fit: "regular", fabric: "twill" })),
+  c("m.downgilet", "Down gilet", "m", t({ sleeves: "long", neck: "funnel", len: "hip", open: "zip", pattern: "quilted", extras: ["gilet"], fit: "regular", fabric: "nylon" })),
+  c("m.quiltjacket", "Quilted jacket", "m", t({ sleeves: "long", neck: "collar", len: "hip", pattern: "diamond", extras: ["buttons", "pockets"], fit: "regular", fabric: "woven" })),
+  c("m.patchwork", "Patchwork shirt", "m", t({ sleeves: "long", neck: "collar", len: "hip", pattern: "patchwork", extras: ["buttons", "cuffs"], fit: "relaxed", fabric: "woven" })),
+  c("m.twotone", "Two-tone shirt", "m", t({ sleeves: "long", neck: "collar", len: "hip", extras: ["split", "buttons", "cuffs"], fit: "relaxed", fabric: "woven" })),
+  c("m.slanthem", "Slanted-hem shirt", "m", t({ sleeves: "long", neck: "crew", len: "tunic", extras: ["asymhem", "buttons"], fit: "relaxed", fabric: "woven" })),
+  c("m.checker", "Checkerboard knit", "m", t({ sleeves: "long", neck: "crew", len: "hip", pattern: "checker", extras: ["cuffs", "hem"], fit: "relaxed", fabric: "knit" })),
+  c("m.pintuck", "Pleated-front shirt", "m", t({ sleeves: "long", neck: "collar", len: "hip", extras: ["pintucks", "buttons", "cuffs"], fabric: "woven" })),
+  c("m.dots", "Polka-dot shirt", "m", t({ sleeves: "long", neck: "collar", len: "hip", pattern: "dots", extras: ["buttons", "cuffs"], fabric: "woven" })),
+  c("m.longshirt", "Long shirt", "m", t({ sleeves: "long", neck: "collar", len: "coat", pattern: "windowpane", extras: ["buttons", "pocket"], fit: "relaxed", fabric: "woven" })),
+  c("m.moto", "Slant-zip moto jacket", "m", t({ sleeves: "long", neck: "collar", len: "hip", extras: ["asymzip", "epaulettes"], fit: "regular", fabric: "leather" })),
+  c("m.waxed", "Waxed jacket", "m", t({ sleeves: "long", neck: "collar", len: "coat", extras: ["buttons", "utility"], fit: "regular", fabric: "nylon" })),
+  c("m.tweedblazer", "Tweed blazer", "m", t({ sleeves: "long", neck: "v", len: "hip", open: "blazer", pattern: "tweed", extras: ["lapels", "buttons", "elbows"], fabric: "wool" })),
+  c("m.pinstripe", "Pinstripe suit", "m", t({ sleeves: "long", neck: "v", len: "hip", open: "blazer", pattern: "pinstripe", extras: ["lapels", "tie"], fabric: "wool" })),
+  c("m.doublebreasted", "Double-breasted jacket", "m", t({ sleeves: "long", neck: "collar", len: "hip", extras: ["lapels", "doubleButtons", "pockets"], fit: "regular", fabric: "wool" })),
+  c("m.topcoat", "Checked topcoat", "m", t({ sleeves: "long", neck: "collar", len: "longcoat", pattern: "houndstooth", extras: ["lapels", "buttons"], fit: "regular", fabric: "woven" })),
+  c("m.braces", "Shirt & braces", "m", t({ sleeves: "rolled", neck: "collar", len: "waist", extras: ["buttons", "braces", "tuck"], fabric: "woven" })),
+  c("m.duffle", "Duffle coat", "m", t({ sleeves: "long", neck: "hood", len: "coat", extras: ["toggles", "pockets"], fit: "relaxed", fabric: "wool" })),
+  c("m.parka", "Fur-hood parka", "m", t({ sleeves: "long", neck: "hood", len: "coat", open: "zip", extras: ["furHood", "utility", "cuffs"], fit: "relaxed", fabric: "twill" })),
+  c("m.hoodpuffer", "Hooded puffer", "m", t({ sleeves: "long", neck: "hood", len: "hip", open: "zip", pattern: "quilted", extras: ["vyoke"], fit: "relaxed", fabric: "nylon" })),
+  c("m.skijacket", "Ski jacket", "m", t({ sleeves: "long", neck: "funnel", len: "hip", open: "zip", extras: ["vyoke", "pockets", "chestzip"], fit: "relaxed", fabric: "nylon" })),
+  c("m.skisuit", "Retro ski suit", "m", t({ sleeves: "long", neck: "funnel", len: "waist", open: "zip", extras: ["bands", "belt"], fit: "regular", fabric: "nylon", legs: { kind: "trousers", cut: "insulated" } })),
+  c("m.fleecejacket", "Fleece jacket", "m", t({ sleeves: "long", neck: "funnel", len: "hip", open: "zip", extras: ["flapchest", "cuffs"], fit: "relaxed", fabric: "wool" })),
+  c("m.camo", "Camouflage jacket", "m", t({ sleeves: "long", neck: "collar", len: "hip", pattern: "camo", extras: ["buttons", "utility"], fit: "relaxed", fabric: "twill" })),
+  c("m.coverall", "Work coverall", "m", t({ sleeves: "long", neck: "collar", len: "waist", extras: ["buttons", "flapchest", "waistseam", "cuffs"], fit: "relaxed", fabric: "denim", legs: { kind: "trousers", cut: "carpenter", extras: ["worklegs"] } })),
+  c("m.flightsuit", "Flight suit", "m", t({ sleeves: "long", neck: "collar", len: "waist", open: "zip", extras: ["chestzip", "epaulettes", "waistseam", "cuffs"], fit: "relaxed", fabric: "twill", legs: { kind: "trousers", cut: "cargo", extras: ["ziphem"] } })),
+  c("m.tiedye", "Tie-dye tee", "m", t({ sleeves: "short", neck: "crew", len: "hip", pattern: "tiedye", fit: "relaxed" })),
+  c("m.jersey", "Team jersey", "m", t({ sleeves: "short", neck: "v", len: "hip", extras: ["number", "ringer"], fit: "relaxed", fabric: "jersey" })),
 ];
 
 const b = (p: BottomP) => p;
@@ -794,6 +946,41 @@ export const BOTTOMS: With<BottomP>[] = [
   c("f.ripped", "Ripped jeans", "f", b({ kind: "trousers", cut: "ripped" })),
   c("f.tech", "Tech trousers", "f", b({ kind: "trousers", cut: "tech" })),
   c("f.wrapped", "Wrapped trousers", "f", b({ kind: "trousers", cut: "wrapped" })),
+  c("f.biker", "Bike shorts", "f", b({ kind: "shorts", cut: "leggings", hem: 0.76 })),
+  c("f.capri", "Capri leggings", "f", b({ kind: "trousers", cut: "capri", extras: ["seams"] })),
+  c("f.panelled", "Panelled leggings", "f", b({ kind: "trousers", cut: "leggings", extras: ["seams", "thighpocket"] })),
+  c("f.mesh", "Mesh-panel leggings", "f", b({ kind: "trousers", cut: "leggings", extras: ["calfmesh"] })),
+  c("f.flareleg", "Flared leggings", "f", b({ kind: "trousers", cut: "flareleg" })),
+  c("f.skipants", "Ski pants", "f", b({ kind: "trousers", cut: "ski", extras: ["crease", "sidestripe"] })),
+  c("f.snowpants", "Snow trousers", "f", b({ kind: "trousers", cut: "insulated", extras: ["ziphem", "worklegs"] })),
+  c("f.sidestripe", "Side-stripe trousers", "f", b({ kind: "trousers", cut: "slouchy", fabric: "jersey", extras: ["sidestripe"] })),
+  c("f.barrel", "Barrel-leg jeans", "f", b({ kind: "trousers", cut: "barrel" })),
+  c("f.dropcrotch", "Drop-crotch trousers", "f", b({ kind: "trousers", cut: "harem" })),
+  c("f.palazzo", "Palazzo trousers", "f", b({ kind: "trousers", cut: "palazzo" })),
+  c("f.paperbag", "Paper-bag trousers", "f", b({ kind: "trousers", cut: "suit", fabric: "linen", extras: ["paperbag", "pleats"] })),
+  c("f.pleatwide", "Pleated wide trousers", "f", b({ kind: "trousers", cut: "slouchy", extras: ["pleats", "crease"] })),
+  c("f.checked", "Checked trousers", "f", b({ kind: "trousers", cut: "suit", pattern: "plaid" })),
+  c("f.houndstooth", "Houndstooth trousers", "f", b({ kind: "trousers", cut: "slouchy", pattern: "houndstooth", extras: ["turnup"] })),
+  c("f.leather", "Leather trousers", "f", b({ kind: "trousers", cut: "slim", fabric: "leather" })),
+  c("f.moto", "Moto jeans", "f", b({ kind: "trousers", cut: "slim", fabric: "denim", extras: ["knees", "ziphem"] })),
+  c("f.cordflares", "Corduroy flares", "f", b({ kind: "trousers", cut: "flare", fabric: "twill", pattern: "cord" })),
+  c("f.rawhem", "Raw-hem flares", "f", b({ kind: "trousers", cut: "flare", extras: ["rawhem", "slits"] })),
+  c("f.patchjeans", "Patchwork jeans", "f", b({ kind: "trousers", cut: "straight", pattern: "patchwork" })),
+  c("f.pajama", "Striped lounge trousers", "f", b({ kind: "trousers", cut: "wide", fabric: "woven", pattern: "ticking", extras: ["sash"] })),
+  c("f.tailoredshorts", "Tailored shorts", "f", b({ kind: "shorts", cut: "suit", hem: 0.62, extras: ["pleats", "turnup"] })),
+  c("f.paperbagshorts", "Paper-bag shorts", "f", b({ kind: "shorts", hem: 0.46, fabric: "linen", extras: ["paperbag"] })),
+  c("f.wrapskirt", "Wrap skirt", "f", b({ kind: "skirt", hem: 0.62, style: "wrap", pattern: "floral" })),
+  c("f.slantskirt", "Slanted-hem skirt", "f", b({ kind: "skirt", hem: 0.6, style: "asym" })),
+  c("f.bubble", "Bubble skirt", "f", b({ kind: "skirt", hem: 0.28, style: "bubble" })),
+  c("f.frillskirt", "Frill-hem skirt", "f", b({ kind: "skirt", hem: 0.3, style: "ruffled", pattern: "dots" })),
+  c("f.slipskirt", "Slip skirt", "f", b({ kind: "skirt", hem: 0.7, style: "slip" })),
+  c("f.leopardskirt", "Leopard midi skirt", "f", b({ kind: "skirt", hem: 0.66, style: "slip", pattern: "leopard" })),
+  c("f.mermaid", "Fishtail skirt", "f", b({ kind: "skirt", hem: 0.9, style: "mermaid" })),
+  c("f.kilt", "Kilt", "f", b({ kind: "skirt", hem: 0.34, style: "kilt", pattern: "plaid" })),
+  c("f.tulle", "Tulle skirt", "f", b({ kind: "skirt", hem: 0.58, style: "tulle" })),
+  c("f.quiltskirt", "Quilted skirt", "f", b({ kind: "skirt", hem: 0.22, style: "quilted" })),
+  c("f.knitskirt", "Ribbed knit skirt", "f", b({ kind: "skirt", hem: 0.68, style: "knit" })),
+  c("f.buttonskirt", "Button-front skirt", "f", b({ kind: "skirt", hem: 0.56, style: "buttoned" })),
   c("m.jeans", "Jeans", "m", b({ kind: "trousers", cut: "straight" })),
   c("m.chinos", "Chinos", "m", b({ kind: "trousers", cut: "slim" })),
   c("m.cargo", "Cargo trousers", "m", b({ kind: "trousers", cut: "cargo" })),
@@ -810,6 +997,29 @@ export const BOTTOMS: With<BottomP>[] = [
   c("m.wide", "Wide-leg trousers", "m", b({ kind: "trousers", cut: "wide" })),
   c("m.tech", "Tech trousers", "m", b({ kind: "trousers", cut: "tech" })),
   c("m.wrapped", "Wrapped trousers", "m", b({ kind: "trousers", cut: "wrapped" })),
+  c("m.hybrid", "Hybrid shorts", "m", b({ kind: "shorts", hem: 0.72, fabric: "nylon", extras: ["sidestripe"] })),
+  c("m.cord", "Corduroy trousers", "m", b({ kind: "trousers", cut: "straight", fabric: "twill", pattern: "cord" })),
+  c("m.cordshorts", "Corduroy shorts", "m", b({ kind: "shorts", hem: 0.6, fabric: "twill", pattern: "cord" })),
+  c("m.slimjeans", "Slim jeans", "m", b({ kind: "trousers", cut: "slim", fabric: "denim" })),
+  c("m.carpenter", "Carpenter jeans", "m", b({ kind: "trousers", cut: "carpenter", extras: ["worklegs"] })),
+  c("m.baggy", "Baggy jeans", "m", b({ kind: "trousers", cut: "slouchy", fabric: "denim", extras: ["turnup"] })),
+  c("m.moto", "Moto jeans", "m", b({ kind: "trousers", cut: "slim", fabric: "denim", extras: ["knees", "ziphem"] })),
+  c("m.leather", "Leather trousers", "m", b({ kind: "trousers", cut: "slim", fabric: "leather" })),
+  c("m.linen", "Drawstring linen trousers", "m", b({ kind: "trousers", cut: "wide", fabric: "linen", extras: ["sash"] })),
+  c("m.pleated", "Pleated trousers", "m", b({ kind: "trousers", cut: "slouchy", extras: ["pleats", "crease", "turnup"] })),
+  c("m.checked", "Checked trousers", "m", b({ kind: "trousers", cut: "suit", pattern: "plaid" })),
+  c("m.pinstripe", "Pinstripe trousers", "m", b({ kind: "trousers", cut: "suit", pattern: "pinstripe" })),
+  c("m.tweed", "Tweed trousers", "m", b({ kind: "trousers", cut: "suit", pattern: "tweed", extras: ["turnup"] })),
+  c("m.snaps", "Popper track pants", "m", b({ kind: "trousers", cut: "track", fabric: "jersey", extras: ["snaps"] })),
+  c("m.stripejoggers", "Side-stripe joggers", "m", b({ kind: "trousers", cut: "jogger", extras: ["sidestripe"] })),
+  c("m.dropcrotch", "Drop-crotch trousers", "m", b({ kind: "trousers", cut: "harem" })),
+  c("m.snowpants", "Snow trousers", "m", b({ kind: "trousers", cut: "insulated", extras: ["ziphem", "worklegs"] })),
+  c("m.tights", "Running tights", "m", b({ kind: "trousers", cut: "leggings", extras: ["seams", "calfmesh"] })),
+  c("m.camo", "Camouflage cargos", "m", b({ kind: "trousers", cut: "cargo", pattern: "camo" })),
+  c("m.patchwork", "Patchwork trousers", "m", b({ kind: "trousers", cut: "straight", fabric: "twill", pattern: "patchwork" })),
+  c("m.swim", "Palm swim shorts", "m", b({ kind: "shorts", cut: "board", hem: 0.66, pattern: "palms" })),
+  c("m.stripeshorts", "Striped smart shorts", "m", b({ kind: "shorts", cut: "suit", hem: 0.76, fabric: "woven", pattern: "ticking", extras: ["turnup"] })),
+  c("m.kilt", "Kilt", "m", b({ kind: "skirt", hem: 0.4, style: "kilt", pattern: "plaid" })),
 ];
 
 const s = (kind: ShoeKind): ShoeP => ({ kind });
@@ -868,6 +1078,61 @@ export const SHOES: With<ShoeP>[] = [
   c("f.thighboots", "Over-the-knee boots", "f", s("thighboots")),
   c("f.wraps", "Wrapped boots", "f", s("wraps")),
   c("f.techboots", "Tech boots", "f", s("techboots")),
+  c("f.court", "Court trainers", "f", s("court")),
+  c("f.retrorunners", "Retro runners", "f", s("retrorunners")),
+  c("f.trail", "Trail runners", "f", s("trail")),
+  c("f.knitsock", "Knitted sock trainers", "f", s("knitsock")),
+  c("f.platformsneakers", "Platform sneakers", "f", s("platformsneakers")),
+  c("f.training", "Training shoes", "f", s("training")),
+  c("f.climbing", "Climbing shoes", "f", s("climbing")),
+  c("f.cycling", "Cycling shoes", "f", s("cycling")),
+  c("f.rollerskates", "Roller skates", "f", s("rollerskates")),
+  c("f.iceskates", "Ice skates", "f", s("iceskates")),
+  c("f.skiboots", "Ski boots", "f", s("skiboots")),
+  c("f.puffboots", "Puffy snow boots", "f", s("puffboots")),
+  c("f.watershoes", "Water shoes", "f", s("watershoes")),
+  c("f.boxing", "Boxing boots", "f", s("boxing")),
+  c("f.splittoe", "Split-toe boots", "f", s("splittoe")),
+  c("f.derbies", "Thick-sole derbies", "f", s("derbies")),
+  c("f.crepe", "Crepe-sole moccasins", "f", s("crepe")),
+  c("f.drivers", "Driving shoes", "f", s("drivers")),
+  c("f.moccasins", "Fringed moccasins", "f", s("moccasins")),
+  c("f.woven", "Woven slip-ons", "f", s("woven")),
+  c("f.loafermules", "Backless loafers", "f", s("loafermules")),
+  c("f.gardenclogs", "Rubber clogs", "f", s("gardenclogs")),
+  c("f.suedeclogs", "Suede clogs", "f", s("suedeclogs")),
+  c("f.velvetslippers", "Velvet slippers", "f", s("velvetslippers")),
+  c("f.strawflats", "Straw flats", "f", s("strawflats")),
+  c("f.ribbonflats", "Ribbon-tie flats", "f", s("ribbonflats")),
+  c("f.balletslippers", "Ballet slippers", "f", s("balletslippers")),
+  c("f.meshflats", "Mesh flats", "f", s("meshflats")),
+  c("f.cutouts", "Cut-away flats", "f", s("cutouts")),
+  c("f.fisherman", "Fisherman sandals", "f", s("fisherman")),
+  c("f.jellies", "Jelly sandals", "f", s("jellies")),
+  c("f.fluffyslides", "Fluffy slides", "f", s("fluffyslides")),
+  c("f.puffslides", "Padded slides", "f", s("puffslides")),
+  c("f.toeloops", "Toe-loop sandals", "f", s("toeloops")),
+  c("f.crossed", "Crossover sandals", "f", s("crossed")),
+  c("f.platformsandals", "Platform sandals", "f", s("platformsandals")),
+  c("f.spectators", "Two-tone brogues", "f", s("spectators")),
+  c("f.creepers", "Creepers", "f", s("creepers")),
+  c("f.oxfordheels", "Heeled lace-ups", "f", s("oxfordheels")),
+  c("f.peeptoes", "Peep-toe heels", "f", s("peeptoes")),
+  c("f.anklestraps", "Ankle-strap heels", "f", s("anklestraps")),
+  c("f.coneheels", "Cone heels", "f", s("coneheels")),
+  c("f.strappymules", "Strappy mules", "f", s("strappymules")),
+  c("f.bowheels", "Big-bow heels", "f", s("bowheels")),
+  c("f.tieheels", "Tie-up heels", "f", s("tieheels")),
+  c("f.furhikers", "Fleece-lined hikers", "f", s("furhikers")),
+  c("f.strapboots", "Strap ankle boots", "f", s("strapboots")),
+  c("f.duck", "Duck boots", "f", s("duck")),
+  c("f.westernankle", "Short western boots", "f", s("westernankle")),
+  c("f.anklerain", "Short rain boots", "f", s("anklerain")),
+  c("f.chunkychelsea", "Chunky Chelsea boots", "f", s("chunkychelsea")),
+  c("f.slouch", "Slouch boots", "f", s("slouch")),
+  c("f.sockboots", "Sock boots", "f", s("sockboots")),
+  c("f.gogo", "Go-go boots", "f", s("gogo")),
+  c("f.buttoned", "Buttoned boots", "f", s("buttoned")),
   c("m.sneakers", "Sneakers", "m", s("sneakers")),
   c("m.canvas", "Canvas shoes", "m", s("canvas")),
   c("m.hightops", "Canvas high-tops", "m", s("hightops")),
@@ -906,6 +1171,46 @@ export const SHOES: With<ShoeP>[] = [
   c("m.kneeboots", "Riding boots", "m", s("kneeboots")),
   c("m.wraps", "Wrapped boots", "m", s("wraps")),
   c("m.techboots", "Tech boots", "m", s("techboots")),
+  c("m.court", "Court trainers", "m", s("court")),
+  c("m.retrorunners", "Retro runners", "m", s("retrorunners")),
+  c("m.trail", "Trail runners", "m", s("trail")),
+  c("m.knitsock", "Knitted sock trainers", "m", s("knitsock")),
+  c("m.training", "Training shoes", "m", s("training")),
+  c("m.climbing", "Climbing shoes", "m", s("climbing")),
+  c("m.cycling", "Cycling shoes", "m", s("cycling")),
+  c("m.rollerskates", "Roller skates", "m", s("rollerskates")),
+  c("m.iceskates", "Ice skates", "m", s("iceskates")),
+  c("m.skiboots", "Ski boots", "m", s("skiboots")),
+  c("m.puffboots", "Puffy snow boots", "m", s("puffboots")),
+  c("m.watershoes", "Water shoes", "m", s("watershoes")),
+  c("m.boxing", "Boxing boots", "m", s("boxing")),
+  c("m.studs", "Football boots", "m", s("studs")),
+  c("m.splittoe", "Split-toe boots", "m", s("splittoe")),
+  c("m.derbies", "Thick-sole derbies", "m", s("derbies")),
+  c("m.crepe", "Crepe-sole moccasins", "m", s("crepe")),
+  c("m.drivers", "Driving shoes", "m", s("drivers")),
+  c("m.moccasins", "Fringed moccasins", "m", s("moccasins")),
+  c("m.woven", "Woven slip-ons", "m", s("woven")),
+  c("m.loafermules", "Backless loafers", "m", s("loafermules")),
+  c("m.gardenclogs", "Rubber clogs", "m", s("gardenclogs")),
+  c("m.suedeclogs", "Suede clogs", "m", s("suedeclogs")),
+  c("m.velvetslippers", "Velvet slippers", "m", s("velvetslippers")),
+  c("m.fisherman", "Fisherman sandals", "m", s("fisherman")),
+  c("m.puffslides", "Padded slides", "m", s("puffslides")),
+  c("m.toeloops", "Toe-loop sandals", "m", s("toeloops")),
+  c("m.spectators", "Two-tone brogues", "m", s("spectators")),
+  c("m.creepers", "Creepers", "m", s("creepers")),
+  c("m.singlemonk", "Single-buckle shoes", "m", s("singlemonk")),
+  c("m.spats", "Spats", "m", s("spats")),
+  c("m.furhikers", "Fleece-lined hikers", "m", s("furhikers")),
+  c("m.strapboots", "Strap ankle boots", "m", s("strapboots")),
+  c("m.zipboots", "Side-zip boots", "m", s("zipboots")),
+  c("m.engineer", "Engineer boots", "m", s("engineer")),
+  c("m.logger", "Logger boots", "m", s("logger")),
+  c("m.duck", "Duck boots", "m", s("duck")),
+  c("m.westernankle", "Short western boots", "m", s("westernankle")),
+  c("m.anklerain", "Short rain boots", "m", s("anklerain")),
+  c("m.chunkychelsea", "Chunky Chelsea boots", "m", s("chunkychelsea")),
 ];
 
 const hat = (kind: string): HatP => ({ kind });
@@ -941,6 +1246,39 @@ export const HATS: With<HatP>[] = [
   c("f.goggles", "Goggles", "f", hat("goggles")),
   c("f.headset", "Headset", "f", hat("headset")),
   c("f.headphones", "Headphones", "f", hat("headphones")),
+  c("f.slouchy", "Slouchy beanie", "f", hat("slouchy")),
+  c("f.stripedbeanie", "Striped beanie", "f", hat("stripedbeanie")),
+  c("f.fairisle", "Patterned bobble hat", "f", hat("fairisle")),
+  c("f.earflap", "Ear-flap knit hat", "f", hat("earflap")),
+  c("f.knitband", "Knitted ear warmer", "f", hat("knitband")),
+  c("f.furband", "Fluffy headband", "f", hat("furband")),
+  c("f.furbucket", "Fluffy bucket hat", "f", hat("furbucket")),
+  c("f.furhat", "Tall fur hat", "f", hat("furhat")),
+  c("f.skihelmet", "Ski helmet & goggles", "f", hat("skihelmet")),
+  c("f.skigoggles", "Ski goggles", "f", hat("skigoggles")),
+  c("f.bikehelmet", "Bike helmet", "f", hat("bikehelmet")),
+  c("f.balaclava", "Knitted balaclava", "f", hat("balaclava")),
+  c("f.trucker", "Trucker cap", "f", hat("trucker")),
+  c("f.fivepanel", "Five-panel cap", "f", hat("fivepanel")),
+  c("f.cordcap", "Corduroy cap", "f", hat("cordcap")),
+  c("f.panama", "Panama hat", "f", hat("panama")),
+  c("f.flatbrim", "Wide flat-brim hat", "f", hat("flatbrim")),
+  c("f.turban", "Turban", "f", hat("turban")),
+  c("f.hijab", "Hijab", "f", hat("hijab")),
+  c("f.partyhat", "Party hat", "f", hat("partyhat")),
+  c("f.mortarboard", "Graduation cap", "f", hat("mortarboard")),
+  c("f.bunnyears", "Bunny ears", "f", hat("bunnyears")),
+  c("f.laurel", "Laurel wreath", "f", hat("laurel")),
+  c("f.jewelband", "Jewelled band & feathers", "f", hat("jewelband")),
+  c("f.pillbox", "Pillbox hat & net", "f", hat("pillbox")),
+  c("f.fascinator", "Fascinator", "f", hat("fascinator")),
+  c("f.silkband", "Silk scarf headband", "f", hat("silkband")),
+  c("f.padband", "Padded pearl headband", "f", hat("padband")),
+  c("f.goldbands", "Triple gold band", "f", hat("goldbands")),
+  c("f.pearlclips", "Pearl clips", "f", hat("pearlclips")),
+  c("f.clawclip", "Claw clip", "f", hat("clawclip")),
+  c("f.scrunchie", "Scrunchie", "f", hat("scrunchie")),
+  c("f.butterflyclips", "Butterfly clips", "f", hat("butterflyclips")),
   c("m.beanie", "Beanie", "m", hat("beanie")),
   c("m.pom", "Pom-pom beanie", "m", hat("pom")),
   c("m.cap", "Cap", "m", hat("cap")),
@@ -970,10 +1308,44 @@ export const HATS: With<HatP>[] = [
   c("m.conical", "Traveller's straw hat", "m", hat("conical")),
   c("m.goggles", "Goggles", "m", hat("goggles")),
   c("m.headset", "Headset", "m", hat("headset")),
+  c("m.slouchy", "Slouchy beanie", "m", hat("slouchy")),
+  c("m.stripedbeanie", "Striped beanie", "m", hat("stripedbeanie")),
+  c("m.fairisle", "Patterned bobble hat", "m", hat("fairisle")),
+  c("m.earflap", "Ear-flap knit hat", "m", hat("earflap")),
+  c("m.knitband", "Knitted ear warmer", "m", hat("knitband")),
+  c("m.furbucket", "Fluffy bucket hat", "m", hat("furbucket")),
+  c("m.furhat", "Tall fur hat", "m", hat("furhat")),
+  c("m.skihelmet", "Ski helmet & goggles", "m", hat("skihelmet")),
+  c("m.skigoggles", "Ski goggles", "m", hat("skigoggles")),
+  c("m.bikehelmet", "Bike helmet", "m", hat("bikehelmet")),
+  c("m.headlamp", "Head torch", "m", hat("headlamp")),
+  c("m.balaclava", "Knitted balaclava", "m", hat("balaclava")),
+  c("m.sunflap", "Trail cap with neck flap", "m", hat("sunflap")),
+  c("m.trucker", "Trucker cap", "m", hat("trucker")),
+  c("m.fivepanel", "Five-panel cap", "m", hat("fivepanel")),
+  c("m.cordcap", "Corduroy cap", "m", hat("cordcap")),
+  c("m.railcap", "Railway cap", "m", hat("railcap")),
+  c("m.harbourcap", "Harbour cap", "m", hat("harbourcap")),
+  c("m.sailorcap", "Sailor hat", "m", hat("sailorcap")),
+  c("m.roundcap", "Embroidered round cap", "m", hat("roundcap")),
+  c("m.boonie", "Boonie hat", "m", hat("boonie")),
+  c("m.panama", "Panama hat", "m", hat("panama")),
+  c("m.flatbrim", "Wide flat-brim hat", "m", hat("flatbrim")),
+  c("m.porkpie", "Porkpie hat", "m", hat("porkpie")),
+  c("m.trilby", "Checked trilby", "m", hat("trilby")),
+  c("m.bowler", "Bowler hat", "m", hat("bowler")),
+  c("m.pirate", "Three-cornered hat", "m", hat("pirate")),
+  c("m.turban", "Turban", "m", hat("turban")),
+  c("m.flyingcap", "Flying cap", "m", hat("flyingcap")),
+  c("m.helm", "Knight's helmet", "m", hat("helm")),
+  c("m.partyhat", "Party hat", "m", hat("partyhat")),
+  c("m.mortarboard", "Graduation cap", "m", hat("mortarboard")),
+  c("m.laurel", "Laurel wreath", "m", hat("laurel")),
 ];
 
 const BLACK = "#2b2230";
 const TORT = "#7a4a2a";
+const CLEAR = "#e9dcd4";
 const GOLD = "#d4a63a";
 const SILVER = "#aeb4c0";
 export const GLASSES: With<GlassesP | null>[] = [
@@ -988,6 +1360,17 @@ export const GLASSES: With<GlassesP | null>[] = [
   c("f.roundsun", "Round sunglasses", "f", { kind: "biground", frame: GOLD, lens: "#3b3040" }),
   c("f.catsun", "Cat-eye sunglasses", "f", { kind: "cateye", frame: BLACK, lens: "#2f2a38" }),
   c("f.visor", "Glowing visor", "f", { kind: "visor", frame: "#2f2d3a", lens: "#48e4ec" }),
+  c("f.browline", "Browline", "f", { kind: "browline", frame: TORT }),
+  c("f.octagon", "Eight-sided", "f", { kind: "octagon", frame: GOLD }),
+  c("f.oversized", "Big clear frames", "f", { kind: "oversized", frame: CLEAR }),
+  c("f.butterfly", "Butterfly", "f", { kind: "butterfly", frame: "#7a2f45" }),
+  c("f.halfmoon", "Reading glasses", "f", { kind: "halfmoon", frame: "#b0473f" }),
+  c("f.hexsun", "Six-sided sunglasses", "f", { kind: "hexagon", frame: GOLD, lens: "#5a4636" }),
+  c("f.shield", "Shield sunglasses", "f", { kind: "shield", frame: "#f0ece4", lens: "#c9552f" }),
+  c("f.tinysun", "Tiny oval sunglasses", "f", { kind: "tinyoval", frame: BLACK, lens: "#25222c" }),
+  c("f.bigsun", "Big square sunglasses", "f", { kind: "oversized", frame: TORT, lens: "#4b3a30" }),
+  c("f.rosetint", "Rose-tinted rounds", "f", { kind: "round", frame: GOLD, lens: "#f3a5b4", tint: true }),
+  c("f.pilotsun", "Pilot sunglasses", "f", { kind: "pilot", frame: SILVER, lens: "#3d5870" }),
   c("m.round", "Round", "m", { kind: "round", frame: BLACK }),
   c("m.square", "Square", "m", { kind: "square", frame: TORT }),
   c("m.rect", "Rectangle", "m", { kind: "rect", frame: BLACK }),
@@ -998,6 +1381,17 @@ export const GLASSES: With<GlassesP | null>[] = [
   c("m.sport", "Sport shades", "m", { kind: "sport", frame: "#3a4a6a", lens: "#3f6fb0" }),
   c("m.monocle", "Monocle", "m", { kind: "monocle", frame: GOLD }),
   c("m.visor", "Glowing visor", "m", { kind: "visor", frame: "#2f2d3a", lens: "#48e4ec" }),
+  c("m.browline", "Browline", "m", { kind: "browline", frame: BLACK }),
+  c("m.octagon", "Eight-sided", "m", { kind: "octagon", frame: SILVER }),
+  c("m.oval", "Oval", "m", { kind: "oval", frame: TORT }),
+  c("m.clear", "Clear frames", "m", { kind: "wayfarers", frame: CLEAR }),
+  c("m.halfmoon", "Reading glasses", "m", { kind: "halfmoon", frame: BLACK }),
+  c("m.pilot", "Pilot", "m", { kind: "pilot", frame: SILVER }),
+  c("m.flattop", "Flat-top sunglasses", "m", { kind: "flattop", frame: BLACK, lens: "#2b3140" }),
+  c("m.hexsun", "Six-sided sunglasses", "m", { kind: "hexagon", frame: GOLD, lens: "#3f5a44" }),
+  c("m.shield", "Shield sunglasses", "m", { kind: "shield", frame: "#2f2d3a", lens: "#3f7f8f" }),
+  c("m.roundsun", "Small round sunglasses", "m", { kind: "round", frame: SILVER, lens: "#25222c" }),
+  c("m.ambertint", "Amber-tinted aviators", "m", { kind: "aviators", frame: GOLD, lens: "#f0b04c", tint: true }),
 ];
 
 export const JEWELLERY: With<JewelP>[] = [
@@ -1016,6 +1410,29 @@ export const JEWELLERY: With<JewelP>[] = [
   c("f.stone", "Cord & stone", "f", { neck: "stone" }),
   c("f.stonelong", "Cord, stone & long earrings", "f", { neck: "stone", ears: "long" }),
   c("f.wraps", "Wrapped forearms", "f", { wrist: "wraps" }),
+  c("f.huggies", "Small thick hoops", "f", { ears: "huggies" }),
+  c("f.bighoops", "Big hoops", "f", { ears: "bighoops" }),
+  c("f.cluster", "Pearl cluster earrings", "f", { ears: "cluster" }),
+  c("f.stars", "Star earrings", "f", { ears: "stars" }),
+  c("f.chandelier", "Chandelier earrings", "f", { ears: "chandelier" }),
+  c("f.tassels", "Tassel earrings", "f", { ears: "tassels" }),
+  c("f.cuffs", "Ear cuffs", "f", { ears: "cuffs" }),
+  c("f.shells", "Shell earrings & necklace", "f", { ears: "shells", neck: "shell" }),
+  c("f.layers", "Layered necklaces", "f", { neck: "layers", ears: "huggies" }),
+  c("f.beads", "Long beads", "f", { neck: "beads" }),
+  c("f.bib", "Statement necklace", "f", { neck: "bib" }),
+  c("f.locket", "Locket", "f", { neck: "locket" }),
+  c("f.lariat", "Drop necklace", "f", { neck: "lariat", ears: "studs" }),
+  c("f.silkscarf", "Silk neck scarf", "f", { neck: "silkscarf" }),
+  c("f.tie", "Tie", "f", { neck: "tie" }),
+  c("f.neckphones", "Headphones round the neck", "f", { neck: "neckphones" }),
+  c("f.camera", "Camera on a strap", "f", { neck: "camera" }),
+  c("f.bangles", "Bangles & hoops", "f", { wrist: "bangles", ears: "hoops" }),
+  c("f.cuff", "Gold cuff", "f", { wrist: "cuff" }),
+  c("f.beadbracelets", "Bead bracelets", "f", { wrist: "beads" }),
+  c("f.watch", "Watch", "f", { wrist: "watch" }),
+  c("f.smartwatch", "Smartwatch", "f", { wrist: "smart" }),
+  c("f.corsage", "Wrist flowers", "f", { wrist: "corsage" }),
   c("m.stud", "Stud earring", "m", { ears: "studs" }),
   c("m.hoop", "Hoop earring", "m", { ears: "hoops" }),
   c("m.chain", "Chain", "m", { neck: "chain" }),
@@ -1028,6 +1445,23 @@ export const JEWELLERY: With<JewelP>[] = [
   c("m.long", "Long earring", "m", { ears: "long" }),
   c("m.stone", "Cord & stone", "m", { neck: "stone" }),
   c("m.wraps", "Wrapped forearms", "m", { wrist: "wraps" }),
+  c("m.huggies", "Small thick hoops", "m", { ears: "huggies" }),
+  c("m.cuffs", "Ear cuffs", "m", { ears: "cuffs" }),
+  c("m.curb", "Thick chain", "m", { neck: "curb" }),
+  c("m.layers", "Layered chains", "m", { neck: "layers" }),
+  c("m.beads", "Wooden beads", "m", { neck: "beads" }),
+  c("m.shell", "Shell necklace", "m", { neck: "shell" }),
+  c("m.arrowhead", "Arrowhead on a cord", "m", { neck: "arrowhead" }),
+  c("m.whistle", "Whistle", "m", { neck: "whistle" }),
+  c("m.camera", "Camera on a strap", "m", { neck: "camera" }),
+  c("m.bolo", "Bolo tie", "m", { neck: "bolo" }),
+  c("m.tie", "Tie", "m", { neck: "tie" }),
+  c("m.neckphones", "Headphones round the neck", "m", { neck: "neckphones" }),
+  c("m.beadbracelets", "Bead bracelets", "m", { wrist: "beads" }),
+  c("m.links", "Chain bracelet", "m", { wrist: "links" }),
+  c("m.strap", "Leather wrist strap", "m", { wrist: "strap" }),
+  c("m.smartwatch", "Smartwatch", "m", { wrist: "smart" }),
+  c("m.sweatbands", "Wrist sweatbands", "m", { wrist: "sweatbands" }),
 ];
 
 /** Colours for clothes, shoes, hats and trims. */
@@ -1382,6 +1816,9 @@ export function lookOf(p: { look?: Look | null; hero?: string | null } | null | 
   const id = personId(p.hero ?? null);
   return id ? townsfolkLook(id) : null;
 }
+
+/** What's on someone's legs: their trousers or skirt, or the legs of a top that's in one piece with them. */
+export const bottomOf = (look: Look): BottomP => (choiceOf(look, "top") as unknown as { p: TopP }).p.legs ?? (choiceOf(look, "bottom") as unknown as { p: BottomP }).p;
 
 /** A random look for a body (the creator's "Surprise me"): mostly no hat, glasses or beard, so it still looks like someone. */
 export function randomLook(body: Sex, random: () => number = Math.random): Look {
