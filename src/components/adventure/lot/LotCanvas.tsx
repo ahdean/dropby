@@ -5,7 +5,7 @@ import { LOT_H, LOT_W, inLot, type Grid } from "@/lib/adventure/home";
 import { MAX_ZOOM, MIN_ZOOM, fitCamera, fromCanvas, fromView, levelZ, project, toView, unproject, type Camera, type Rot } from "./iso";
 import { PictureButtons } from "../WalkControls";
 import type { LiveGame } from "./live-game";
-import { drawScene, levelDrawables, seenAt, visibleLevels, type Overlay, type WallsMode } from "./render";
+import { drawScene, levelDrawables, seenAt, showsOn, visibleLevels, type Overlay, type WallsMode } from "./render";
 
 /** Where a pointer is on the lot. */
 export interface LotPoint {
@@ -120,7 +120,7 @@ export function LotCanvas({
     ctx.fillStyle = level === 0 ? "#1e1814" : "#a9c9a0";
     ctx.fillRect(0, 0, el.width, el.height);
     ctx.setTransform(dpr * c.zoom, 0, 0, dpr * c.zoom, dpr * (size.w / 2 - c.cx * c.zoom), dpr * (size.h / 2 - c.cy * c.zoom));
-    const walkers = game.walkers(rot).filter((w) => w.lv <= level || level === 0);
+    const walkers = game.walkers(rot, dpr * c.zoom).filter((w) => showsOn(w, level));
     drawScene(ctx, { grid, level, rot, walls, walkers, overlay, busy: game.busy(), off: game.off }, (lv) => drawables.get(lv) ?? []);
   }, [size, grid, level, rot, walls, overlay, drawables, game]);
   const latest = useRef(paint);
@@ -130,8 +130,8 @@ export function LotCanvas({
 
   /** Where your hero is on screen (before zoom). */
   const heroAt = useCallback((): [number, number] => {
-    const [x, y] = game.eye();
-    const [sx, sy] = project(...toView(x, y, rot), levelZ(game.me.lv));
+    const [x, y, up] = game.eye();
+    const [sx, sy] = project(...toView(x, y, rot), levelZ(game.me.lv) + up);
     return [sx, sy - 14];
   }, [game, rot]);
 

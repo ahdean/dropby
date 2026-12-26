@@ -20,13 +20,16 @@ import {
   LOT_H,
   LOT_W,
   edgeAt,
+  edgeBetween,
   footprint,
   groundOf,
   hEdge,
   inLot,
   TRIMS,
+  stairLinks,
   stairwell,
   tileId,
+  tilesOf,
   trimOf,
   vEdge,
   wallOf,
@@ -36,7 +39,7 @@ import {
   type PlacedItem,
   type WallId,
 } from "@/lib/adventure/home";
-import { CUT_H, TH, TW, WALL_H, fromView, levelZ, project, toView, turnVector, viewSize, type Rot } from "./iso";
+import { CUT_H, LEVEL_H, TH, TW, WALL_H, fromView, levelZ, project, toView, turnVector, viewSize, type Rot } from "./iso";
 import { INK, WALL_ART, parseModel, prims, type Prim } from "./models";
 import { busyLook } from "./busy";
 
@@ -998,6 +1001,9 @@ function thingsOn(g: Grid, w: WallPiece, rot: Rot): WallThing[] {
 /** Someone's picture: which part of it is where (in its pixels). */
 export interface PersonSprite {
   canvas: HTMLCanvasElement;
+  /** Its size, and all that follows, in the coarsest picture's pixels (seen close it has 2 or 4 times as many). */
+  w: number;
+  h: number;
   /** Turned round, left for right. */
   mirror: boolean;
   /** The middle of the hips, the ground, the underside of the lap, the top of the head and the chin. */
@@ -1024,8 +1030,8 @@ export interface Walker {
   dir?: readonly [number, number];
   /** On this thing: drawn in among its parts. */
   on?: string;
-  /** On the stairs: drawn over them. */
-  stairs?: string;
+  /** Going up or down the stairs they're on: what's above the floor upstairs is drawn among what's there. */
+  climbs?: boolean;
   emote?: string;
   /** Your own hero: drawn with a marker. */
   mine?: boolean;
@@ -1064,7 +1070,7 @@ function drawWalker(ctx: Ctx, h: Walker, rot: Rot, lap = false) {
     const [fx, fy] = P(dx, dy, 0);
     ctx.rotate(Math.atan2(-fx, fy));
     ctx.scale(PERSON, PERSON);
-    ctx.drawImage(s.canvas, -s.x, -(s.crown + s.ground) / 2);
+    ctx.drawImage(s.canvas, -s.x, -(s.crown + s.ground) / 2, s.w, s.h);
     ctx.restore();
     return;
   }
@@ -1085,7 +1091,7 @@ function drawWalker(ctx: Ctx, h: Walker, rot: Rot, lap = false) {
     ctx.lineTo(-200, 6);
     ctx.clip();
   }
-  ctx.drawImage(s.canvas, -s.x, -row);
+  ctx.drawImage(s.canvas, -s.x, -row, s.w, s.h);
   ctx.restore();
 }
 
@@ -1096,7 +1102,14 @@ function drawOverhead(ctx: Ctx, h: Walker, rot: Rot) {
   const s = h.sprite;
   const rests = h.rests ?? "feet";
   const row = !s ? 0 : rests === "seat" ? s.seat : rests === "water" ? s.chin : s.ground;
-  const top = base - (rests === "back" ? 12 : s ? (row - s.crown) * PERSON + 2 : 30);
+  // (the marker and what's said grow no more once the picture is close)
+  const n = Math.min(1, 6 / Math.abs(ctx.getTransform().a || 1));
+  const over = base - (rests === "back" ? 12 : s ? (row - s.crown) * PERSON + 2 : 30);
+  ctx.save();
+  ctx.translate(x, over);
+  ctx.scale(n, n);
+  ctx.translate(-x, 0);
+  const top = 0;
   if (h.mine) {
     ctx.fillStyle = "#f2c94c";
     ctx.strokeStyle = "rgba(60,40,10,0.6)";
@@ -1130,6 +1143,7 @@ function drawOverhead(ctx: Ctx, h: Walker, rot: Rot) {
     ctx.fillStyle = "#2b2321";
     ctx.fillText(h.emote, x, by - 0.2);
   }
+  ctx.restore();
 }
 
 /** A thing with people on it, or being used: people go in among its parts, by which are in front of them. */
@@ -1221,6 +1235,7 @@ export function levelDrawables(g: Grid, lv: number, rot: Rot, mode: WallsMode, v
     if (p.lv !== lv || ITEM[p.item].layer !== "floor") continue;
     list.push({ box: thingBox(p, rot), draw: (ctx) => drawThing(ctx, p, rot), p });
   }
+  if (lv > 0) list.push(...railings(g, lv, rot));
   return sortBoxes(list);
 }
 
@@ -1262,29 +1277,115 @@ export function seenAt(list: readonly Drawable[], rot: Rot, sx: number, sy: numb
   return null;
 }
 
-/** Put walkers into an already sorted list, each after everything that must come before it. */
-function withWalkers(sorted: Drawable[], walkers: Walker[], rot: Rot): Drawable[] {
+/** Draw what shows of someone on the stairs above the floor they lead to. */
+function drawRising(ctx: Ctx, h: Walker, rot: Rot) {
+  const [, floor] = P(...toView(h.x, h.y, rot), levelZ(h.lv + 1));
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(-4000, floor - 4000, 8000, 4000);
+  ctx.clip();
+  drawWalker(ctx, h, rot);
+  ctx.restore();
+}
+
+/** Put walkers into an already sorted list, each after everything that must come before it. `rising`: they're coming up from the floor below. */
+function withWalkers(sorted: Drawable[], walkers: Walker[], rot: Rot, rising = false): Drawable[] {
   let out = sorted;
   for (const h of walkers) {
     const box = walkerBox(h, rot);
+    if (rising) box.z0 = Math.max(box.z0, levelZ(h.lv + 1) + 0.35);
     const [hx0, hy0, hx1, hy1] = screenRect(box);
     let at = 0;
     for (let i = 0; i < out.length; i++) {
-      if (h.stairs && out[i].p?.uid === h.stairs) {
-        at = i + 1;
-        continue;
-      }
       const r = screenRect(out[i].box);
       if (r[2] <= hx0 || hx1 <= r[0] || r[3] <= hy0 || hy1 <= r[1]) continue;
       if (compare(out[i].box, box) < 0) at = i + 1;
     }
-    out = [...out.slice(0, at), { box, draw: (ctx) => drawWalker(ctx, h, rot) }, ...out.slice(at)];
+    out = [...out.slice(0, at), { box, draw: (ctx) => (rising ? drawRising : drawWalker)(ctx, h, rot) }, ...out.slice(at)];
   }
   return out;
 }
 
 /** The levels to show, bottom up, when looking at one. */
 export const visibleLevels = (level: number) => (level === 0 ? [0] : Array.from({ length: level }, (_, i) => i + 1));
+
+/** Whether someone shows when looking at a level: on a floor that's drawn, or coming up the stairs to it. */
+export const showsOn = (h: Pick<Walker, "lv" | "climbs">, level: number) => visibleLevels(level).includes(h.lv) || (Boolean(h.climbs) && h.lv + 1 === level);
+
+/** Where people can step off the stairs that come up to a level: the tile lines left without a railing. */
+const waysOff = (g: Grid, lv: number) =>
+  new Set(
+    stairLinks(g)
+      .filter((l) => l.to.lv === lv)
+      .flatMap(({ uid, to }) => {
+        const p = g.items.find((q) => q.uid === uid)!;
+        const mine = new Set(tilesOf(p));
+        return [[1, 0], [-1, 0], [0, 1], [0, -1]].flatMap(([dx, dy]) => (inLot(to.x + dx, to.y + dy) && mine.has(tileId(to.x + dx, to.y + dy)) ? [edgeBetween(to.x, to.y, to.x + dx, to.y + dy)!] : []));
+      }),
+  );
+
+const RAIL_H = 7;
+/** The railings round the open floor above stairs. */
+function railings(g: Grid, lv: number, rot: Rot): Drawable[] {
+  const well = stairwell(g, lv);
+  if (!well.size) return [];
+  const open = waysOff(g, lv);
+  const z = levelZ(lv);
+  const out: Drawable[] = [];
+  for (const t of well) {
+    const [x, y] = [t % LOT_W, Math.floor(t / LOT_W)];
+    const stairs = g.items.find((p) => p.lv === lv - 1 && ITEM[p.item].stairs && tilesOf(p).includes(t));
+    const wood = shade(stairs ? tintOf(stairs) : "#8a5a34", -0.12);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const [nx, ny] = [x + dx, y + dy];
+      const e = edgeBetween(x, y, nx, ny);
+      if (e === null || well.has(tileId(nx, ny)) || !g.floor[lv][tileId(nx, ny)] || g.walls[lv][e] || open.has(e)) continue;
+      const at = edgeAt(e);
+      const a = toView(at.x, at.y, rot);
+      const b = at.e === "h" ? toView(at.x + 1, at.y, rot) : toView(at.x, at.y + 1, rot);
+      const [x0, x1, y0, y1] = [Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[1], b[1])];
+      const box: Box = { x0: x0 - 0.02, x1: x1 + 0.02, y0: y0 - 0.02, y1: y1 + 0.02, z0: z, z1: z + RAIL_H };
+      out.push({
+        box,
+        draw: (ctx) => {
+          const line = (u0: number, z0: number, u1: number, z1: number, w: number, color: string) => {
+            ctx.strokeStyle = color;
+            ctx.lineWidth = w;
+            ctx.beginPath();
+            ctx.moveTo(...P(x0 + (x1 - x0) * u0, y0 + (y1 - y0) * u0, z + z0));
+            ctx.lineTo(...P(x0 + (x1 - x0) * u1, y0 + (y1 - y0) * u1, z + z1));
+            ctx.stroke();
+          };
+          for (const u of [0.02, 0.26, 0.5, 0.74, 0.98]) line(u, 0, u, RAIL_H, 0.9, wood);
+          line(0, RAIL_H, 1, RAIL_H, 2.4, OUTLINE);
+          line(0, RAIL_H, 1, RAIL_H, 1.6, shade(wood, 0.25));
+        },
+      });
+    }
+  }
+  return out;
+}
+
+/** The hole over stairs whose own floor isn't shown (the basement's, from the ground floor): dark, with the steps going down. */
+function drawPit(ctx: Ctx, scene: Scene, lv: number) {
+  const { grid: g, rot } = scene;
+  const z = levelZ(lv);
+  for (const p of g.items) {
+    if (p.lv !== lv - 1 || !ITEM[p.item].stairs) continue;
+    const { x0, y0, x1, y1 } = thingBox(p, rot);
+    const hole = [P(x0, y0, z), P(x1, y0, z), P(x1, y1, z), P(x0, y1, z)];
+    ctx.save();
+    ctx.beginPath();
+    hole.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath();
+    ctx.clip();
+    poly(ctx, hole, "#231a14", false);
+    poly(ctx, [P(x0, y0, z), P(x1, y0, z), P(x1, y0, z - LEVEL_H), P(x0, y0, z - LEVEL_H)], "#5a4434", false);
+    poly(ctx, [P(x0, y0, z), P(x0, y1, z), P(x0, y1, z - LEVEL_H), P(x0, y0, z - LEVEL_H)], "#483628", false);
+    drawUsed(ctx, p, rot, scene);
+    ctx.restore();
+  }
+}
 
 /** Draw everything (the canvas's transform already set to the camera). */
 export function drawScene(ctx: Ctx, scene: Scene, cache: (lv: number) => Drawable[]) {
@@ -1331,12 +1432,15 @@ export function drawScene(ctx: Ctx, scene: Scene, cache: (lv: number) => Drawabl
           if (!has(1, 0)) poly(ctx, [P(vx + 1, vy, z), P(vx + 1, vy + 1, z), P(vx + 1, vy + 1, z - 2.5), P(vx + 1, vy, z - 2.5)], "#b8a888");
         }
     }
+    if (!levels.includes(lv - 1)) drawPit(ctx, scene, lv);
     // Rugs, under everything.
     for (const p of g.items) if (p.lv === lv && ITEM[p.item].layer === "rug") drawThing(ctx, p, rot);
     // Walls, things and heroes, back to front.
     const here = scene.walkers.filter((h) => h.lv === lv);
     const used = new Set([...(scene.busy?.keys() ?? []), ...(scene.off ?? []), ...here.flatMap((h) => h.on ?? [])]);
-    for (const d of withWalkers(cache(lv), here.filter((h) => !h.on), rot)) {
+    // (and whoever is coming up the stairs, as far as they're above this floor)
+    const rising = scene.walkers.filter((h) => h.climbs && h.lv === lv - 1);
+    for (const d of withWalkers(withWalkers(cache(lv), here.filter((h) => !h.on), rot), rising, rot, true)) {
       if (d.p && used.has(d.p.uid)) drawUsed(ctx, d.p, rot, scene);
       else d.draw(ctx);
     }

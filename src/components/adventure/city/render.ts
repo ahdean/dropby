@@ -44,7 +44,7 @@ type C = CanvasRenderingContext2D;
 export const TILE = 512;
 /** The levels: at level L a tile pixel is 2^-L screen units (zoom 1). */
 export const MIN_LEVEL = -11;
-export const MAX_LEVEL = 2;
+export const MAX_LEVEL = 4;
 
 export const WATER = "#3f86c4";
 

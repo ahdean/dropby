@@ -86,12 +86,12 @@ export interface Camera {
 }
 
 export const MIN_ZOOM = 0.3;
-export const MAX_ZOOM = 4;
+export const MAX_ZOOM = 14;
 
 /** The camera that shows the whole lot in a canvas of this size. */
 export function fitCamera(rot: Rot, width: number, height: number): Camera {
   const b = lotBounds(rot);
-  const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.min(width / (b.x1 - b.x0), height / (b.y1 - b.y0)) * 0.98));
+  const zoom = Math.max(MIN_ZOOM, Math.min(4, Math.min(width / (b.x1 - b.x0), height / (b.y1 - b.y0)) * 0.98));
   return { cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2 + 20, zoom };
 }
 

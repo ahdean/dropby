@@ -72,6 +72,7 @@ import {
   isColor,
   isItemId,
   layFloor,
+  layLanding,
   nextUid,
   openLot,
   perimeter,
@@ -970,7 +971,7 @@ export function applyAction(
       if (def.tint !== undefined && isColor(action.c)) placed.c = action.c;
       if (!fits(g, placed)) throw new RuleError(def.layer === "wall" ? "That goes on a wall." : def.stairs && action.level >= LEVELS.length - 1 ? "Stairs from the top floor would go nowhere." : "That doesn't fit there.");
       buy(s, def.cost, aName(def.name));
-      setLot(s, action.plot, closeLot({ ...g, items: [...g.items, placed] }));
+      setLot(s, action.plot, closeLot(layLanding({ ...g, items: [...g.items, placed] }, placed)));
       const where = placeName(s, action.plot);
       if (def.improve) return { state: s, summary: `{me} improved ${where} (${thing}): ${def.improve.blurb}` };
       if (def.workout) return { state: s, summary: `{me} put ${aName(def.name)} in ${where}, for working out.` };
@@ -991,7 +992,7 @@ export function applyAction(
         else delete moved.r;
       }
       if (!fits(g, moved, old.uid)) throw new RuleError("That doesn't fit there.");
-      setLot(s, action.plot, closeLot({ ...g, items: g.items.map((p) => (p.uid === old.uid ? moved : p)) }));
+      setLot(s, action.plot, closeLot(layLanding({ ...g, items: g.items.map((p) => (p.uid === old.uid ? moved : p)) }, moved)));
       return { state: s, summary: `{me} moved the ${def.name.toLowerCase()}.`, quiet: true };
     }
 

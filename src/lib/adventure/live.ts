@@ -5,15 +5,15 @@
  * screen calls `tick` with the seconds since the last picture.
  */
 import { actsOf, frontOf, placesFor, pointOn, type Act, type Place } from "./acts";
-import { ITEM, LOT_H, LOT_W, blockedTiles, canStep, edgeBetween, findPath, footprint, inLot, spotsBeside, stairLinks, standable, tileId, tilesOf, type Grid, type ItemId, type PlacedItem, type Spot } from "./home";
+import { FLOOR_UP, ITEM, LOT_H, LOT_W, SPIRAL, blockedTiles, canStep, edgeBetween, findPath, footprint, inLot, spotsBeside, stairLinks, standable, tileId, tilesOf, type Grid, type ItemId, type PlacedItem, type Spot, type StairLink } from "./home";
 import type { MotionId } from "./motions";
 
-/** Height units from one floor to the next (as drawn: components/adventure/lot/iso.ts). */
-const FLOOR_UP = 22;
 export const WALK = 2.7; // tiles a second
 export const RUN = 4.8;
 /** How far someone's middle stays from walls and furniture. */
 const GAP = 0.27;
+/** How fast stairs are taken, beside walking on the flat. */
+const STAIRS = 0.8;
 /** How long getting on and off things takes (seconds). */
 const HOP = 0.32;
 
@@ -21,17 +21,38 @@ const HOP = 0.32;
 export interface World {
   grid: Grid;
   blocked: Set<string>;
-  links: { from: Spot; to: Spot }[];
+  links: Flight[];
   things: Map<string, PlacedItem>;
-  /** The stairs on each tile ("level:tile"). */
-  steps: Map<string, PlacedItem>;
+}
+
+/** A way up some stairs, and the points people go through on it: across the lot, and up. */
+export interface Flight extends StairLink {
+  points: [number, number, number][];
+}
+
+/** The way up the steps of some stairs, from the middle of the tile at the foot to that at the top. */
+function pointsOf(p: PlacedItem, link: StairLink): [number, number, number][] {
+  const def = ITEM[p.item];
+  const long = def.h * 8;
+  const on = (u: number, v: number, z: number): [number, number, number] => [...pointOn(p, u, v), z];
+  const foot: [number, number, number] = [link.from.x + 0.5, link.from.y + 0.5, 0];
+  const land: [number, number, number] = [link.to.x + 0.5, link.to.y + 0.5, FLOOR_UP];
+  if (def.w > 1) {
+    // round the post, a step at a time (as drawn: lot/models.ts)
+    const steps = SPIRAL.map(({ x, y, z }) => on(x, y, z));
+    return [foot, ...steps, land];
+  }
+  // (the first and the last step are 3 units deep; from the side, up onto the first)
+  const [fx, fy] = frontOf(p);
+  const straight = (foot[0] - pointOn(p, 4, long)[0]) * fx + (foot[1] - pointOn(p, 4, long)[1]) * fy > 0.2;
+  const start = straight ? [on(4, long + 1.5, 0)] : [on(4, long - 1.5, FLOOR_UP / long * 3)];
+  return [foot, ...start, on(4, 1.5, FLOOR_UP), land];
 }
 
 export function makeWorld(grid: Grid): World {
   const blocked = blockedTiles(grid);
-  const steps = new Map<string, PlacedItem>();
-  for (const p of grid.items) if (ITEM[p.item].stairs) for (const t of tilesOf(p)) steps.set(`${p.lv}:${t}`, p);
-  return { grid, blocked, links: stairLinks(grid).filter((l) => standable(grid, l.to.lv, l.to.x, l.to.y, blocked)), things: new Map(grid.items.map((p) => [p.uid, p])), steps };
+  const things = new Map(grid.items.map((p) => [p.uid, p]));
+  return { grid, blocked, links: stairLinks(grid, blocked).map((l) => ({ ...l, points: pointsOf(things.get(l.uid)!, l) })), things };
 }
 
 /** Something to do: an act with a thing, and the seat for it if one was chosen. */
@@ -53,6 +74,16 @@ export interface Use extends Choice {
   t: number;
 }
 
+/** Going up or down some stairs. */
+export interface Climb {
+  flight: Flight;
+  /** The points they go through (from where they were standing), how far along they are, and how far it is. */
+  points: [number, number, number][];
+  gone: number;
+  long: number;
+  up: boolean;
+}
+
 export interface Actor {
   key: string;
   /** The player's own (it does nothing by itself). */
@@ -68,6 +99,10 @@ export interface Actor {
   pace: 0 | 1 | 2;
   gone: number;
   path: Spot[] | null;
+  /** On some stairs: they belong to the floor below until they step off at the top. */
+  climb: Climb | null;
+  /** The stairs they've just come off, and the way they were pushed: they don't go straight back on while that key is held. */
+  off: { uid: string; x: number; y: number } | null;
   /** What they'll do when they get there. */
   next: Use | null;
   use: Use | null;
@@ -81,27 +116,15 @@ export interface Actor {
   last: string;
 }
 
-export const newActor = (key: string, at: Spot, mine: boolean): Actor => ({ key, mine, lv: at.lv, x: at.x + 0.5, y: at.y + 0.5, z: 0, dir: [0, 1], pace: 0, gone: 0, path: null, next: null, use: null, hop: null, says: null, rest: 1.5, last: "" });
+export const newActor = (key: string, at: Spot, mine: boolean): Actor => ({ key, mine, lv: at.lv, x: at.x + 0.5, y: at.y + 0.5, z: 0, dir: [0, 1], pace: 0, gone: 0, path: null, climb: null, off: null, next: null, use: null, hop: null, says: null, rest: 1.5, last: "" });
+
+/** The floor someone is to be seen on: on the stairs, whichever they're nearer to. */
+export const floorOf = (a: Pick<Actor, "lv" | "z" | "climb">): number => (a.climb && a.z > FLOOR_UP / 2 ? a.lv + 1 : a.lv);
 
 export const spotOf = (a: Pick<Actor, "lv" | "x" | "y">): Spot => ({ lv: a.lv, x: Math.floor(a.x), y: Math.floor(a.y) });
 
 const canStand = (w: World, lv: number, x: number, y: number) => standable(w.grid, lv, x, y, w.blocked);
 const open = (w: World, lv: number, x1: number, y1: number, x2: number, y2: number) => canStand(w, lv, x2, y2) && canStep(w.grid, lv, x1, y1, x2, y2);
-
-/** How high the ground is at a point: up the stairs. */
-export function groundZ(w: World, lv: number, x: number, y: number): number {
-  const p = w.steps.get(`${lv}:${tileId(Math.floor(x), Math.floor(y))}`);
-  if (!p) return 0;
-  const def = ITEM[p.item];
-  if (def.w === 1) {
-    // straight stairs climb towards their back
-    const [bx, by] = pointOn(p, 4, 0);
-    const d = Math.abs(p.r && p.r % 2 ? x - bx : y - by);
-    return FLOOR_UP * Math.max(0, Math.min(1, 1 - (d - 0.1) / (def.h - 0.2)));
-  }
-  const [tx, ty] = pointOn(p, 4, 4);
-  return FLOOR_UP * Math.max(0, 1 - Math.hypot(x - tx, y - ty) / 1.7);
-}
 
 // --- Walking ------------------------------------------------------------------------------------
 
@@ -148,21 +171,153 @@ export function push(w: World, a: Actor, dx: number, dy: number): boolean {
   return Math.hypot(a.x - x0, a.y - y0) > Math.hypot(dx, dy) * 0.12;
 }
 
-/** The stairs someone is at the top (or the bottom) of, if they go that way. */
-function stairsAhead(w: World, a: Actor, dx: number, dy: number): Spot | null {
+// --- Stairs ------------------------------------------------------------------------------------------
+
+const same = (a: Spot, b: Spot) => a.lv === b.lv && a.x === b.x && a.y === b.y;
+
+/** Start on some stairs, from the tile at either end. */
+function startClimb(a: Actor, flight: Flight, up: boolean) {
+  const points = [...flight.points];
+  points[up ? 0 : points.length - 1] = [a.x, a.y, up ? 0 : FLOOR_UP];
+  let long = 0;
+  for (let i = 1; i < points.length; i++) long += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+  a.climb = { flight, points, gone: up ? 0 : long, long, up };
+  a.hop = null;
+  a.lv = flight.from.lv;
+  a.z = up ? 0 : FLOOR_UP;
+}
+
+/** The stairs someone is pushing onto: up against their first step (or their last, upstairs), and not just off them. */
+function stairsAhead(w: World, a: Actor, dx: number, dy: number): { flight: Flight; up: boolean } | null {
   const at = spotOf(a);
-  for (const l of w.links)
-    for (const [from, to] of [[l.from, l.to], [l.to, l.from]]) {
-      if (from.lv !== at.lv || from.x !== at.x || from.y !== at.y) continue;
-      if ((to.x - from.x) * dx + (to.y - from.y) * dy > 0.5 * Math.hypot(dx, dy)) return to;
+  for (const flight of w.links)
+    for (const up of [true, false]) {
+      if (flight.uid === a.off?.uid || !same(at, up ? flight.from : flight.to)) continue;
+      // the way onto the steps from here, and how near their edge is
+      const p = w.things.get(flight.uid)!;
+      const tiles = new Set(tilesOf(p));
+      const way = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).find(([x, y]) => inLot(at.x + x, at.y + y) && tiles.has(tileId(at.x + x, at.y + y)));
+      if (!way || way[0] * dx + way[1] * dy < 0.5 * Math.hypot(dx, dy)) continue;
+      const near = way[0] ? (way[0] > 0 ? at.x + 1 - a.x : a.x - at.x) : way[1] > 0 ? at.y + 1 - a.y : a.y - at.y;
+      if (near < GAP + 0.08) return { flight, up };
     }
   return null;
 }
+
+/** Go on up (or down) the stairs. Pushing back the other way turns them round. */
+function climbOn(a: Actor, step: number, keys: Push | null) {
+  const c = a.climb!;
+  if (keys) {
+    const [first, last] = [c.flight.points[1], c.flight.points[c.flight.points.length - 2]];
+    const [wx, wy] = [(last[0] - first[0]) * (c.up ? 1 : -1), (last[1] - first[1]) * (c.up ? 1 : -1)];
+    if ((keys.x * wx + keys.y * wy) / (Math.hypot(wx, wy) * Math.hypot(keys.x, keys.y)) < -0.5) c.up = !c.up;
+  }
+  c.gone += c.up ? step : -step;
+  a.gone += step;
+  if (c.up ? c.gone >= c.long : c.gone <= 0) {
+    // off at the end of them
+    const end = c.points[c.up ? c.points.length - 1 : 0];
+    [a.x, a.y, a.z] = [end[0], end[1], 0];
+    a.lv = c.up ? c.flight.to.lv : c.flight.from.lv;
+    a.climb = null;
+    a.off = keys && { uid: c.flight.uid, x: keys.x, y: keys.y };
+    return;
+  }
+  let left = c.gone;
+  for (let i = 1; i < c.points.length; i++) {
+    const [p, q] = [c.points[i - 1], c.points[i]];
+    const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (left > d && i < c.points.length - 1) {
+      left -= d;
+      continue;
+    }
+    const k = d ? Math.min(1, left / d) : 1;
+    [a.x, a.y, a.z] = [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k, p[2] + (q[2] - p[2]) * k];
+    if (d) a.dir = c.up ? [(q[0] - p[0]) / d, (q[1] - p[1]) / d] : [(p[0] - q[0]) / d, (p[1] - q[1]) / d];
+    return;
+  }
+}
+
+/** Find someone's way to a place and set them on it: from where they stand, or off whichever end of the stairs is quicker. */
+function setOff(w: World, a: Actor, goal: Spot | ((s: Spot) => boolean), limit?: number): boolean {
+  const c = a.climb;
+  if (c) {
+    const ends = [true, false].flatMap((up) => {
+      const path = findPath(w.grid, up ? c.flight.to : c.flight.from, goal, limit);
+      return path ? [{ up, path, far: path.length + (up ? c.long - c.gone : c.gone) }] : [];
+    });
+    if (!ends.length) return false;
+    const best = ends.sort((x, y) => x.far - y.far)[0];
+    c.up = best.up;
+    a.path = best.path.slice(1);
+    return true;
+  }
+  const path = findPath(w.grid, spotOf(a), goal, limit);
+  if (!path) return false;
+  a.path = path.length > 1 ? path.slice(1) : path;
+  return true;
+}
+
+/** The stairs beside someone (or the stairwell, upstairs), and whether they lead up or down from there. */
+export function stairsBy(w: World, a: Pick<Actor, "lv" | "x" | "y" | "dir">): { p: PlacedItem; up: boolean; ways: boolean; facing: boolean } | null {
+  let best: { p: PlacedItem; up: boolean; ways: boolean; facing: boolean } | null = null;
+  let near = 0.8;
+  for (const p of w.grid.items) {
+    if (!ITEM[p.item].stairs || (p.lv !== a.lv && p.lv + 1 !== a.lv)) continue;
+    const { w: fw, h: fh } = footprint(ITEM[p.item], p.r);
+    const [dx, dy] = [Math.max(p.x, Math.min(p.x + fw, a.x)) - a.x, Math.max(p.y, Math.min(p.y + fh, a.y)) - a.y];
+    const d = Math.hypot(dx, dy);
+    if (d >= near || walled(w.grid, a.lv, a.x, a.y, Math.max(p.x + 0.2, Math.min(p.x + fw - 0.2, a.x)), Math.max(p.y + 0.2, Math.min(p.y + fh - 0.2, a.y)))) continue;
+    near = d;
+    const at = spotOf(a);
+    const links = w.links.filter((l) => l.uid === p.uid);
+    const up = p.lv === a.lv;
+    best = { p, up, ways: links.length > 0, facing: links.some((l) => same(at, up ? l.from : l.to)) && dx * a.dir[0] + dy * a.dir[1] > 0.6 * d };
+  }
+  return best;
+}
+
+/** Go up (or down) some stairs, walking to them first. False if they lead nowhere, or can't be reached. */
+export function takeStairs(w: World, a: Actor, uid: string, up: boolean): boolean {
+  const flights = w.links.filter((l) => l.uid === uid);
+  if (!flights.length) return false;
+  if (a.climb?.flight.uid === uid) {
+    getOff(a);
+    a.climb.up = up;
+    return true;
+  }
+  const back = [a.path, a.next] as const;
+  getOff(a);
+  if (!setOff(w, a, (s) => flights.some((l) => same(s, up ? l.from : l.to)))) {
+    [a.path, a.next] = back;
+    return false;
+  }
+  const end = a.path!.at(-1) ?? spotOf(a);
+  const flight = flights.find((l) => same(end, up ? l.from : l.to))!;
+  a.path!.push(up ? flight.to : flight.from);
+  a.says = null;
+  return true;
+}
+
+// --- Along a way ---------------------------------------------------------------------------------------
 
 /** Go along the way towards a place; true when they're there. */
 function follow(w: World, a: Actor, step: number): boolean {
   while (a.path && a.path.length) {
     const n = a.path[0];
+    if (n.lv !== a.lv) {
+      // up or down the stairs from here
+      const at = spotOf(a);
+      const up = n.lv > a.lv;
+      const flight = w.links.find((l) => (up ? same(l.from, at) && same(l.to, n) : same(l.to, at) && same(l.from, n)));
+      if (!flight) {
+        [a.path, a.next] = [null, null];
+        return true;
+      }
+      a.path.shift();
+      startClimb(a, flight, up);
+      return false;
+    }
     const dx = n.x + 0.5 - a.x;
     const dy = n.y + 0.5 - a.y;
     const d = Math.hypot(dx, dy);
@@ -171,23 +326,16 @@ function follow(w: World, a: Actor, step: number): boolean {
       a.x += (dx / d) * step;
       a.y += (dy / d) * step;
       a.gone += step;
-      // (over the last step of the stairs they're on the next floor)
-      if (n.lv !== a.lv && d < 0.62) changeFloor(a, n.lv);
       return false;
     }
     a.x += dx;
     a.y += dy;
     a.gone += d;
-    if (n.lv !== a.lv) changeFloor(a, n.lv);
     step -= d;
     a.path.shift();
   }
   a.path = null;
   return true;
-}
-function changeFloor(a: Actor, lv: number) {
-  a.z -= (lv - a.lv) * FLOOR_UP;
-  a.lv = lv;
 }
 
 // --- What there is to do ------------------------------------------------------------------------
@@ -343,13 +491,10 @@ export function begin(w: World, a: Actor, c: Choice, others: readonly Actor[], l
   const p = w.things.get(c.uid);
   if (!p) return false;
   getOff(a);
-  const start = spotOf(a);
   const go = (spots: Spot[], next: Omit<Use, "from" | "t">): boolean => {
     if (!spots.length) return false;
     const keys = new Set(spots.map((s) => `${s.lv}:${s.x}:${s.y}`));
-    const path = findPath(w.grid, start, (s) => keys.has(`${s.lv}:${s.x}:${s.y}`), limit);
-    if (!path) return false;
-    a.path = path.length > 1 ? path.slice(1) : path;
+    if (!setOff(w, a, (s) => keys.has(`${s.lv}:${s.x}:${s.y}`), limit)) return false;
     a.next = { ...next, from: { x: 0, y: 0 }, t: 0 };
     a.says = null;
     return true;
@@ -385,10 +530,13 @@ export function begin(w: World, a: Actor, c: Choice, others: readonly Actor[], l
 
 /** Walk to a tile. */
 export function walkTo(w: World, a: Actor, to: Spot): boolean {
-  const path = findPath(w.grid, a.use ? { lv: a.lv, x: Math.floor(a.use.from.x), y: Math.floor(a.use.from.y) } : spotOf(a), to);
-  if (!path) return false;
+  if (a.use && !findPath(w.grid, { lv: a.lv, x: Math.floor(a.use.from.x), y: Math.floor(a.use.from.y) }, to)) return false;
+  const back = [a.path, a.next] as const;
   getOff(a);
-  a.path = path.length > 1 ? path.slice(1) : path;
+  if (!setOff(w, a, to)) {
+    [a.path, a.next] = back;
+    return false;
+  }
   a.next = null;
   a.says = null;
   return true;
@@ -469,15 +617,20 @@ export type LiveEvent = { type: "start"; key: string; use: Use } | { type: "floo
 export function tick(w: World, actors: Actor[], dt: number, keys: Push | null, random: () => number = Math.random): LiveEvent[] {
   const out: LiveEvent[] = [];
   for (const a of actors) {
-    const lv = a.lv;
+    const lv = floorOf(a);
     if (a.says && (a.says.left -= dt) <= 0) a.says = null;
     if (a.hop && (a.hop.t += dt / HOP) >= 1) a.hop = null;
     const pushed = a.mine && keys && (keys.x || keys.y) ? keys : null;
     if (pushed) {
       if (a.use) getOff(a);
-      if (a.next || (a.path && !onStairs(a))) [a.next, a.path] = [null, null];
+      [a.next, a.path] = [null, null];
     }
-    if (a.path) {
+    if (a.off && (!pushed || pushed.x * a.off.x + pushed.y * a.off.y < 0.3 * Math.hypot(pushed.x, pushed.y) * Math.hypot(a.off.x, a.off.y))) a.off = null;
+    if (a.climb) {
+      a.pace = a.mine && pushed?.run ? 2 : 1;
+      climbOn(a, (a.pace === 2 ? RUN : WALK) * STAIRS * dt, pushed);
+      if (!a.climb && !a.path && !pushed) a.pace = 0;
+    } else if (a.path) {
       const long = a.path.length > 7;
       a.pace = (a.mine && (long || pushed?.run)) ? 2 : 1;
       if (follow(w, a, (a.pace === 2 ? RUN : WALK) * dt) && a.next) {
@@ -491,26 +644,24 @@ export function tick(w: World, actors: Actor[], dt: number, keys: Push | null, r
       const speed = (pushed.run ? RUN : WALK) * Math.min(1, len) * dt;
       const [dx, dy] = [(pushed.x / len) * speed, (pushed.y / len) * speed];
       a.dir = [pushed.x / len, pushed.y / len];
-      const up = stairsAhead(w, a, dx, dy);
-      if (up) a.path = [up];
+      const onto = stairsAhead(w, a, dx, dy);
+      if (onto) startClimb(a, onto.flight, onto.up);
       else {
         const was = [a.x, a.y];
+        const from = spotOf(a);
         const moved = push(w, a, dx, dy);
         a.pace = moved ? (pushed.run ? 2 : 1) : 0;
         a.gone += Math.hypot(a.x - was[0], a.y - was[1]);
+        if (!same(from, spotOf(a))) a.off = null;
       }
     } else a.pace = 0;
-    if (!a.use) {
-      const z = groundZ(w, a.lv, a.x, a.y);
-      const d = z - a.z;
-      a.z += Math.sign(d) * Math.min(Math.abs(d), Math.max(30 * dt, Math.abs(d) * dt * 12));
-    } else a.use.t += dt;
-    if (a.lv !== lv) out.push({ type: "floor", key: a.key, lv: a.lv });
+    if (a.use) a.use.t += dt;
+    else if (!a.climb) a.z -= Math.sign(a.z) * Math.min(Math.abs(a.z), 30 * dt);
+    if (floorOf(a) !== lv) out.push({ type: "floor", key: a.key, lv: floorOf(a) });
     if (!a.mine) think(w, a, actors, dt, random);
   }
   return out;
 }
-const onStairs = (a: Actor) => a.path?.length === 1 && a.path[0].lv !== a.lv;
 
 /** What the computer's people do: use things, or wander, with a rest between. */
 function think(w: World, a: Actor, actors: readonly Actor[], dt: number, random: () => number) {
@@ -518,7 +669,7 @@ function think(w: World, a: Actor, actors: readonly Actor[], dt: number, random:
     if (a.use.t > a.use.act.secs) getOff(a);
     return;
   }
-  if (a.path) return;
+  if (a.path || a.climb) return;
   a.rest -= dt;
   if (a.rest > 0) return;
   a.rest = 1.5 + random() * 2.5;
@@ -558,6 +709,13 @@ export function settle(w: World, a: Actor) {
   }
   if (a.use?.spot) return;
   [a.path, a.next] = [null, null];
+  if (a.climb) {
+    // on stairs that are still there, on they go; otherwise they're down to the nearest floor
+    const c = a.climb;
+    const still = w.links.find((l) => l.uid === c.flight.uid && same(l.from, c.flight.from) && same(l.to, c.flight.to) && JSON.stringify(l.points) === JSON.stringify(c.flight.points));
+    if (still) return;
+    [a.lv, a.z, a.climb] = [floorOf(a), 0, null];
+  }
   const at = spotOf(a);
   if (canStand(w, a.lv, at.x, at.y)) return;
   let best: Spot | null = null;

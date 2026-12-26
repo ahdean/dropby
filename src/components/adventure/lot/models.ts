@@ -22,7 +22,7 @@
  * Things on walls are flat pictures on the wall's face instead (WALL_ART):
  * u across (8 a tile), v down from the top of the wall (0–20).
  */
-import { ITEM_IDS, type ItemId } from "@/lib/adventure/home";
+import { ITEM_IDS, SPIRAL, type ItemId } from "@/lib/adventure/home";
 
 export const INK: Record<string, string> = {
   k: "#2b2321",
@@ -69,14 +69,10 @@ const stairs = join(
   "b 7.2 22.6 0 0.6 0.6 8 W",
 );
 
+// Round the post from the front left to the back left, as people climb it (home.ts: SPIRAL).
 const spiral = join(
   "c 8 8 0 1 24 M",
-  range(8).map((i) => {
-    const a = (i / 8) * Math.PI * 2 + Math.PI * 0.75;
-    const x = 8 + Math.cos(a) * 4.2 - 2.6;
-    const y = 8 + Math.sin(a) * 4.2 - 2.6;
-    return `b ${x.toFixed(2)} ${y.toFixed(2)} ${(i * 2.75).toFixed(2)} 5.2 5.2 1 T`;
-  }),
+  SPIRAL.map(({ x, y, z }) => `b ${(x - 2.6).toFixed(2)} ${(y - 2.6).toFixed(2)} ${(z - 1).toFixed(2)} 5.2 5.2 1 T`),
   "s 8 8 24.4 1.2 M",
 );
 

@@ -34,9 +34,12 @@ import {
   hEdge,
   inLot,
   improvementCounts,
+  layLanding,
   lotComfort,
+  missingLanding,
   openLot,
   perimeter,
+  stairLinks,
   standable,
   tileId,
   tilesOf,
@@ -104,6 +107,8 @@ function rectTiles(a: { x: number; y: number }, b: { x: number; y: number }): nu
     for (let x = Math.max(0, Math.min(a.x, b.x)); x <= Math.min(LOT_W - 1, Math.max(a.x, b.x)); x++) out.push(tileId(x, y));
   return out;
 }
+
+const NO_WAY_OFF = "These stairs come out nowhere: upstairs needs floor beside the top of them, with no wall or furniture in the way. Turn them round, or move them further into the room.";
 
 /** Where heroes come in: just outside the front door. */
 export function doorstep(g: Grid): Spot {
@@ -292,9 +297,27 @@ export function LotView({
 
   const drawing = mode === "build" && (tool !== "things" || Boolean(choice) || Boolean(picked));
 
+  /** Your hero takes some stairs, or (when they come out nowhere) floor is laid at the top of them. */
+  const stairsTo = async (uid: string, up?: boolean) => {
+    if (game.leads(uid)) {
+      if (!game.takeStairs(uid, up)) toast("You can't get to the stairs from here.", "error");
+      return;
+    }
+    const p = grid.items.find((x) => x.uid === uid);
+    if (!p || busy) return;
+    const tiles = missingLanding(grid, p);
+    if (!tiles.length) return toast(NO_WAY_OFF, "info");
+    const style = grid.floor[p.lv + 1].find((c) => c) || groundCode("planks", 16);
+    if (await onAct({ type: "paint", plot, level: p.lv + 1, tool: "floor", tiles, style })) toast("There's floor at the top of the stairs now: up you go.", "success");
+  };
+
   const onTap = async (pt: LotPoint) => {
     if (mode === "live") {
       const thing = thingAt(pt);
+      // (the stairs, or the open floor over them)
+      const well = pt.inside && !thing && grid.items.find((p) => p.lv === level - 1 && ITEM[p.item].stairs && tilesOf(p).includes(tileId(pt.x, pt.y)));
+      const flight = thing && ITEM[thing.item].stairs ? thing : well;
+      if (flight) return void stairsTo(flight.uid);
       // (a tap on a wall goes to its foot)
       let to = pt.seen && "foot" in pt.seen ? pt.seen.foot : pt;
       // (and one on something tall to where it stands, not to the floor behind it)
@@ -306,8 +329,7 @@ export function LotView({
         if (!game.choose(act)) toast("You can't get there from here.", "error");
         return;
       }
-      const stairs = thing && ITEM[thing.item].stairs;
-      if (!standable(grid, level, to.x, to.y) && !stairs) return toast(thing ? `There's nothing to do with ${aName(ITEM[thing.item].name)}.` : level === GROUND ? "Nowhere to stand there." : "There's no floor there.", "error");
+      if (!standable(grid, level, to.x, to.y)) return toast(thing ? `There's nothing to do with ${aName(ITEM[thing.item].name)}.` : level === GROUND ? "Nowhere to stand there." : "There's no floor there.", "error");
       if (!game.walk({ lv: level, x: to.x, y: to.y })) toast("You can't get there from here (stairs lead between floors).", "error");
       return;
     }
@@ -347,6 +369,7 @@ export function LotView({
       const g = placing(choice, end, turn);
       if (!g.ok) return toast(ITEM[choice].layer === "wall" ? "That goes on a wall (with room on it)." : "That doesn't fit there.", "error");
       const def = ITEM[choice];
+      if (def.stairs && !stairLinks(layLanding({ ...grid, items: [...grid.items, g.p] }, g.p)).some((l) => l.uid === g.p.uid)) toast(NO_WAY_OFF, "info");
       await onAct({ type: "furnish", plot, level, item: choice, x: g.p.x, y: g.p.y, ...(def.layer === "wall" ? { e: g.p.e, s: g.p.s } : { r: turn }), ...(tint !== null && def.tint !== undefined ? { c: tint } : {}) });
       return;
     }
@@ -473,7 +496,7 @@ export function LotView({
               aria-selected={mode === id}
               onClick={() => {
                 setMode(id);
-                if (id === "live") setLevel(game.me.lv);
+                if (id === "live") setLevel(game.floor);
                 setChoice(null);
                 setPickedUid(null);
               }}
@@ -562,7 +585,7 @@ export function LotView({
           onHover={(pt) => setHover((h) => (pt && h && h.x === pt.x && h.y === pt.y && h.cx === pt.cx && h.cy === pt.cy && h.edge.e === pt.edge.e && h.edge.x === pt.edge.x && h.edge.y === pt.edge.y && JSON.stringify(h.seen) === JSON.stringify(pt.seen) ? h : pt))}
           onCancel={() => setDrag(null)}
         >
-          {live && <LiveHud game={game} onStuck={() => toast("You can't get there from here.", "error")} onLeave={onLeave} />}
+          {live && <LiveHud game={game} onStuck={() => toast("You can't get there from here.", "error")} onStairs={(uid, up) => void stairsTo(uid, up)} onLeave={onLeave} />}
         </LotCanvas>
         </div>
         <p className="min-h-[1.5em] text-center text-[15px] leading-tight text-ink-dim" role="status">

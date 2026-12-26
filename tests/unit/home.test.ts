@@ -195,10 +195,16 @@ describe("lots", () => {
     // Stairs in the living room up to a second floor.
     let up = layFloor(g, 2, [tileId(9, 10), tileId(9, 11), tileId(10, 10)], groundCode("planks", 16)).grid;
     up = withItems(up, { item: "stairs", lv: G, x: 9, y: 11 });
-    expect(stairLinks(up)).toEqual([{ from: { lv: G, x: 9, y: 11 }, to: { lv: 2, x: 9, y: 10 } }]);
+    // (on at the front or beside the first step, off straight ahead: beside the last step there's no floor upstairs)
+    const ways = stairLinks(up);
+    expect(ways.map((l) => l.to)).toEqual(ways.map(() => ({ lv: 2, x: 9, y: 10 })));
+    expect(ways[0].from).toEqual({ lv: G, x: 9, y: 14 });
+    expect(ways.map((l) => l.from)).toContainEqual({ lv: G, x: 10, y: 13 });
     const climb = findPath(up, { lv: G, x: 12, y: 13 }, { lv: 2, x: 10, y: 10 })!;
     expect(climb.at(-1)).toEqual({ lv: 2, x: 10, y: 10 });
-    expect(climb.some((s) => s.lv === G && s.x === 9 && s.y === 11)).toBe(true);
+    // …up from the foot of the stairs, never through their side
+    expect(climb.some((s) => s.lv === G && s.x === 9 && s.y >= 11 && s.y <= 13)).toBe(false);
+    expect(climb.filter((s) => s.lv === G).at(-1)!.y).toBeGreaterThanOrEqual(13);
     // Nothing stands over a stairwell upstairs.
     expect(canPlace(up, "chair", 2, 9, 10)).toBe(true);
     expect(canPlace(up, "chair", 2, 9, 11)).toBe(false);

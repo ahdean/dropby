@@ -5,13 +5,13 @@
  * your hero can do where they are.
  */
 import { actsOf, type Act } from "@/lib/adventure/acts";
-import { GROUND, ITEM, LOT_H, tileId, type Grid, type PlacedItem, type Spot } from "@/lib/adventure/home";
-import { around, begin, choicesFor, drift, getOff, inUse, makeWorld, motionOf, newActor, settle, spotOf, tick, walkTo, whereIs, type Actor, type Choice, type Push, type Use, type World } from "@/lib/adventure/live";
+import { GROUND, ITEM, LOT_H, type Grid, type PlacedItem, type Spot } from "@/lib/adventure/home";
+import { around, begin, choicesFor, drift, floorOf, getOff, inUse, makeWorld, motionOf, newActor, settle, stairsBy, takeStairs, tick, walkTo, whereIs, type Actor, type Choice, type Push, type Use, type World } from "@/lib/adventure/live";
 import type { Look } from "@/lib/adventure/looks";
 import { MOTION, facingOf } from "@/lib/adventure/motions";
 import { personSprite } from "../person-sprites";
 import { turnVector, type Rot } from "./iso";
-import type { Walker } from "./render";
+import { PERSON, type Walker } from "./render";
 
 export interface Resident {
   key: string;
@@ -30,10 +30,12 @@ export interface Hud {
   friend: string | null;
   doing: { text: string; emote: string; uid: string; act: string } | null;
   walking: boolean;
+  /** Stairs within reach: which way they go from here, whether they lead anywhere, and whether the use key takes them. */
+  stairs: { uid: string; up: boolean; ways: boolean; first: boolean } | null;
   /** At the lot's front, by the street. */
   street: boolean;
 }
-const NOTHING: Hud = { thing: null, others: [], friend: null, doing: null, walking: false, street: false };
+const NOTHING: Hud = { thing: null, others: [], friend: null, doing: null, walking: false, stairs: null, street: false };
 
 const HELLO: Act = { id: "hello", verb: "Say hello", doing: "saying hello", motion: "wave", emote: "👋", at: "by", secs: 2.4 };
 
@@ -176,20 +178,23 @@ export class LiveGame {
     this.wait = 0.12;
     const a = this.me;
     const w = this.world;
-    const near = this.playing && !a.path && !a.use ? around(w, a) : [];
+    const free = this.playing && !a.path && !a.use && !a.climb;
+    const near = free ? around(w, a) : [];
     const used = a.use && w.things.get(a.use.uid);
     const thing = used ?? near[0];
     const named = (p: PlacedItem) => ({ uid: p.uid, name: ITEM[p.item].name, choices: choicesFor(w, p).slice(0, 6) });
-    const friend = this.playing && !a.use && !a.path ? this.friendNear() : null;
+    const friend = free ? this.friendNear() : null;
+    const steps = free ? stairsBy(w, a) : null;
     const next: Hud = {
       thing: thing ? named(thing) : null,
       others: used ? [] : near.slice(1, 4).map((p) => ({ name: ITEM[p.item].name, choice: choicesFor(w, p)[0] })),
       friend: friend ? (this.people.find((p) => p.key === friend.key)?.name ?? null) : null,
       doing: a.use ? { text: a.use.act.doing, emote: a.use.act.emote, uid: a.use.uid, act: a.use.act.id } : null,
-      walking: a.path !== null,
-      street: this.playing && !a.use && !a.path && a.lv === GROUND && a.y > LOT_H - 2.5,
+      walking: a.path !== null || a.climb !== null,
+      stairs: steps ? { uid: steps.p.uid, up: steps.up, ways: steps.ways, first: steps.ways && (steps.facing || (!thing && !friend)) } : null,
+      street: free && a.lv === GROUND && a.y > LOT_H - 2.5,
     };
-    const key = JSON.stringify([next.thing?.uid, next.thing?.choices.map((c) => [c.uid, c.act.id, c.on]), next.others.map((o) => o.choice.uid), next.friend, next.doing, next.walking, next.street]);
+    const key = JSON.stringify([next.thing?.uid, next.thing?.choices.map((c) => [c.uid, c.act.id, c.on]), next.others.map((o) => o.choice.uid), next.friend, next.doing, next.walking, next.stairs, next.street]);
     if (key === this.shown) return;
     this.shown = key;
     this.hud = next;
@@ -225,6 +230,7 @@ export class LiveGame {
       return true;
     }
     this.refresh();
+    if (this.hud.stairs?.first) return this.takeStairs(this.hud.stairs.uid, this.hud.stairs.up);
     const c = this.hud.thing?.choices[0];
     if (c) return this.choose(c);
     if (this.hud.friend) {
@@ -236,10 +242,10 @@ export class LiveGame {
   greet() {
     const o = this.friendNear();
     const a = this.me;
-    if (!o) return;
+    if (!o || a.climb) return;
     const say = (x: Actor, to: Actor, late: number) => {
       const d = Math.hypot(to.x - x.x, to.y - x.y) || 1;
-      if (x.use?.spot) {
+      if (x.use?.spot || x.climb) {
         x.says = { text: "👋", left: 2.4 };
         return;
       }
@@ -262,23 +268,39 @@ export class LiveGame {
     this.refresh();
     return ok;
   }
+  /** Up or down some stairs (unsaid, to the floor your hero isn't on). False if they lead nowhere, or there's no way to them. */
+  takeStairs(uid: string, up?: boolean): boolean {
+    this.follow = true;
+    const p = this.world.things.get(uid);
+    const ok = Boolean(p) && takeStairs(this.world, this.me, uid, up ?? floorOf(this.me) <= p!.lv);
+    this.refresh();
+    return ok;
+  }
+  /** Whether some stairs come out anywhere. */
+  leads(uid: string): boolean {
+    return this.world.links.some((l) => l.uid === uid);
+  }
+  /** The floor your hero is to be seen on. */
+  get floor(): number {
+    return floorOf(this.me);
+  }
   /** What tapping a thing does first. */
   usual(p: PlacedItem): Choice | null {
     return actsOf(p.item).length ? choicesFor(this.world, p)[0] : null;
   }
 
-  /** Where the camera looks: your hero, as they're drawn. */
-  eye(): [number, number] {
+  /** Where the camera looks: your hero, as they're drawn, and how high up the stairs they are. */
+  eye(): [number, number, number] {
     const at = whereIs(this.me);
-    return [at.x, at.y];
+    return [at.x, at.y, this.me.climb ? this.me.z : 0];
   }
 
   busy() {
     return inUse(this.actors);
   }
 
-  /** Everyone, as the canvas draws them. */
-  walkers(rot: Rot): Walker[] {
+  /** Everyone, as the canvas draws them, at so many canvas pixels to a unit of the lot. */
+  walkers(rot: Rot, scale = 1): Walker[] {
     return this.actors.map((a): Walker => {
       const look = this.people.find((p) => p.key === a.key)?.look ?? null;
       const at = whereIs(a);
@@ -289,12 +311,10 @@ export class LiveGame {
       const [vx, vy] = turnVector(dir[0], dir[1], rot);
       const lies = using?.spot?.lie;
       const thing = using?.on ? this.world.things.get(using.on.uid) : undefined;
-      const tile = spotOf(a);
-      const steps = using?.spot ? undefined : this.world.steps.get(`${a.lv}:${tileId(tile.x, tile.y)}`);
       const says = a.says?.text ?? (using?.motion === "sleep" ? "💤" : undefined);
       return {
         key: a.key,
-        sprite: personSprite(look, id, t, lies ? 0 : facingOf(vx - vy, vx + vy), a.key),
+        sprite: personSprite(look, id, t, lies ? 0 : facingOf(vx - vy, vx + vy), a.key, PERSON * scale),
         lv: a.lv,
         x: at.x + a.dir[0] * d.ahead,
         y: at.y + a.dir[1] * d.ahead,
@@ -303,7 +323,7 @@ export class LiveGame {
         dir,
         ...(using?.spot?.chin ? { z: using.spot.chin } : {}),
         ...(thing && ITEM[thing.item].layer === "floor" ? { on: thing.uid } : {}),
-        ...(steps ? { stairs: steps.uid } : {}),
+        ...(a.climb ? { on: a.climb.flight.uid, climbs: true } : {}),
         ...(says ? { emote: says } : {}),
         mine: a.mine,
       };

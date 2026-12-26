@@ -181,12 +181,12 @@ export class StreetGame {
     return ok;
   }
 
-  private spriteOf(a: Stroller): PersonSprite | null {
+  private spriteOf(a: Stroller, close: number): PersonSprite | null {
     const look = this.who.find((w) => w.key === a.key)?.look ?? null;
     const { id, t } = a.act
       ? { id: a.act.motion, t: Math.max(0, a.act.t / MOTION[a.act.motion].secs) % 1 }
       : (gait(a.pace, a.gone) ?? { id: "stand" as const, t: ((this.seconds + a.key.length) / MOTION.stand.secs) % 1 });
-    return personSprite(look, id, t, facingOf(a.dir[0] - a.dir[1], a.dir[0] + a.dir[1]), `street ${a.key}`);
+    return personSprite(look, id, t, facingOf(a.dir[0] - a.dir[1], a.dir[0] + a.dir[1]), `street ${a.key}`, close);
   }
 
   /** Draw everyone. `toCanvas` gives the canvas pixel of a point of the map; `k` is canvas pixels to a unit of the map. */
@@ -206,7 +206,7 @@ export class StreetGame {
       const [mx, my] = [village[0] + px, village[1] + py];
       const [x, y] = toCanvas(mx, my);
       if (x < -30 * scale || x > W + 30 * scale || y < -10 || y > H + 44 * scale) continue;
-      const s = this.spriteOf(a);
+      const s = this.spriteOf(a, PERSON * scale);
       const tall = s ? (s.ground - s.crown) * PERSON : 30;
       if (zoom >= PEOPLE_ZOOM && s) {
         const box = { x0: mx - 15 * big, x1: mx + 15 * big, y0: my - (tall + 5) * big, y1: my + 4 * big };
@@ -286,6 +286,6 @@ function put(ctx: Ctx, s: PersonSprite, x: number, y: number, scale: number) {
   ctx.ellipse(0, 0, 6.4 * scale, 3 * scale, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.scale((s.mirror ? -PERSON : PERSON) * scale, PERSON * scale);
-  ctx.drawImage(s.canvas, -s.x, -s.ground);
+  ctx.drawImage(s.canvas, -s.x, -s.ground, s.w, s.h);
   ctx.restore();
 }

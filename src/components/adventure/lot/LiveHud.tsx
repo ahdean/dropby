@@ -9,23 +9,25 @@ import type { LiveGame } from "./live-game";
  * Over the lot in live mode: what your hero can do where they are (the use
  * key does the first, the numbers the rest), what they're doing, and on a
  * touch screen a stick to walk with. It also listens to the keys. At the
- * front of the lot they can walk out to the street (`onLeave`).
+ * front of the lot they can walk out to the street (`onLeave`), and by the
+ * stairs go up or down them (`onStairs`).
  */
-export function LiveHud({ game, onStuck, onLeave }: { game: LiveGame; onStuck: () => void; onLeave: () => void }) {
+export function LiveHud({ game, onStuck, onStairs, onLeave }: { game: LiveGame; onStuck: () => void; onStairs: (uid: string, up: boolean) => void; onLeave: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const touch = useTouch();
   const hud = useSyncExternalStore(game.subscribe, game.snapshot, game.snapshot);
   const go = (c: Choice) => {
     if (!game.choose(c)) onStuck();
   };
-  const { thing, doing } = hud;
+  const { thing, doing, stairs } = hud;
   // What's being done isn't offered again.
   const list = (thing?.choices ?? []).filter((c) => !doing || c.act.id !== doing.act || c.uid !== doing.uid);
   useWalkKeys(true, box, {
     move: (code, down) => game.keys.press(code, down),
     run: (down) => game.keys.run(down),
     use: () => {
-      if (!game.useNearest() && hud.street) onLeave();
+      if (stairs?.first) onStairs(stairs.uid, stairs.up);
+      else if (!game.useNearest() && hud.street) onLeave();
     },
     pick: (n) => {
       const c = list[n];
@@ -53,24 +55,30 @@ export function LiveHud({ game, onStuck, onLeave }: { game: LiveGame; onStuck: (
             </button>
           </div>
         )}
-        {(list.length > 0 || hud.friend || hud.street) && (
+        {(list.length > 0 || hud.friend || hud.street || stairs) && (
           <div className="flex max-w-full flex-wrap items-center justify-center gap-1">
+            {stairs && (
+              <button type="button" className={`${chip} ${stairs.first ? "tile-locked" : "bg-panel hover:bg-panel-2"}`} onClick={() => onStairs(stairs.uid, stairs.up)}>
+                {!touch && stairs.first && <kbd className="mr-1 border border-black/50 px-1 text-[12px]">E</kbd>}
+                🪜 {!stairs.ways ? "Lay floor at the top of the stairs" : stairs.up ? "Go up" : "Go down"}
+              </button>
+            )}
             {thing && !doing && <span className="border-2 border-black bg-black/70 px-1.5 py-1 text-[14px] leading-tight text-white">{thing.name}</span>}
             {shown.map((c, i) => (
-              <button key={`${c.uid}:${c.act.id}`} type="button" className={`${chip} ${i === 0 && !doing ? "tile-locked" : "bg-panel hover:bg-panel-2"}`} onClick={() => go(c)}>
-                {!touch && <kbd className="mr-1 border border-black/50 px-1 text-[12px]">{i === 0 && !doing ? "E" : i + 1}</kbd>}
+              <button key={`${c.uid}:${c.act.id}`} type="button" className={`${chip} ${i === 0 && !doing && !stairs?.first ? "tile-locked" : "bg-panel hover:bg-panel-2"}`} onClick={() => go(c)}>
+                {!touch && <kbd className="mr-1 border border-black/50 px-1 text-[12px]">{i === 0 && !doing && !stairs?.first ? "E" : i + 1}</kbd>}
                 {c.act.emote} {c.act.verb}
               </button>
             ))}
             {hud.friend && (
               <button type="button" className={`${chip} bg-panel hover:bg-panel-2`} onClick={() => game.greet()}>
-                {!touch && !thing && <kbd className="mr-1 border border-black/50 px-1 text-[12px]">E</kbd>}
+                {!touch && !thing && !stairs?.first && <kbd className="mr-1 border border-black/50 px-1 text-[12px]">E</kbd>}
                 👋 Say hello to {hud.friend}
               </button>
             )}
             {hud.street && (
-              <button type="button" className={`${chip} ${thing || hud.friend ? "bg-panel hover:bg-panel-2" : "tile-locked"}`} onClick={onLeave}>
-                {!touch && !thing && !hud.friend && <kbd className="mr-1 border border-black/50 px-1 text-[12px]">E</kbd>}
+              <button type="button" className={`${chip} ${thing || hud.friend || stairs?.first ? "bg-panel hover:bg-panel-2" : "tile-locked"}`} onClick={onLeave}>
+                {!touch && !thing && !hud.friend && !stairs?.first && <kbd className="mr-1 border border-black/50 px-1 text-[12px]">E</kbd>}
                 🚶 Out to the street
               </button>
             )}

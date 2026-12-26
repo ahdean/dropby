@@ -5,7 +5,7 @@
  */
 import type { Look } from "@/lib/adventure/looks";
 import type { MotionId } from "@/lib/adventure/motions";
-import { personMotion } from "./people-art";
+import { personMotion, type Quality } from "./people-art";
 
 export interface Ask {
   key: string;
@@ -14,12 +14,13 @@ export interface Ask {
   id: MotionId;
   frame: number;
   facing: 0 | 1 | 2 | 3 | 4;
+  quality: Quality;
 }
 
 self.onmessage = (e: MessageEvent<Ask>) => {
-  const { key, look, grey, id, frame, facing } = e.data;
-  const { data, ...rest } = personMotion(look, id, frame, facing, "low", grey);
+  const { key, look, grey, id, frame, facing, quality } = e.data;
+  const { data, ...rest } = personMotion(look, id, frame, facing, quality, grey);
   // (a copy: the engine keeps its own for a while)
   const copy = data.slice();
-  (self as unknown as { postMessage: (m: unknown, t: Transferable[]) => void }).postMessage({ key, ...rest, data: copy }, [copy.buffer]);
+  (self as unknown as { postMessage: (m: unknown, t: Transferable[]) => void }).postMessage({ key, quality, ...rest, data: copy }, [copy.buffer]);
 };

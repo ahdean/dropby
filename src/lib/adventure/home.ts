@@ -851,20 +851,22 @@ export function setTrim(g: Grid, lv: number, edges: number[], code: string): { g
 
 export type Spot = { lv: number; x: number; y: number };
 
-/** Can someone stand on a tile: floor there, and nothing in the way (rugs and stairs are fine)? */
+/** Can someone stand on a tile: floor there, and nothing in the way (rugs are fine)? */
 export function standable(g: Grid, lv: number, x: number, y: number, blocked?: Set<string>): boolean {
   if (!inLot(x, y) || !g.floor[lv]?.[tileId(x, y)]) return false;
   return !(blocked ?? blockedTiles(g)).has(`${lv}:${tileId(x, y)}`);
 }
 
-/** The tiles furniture stands on, and stairwells (where nobody can walk). */
+/** The tiles furniture and stairs stand on, and stairwells (nobody can walk there; stairs are climbed from their ends: `stairLinks`). */
 export function blockedTiles(g: Grid): Set<string> {
   const out = new Set<string>();
-  for (const p of g.items) if (ITEM[p.item].stairs) for (const t of tilesOf(p)) out.add(`${p.lv + 1}:${t}`);
   for (const p of g.items) {
     const def = ITEM[p.item];
-    if (def.layer !== "floor" || def.stairs) continue;
-    for (const t of tilesOf(p)) out.add(`${p.lv}:${t}`);
+    if (def.layer !== "floor") continue;
+    for (const t of tilesOf(p)) {
+      out.add(`${p.lv}:${t}`);
+      if (def.stairs) out.add(`${p.lv + 1}:${t}`);
+    }
   }
   return out;
 }
@@ -877,18 +879,71 @@ export function canStep(g: Grid, lv: number, x1: number, y1: number, x2: number,
   return g.items.some((p) => p.lv === lv && ITEM[p.item].through === "door" && edgesOf(p).includes(e));
 }
 
-/** For each staircase: the tile at its top, and where it comes out on the floor above. */
-export function stairLinks(g: Grid): { from: Spot; to: Spot }[] {
-  const out: { from: Spot; to: Spot }[] = [];
+/** Height units from one floor to the next (as drawn: components/adventure/lot/iso.ts). */
+export const FLOOR_UP = 22;
+
+/** The steps of spiral stairs, from the bottom: their middles on the thing (8 units a tile) and how high their tops are. */
+export const SPIRAL = Array.from({ length: 8 }, (_, i) => {
+  const a = Math.PI * (0.75 - (i / 7) * 1.5);
+  return { x: 8 + Math.cos(a) * 4.4, y: 8 + Math.sin(a) * 4.4, z: ((i + 1) * FLOOR_UP) / 8 };
+});
+
+/** A way up (and down) some stairs: from a tile beside their first step to one beside their last, a floor higher. */
+export interface StairLink {
+  uid: string;
+  from: Spot;
+  to: Spot;
+}
+
+/**
+ * The tiles beside the ends of some stairs, the usual first. Straight stairs
+ * climb from their front to their back; spiral ones from their front left
+ * round to their back left. Either end can be stepped on and off straight
+ * ahead or to the side (stairs with their back to a wall come out beside it).
+ */
+function stairEnds(p: PlacedItem): { foot: Spot[]; footStep: Spot; top: Spot[]; topStep: Spot } {
+  const def = ITEM[p.item];
+  const at = (u: number, v: number, up: number): Spot => {
+    const t = turnedTile(def, p.r ?? 0, u, v);
+    return { lv: p.lv + up, x: p.x + t.x, y: p.y + t.y };
+  };
+  const sides = def.w === 1 ? [-1, 1] : [-1];
+  const last = def.h - 1;
+  return {
+    foot: [at(0, def.h, 0), ...sides.map((u) => at(u, last, 0))],
+    footStep: at(0, last, 0),
+    top: [at(0, -1, 1), ...sides.map((u) => at(u, 0, 1))],
+    topStep: at(0, 0, 1),
+  };
+}
+
+/** Every way up the stairs of a building: where there's floor to stand on at both ends, and no wall before it. */
+export function stairLinks(g: Grid, blocked: Set<string> = blockedTiles(g)): StairLink[] {
+  const out: StairLink[] = [];
   for (const p of g.items) {
-    const def = ITEM[p.item];
-    if (!def.stairs) continue;
-    // Straight stairs climb towards their back (the far end, unturned); spiral stairs come out at their back left.
-    const top = turnedTile(def, p.r ?? 0, 0, 0);
-    const out1 = turnedTile(def, p.r ?? 0, 0, -1);
-    out.push({ from: { lv: p.lv, x: p.x + top.x, y: p.y + top.y }, to: { lv: p.lv + 1, x: p.x + out1.x, y: p.y + out1.y } });
+    if (!ITEM[p.item].stairs) continue;
+    const ends = stairEnds(p);
+    const open = (list: Spot[], step: Spot) => list.filter((s) => standable(g, s.lv, s.x, s.y, blocked) && canStep(g, s.lv, step.x, step.y, s.x, s.y));
+    for (const from of open(ends.foot, ends.footStep)) for (const to of open(ends.top, ends.topStep)) out.push({ uid: p.uid, from, to });
   }
   return out;
+}
+
+/** The floor missing at the top of some stairs, where it could be laid to come out on (empty if they come out somewhere already, or nothing would hold it up). */
+export function missingLanding(g: Grid, p: PlacedItem): number[] {
+  if (!ITEM[p.item].stairs) return [];
+  const { top, topStep } = stairEnds(p);
+  const blocked = blockedTiles(g);
+  const open = top.filter((s) => inLot(s.x, s.y) && canStep(g, s.lv, topStep.x, topStep.y, s.x, s.y));
+  if (open.some((s) => standable(g, s.lv, s.x, s.y, blocked))) return [];
+  return open.filter((s) => !g.floor[s.lv][tileId(s.x, s.y)] && supported(g, s.lv, tileId(s.x, s.y))).map((s) => tileId(s.x, s.y));
+}
+
+/** Lay what's missing at the top of some stairs, in the floor upstairs (or planks). */
+export function layLanding(g: Grid, p: PlacedItem): Grid {
+  const tiles = missingLanding(g, p);
+  if (!tiles.length) return g;
+  return layFloor(g, p.lv + 1, tiles, g.floor[p.lv + 1].find((c) => c) || groundCode("planks", 16)).grid;
 }
 
 const key = (s: Spot) => `${s.lv}:${s.x}:${s.y}`;
@@ -901,7 +956,7 @@ const key = (s: Spot) => `${s.lv}:${s.x}:${s.y}`;
 export function findPath(g: Grid, from: Spot, goal: Spot | ((s: Spot) => boolean), maxSteps = 4000): Spot[] | null {
   const done = typeof goal === "function" ? goal : (s: Spot) => s.lv === goal.lv && s.x === goal.x && s.y === goal.y;
   const blocked = blockedTiles(g);
-  const links = stairLinks(g).filter((l) => standable(g, l.to.lv, l.to.x, l.to.y, blocked));
+  const links = stairLinks(g, blocked);
   const prev = new Map<string, Spot | null>([[key(from), null]]);
   const queue: Spot[] = [from];
   for (let head = 0; head < queue.length && head < maxSteps; head++) {

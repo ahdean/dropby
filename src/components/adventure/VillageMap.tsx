@@ -49,10 +49,10 @@ export const sameTile = (a: MapTile | null, b: MapTile | null | undefined): bool
 
 const GRASS = "#7fb35a";
 const ROAD = "#bdb8ae";
-const MAX_ZOOM = 2.2;
+const MAX_ZOOM = 9;
 /** How close the map is when you walk about. */
 const WALK_ZOOM = 1.7;
-/** The lots in front of people are kept in squares this size (map units before zoom), drawn at twice that. */
+/** The lots in front of people are kept in squares this size (map units before zoom), drawn at twice that (more, seen close). */
 const PATCH = 128;
 const KEEP_PATCHES = 96;
 /** How many tiles of the map to keep (each a TILE × TILE canvas). */
@@ -296,8 +296,8 @@ export function VillageMap({
   /** How long this frame may still spend on patches. */
   const patchTime = useRef(0);
   /** Part of a lot's picture on its own (a PATCH square of it), for what's in front of people. */
-  const patchOf = (s: Spot, px: number, py: number): HTMLCanvasElement | null => {
-    const key = `${s.r},${s.c}|${px},${py}`;
+  const patchOf = (s: Spot, px: number, py: number, fine: number): HTMLCanvasElement | null => {
+    const key = `${s.r},${s.c}|${px},${py}|${fine}`;
     const kept = patches.current.get(key);
     if (kept) {
       patches.current.delete(key);
@@ -307,14 +307,15 @@ export function VillageMap({
     if (patchTime.current <= 0) return null;
     const start = clock();
     const el = document.createElement("canvas");
-    el.width = PATCH * 2;
-    el.height = PATCH * 2;
+    el.width = PATCH * fine;
+    el.height = PATCH * fine;
     const c = el.getContext("2d");
     if (!c) return null;
     const [lx, ly] = project(...origin(s.r, s.c), 0);
-    c.setTransform(2, 0, 0, 2, 2 * (lx - px * PATCH), 2 * (ly - py * PATCH));
+    c.setTransform(fine, 0, 0, fine, fine * (lx - px * PATCH), fine * (ly - py * PATCH));
     pictureOf(s).draw(c, false);
-    if (patches.current.size >= KEEP_PATCHES) patches.current.delete(patches.current.keys().next().value!);
+    // (fewer of the fine ones: they're nine times the size, and fewer are in sight)
+    while (patches.current.size >= (fine > 2 ? KEEP_PATCHES / 6 : KEEP_PATCHES)) patches.current.delete(patches.current.keys().next().value!);
     patches.current.set(key, el);
     patchTime.current -= clock() - start;
     return el;
@@ -331,7 +332,7 @@ export function VillageMap({
       if (lx + BOX.x1 < b0 || lx + BOX.x0 > b2 || ly + BOX.y1 < b1 || ly + BOX.y0 > b3) continue;
       for (let py = Math.floor(b1 / PATCH); py <= Math.floor(b3 / PATCH); py++)
         for (let px = Math.floor(b0 / PATCH); px <= Math.floor(b2 / PATCH); px++) {
-          const p = patchOf(s, px, py);
+          const p = patchOf(s, px, py, k > 3.4 ? 6 : 2);
           if (!p) continue;
           any = true;
           c.drawImage(p, (px * PATCH - b0) * k, (py * PATCH - b1) * k, PATCH * k, PATCH * k);
