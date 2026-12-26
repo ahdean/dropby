@@ -258,7 +258,7 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
     if (q.cast !== false && !q.behind) {
       // its shadow on the forehead and cheeks, and on what the lengths lie over
       const chin = R.H(0, 84)[1];
-      g.cast(all.where((_x, y) => g.dy(y) < chin), 0.6 * k, (q.pulled ? 1.6 : 4) * k, [M.skin, M.blush, M.mark, M.shorn]);
+      g.cast(all.where((_x, y) => g.dy(y) < chin), 0.6 * k, (q.pulled ? 1.6 : 4) * k, [M.skin, M.blush, M.shorn]);
       g.cast(all.where((_x, y) => g.dy(y) > chin), 1.6 * k, 2.6 * k);
     }
     const was = q.pulled ? g.mat.slice() : null;
@@ -1454,7 +1454,7 @@ export function makeHair(g: Art, R: Rig, F: Face, p: HairP, o: { tips: boolean; 
     for (const l of [...L, ...locks, ...springs]) whole = whole.or(g.mask(shapeOf(l)));
     const all = hatCut(g.solid(whole, 34 * k * k));
     const chin = R.H(0, 84)[1];
-    g.cast(all.where((_x, y) => g.dy(y) < chin), 0.6 * k, 3.6 * k, [M.skin, M.blush, M.mark, M.shorn]);
+    g.cast(all.where((_x, y) => g.dy(y) < chin), 0.6 * k, 3.6 * k, [M.skin, M.blush, M.shorn]);
     g.cast(all.where((_x, y) => g.dy(y) > chin), 1.6 * k, 2.6 * k);
     g.paint(all, M.hair, { tone: SHADE });
     const inner = all.minus(g.rim(all, g.lw));

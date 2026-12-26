@@ -418,8 +418,8 @@ export function drawMarks(g: Art, R: Rig, F: Face, p: FaceP) {
     g.paint(skin(m), mat, { line: false, tone });
   };
   for (const mark of p.marks) {
-    if (mark === "blush" || mark === "rosy" || mark === "sun") {
-      const list: [number, number, number, number][] = mark === "sun" ? [[-21, 69, 8, 3.2], [21, 69, 8, 3.2], [0, 70, 5, 2.6]] : [[-22.5, 71, mark === "rosy" ? 8.4 : 7, mark === "rosy" ? 4.4 : 3.2], [22.5, 71, mark === "rosy" ? 8.4 : 7, mark === "rosy" ? 4.4 : 3.2]];
+    if (mark === "blush" || mark === "sun") {
+      const list: [number, number, number, number][] = mark === "sun" ? [[-21, 69, 8, 3.2], [21, 69, 8, 3.2], [0, 70, 5, 2.6]] : [[-22.5, 71, 7, 3.2], [22.5, 71, 7, 3.2]];
       for (const [x, y, rx, ry] of list) {
         const side = Math.sign(x);
         const patch = (f: number) => skin(shape(g, F, oval(x, y, rx * f, ry * f, 0, 20).map((q) => [q[0], q[1] - (q[0] - x) * side * 0.16] as Pt)));
@@ -427,20 +427,8 @@ export function drawMarks(g: Art, R: Rig, F: Face, p: FaceP) {
         if (F.fine) g.paint(patch(1.22), M.blush, { line: false, tone: LIGHT });
         const m = shape(g, F, oval(x, y, rx, ry, 0, 20).map((q) => [q[0], q[1] - (q[0] - x) * side * 0.16] as Pt));
         g.paint(m.where((_x, _y, i) => (g.mat[i] === M.skin || g.mat[i] === M.blush) && g.tone[i] !== LINE).minus(F.fine ? g.rim(patch(0.94).or(m), 1) : m.minus(m)), M.blush, { line: false, tone: BASE });
-        if (F.fine && mark === "rosy") g.shade(shape(g, F, oval(x, y + 0.4, rx * 0.56, ry * 0.5, 0, 12).map((q) => [q[0], q[1] - (q[0] - x) * side * 0.16] as Pt)), M.blush, SHADE);
       }
-    } else if (mark === "freckles" || mark === "noseFreckles") {
-      const n = mark === "freckles" ? 22 : 12;
-      const spread = mark === "freckles" ? 27 : 15;
-      for (let i = 0; i < (F.fine ? n : n / 2); i++) {
-        const x = (hash(i, 3) * 2 - 1) * spread;
-        const y = 65 + hash(i, 7) * 9 + Math.abs(x) * 0.06;
-        if (Math.abs(x) < 3 && y > 70) continue;
-        dot(x, y, 0.55 + hash(i, 5) * 0.35, M.mark);
-      }
-    } else if (mark === "mark") dot(17, 80, 1.1, M.mark, DEEP);
-    else if (mark === "markLow") dot(-10.5, 91, 1.1, M.mark, DEEP);
-    else if (mark === "dimples") for (const s of [-1, 1]) g.shade(curve(g, R, F, [[s * 14.6, 80], [s * 16, 83], [s * 14.8, 86]], [0.5, 1.2, 0.5]), M.skin, DEEP);
+    } else if (mark === "dimples") for (const s of [-1, 1]) g.shade(curve(g, R, F, [[s * 14.6, 80], [s * 16, 83], [s * 14.8, 86]], [0.5, 1.2, 0.5]), M.skin, DEEP);
     else if (mark === "heart") {
       const m = shape(g, F, [[0, 1.2, 1], [1.6, -0.8], [3.4, 0.2], [2.8, 2.8], [0, 5.6, 1], [-2.8, 2.8], [-3.4, 0.2], [-1.6, -0.8]], 22, 68);
       g.paint(m, M.petal, { line: false });
@@ -456,9 +444,8 @@ export function drawMarks(g: Art, R: Rig, F: Face, p: FaceP) {
       // two strokes of a brush down each cheek, in the outfit's trim colour
       for (const s of [-1, 1]) for (const [x, l] of [[14.4, 11], [20.4, 7.4]] as const) g.paint(skin(curve(g, R, F, [[s * x, 67.4], [s * (x + 0.4), 67.4 + l * 0.6], [s * (x - 0.4), 67.4 + l]], [3.2, 2.8, 0.8])), M.accent, { line: false });
     } else if (mark === "dots") {
-      // a row of dots under each eye, smaller outwards, and one between the brows
+      // a row of dots under each eye, smaller outwards
       for (const s of [-1, 1]) for (const [x, y, r] of [[11, 70.4, 1.6], [17, 71.8, 1.4], [22.6, 71.4, 1.1]] as const) dot(s * x, y, r, M.accent);
-      dot(0, 40, 1.7, M.accent);
     } else if (mark === "band") {
       // one band of paint from cheek to cheek over the nose, with a thin line under it
       g.paint(skin(shape(g, F, [[-31, 64], [-18, 66.4], [0, 63.4], [18, 66.4], [31, 64], [31, 69.4], [18, 71.4], [0, 68.4], [-18, 71.4], [-31, 69.4]])), M.accent, { line: false });

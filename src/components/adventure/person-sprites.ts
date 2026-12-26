@@ -3,14 +3,16 @@
  * (src/lib/adventure/motions.ts) seen from one of eight sides. They're drawn
  * by workers (person-worker.ts), the ones needed now first; until one is
  * ready the nearest there is shows instead. Seen close they're drawn finer.
+ * The same workers draw the sharp still pictures (`askStill`).
  */
 import { EXAMPLES, lookKey, type Look } from "@/lib/adventure/looks";
-import { MOTION, drawnFacing, type Facing, type MotionId } from "@/lib/adventure/motions";
+import { MOTION, seen, type Facing, type MotionId } from "@/lib/adventure/motions";
 import type { PersonSprite } from "./lot/render";
-import { personMotion, type MotionRaster, type Quality } from "./people-art";
+import { keepLook, lookRaster, lookReady } from "./hero-art";
+import { personMotion, type MotionRaster, type Quality, type Raster, type ViewName } from "./people-art";
 import type { Ask } from "./person-worker";
 
-type Made = Omit<PersonSprite, "mirror" | "lap"> & { lap: readonly [number, number] };
+type Made = Omit<PersonSprite, "mirror" | "lap" | "whole"> & { lap: readonly [number, number] };
 
 /** Someone who hasn't made their character yet: a grey figure. */
 const NOBODY = EXAMPLES[5].look;
@@ -58,16 +60,19 @@ function hire(): Hand[] | null {
     const n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1));
     hands = Array.from({ length: n }, () => {
       const hand: Hand = { worker: new Worker(new URL("./person-worker.ts", import.meta.url), { type: "module" }), sent: 0 };
-      hand.worker.onmessage = (e: MessageEvent<{ key: string; quality: Quality } & MotionRaster>) => {
+      hand.worker.onmessage = (e: MessageEvent<{ key: string; quality: Quality; still?: ViewName } & MotionRaster>) => {
         hand.sent = Math.max(0, hand.sent - 1);
         asked.delete(e.data.key);
-        keep(e.data.key, e.data.quality, e.data);
+        if (e.data.still) settle(e.data.key, e.data);
+        else keep(e.data.key, e.data.quality, e.data);
         pump();
       };
       hand.worker.onerror = () => {
         // Without the workers, the page draws them itself.
         hands = null;
         asked.clear();
+        queue = [];
+        for (const key of [...stills.keys()]) settle(key, null);
       };
       return hand;
     });
@@ -80,10 +85,12 @@ function pump() {
   const list = hire();
   if (!list) return;
   while (queue.length) {
-    const free = list.reduce((a, b) => (b.sent < a.sent ? b : a));
-    if (free.sent >= AHEAD) return;
+    // (what may be needed later never keeps the last worker, so there's always one for what's needed now)
+    const later = queue[0].later;
+    const free = (later && list.length > 1 ? list.slice(0, -1) : list).reduce((a, b) => (b.sent < a.sent ? b : a));
+    if (free.sent >= (later ? 1 : AHEAD)) return;
     const ask = queue.shift()!;
-    if (made.has(ask.key)) {
+    if (ask.still ? !stills.has(ask.key) : made.has(ask.key)) {
       asked.delete(ask.key);
       continue;
     }
@@ -97,13 +104,61 @@ function request(ask: Ask, now: boolean) {
   if (asked.has(ask.key)) {
     if (!now) return;
     const i = queue.findIndex((q) => q.key === ask.key);
-    if (i > 0) queue.unshift(...queue.splice(i, 1));
+    if (i >= 0) queue.unshift({ ...queue.splice(i, 1)[0], later: false });
+    pump();
     return;
   }
   asked.add(ask.key);
   if (now) queue.unshift(ask);
   else queue.push(ask);
   pump();
+}
+
+/** Still pictures being drawn, and who's waiting for each. */
+const stills = new Map<string, { look: Look | null; view: ViewName; quality: Quality; then: Set<() => void> }>();
+function settle(key: string, r: Raster | null) {
+  const s = stills.get(key);
+  if (!s) return;
+  stills.delete(key);
+  if (r) keepLook(s.look, s.view, s.quality, { w: r.w, h: r.h, data: r.data });
+  else lookRaster(s.look, s.view, s.quality);
+  for (const then of s.then) then();
+}
+
+/**
+ * Have a still picture drawn (hero-art.ts keeps it): `then` is called once it
+ * is ready to show. `now` puts it before the ones asked for ahead of time.
+ * What comes back lets go of it: a picture nobody waits for any more isn't
+ * drawn, unless a worker has already started.
+ */
+export function askStill(look: Look | null, view: ViewName, quality: Quality, now: boolean, then: () => void): () => void {
+  if (lookReady(look, view, quality)) {
+    then();
+    return () => {};
+  }
+  const key = `still/${whoIs(look)}/${view}/${quality}`;
+  if (!hire()) {
+    // (no workers here: the page draws it, once it has a moment)
+    const t = setTimeout(() => {
+      lookRaster(look, view, quality);
+      then();
+    }, now ? 0 : 400);
+    return () => clearTimeout(t);
+  }
+  const s = stills.get(key) ?? { look, view, quality, then: new Set<() => void>() };
+  s.then.add(then);
+  stills.set(key, s);
+  request({ key, look: look ?? NOBODY, grey: !look, id: "stand", frame: 0, facing: 0, quality, still: view, later: !now }, now);
+  return () => {
+    const i = queue.findIndex((q) => q.key === key);
+    // (already being drawn: it's kept for next time, and whoever asked may still show it)
+    if (i < 0) return;
+    s.then.delete(then);
+    if (s.then.size) return;
+    queue.splice(i, 1);
+    asked.delete(key);
+    stills.delete(key);
+  };
 }
 
 const keyOf = (who: string, id: MotionId, frame: number, facing: number, quality: Quality) => `${who}/${id}/${frame}/${facing}/${quality}`;
@@ -121,11 +176,10 @@ const last = new Map<string, string>();
  */
 export function personSprite(look: Look | null, id: MotionId, t: number, facing: Facing, as: string, close = 1): PersonSprite | null {
   const who = whoIs(look);
-  const { facing: side, mirror } = drawnFacing(facing);
   const frames = MOTION[id].frames;
-  const frame = Math.min(frames - 1, Math.max(0, Math.floor(t * frames)));
+  const { frame, facing: side, mirror, whole } = seen(id, Math.min(frames - 1, Math.max(0, Math.floor(t * frames))), facing);
   const best = close > 2.3 ? 2 : close > 1.1 ? 1 : 0;
-  const out = (s: Made): PersonSprite => ({ ...s, mirror, lap: side > 2 ? s.lap : null });
+  const out = (s: Made): PersonSprite => ({ ...s, mirror, whole, lap: side > 2 ? s.lap : null });
   const crew = hire();
   let have: Made | undefined;
   // the finest there is, up to what shows; what's missing is asked for, the coarser first
@@ -158,17 +212,53 @@ export function personSprite(look: Look | null, id: MotionId, t: number, facing:
     }
   const was = last.get(as);
   const old = was ? made.get(was) : undefined;
-  return old ? { ...old, mirror, lap: null } : null;
+  return old ? { ...old, mirror, whole, lap: null } : null;
 }
 
 /** Have someone's usual pictures made ahead of time: walking and standing, the ways people face most first. */
 export function warmUp(look: Look | null, motions: readonly MotionId[], sides: readonly (0 | 1 | 2 | 3 | 4)[] = [1, 3, 0, 2, 4], quality: Quality = "low") {
   if (typeof window === "undefined" || !hire()) return;
   const who = whoIs(look);
-  for (const side of sides) for (const id of motions) for (let f = 0; f < MOTION[id].frames; f++) request(askFor(look, who, id, f, side, quality), false);
+  for (const side of sides) for (const id of motions) for (let f = 0; f < MOTION[id].frames; f++) {
+    const at = seen(id, f, side);
+    request(askFor(look, who, id, at.frame, at.facing, quality), false);
+  }
+}
+
+/**
+ * All of a motion's pictures, one for each of its frames, all as fine as
+ * each other; null until the last of them is ready (ask again). Only one
+ * such is waited for at a time: asking for another lets go of the one before.
+ */
+export function wholeMotion(look: Look | null, id: MotionId, facing: Facing, quality: Quality): PersonSprite[] | null {
+  const who = whoIs(look);
+  const crew = hire();
+  const list = Array.from({ length: MOTION[id].frames }, (_, f) => {
+    const at = seen(id, f, facing);
+    return { ...at, key: keyOf(who, id, at.frame, at.facing, quality) };
+  });
+  const need = new Set(list.map((x) => x.key));
+  for (const q of queue) if (q.stage && !need.has(q.key)) asked.delete(q.key);
+  queue = queue.filter((q) => !q.stage || need.has(q.key));
+  let all = true;
+  for (const x of list) {
+    const s = made.get(x.key);
+    if (s) {
+      made.delete(x.key);
+      made.set(x.key, s);
+      continue;
+    }
+    if (crew) all = false;
+    else keep(x.key, quality, personMotion(look ?? NOBODY, id, x.frame, x.facing, quality, !look));
+  }
+  if (all) return list.map((x) => ({ ...made.get(x.key)!, mirror: x.mirror, whole: x.whole, lap: null }));
+  // (the first one first)
+  for (const x of [...list].reverse()) if (!made.has(x.key) && !asked.has(x.key)) request({ ...askFor(look, who, id, x.frame, x.facing, quality), stage: true }, true);
+  return null;
 }
 /** Forget what was asked for ahead of time (when the screen it was for closes). */
 export function calmDown() {
-  for (const q of queue) asked.delete(q.key);
-  queue = [];
+  // (still pictures are someone else's, who's waiting for them)
+  for (const q of queue) if (!q.still) asked.delete(q.key);
+  queue = queue.filter((q) => q.still);
 }

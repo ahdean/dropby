@@ -6,11 +6,11 @@
  */
 import { gait } from "@/lib/adventure/live";
 import type { Look } from "@/lib/adventure/looks";
-import { MOTION, facingOf } from "@/lib/adventure/motions";
-import { corners, doorAt, doorNear, friendNear, greet, newStroller, onStreet, sendTo, settleStreets, stroll, type Door, type Steer, type Streets, type Stroller } from "@/lib/adventure/stroll";
+import { MOTION, MOVE, facingOf, type MotionId } from "@/lib/adventure/motions";
+import { corners, doorAt, doorNear, friendNear, greet, newStroller, onStreet, perform, sendTo, settleStreets, stroll, type Door, type Steer, type Streets, type Stroller } from "@/lib/adventure/stroll";
 import { project } from "./lot/iso";
 import { Pushing } from "./lot/live-game";
-import { PERSON, type PersonSprite } from "./lot/render";
+import { PERSON, asideOf, stampPerson, type PersonSprite } from "./lot/render";
 import { personSprite } from "./person-sprites";
 
 export interface Townsperson {
@@ -26,6 +26,8 @@ export interface StreetHud {
   friend: string | null;
   /** On the way somewhere by themselves. */
   going: boolean;
+  /** Dancing, or whatever else they've been told to do on the spot. */
+  doing: { id: MotionId; text: string; emote: string } | null;
 }
 type Ctx = CanvasRenderingContext2D;
 
@@ -48,7 +50,7 @@ export class StreetGame {
   private following = false;
   /** The map is still coming in close, as a walk starts. */
   closing = false;
-  private hud: StreetHud = { walking: false, door: null, friend: null, going: false };
+  private hud: StreetHud = { walking: false, door: null, friend: null, going: false, doing: null };
   private shown = "";
   private wait = 0;
   private seconds = 0;
@@ -141,8 +143,9 @@ export class StreetGame {
     const going = this.walking && me.goal !== null;
     const door = this.walking && !going ? doorNear(this.streets, me.x, me.y) : null;
     const friend = this.walking && !me.act && !going ? friendNear(this.people, me) : null;
-    const next: StreetHud = { walking: this.walking, door, friend: friend ? friend.name : null, going };
-    const key = JSON.stringify([next.walking, door?.plot, friend?.key, going]);
+    const move = this.walking && me.act?.secs === Infinity ? MOVE[me.act.motion] : undefined;
+    const next: StreetHud = { walking: this.walking, door, friend: friend ? friend.name : null, going, doing: move ? { id: move.id, text: move.doing, emote: move.emoji } : null };
+    const key = JSON.stringify([next.walking, door?.plot, friend?.key, going, next.doing?.id]);
     if (key === this.shown) return;
     this.shown = key;
     this.hud = next;
@@ -153,6 +156,17 @@ export class StreetGame {
     const { door, friend } = this.hud;
     if (door) this.enter(door.plot);
     else if (friend) this.hello();
+  }
+  /** Dance, or show how they feel, on the spot; whoever is near may join in. */
+  perform(id: MotionId) {
+    this.following = true;
+    perform(this.me, this.people, id);
+    this.refresh();
+  }
+  /** Enough of that. */
+  stop() {
+    this.me.act = null;
+    this.refresh();
   }
   hello() {
     const o = friendNear(this.people, this.me);
@@ -209,7 +223,9 @@ export class StreetGame {
       const s = this.spriteOf(a, PERSON * scale);
       const tall = s ? (s.ground - s.crown) * PERSON : 30;
       if (zoom >= PEOPLE_ZOOM && s) {
-        const box = { x0: mx - 15 * big, x1: mx + 15 * big, y0: my - (tall + 5) * big, y1: my + 4 * big };
+        // (somebody turning cartwheels needs more room)
+        const [wide, over] = s.whole ? [28, 14] : [15, 5];
+        const box = { x0: mx - wide * big, x1: mx + wide * big, y0: my - (tall + over) * big, y1: my + 4 * big };
         const hidden = cover && big === 1 ? this.behind(a, s, box, k, cover) : null;
         if (hidden) {
           const [bx, by] = toCanvas(box.x0, box.y0);
@@ -280,12 +296,12 @@ export class StreetGame {
 /** Someone's picture, with their feet (and shadow) at a point of a canvas. */
 function put(ctx: Ctx, s: PersonSprite, x: number, y: number, scale: number) {
   ctx.save();
-  ctx.translate(x, y);
+  ctx.translate(x + asideOf(s) * scale, y);
   ctx.fillStyle = "rgba(0,0,0,0.22)";
   ctx.beginPath();
   ctx.ellipse(0, 0, 6.4 * scale, 3 * scale, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.scale((s.mirror ? -PERSON : PERSON) * scale, PERSON * scale);
-  ctx.drawImage(s.canvas, -s.x, -s.ground, s.w, s.h);
+  stampPerson(ctx, s, s.ground);
   ctx.restore();
 }

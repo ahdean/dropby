@@ -39,6 +39,7 @@ import {
   type PlacedItem,
   type WallId,
 } from "@/lib/adventure/home";
+import type { Whole } from "@/lib/adventure/motions";
 import { CUT_H, LEVEL_H, TH, TW, WALL_H, fromView, levelZ, project, toView, turnVector, viewSize, type Rot } from "./iso";
 import { INK, WALL_ART, parseModel, prims, type Prim } from "./models";
 import { busyLook } from "./busy";
@@ -1014,6 +1015,25 @@ export interface PersonSprite {
   chin: number;
   /** With their back to us: where the lap ends (what's below is behind the seat). */
   lap: readonly [number, number] | null;
+  /** Tipped over, lifted or moved as it's put down (dancing). */
+  whole?: Whole | null;
+}
+
+/** Pixels of the coarsest picture to a unit of the drawing. */
+const UNIT = 0.5;
+/** How far to the side of where they stand someone is, just now (in world pixels). */
+export const asideOf = (s: PersonSprite | null): number => (s?.whole?.aside ?? 0) * UNIT * PERSON * (s?.mirror ? -1 : 1);
+/** Put someone's picture down with one of its rows at a height, tipped and lifted as they dance (sideways moves are the caller's, for the shadow goes too). */
+export function stampPerson(ctx: Ctx, s: PersonSprite, row: number) {
+  const { lift = 0, tilt = 0 } = s.whole ?? {};
+  if (lift) ctx.translate(0, -lift * UNIT);
+  if (tilt) {
+    const hips = row - (s.seat - 12 * UNIT);
+    ctx.translate(0, -hips);
+    ctx.rotate((tilt * Math.PI) / 180);
+    ctx.translate(0, hips);
+  }
+  ctx.drawImage(s.canvas, -s.x, -row, s.w, s.h);
 }
 
 export interface Walker {
@@ -1050,8 +1070,9 @@ function walkerBox(h: Walker, rot: Rot): Box {
 /** Draw someone where they are. `lap`: only down to their knees (the rest is behind what they sit on). */
 function drawWalker(ctx: Ctx, h: Walker, rot: Rot, lap = false) {
   const [vx, vy] = toView(h.x, h.y, rot);
-  const [x, y] = P(vx, vy, levelZ(h.lv) + (h.z ?? 0));
+  const [x0, y] = P(vx, vy, levelZ(h.lv) + (h.z ?? 0));
   const s = h.sprite;
+  const x = x0 + asideOf(s);
   const rests = h.rests ?? "feet";
   if (rests === "feet") {
     ctx.fillStyle = "rgba(0,0,0,0.22)";
@@ -1091,7 +1112,7 @@ function drawWalker(ctx: Ctx, h: Walker, rot: Rot, lap = false) {
     ctx.lineTo(-200, 6);
     ctx.clip();
   }
-  ctx.drawImage(s.canvas, -s.x, -row, s.w, s.h);
+  stampPerson(ctx, s, row);
   ctx.restore();
 }
 

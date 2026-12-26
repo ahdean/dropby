@@ -58,7 +58,7 @@ import { FINGERS, HAND_LENGTH, HAND_POSES, THUMB, handJoints } from "@/component
 import { shoeLift } from "@/components/adventure/people/shoes";
 import { figureCrop, lookRaster, lookSmall, rasterSize } from "@/components/adventure/hero-art";
 import { SMALL, VIEWS, personMaterials, personRamps } from "@/components/adventure/people-art";
-import { BOTTOMS, EXAMPLES, EYES, GLASSES, GRAN_LOOK, HAIRS, LOOK_PARTS, SHAPE_PARTS, choiceOf, LOOK_PART_IDS, FOCUS_PARTS, NAMES, ROOK_LOOK, SHOES, TOPS, choicesFor as lookChoices, driftOf, firstPicks, focusOf, allLocked, isPlainBuild, keepLocked, lockedWith, lookKey, mixShapes, shapesOf, variations, lookOf, lookOfIds, nextSurprise, normalizeCharacter, normalizeLook, randomLook, randomName, townsfolkLook, withBody, withBuild, type Look, type LookPart, type ShoeP } from "@/lib/adventure/looks";
+import { BOTTOMS, EXAMPLES, EYES, GLASSES, GRAN_LOOK, HAIRS, LOOK_PARTS, SHAPE_PARTS, choiceOf, LOOK_PART_IDS, FOCUS_PARTS, NAMES, ROOK_LOOK, SHOES, TOPS, choicesFor as lookChoices, driftOf, firstPicks, focusOf, isPlainBuild, lookKey, shapesOf, variations, lookOf, lookOfIds, nextSurprise, normalizeCharacter, normalizeLook, randomLook, randomName, townsfolkLook, withBody, withBuild, type Look, type LookPart, type ShoeP } from "@/lib/adventure/looks";
 import { chestRounds } from "@/components/adventure/people/form";
 import { makeRig, shoulderLine, yoke } from "@/components/adventure/people/rig";
 import { hasStoryArt } from "@/components/adventure/StoryArt";
@@ -627,42 +627,6 @@ describe("people: looks and the character creator", () => {
     expect(variations(EXAMPLES[0].look, 1, "hair", 5, random).every((l) => l.facialHair === "none")).toBe(true);
   });
 
-  it("leaves what's locked alone while the rest is made up", () => {
-    const random = randomFrom(11);
-    const start = EXAMPLES.find((e) => e.look.body === "f" && e.look.hat !== "none")!.look;
-    const locked = new Set<LookPart>(["hair", "hat", "legs", ...FOCUS_PARTS.clothes]);
-    const kept = (l: Look) => [...locked].every((part) => l[part] === start[part]);
-    const others = (list: Look[]) => LOOK_PART_IDS.filter((part) => part !== "body" && !locked.has(part) && new Set(list.map((l) => l[part])).size > 1);
-    // someone made up: the locked parts are hers, everything else (but a beard) changes
-    const made = Array.from({ length: 60 }, () => keepLocked(randomLook("f", random), start, locked));
-    expect(made.every(kept)).toBe(true);
-    expect(made.every((l) => lookKey(normalizeLook(l)) === lookKey(l))).toBe(true);
-    expect(others(made)).toHaveLength(LOOK_PART_IDS.length - 1 - locked.size - 1);
-    // the same for body shapes, and for five new people
-    const mixed = Array.from({ length: 40 }, () => mixShapes(start, locked, random));
-    expect(mixed.every(kept)).toBe(true);
-    expect(others(mixed)).toEqual(SHAPE_PARTS.filter((part) => part !== "legs"));
-    const five = firstPicks("f", 5, random, { look: start, locked });
-    expect(five).toHaveLength(5);
-    expect(five.every(kept)).toBe(true);
-    // and for picking from five, round after round: a locked area has no turn, and a new build leaves the locked legs
-    expect([1, 2, 3, 4, 5].map((r) => focusOf("any", r, locked))).toEqual(["hair", "body", "face", "extras", "hair"]);
-    let parent = start;
-    const builds = new Set<string>();
-    for (let round = 1; round <= 16; round++) {
-      const next = variations(parent, round, "any", 5, random, locked);
-      expect(next, `round ${round}`).toHaveLength(5);
-      expect(next.every(kept), `round ${round}`).toBe(true);
-      next.forEach((l) => builds.add(l.build));
-      parent = next[round % 5];
-    }
-    expect(builds.size).toBeGreaterThan(2);
-    // a build is locked with its shapes
-    expect(lockedWith("build")).toEqual(["build", ...SHAPE_PARTS]);
-    expect(allLocked("clothes", locked)).toBe(true);
-    expect(allLocked("hair", locked)).toBe(false);
-  });
-
   it("keeps saved characters only when they make sense", () => {
     expect(normalizeCharacter({ id: "abc123", name: "  Pip  ", look: EXAMPLES[3].look })).toMatchObject({ id: "abc123", name: "Pip" });
     expect(normalizeCharacter({ id: "has spaces", name: "x", look: {} })).toBeNull();
@@ -802,6 +766,17 @@ describe("people: looks and the character creator", () => {
       expect(normalizeLook(old)).toMatchObject({ top: `${body}.tee`, topColour: "teal" });
     }
     expect(TOPS.some((t) => /boxy/i.test(t.name))).toBe(false);
+  });
+
+  it("has no beauty marks, rosy cheeks or freckles any more, and gives anyone who had them a face without", () => {
+    for (const body of ["f", "m"] as const) {
+      expect(lookChoices("face", body).filter((x) => /freckle|beauty|rosy/i.test(x.name))).toEqual([]);
+      for (const id of ["rosy", "freckles", "nose", "mark", ...(body === "f" ? ["both", "markLow"] : [])]) {
+        const now = normalizeLook({ ...lookOfIds(body, { hair: body === "f" ? "f.bob" : "m.quiff" }), face: `${body}.${id}` });
+        expect(["plain", "blush"].map((x) => `${body}.${x}`), id).toContain(now.face);
+        expect(now.hair).toBe(body === "f" ? "f.bob" : "m.quiff");
+      }
+    }
   });
 });
 

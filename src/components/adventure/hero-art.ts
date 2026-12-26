@@ -7,7 +7,7 @@
  */
 import type { Sprite } from "@/components/mara/sprites";
 import { EXAMPLES, GRAN_LOOK, ROOK_LOOK, type Look } from "@/lib/adventure/looks";
-import { FINENESS, VIEWS, hasRaster, personRaster, personSmall, type Quality, type Raster, type ViewName } from "./people-art";
+import { FINENESS, VIEWS, hasRaster, keepRaster, personRaster, personSmall, type Quality, type Raster, type ViewName } from "./people-art";
 
 /** The figure shown for someone not made yet (in grey). */
 const NOBODY = EXAMPLES[5].look;
@@ -21,6 +21,9 @@ export function lookRaster(look: Look | null, view: ViewName = "full", quality: 
 
 /** Whether a picture is ready to show at once. */
 export const lookReady = (look: Look | null, view: ViewName, quality: Quality): boolean => (look ? hasRaster(look, view, quality) : hasRaster(NOBODY, view, quality, true));
+
+/** A picture drawn by a worker, kept so it's ready from now on. */
+export const keepLook = (look: Look | null, view: ViewName, quality: Quality, r: Raster) => keepRaster(look ?? NOBODY, view, quality, !look, r);
 
 /** The size in pixels of a picture. */
 export function rasterSize(view: ViewName, quality: Quality): [number, number] {
@@ -42,7 +45,7 @@ export function figureCrop(looks: Look[], quality: Quality = "high"): Crop {
   const [w, h] = rasterSize("full", quality);
   let [x0, y0, x1, y1] = [w, h, 0, 0];
   // (a coarser picture is quicker to make, and as good to measure)
-  const rough = quality === "high" ? "mid" : quality;
+  const rough = quality === "high" ? "low" : quality;
   const k = w / rasterSize("full", rough)[0];
   for (const look of looks) {
     const r = lookRaster(look, "full", rough);

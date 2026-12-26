@@ -152,7 +152,7 @@ export interface JewelP {
 }
 
 export interface FaceP {
-  marks: ("blush" | "rosy" | "freckles" | "noseFreckles" | "mark" | "markLow" | "dimples" | "heart" | "scar" | "bandaid" | "sun" | "strokes" | "dots" | "band" | "seams")[];
+  marks: ("blush" | "dimples" | "heart" | "scar" | "bandaid" | "sun" | "strokes" | "dots" | "band" | "seams")[];
 }
 
 export interface BeardP {
@@ -372,12 +372,6 @@ export const MOUTHS: With<MouthP>[] = [
 export const FACES: With<FaceP>[] = [
   c("f.plain", "Plain", "f", { marks: [] }),
   c("f.blush", "Blush", "f", { marks: ["blush"] }),
-  c("f.rosy", "Rosy", "f", { marks: ["rosy"] }),
-  c("f.freckles", "Freckles", "f", { marks: ["freckles"] }),
-  c("f.both", "Freckles & blush", "f", { marks: ["blush", "freckles"] }),
-  c("f.nose", "Nose freckles", "f", { marks: ["noseFreckles", "blush"] }),
-  c("f.mark", "Beauty mark", "f", { marks: ["blush", "mark"] }),
-  c("f.markLow", "Beauty mark (lip)", "f", { marks: ["blush", "markLow"] }),
   c("f.dimples", "Dimples", "f", { marks: ["blush", "dimples"] }),
   c("f.heart", "Heart sticker", "f", { marks: ["blush", "heart"] }),
   c("f.strokes", "Brush strokes", "f", { marks: ["strokes"] }),
@@ -386,13 +380,9 @@ export const FACES: With<FaceP>[] = [
   c("f.seams", "Glowing seams", "f", { marks: ["seams"] }),
   c("m.plain", "Plain", "m", { marks: [] }),
   c("m.blush", "Blush", "m", { marks: ["blush"] }),
-  c("m.freckles", "Freckles", "m", { marks: ["freckles"] }),
-  c("m.nose", "Nose freckles", "m", { marks: ["noseFreckles"] }),
-  c("m.mark", "Beauty mark", "m", { marks: ["mark"] }),
   c("m.dimples", "Dimples", "m", { marks: ["dimples"] }),
   c("m.scar", "Scar", "m", { marks: ["scar"] }),
   c("m.bandaid", "Plaster", "m", { marks: ["bandaid"] }),
-  c("m.rosy", "Rosy", "m", { marks: ["rosy"] }),
   c("m.sun", "Sun-kissed", "m", { marks: ["sun"] }),
   c("m.strokes", "Brush strokes", "m", { marks: ["strokes"] }),
   c("m.dots", "Painted dots", "m", { marks: ["dots"] }),
@@ -1128,6 +1118,7 @@ export function withBuild(look: Look, build: string): Look {
 const REPLACED: Partial<Record<LookPart, Record<string, string>>> = {
   build: { "f.full": "f.curvy" },
   top: { "f.boxytee": "f.tee", "m.boxytee": "m.tee" },
+  face: { "f.rosy": "f.blush", "f.freckles": "f.plain", "f.both": "f.blush", "f.nose": "f.blush", "f.mark": "f.blush", "f.markLow": "f.blush", "m.rosy": "m.blush", "m.freckles": "m.plain", "m.nose": "m.plain", "m.mark": "m.plain" },
 };
 
 /** Keep a choice if it suits the body; otherwise the same kind for that body, or the body's usual. */
@@ -1271,7 +1262,7 @@ const ex = (name: string, body: Sex, spec: Partial<Record<LookPart, string>>): E
 /** Fifty people to start from: the ten townsfolk, then forty more, women and men, of every skin tone, dressed with colours that go together. */
 export const EXAMPLES: Example[] = [
   // the ten townsfolk (the old animal heroes' people)
-  ex("June", "f", { legs: "close", pose: "hip", angle: "right-tilt", skin: "fair", eyes: "lashes", eyeColour: "green", face: "both", hair: "waves-curtain", hairColour: "auburn", top: "overalls", topColour: "cream", bottomColour: "forest", hat: "flower", hatColour: "rose", bottom: "jeans", shoes: "hightops", shoeColour: "red" }),
+  ex("June", "f", { legs: "close", pose: "hip", angle: "right-tilt", skin: "fair", eyes: "lashes", eyeColour: "green", face: "blush", hair: "waves-curtain", hairColour: "auburn", top: "overalls", topColour: "cream", bottomColour: "forest", hat: "flower", hatColour: "rose", bottom: "jeans", shoes: "hightops", shoeColour: "red" }),
   ex("Theo", "m", { build: "sailor", pose: "pockets", angle: "left", skin: "light", eyeColour: "hazel", facialHair: "stubble", hair: "messy", hairColour: "chestnut", hat: "beanie", hatColour: "mustard", top: "fisherman", topColour: "navy", bottom: "jeans", bottomColour: "denim", shoes: "moctoes", shoeColour: "brown" }),
   ex("Priya", "f", { build: "hourglass", pose: "clasp", angle: "left-tilt", light: "golden", skin: "golden", eyes: "cat", eyeColour: "dark", mouth: "berry", hair: "braid", hairColour: "espresso", top: "peasant", topColour: "coral", accentColour: "mustard", bottom: "longskirt", bottomColour: "cream", shoes: "gladiators", shoeColour: "tan", jewellery: "hoops" }),
   ex("Marcus", "m", { build: "muscular", pose: "crossed", angle: "right", skin: "deep", eyeColour: "dark", mouth: "wide", facialHair: "full", hair: "fade", hairColour: "black", top: "flannel", topColour: "red", bottom: "chinos", bottomColour: "khaki", shoes: "workboots", shoeColour: "brown", accentColour: "white" }),
@@ -1279,13 +1270,13 @@ export const EXAMPLES: Example[] = [
   ex("Ezra", "m", { build: "slim", pose: "chin", angle: "right-down", skin: "fair", eyes: "kind", eyeColour: "blue", hair: "messy-fringe", hairColour: "honey", glasses: "round", top: "cardigan", topColour: "forest", bottom: "chinos", bottomColour: "brown", shoes: "brogues", shoeColour: "brown" }),
   ex("Mei", "f", { build: "petite", pose: "peace", angle: "right-tilt", skin: "ivory", eyes: "sparkle", eyeColour: "dark", hair: "bob-choppy", hairColour: "black", top: "softhoodie", topColour: "teal", bottom: "runshorts", bottomColour: "charcoal", shoes: "runners", shoeColour: "white", hairTips: "cyan" }),
   ex("Hank", "m", { build: "stocky", pose: "back", angle: "left-more", skin: "bronze", eyes: "kind", eyeColour: "brown", mouth: "content", facialHair: "full", hair: "balding", hairColour: "silver", hat: "captain", hatColour: "navy", top: "peacoat", topColour: "navy", bottom: "suit", bottomColour: "charcoal", shoes: "combat", shoeColour: "black" }),
-  ex("Rosa", "f", { build: "rider", pose: "wave", angle: "right", skin: "beige", eyeColour: "brown", mouth: "grin", face: "freckles", hair: "pony", hairColour: "chestnut", hat: "bandana", hatColour: "red", top: "overalls", topColour: "white", bottomColour: "denim", shoes: "moctoes", shoeColour: "tan" }),
+  ex("Rosa", "f", { build: "rider", pose: "wave", angle: "right", skin: "beige", eyeColour: "brown", mouth: "grin", hair: "pony", hairColour: "chestnut", hat: "bandana", hatColour: "red", top: "overalls", topColour: "white", bottomColour: "denim", shoes: "moctoes", shoeColour: "tan" }),
   ex("Kai", "m", { build: "swimmer", pose: "behind", angle: "left-up", light: "sunset", skin: "tan", eyeColour: "dark", mouth: "wide", hair: "half-up", hairColour: "black", top: "hawaiian", topColour: "teal", accentColour: "cream", bottom: "boardshorts", bottomColour: "tan", shoes: "flipflops", shoeColour: "teal", jewellery: "pendant" }),
   // forty more
-  ex("Lila", "f", { build: "slim", pose: "hold", angle: "right-down", skin: "porcelain", eyes: "dreamy", eyeColour: "sky", face: "rosy", hair: "verylong", hairColour: "platinum", top: "sundress", topColour: "powder", accentColour: "white", shoes: "jutewedges", shoeColour: "white", hat: "ribbon", hatColour: "white" }),
+  ex("Lila", "f", { build: "slim", pose: "hold", angle: "right-down", skin: "porcelain", eyes: "dreamy", eyeColour: "sky", face: "blush", hair: "verylong", hairColour: "platinum", top: "sundress", topColour: "powder", accentColour: "white", shoes: "jutewedges", shoeColour: "white", hat: "ribbon", hatColour: "white" }),
   ex("Omar", "m", { build: "athletic", pose: "pockets", angle: "right-more", skin: "brown", eyeColour: "dark", facialHair: "short", hair: "side", hairColour: "black", top: "bomber", topColour: "olive", bottom: "perf", bottomColour: "charcoal", shoes: "chunky", shoeColour: "white" }),
   ex("Hana", "f", { build: "petite", pose: "peace", angle: "left-tilt", skin: "fair", eyes: "starry", eyeColour: "pink", mouth: "open", hair: "twin", hairColour: "pink", hatColour: "white", hat: "bow", top: "sailor", topColour: "white", accentColour: "navy", bottom: "pleated", bottomColour: "navy", shoes: "maryjanes", shoeColour: "black", hairTips: "lavender" }),
-  ex("Felix", "m", { build: "slim", pose: "pocket", angle: "left", skin: "light", eyeColour: "green", face: "freckles", hair: "quiff", hairColour: "ginger", top: "graphic", topColour: "mustard", bottom: "rolled", bottomColour: "denim", shoes: "hightops", shoeColour: "red" }),
+  ex("Felix", "m", { build: "slim", pose: "pocket", angle: "left", skin: "light", eyeColour: "green", hair: "quiff", hairColour: "ginger", top: "graphic", topColour: "mustard", bottom: "rolled", bottomColour: "denim", shoes: "hightops", shoeColour: "red" }),
   ex("Zara", "f", { build: "dancer", pose: "hip", angle: "right-up", light: "golden", skin: "deep", eyes: "cat", eyeColour: "amber", mouth: "red", hair: "afro", hairColour: "black", top: "offshoulder", topColour: "mustard", bottom: "longskirt", bottomColour: "teal", shoes: "gladiators", shoeColour: "brown", jewellery: "hoopsnecklace" }),
   ex("Leo", "m", { build: "runner", pose: "walk", angle: "right", skin: "honey", eyeColour: "hazel", mouth: "grin", hair: "curly-top", hairColour: "brown", top: "softhoodie", topColour: "red", bottom: "perf", bottomColour: "grey", shoes: "basketball", shoeColour: "red" }),
   ex("Nia", "f", { build: "curvy", legs: "full", pose: "hips", angle: "left", skin: "ebony", eyes: "sparkle", eyeColour: "dark", mouth: "wide", hair: "puff", hairColour: "black", top: "floral", topColour: "coral", accentColour: "yellow", shoes: "kittenheels", shoeColour: "cream", jewellery: "studs" }),
@@ -1294,33 +1285,33 @@ export const EXAMPLES: Example[] = [
   ex("Sam", "m", { build: "young", pose: "wave", angle: "right", skin: "peach", eyeColour: "brown", hair: "messy", hairColour: "black", top: "raglan", topColour: "white", accentColour: "navy", bottom: "shorts", bottomColour: "olive", shoes: "canvas", shoeColour: "white", hat: "backcap", hatColour: "navy" }),
   ex("Iris", "f", { build: "willowy", pose: "pocket", angle: "left-more", skin: "porcelain", eyes: "gentle", eyeColour: "violet", hair: "pixie", hairColour: "lavender", top: "linen", topColour: "white", bottom: "wide", bottomColour: "purple", shoes: "pointflats", shoeColour: "black", jewellery: "pearls", accentColour: "lilac" }),
   ex("Jonah", "m", { build: "wanderer", pose: "pockets", angle: "right-more", light: "forest", skin: "golden", eyeColour: "dark", mouth: "wide", hair: "surfer", hairColour: "darkbrown", top: "flannel", topColour: "forest", accentColour: "white", bottom: "jeans", bottomColour: "denim", shoes: "hiking", shoeColour: "brown" }),
-  ex("Maya", "f", { build: "runner", pose: "hip", angle: "front", skin: "bronze", eyes: "doe", eyeColour: "brown", face: "rosy", hair: "long-middle", hairColour: "espresso", top: "striped", topColour: "navy", accentColour: "white", bottom: "denimskirt", bottomColour: "red", shoes: "canvas", shoeColour: "navy" }),
+  ex("Maya", "f", { build: "runner", pose: "hip", angle: "front", skin: "bronze", eyes: "doe", eyeColour: "brown", face: "blush", hair: "long-middle", hairColour: "espresso", top: "striped", topColour: "navy", accentColour: "white", bottom: "denimskirt", bottomColour: "red", shoes: "canvas", shoeColour: "navy" }),
   ex("Luca", "m", { build: "lanky", pose: "pocket", angle: "right-more", light: "neon", skin: "light", eyeColour: "brown", hair: "undercut-lines", hairColour: "espresso", top: "collarjacket", topColour: "mustard", accentColour: "navy", bottom: "cargo", bottomColour: "charcoal", shoes: "desert", shoeColour: "tan", jewellery: "hoop" }),
   ex("Elena", "f", { build: "curvy", pose: "hip", angle: "right-tilt", skin: "beige", eyes: "lashes", eyeColour: "green", mouth: "smirk", hair: "deep-waves", hairColour: "espresso", top: "tank", topColour: "white", bottom: "pleated", bottomColour: "teal", shoes: "cowboy", shoeColour: "tan", jewellery: "hoopsnecklace" }),
   ex("Diego", "m", { build: "stocky", pose: "hips", angle: "right", skin: "olive", eyeColour: "brown", mouth: "grin", facialHair: "moustache", hair: "wavy", hairColour: "black", top: "polo", topColour: "coral", bottom: "chinos", bottomColour: "tan", shoes: "boat", shoeColour: "navy" }),
   ex("Chloe", "f", { build: "fighter", pose: "ready", angle: "right", light: "forest", skin: "bronze", eyes: "sparkle", eyeColour: "hazel", face: "strokes", hair: "topknot", hairColour: "espresso", top: "wrapvest", topColour: "rose", accentColour: "cream", bottom: "leggings", bottomColour: "burgundy", shoes: "wraps", shoeColour: "brown", jewellery: "stone" }),
   ex("Ari", "m", { build: "slim", pose: "pocket", angle: "right-down", skin: "honey", eyes: "calm", eyeColour: "hazel", hair: "short-curls", hairColour: "black", glasses: "thick", top: "sweatervest", topColour: "sage", bottom: "chinos", bottomColour: "charcoal", shoes: "tassels", shoeColour: "brown" }),
-  ex("Noor", "f", { build: "tall", pose: "hip", angle: "left-up", skin: "brown", eyes: "cat", eyeColour: "dark", mouth: "berry", face: "mark", hair: "layers-blunt", hairColour: "softblack", hairMid: "honey", hairTips: "honey", top: "wrap", topColour: "teal", accentColour: "mustard", shoes: "slingbacks", shoeColour: "mustard", jewellery: "long" }),
-  ex("Finn", "m", { build: "young", pose: "walk", angle: "left", skin: "porcelain", eyeColour: "blue", face: "freckles", hair: "shaggy", hairColour: "ginger", top: "rugby", topColour: "navy", accentColour: "white", bottom: "chinos", bottomColour: "tan", shoes: "boat", shoeColour: "brown", hat: "beanie", hatColour: "red" }),
+  ex("Noor", "f", { build: "tall", pose: "hip", angle: "left-up", skin: "brown", eyes: "cat", eyeColour: "dark", mouth: "berry", face: "blush", hair: "layers-blunt", hairColour: "softblack", hairMid: "honey", hairTips: "honey", top: "wrap", topColour: "teal", accentColour: "mustard", shoes: "slingbacks", shoeColour: "mustard", jewellery: "long" }),
+  ex("Finn", "m", { build: "young", pose: "walk", angle: "left", skin: "porcelain", eyeColour: "blue", hair: "shaggy", hairColour: "ginger", top: "rugby", topColour: "navy", accentColour: "white", bottom: "chinos", bottomColour: "tan", shoes: "boat", shoeColour: "brown", hat: "beanie", hatColour: "red" }),
   ex("Ruby", "f", { build: "hourglass", pose: "pockets", angle: "right-more", skin: "light", eyes: "cat", eyeColour: "brown", mouth: "red", hair: "bob-sleek", hairColour: "auburn", top: "trench", topColour: "red", bottom: "leggings", bottomColour: "black", shoes: "heeledboots", shoeColour: "black", hat: "beret", hatColour: "black" }),
   ex("Mateo", "m", { build: "warrior", pose: "power", angle: "left-more", light: "sunset", skin: "bronze", eyeColour: "dark", mouth: "wide", facialHair: "full", hair: "topknot", hairColour: "espresso", top: "shawl", topColour: "tan", accentColour: "coral", bottom: "wrapped", bottomColour: "brown", shoes: "wraps", shoeColour: "brown", jewellery: "wraps" }),
-  ex("Yuki", "f", { build: "petite", pose: "clasp", angle: "left-down", light: "forest", skin: "porcelain", eyes: "sparkle", eyeColour: "dark", face: "rosy", hair: "topknot", hairColour: "black", top: "robe", topColour: "rose", bottom: "wrapped", bottomColour: "cream", shoes: "wooden", shoeColour: "brown", accentColour: "burgundy" }),
+  ex("Yuki", "f", { build: "petite", pose: "clasp", angle: "left-down", light: "forest", skin: "porcelain", eyes: "sparkle", eyeColour: "dark", face: "blush", hair: "topknot", hairColour: "black", top: "robe", topColour: "rose", bottom: "wrapped", bottomColour: "cream", shoes: "wooden", shoeColour: "brown", accentColour: "burgundy" }),
   ex("Oscar", "m", { build: "big", pose: "hips", angle: "left", skin: "fair", eyes: "kind", eyeColour: "green", facialHair: "lumberjack", hair: "shoulder", hairColour: "strawberry", top: "plaid", topColour: "teal", bottom: "jeans", bottomColour: "brown", shoes: "workboots", shoeColour: "brown" }),
   ex("Amara", "f", { build: "curvy", legs: "thick", pose: "wave", angle: "right-tilt", skin: "deep", eyes: "doe", eyeColour: "brown", mouth: "wide", hair: "curls-middle", hairColour: "black", top: "dots", topColour: "mustard", accentColour: "white", shoes: "platforms", shoeColour: "coral", jewellery: "studs" }),
   ex("Jude", "m", { build: "muscular", pose: "behind", angle: "left", skin: "ebony", eyeColour: "dark", mouth: "grin", hair: "box-up", hairColour: "black", top: "racer", topColour: "charcoal", bottom: "runshorts", bottomColour: "red", shoes: "runners", shoeColour: "white", accentColour: "white" }),
-  ex("Tess", "f", { build: "petite", legs: "soft", pose: "back", angle: "right", light: "golden", skin: "fair", eyes: "lashes", eyeColour: "grey", face: "both", hair: "braids", hairColour: "honey", top: "pinafore", topColour: "rose", accentColour: "white", shoes: "kneeboots", shoeColour: "brown", hat: "straw", hatColour: "cream" }),
+  ex("Tess", "f", { build: "petite", legs: "soft", pose: "back", angle: "right", light: "golden", skin: "fair", eyes: "lashes", eyeColour: "grey", face: "blush", hair: "braids", hairColour: "honey", top: "pinafore", topColour: "rose", accentColour: "white", shoes: "kneeboots", shoeColour: "brown", hat: "straw", hatColour: "cream" }),
   ex("Rafael", "m", { build: "tall", pose: "pocket", angle: "right-up", skin: "honey", eyeColour: "brown", facialHair: "vandyke", hair: "pomp", hairColour: "brown", top: "linen", topColour: "coral", bottom: "chinos", bottomColour: "cream", shoes: "espadrilles", shoeColour: "tan", accentColour: "cream" }),
   ex("Lucy", "f", { build: "average", pose: "peace", angle: "left-tilt", skin: "light", eyes: "starry", eyeColour: "green", hair: "space-buns", hairColour: "brown", hatColour: "red", top: "tiered", topColour: "red", shoes: "blockheels", shoeColour: "black", hairTips: "copper" }),
   ex("Sven", "m", { build: "warrior", pose: "guard", angle: "right-more", light: "forest", skin: "porcelain", eyes: "calm", eyeColour: "blue", facialHair: "braided", hair: "long-tied", hairColour: "platinum", top: "furcloak", topColour: "grey", bottom: "wrapped", bottomColour: "charcoal", shoes: "snow", shoeColour: "charcoal", accentColour: "chocolate" }),
-  ex("Maeve", "f", { build: "rider", pose: "relaxed", angle: "right-tilt", light: "forest", skin: "porcelain", eyes: "doe", eyeColour: "green", face: "freckles", hair: "curls", hairColour: "ginger", top: "tunic", topColour: "forest", accentColour: "mustard", bottom: "leggings", bottomColour: "brown", shoes: "wraps", shoeColour: "brown", hat: "crown" }),
+  ex("Maeve", "f", { build: "rider", pose: "relaxed", angle: "right-tilt", light: "forest", skin: "porcelain", eyes: "doe", eyeColour: "green", hair: "curls", hairColour: "ginger", top: "tunic", topColour: "forest", accentColour: "mustard", bottom: "leggings", bottomColour: "brown", shoes: "wraps", shoeColour: "brown", hat: "crown" }),
   ex("Kofi", "m", { build: "athletic", pose: "walk", angle: "left", skin: "deep", eyeColour: "dark", mouth: "wide", facialHair: "stubble", hair: "fade-curly", hairColour: "black", top: "striped", topColour: "mustard", accentColour: "navy", bottom: "cargo", bottomColour: "navy", shoes: "skate", shoeColour: "mustard" }),
   ex("Isla", "f", { build: "dancer", pose: "cast", angle: "left-up", light: "moon", skin: "fair", eyes: "dreamy", eyeColour: "blue", face: "dots", hair: "long-shaggy", hairColour: "blue", hairTips: "cyan", top: "shawl", topColour: "powder", accentColour: "navy", bottom: "leggings", bottomColour: "charcoal", shoes: "sheepskin", shoeColour: "tan", jewellery: "stonelong" }),
   ex("Tomas", "m", { build: "average", pose: "pocket", angle: "left", skin: "beige", eyes: "kind", eyeColour: "brown", hair: "curtains", hairColour: "chestnut", glasses: "square", top: "overshirt", topColour: "olive", bottom: "chinos", bottomColour: "tan", shoes: "loafers", shoeColour: "brown", accentColour: "cream" }),
   ex("Esme", "f", { build: "skater", pose: "hip", angle: "right-more", light: "neon", skin: "golden", eyes: "cat", eyeColour: "hazel", mouth: "red", face: "seams", hair: "sideshave", hairColour: "black", top: "tech", topColour: "charcoal", accentColour: "hotpink", bottom: "tech", bottomColour: "black", shoes: "platformboots", shoeColour: "black", jewellery: "studs", glasses: "visor", hairTips: "magenta" }),
   ex("Hugo", "m", { build: "lanky", pose: "strap", angle: "left-more", light: "neon", skin: "light", eyeColour: "hazel", hair: "sideshave", hairColour: "mint", top: "techcoat", topColour: "black", accentColour: "turquoise", bottom: "tech", bottomColour: "charcoal", shoes: "techboots", shoeColour: "black", jewellery: "chain", hairTips: "cyan" }),
-  ex("Leila", "f", { build: "hourglass", legs: "soft", pose: "hip", angle: "left", skin: "olive", eyes: "lashes", eyeColour: "brown", face: "mark", hair: "pony-low", hairColour: "darkbrown", top: "cami", topColour: "mustard", bottom: "flares", bottomColour: "denim", shoes: "wedges", shoeColour: "tan", jewellery: "drops" }),
+  ex("Leila", "f", { build: "hourglass", legs: "soft", pose: "hip", angle: "left", skin: "olive", eyes: "lashes", eyeColour: "brown", face: "blush", hair: "pony-low", hairColour: "darkbrown", top: "cami", topColour: "mustard", bottom: "flares", bottomColour: "denim", shoes: "wedges", shoeColour: "tan", jewellery: "drops" }),
   ex("Wes", "m", { build: "big", pose: "pockets", angle: "right-down", light: "sunset", skin: "brown", eyeColour: "brown", mouth: "calm", facialHair: "horseshoe", hair: "receding", hairColour: "espresso", top: "trench", topColour: "tan", bottom: "suit", bottomColour: "brown", shoes: "monks", shoeColour: "black", hat: "fedora", hatColour: "olive" }),
-  ex("Cora", "f", { build: "climber", legs: "powerful", pose: "overhead", angle: "right-up", skin: "honey", eyes: "sparkle", eyeColour: "green", face: "both", hair: "short-curls", hairColour: "chestnut", top: "crop", topColour: "lilac", bottom: "perf", bottomColour: "plum", shoes: "chunky", shoeColour: "white", hat: "headband", hatColour: "mustard" }),
+  ex("Cora", "f", { build: "climber", legs: "powerful", pose: "overhead", angle: "right-up", skin: "honey", eyes: "sparkle", eyeColour: "green", face: "blush", hair: "short-curls", hairColour: "chestnut", top: "crop", topColour: "lilac", bottom: "perf", bottomColour: "plum", shoes: "chunky", shoeColour: "white", hat: "headband", hatColour: "mustard" }),
   ex("Arjun", "m", { build: "wanderer", pose: "relaxed", angle: "right", light: "golden", skin: "golden", eyeColour: "dark", mouth: "wide", facialHair: "goatee", hair: "long-shaggy", hairColour: "black", top: "wrapvest", topColour: "teal", accentColour: "cream", bottom: "wrapped", bottomColour: "charcoal", shoes: "sandals", shoeColour: "brown", jewellery: "stone" }),
 ];
 
@@ -1333,7 +1324,7 @@ export function townsfolkLook(id: HeroId): Look {
 }
 
 /** Rook, the kid from the story: a red cap and a sky-blue tee. */
-export const ROOK_LOOK = lookOfIds("m", { build: "young", pose: "hips", angle: "right", skin: "light", eyeColour: "brown", face: "freckles", mouth: "wide", hair: "messy", hairColour: "brown", hat: "cap", hatColour: "red", top: "tee", topColour: "sky", bottom: "shorts", bottomColour: "tan", shoes: "sneakers", shoeColour: "white" });
+export const ROOK_LOOK = lookOfIds("m", { build: "young", pose: "hips", angle: "right", skin: "light", eyeColour: "brown", mouth: "wide", hair: "messy", hairColour: "brown", hat: "cap", hatColour: "red", top: "tee", topColour: "sky", bottom: "shorts", bottomColour: "tan", shoes: "sneakers", shoeColour: "white" });
 
 /** Gran, who sails: a silver bob, round glasses and yellow oilskins. */
 export const GRAN_LOOK = lookOfIds("f", { build: "petite", pose: "hip", angle: "left", skin: "fair", eyes: "gentle", eyeColour: "blue", mouth: "smile", hair: "bob-sleek", hairColour: "silver", glasses: "round", hat: "bucket", hatColour: "mustard", top: "raincoat", topColour: "mustard", bottom: "jeans", bottomColour: "navy", shoes: "ankleboots", shoeColour: "navy" });
@@ -1364,32 +1355,6 @@ export function randomLook(body: Sex, random: () => number = Math.random): Look 
   if (random() < 0.8) out.hairTips = "none";
   if (random() < 0.85) out.hairMid = "none";
   if (random() < 0.7) out.light = "day";
-  return out;
-}
-
-/** Parts that stay as they are while the rest is made up at random. */
-export type Locks = ReadonlySet<LookPart>;
-const NO_LOCKS: Locks = new Set();
-
-/** Someone made up, with the locked parts of who was there. */
-export function keepLocked(made: Look, from: Look, locked: Locks): Look {
-  if (made.body !== from.body) return made;
-  const out = { ...made };
-  for (const part of locked) out[part] = from[part];
-  return out;
-}
-
-/** The parts locked or let go together with one: a build is its five shapes. */
-export const lockedWith = (part: LookPart): LookPart[] => (part === "build" ? ["build", ...SHAPE_PARTS] : [part]);
-
-/** Body shapes at random, but for the locked ones. */
-export function mixShapes(look: Look, locked: Locks = NO_LOCKS, random: () => number = Math.random): Look {
-  const out = { ...look };
-  for (const part of SHAPE_PARTS) {
-    if (locked.has(part)) continue;
-    const list = choicesFor(part, look.body as Sex);
-    out[part] = list[Math.floor(random() * list.length)].id;
-  }
   return out;
 }
 
@@ -1454,16 +1419,9 @@ export const FOCUS_NAMES: Record<Focus, string> = { any: "A bit of everything", 
 const TURNS: Exclude<Focus, "any">[] = ["hair", "clothes", "body", "face", "extras"];
 
 /** The area a round changes. */
-export function focusOf(focus: Focus, round: number, locked: Locks = NO_LOCKS): Exclude<Focus, "any"> {
-  if (focus !== "any") return focus;
-  // (an area with everything in it locked has no turn)
-  const open = TURNS.filter((f) => !allLocked(f, locked));
-  const turns = open.length ? open : TURNS;
-  return turns[(Math.max(1, round) - 1) % turns.length];
+export function focusOf(focus: Focus, round: number): Exclude<Focus, "any"> {
+  return focus === "any" ? TURNS[(Math.max(1, round) - 1) % TURNS.length] : focus;
 }
-
-/** Whether nothing in an area can change. */
-export const allLocked = (focus: Exclude<Focus, "any">, locked: Locks): boolean => FOCUS_PARTS[focus].every((part) => locked.has(part));
 
 /** How likely a part outside the round's area is to change too: less each round, as the look settles. */
 export function driftOf(round: number): number {
@@ -1476,13 +1434,12 @@ function another(part: LookPart, body: Sex, current: string, random: () => numbe
   return list.length ? list[Math.floor(random() * list.length)].id : current;
 }
 
-/** Five people to start from: all different, all of the body, with the locked parts of `keep`'s look. */
-export function firstPicks(body: Sex, count = 5, random: () => number = Math.random, keep?: { look: Look; locked: Locks }): Look[] {
+/** Five people to start from: all different, all of the body. */
+export function firstPicks(body: Sex, count = 5, random: () => number = Math.random): Look[] {
   const out: Look[] = [];
   const seen = new Set<string>();
   for (let tries = 0; out.length < count && tries < count * 20; tries++) {
-    const made = randomLook(body, random);
-    const look = keep ? keepLocked(made, keep.look, keep.locked) : made;
+    const look = randomLook(body, random);
     if (!seen.has(lookKey(look))) {
       seen.add(lookKey(look));
       out.push(look);
@@ -1495,11 +1452,10 @@ export function firstPicks(body: Sex, count = 5, random: () => number = Math.ran
  * People like the one picked: each changes one to three things in the round's
  * area (so the picks show real choices there), and, now and then, something
  * else (less often each round). All different from each other and from it.
- * What's locked never changes.
  */
-export function variations(parent: Look, round: number, focus: Focus = "any", count = 5, random: () => number = Math.random, locked: Locks = NO_LOCKS): Look[] {
+export function variations(parent: Look, round: number, focus: Focus = "any", count = 5, random: () => number = Math.random): Look[] {
   const body = parent.body as Sex;
-  const area = FOCUS_PARTS[focusOf(focus, round, locked)].filter((part) => !locked.has(part) && choicesFor(part, body).length > 1);
+  const area = FOCUS_PARTS[focusOf(focus, round)].filter((part) => choicesFor(part, body).length > 1);
   const drift = driftOf(round);
   const out: Look[] = [];
   const seen = new Set([lookKey(parent)]);
@@ -1511,12 +1467,9 @@ export function variations(parent: Look, round: number, focus: Focus = "any", co
     const change = order.slice(0, n).sort((a, b) => +(b === "build") - +(a === "build"));
     for (const part of change) {
       child[part] = another(part, body, child[part], random);
-      if (part === "build") {
-        const own = shapesOf(child.build);
-        for (const shape of SHAPE_PARTS) if (!locked.has(shape)) child[shape] = own[shape];
-      }
+      if (part === "build") Object.assign(child, shapesOf(child.build));
     }
-    for (const part of LOOK_PART_IDS) if (part !== "body" && !locked.has(part) && !area.includes(part) && random() < drift) child[part] = another(part, body, child[part], random);
+    for (const part of LOOK_PART_IDS) if (part !== "body" && !area.includes(part) && random() < drift) child[part] = another(part, body, child[part], random);
     // (without a middle colour its place can't be seen, so that's no change)
     if (child.hairMid === "none") child.hairBand = parent.hairBand;
     const look = normalizeLook(child);

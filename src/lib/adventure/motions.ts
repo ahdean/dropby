@@ -41,10 +41,24 @@ export interface Frame3 {
   up?: number;
 }
 
+/** The whole picture moved as it's put on the page (so a turn or a tumble needs few pictures of its own). */
+export interface Whole {
+  /** Turned round on the spot, in eighths (to their left). */
+  spin?: number;
+  /** Tipped over about the hips, in degrees clockwise on the page. */
+  tilt?: number;
+  /** Lifted off the ground, and moved to the right of the page (in units of the picture: someone is about 330 tall). */
+  lift?: number;
+  aside?: number;
+}
+
 export interface Motion {
   /** How many pictures it takes, and how long once round is (seconds). */
   frames: number;
   secs: number;
+  whole?: (t: number) => Whole;
+  /** It's always seen from this side, whichever way they face. */
+  faces?: Facing;
   /** A moment of it, `t` from 0 to 1. */
   at: (t: number) => Frame3;
   prop?: PropId;
@@ -94,6 +108,19 @@ const LAP = limb([24, 4], [72, -12]);
 const HOLD = (up = 0): Limb3 => limb([26 + up * 0.4, 5], [98 + up, -20]);
 /** A hand that goes from in front of the chest up to the mouth. */
 const TO_MOUTH = (k: number): Limb3 => limb([34 + 26 * k, 12 - 4 * k], [96 + 58 * k, -20 - 10 * k], "fist");
+
+// --- for dancing ---
+/** An arm or a leg pointing out to the side, this far above level. */
+const aside = (up: number): Way => [up > 0 ? 180 : 0, 90 - Math.abs(up)];
+/** A leg with its knee bent this much (0–1), the foot under the hip or `out` to the side. */
+const knee = (k: number, out = 5): Limb3 => limb([46 * k + 1, out + 4 * k], [-40 * k, out * 0.8 - 3 * k]);
+/** A hand on the hip, the elbow out. */
+const ON_HIP = limb([-14, 48], [26, -46], "fist");
+/** Moves from one to the other in the time `t` takes to go from `a` to `b`, slowly at both ends. */
+const from = (t: number, a: number, b: number) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
+const mixW = (p: Way, q: Way, k: number): Way => [p[0] + (q[0] - p[0]) * k, (p[1] ?? 0) + ((q[1] ?? 0) - (p[1] ?? 0)) * k];
+/** Part of the way from one place of an arm or a leg to another. */
+const blend = (p: Limb3, q: Limb3, k: number): Limb3 => limb(mixW(p.a, q.a, k), mixW(p.b, q.b, k), k < 0.5 ? p.hand : q.hand);
 
 const M = <T extends Record<string, Motion>>(all: T) => all;
 
@@ -182,10 +209,158 @@ export const MOTIONS = M({
   climb: { frames: 6, secs: 1.6, at: (t) => { const k = wave(t); const arm = (u: number) => limb([120 + 40 * u, 24], [166, -6 + 10 * u], "fist"); const leg = (u: number) => limb([20 + 56 * u, 16], [-8 - 30 * u, 6]); return { right: both(arm(k), leg(1 - k)), left: both(arm(1 - k), leg(k)), head: { pitch: -0.7 } }; } },
   /** Arms out, one foot in front of the other. */
   balance: { frames: 8, secs: 1.6, at: (t) => ({ ...going(16, 34, 0, 0, 3)(t), right: both(limb([90, 78 + 6 * sin(t)], [92, 80 + 8 * sin(t)], "open"), stride(t, 16, 34)), left: both(limb([90, 78 - 6 * sin(t)], [92, 80 - 8 * sin(t)], "open"), stride(t + 0.5, 16, 34)) }) },
+  // Dancing
+  /** Weight from foot to foot, knees giving on every beat, arms swinging across. */
   dance: {
-    frames: 8, secs: 1.3,
-    at: (t) => { const s = sin(t); const k = Math.abs(sin(t)); return { right: both(limb([70 + 40 * s, 40], [140 + 20 * s, 10], "open"), limb([18 * Math.max(0, s), 6], [-26 * Math.max(0, s), 4])), left: both(limb([70 - 40 * s, 40], [140 - 20 * s, 10], "open"), limb([18 * Math.max(0, -s), 6], [-26 * Math.max(0, -s), 4])), hips: 6 * s, shoulders: -4 * s, lean: 3 * s, head: { roll: 4 * s }, up: 0.02 * k }; },
+    frames: 8, secs: 1.2,
+    at: (t) => { const s = sin(t); const b = 0.18 + 0.34 * wave(t * 2); const arm = (u: number) => limb([30 + 34 * u, 40 + 12 * u], [116 + 34 * u, -26 + 20 * u], "fist"); const leg = (u: number) => limb([34 * b, 9 + 22 * Math.max(0, u)], [-30 * b, 8 - 26 * Math.max(0, u)]); return { right: both(arm(s), leg(-s)), left: both(arm(-s), leg(s)), hips: 7 * s, shoulders: -6 * s, lean: 4 * s, head: { roll: 5 * s, pitch: 0.12 * cos(t * 2) } }; },
+    whole: (t) => ({ aside: 9 * sin(t) }),
   },
+  /** A step out, the other foot in, and a clap. */
+  stepClap: {
+    frames: 8, secs: 1.3,
+    at: (t) => {
+      const s = sin(t);
+      const out = Math.abs(s);
+      const arm = blend(limb([56, 2], [108, -48], "open"), limb([40, 58], [116, 34], "open"), out);
+      return { right: both(arm, limb([12 * (1 - out), 4 + 24 * Math.max(0, -s)], [-10 * (1 - out), 2 + 22 * Math.max(0, -s)])), left: both(arm, limb([12 * (1 - out), 4 + 24 * Math.max(0, s)], [-10 * (1 - out), 2 + 22 * Math.max(0, s)])), hips: -4 * s, shoulders: 3 * s, head: { roll: -4 * s } };
+    },
+    whole: (t) => ({ aside: 22 * sin(t) }),
+  },
+  /** Up to the sky on one side, down across on the other. */
+  skyPoint: {
+    frames: 8, secs: 1.5,
+    at: (t) => {
+      const k = t < 0.5 ? from(t, 0, 0.18) : 1 - from(t, 0.5, 0.68);
+      const s = 2 * k - 1;
+      return { right: both(blend(limb([34, -30], [44, -46], "fist"), limb([180, 48], [180, 40], "open"), k), limb([4 + 20 * k, 17], [-18 * k, 12])), left: both(ON_HIP, limb([4 + 16 * (1 - k), 15], [-14 * (1 - k), 11])), hips: -7 * s, shoulders: -5 * s, lean: -2 * s, head: { roll: -5 * s, yaw: -0.4 * s, pitch: -0.4 * k } };
+    },
+  },
+  /** Low on both feet, knees one way and arms the other. */
+  twist: {
+    frames: 8, secs: 0.9,
+    at: (t) => { const s = sin(t); const low = 0.62 + 0.14 * cos(t * 2); return { right: both(limb([26, 26 - 18 * s], [92, -14 - 34 * s], "fist"), limb([44 * low, 9 + 17 * s], [-42 * low, 4 - 8 * s])), left: both(limb([26, 26 + 18 * s], [92, -14 + 34 * s], "fist"), limb([44 * low, 9 - 17 * s], [-42 * low, 4 + 8 * s])), hips: 4 * s, shoulders: -4 * s, lean: -2 * s, head: { roll: 3 * s } }; },
+  },
+  /** One stiff place, then the next. */
+  robot: {
+    frames: 8, secs: 2.6,
+    at: (t) => {
+      const i = Math.min(7, Math.floor(t * 8 + 0.001));
+      const [flat, up, down] = [limb([4, 82], [90, 4], "open"), limb([4, 84], [180, 4], "open"), limb([4, 84], [2, 4], "open")];
+      const side = limb([2, 9], [90, 2], "open");
+      const [a, b] = ([[down, up], [flat, up], [up, flat], [up, down], [side, down], [side, side], [flat, flat], [down, flat]] as const)[i];
+      return { right: both(a, limb([i === 4 ? 24 : 2, 5], [i === 4 ? -22 : 0, 4])), left: both(b, limb([i === 1 ? 24 : 2, 5], [i === 1 ? -22 : 0, 4])), head: { yaw: [0, 0.7, 0.7, 0, -0.7, 0, 0, -0.7][i], roll: [0, 0, 6, 6, 0, 0, -6, 0][i] } };
+    },
+  },
+  /** A ripple from one hand through the shoulders to the other. */
+  armWave: {
+    frames: 12, secs: 1.5,
+    at: (t) => { const e = (k: number) => 30 * sin(t - k * 0.13); return { right: both(limb(aside(e(1) + 4), aside(e(0)), "open"), knee(0.16 + 0.1 * wave(t), 9)), left: both(limb(aside(e(3) + 4), aside(e(4)), "open"), knee(0.16 + 0.1 * wave(t), 9)), shoulders: 6 * sin(t - 0.26), hips: -3 * sin(t - 0.26), lean: 2.5 * cos(t - 0.26), head: { roll: 5 * sin(t - 0.3), yaw: 0.5 * cos(t) } }; },
+  },
+  /** A whole turn on one foot, out of open arms and back into them. */
+  spinTurn: {
+    frames: 12, secs: 1.5,
+    at: (t) => {
+      const k = Math.min(from(t, 0.08, 0.2), 1 - from(t, 0.86, 0.98));
+      const arm = blend(limb(aside(-6), aside(10), "open"), limb([36, 14], [116, -58], "fist"), Math.round(k * 3) / 3);
+      return k > 0.9 ? { right: both(arm, limb([22, 4], [-30, 3])), left: both(arm, STAND) } : { right: both(arm, knee(0.3, 13)), left: both(arm, knee(0.3, 13)) };
+    },
+    whole: (t) => ({ spin: Math.round(8 * Math.min(1, Math.max(0, (t - 0.17) / 0.66))) % 8 }),
+  },
+  /** On their toes, arms in a ring overhead, turning. */
+  pirouette: {
+    frames: 14, secs: 2.1,
+    at: (t) => {
+      const ring = limb([172, 42], [180, -40], "relaxed");
+      if (t < 0.2 || t > 0.93) return { right: both(limb([40, 34], [66, -30], "relaxed"), limb([42, 34], [-34, -20])), left: both(limb(aside(-4), aside(-8), "open"), limb([42, 34], [-34, -20])), head: { roll: 3, yaw: 0.3 } };
+      return { right: both(ring, limb([30, 62], [-26, -64])), left: both(ring, limb([0, 1], [0, 1])), up: 0.05, head: { pitch: -0.25 } };
+    },
+    whole: (t) => ({ spin: t < 0.2 ? 0 : Math.round((t - 0.2) * 14 * 0.8) % 8 }),
+  },
+  /** A hop and a kick, one leg and the other. */
+  highKick: {
+    frames: 8, secs: 1.2,
+    at: (t) => {
+      const u = (t * 2) % 1;
+      const k = Math.max(0, sin(u * 0.5)) ** 1.4;
+      const kick = u < 0.2 ? knee(0.3, 8) : u < 0.3 ? limb([64, 34], [-30, 6]) : limb(aside(-86 + 74 * k), aside(-88 + 79 * k));
+      const stand = knee(0.16 * wave(u), 3);
+      const first = t < 0.5;
+      return { right: both(ON_HIP, first ? kick : stand), left: both(ON_HIP, first ? stand : kick), hips: (first ? 1 : -1) * 7 * k, lean: (first ? 1 : -1) * 6 * k, head: { pitch: -0.15, roll: (first ? 4 : -4) * k }, up: 0.035 * wave(u) };
+    },
+  },
+  /** Quick little steps forward and back, hips leading. */
+  hipStep: {
+    frames: 8, secs: 1,
+    at: (t) => { const s = sin(t); const c = cos(t); const arm = (u: number) => limb([10 - 16 * u, 44 + 6 * u], [86 + 30 * u, -8 + 34 * u], "open"); const leg = (step: number, low: number) => limb([14 + 24 * step + 26 * low, 8 + 14 * low], [-6 + 8 * step - 40 * low, 4 - 16 * low]); return { right: both(arm(c), leg(s, Math.max(0, c))), left: both(arm(-c), leg(-s, Math.max(0, -c))), hips: 11 * c, shoulders: -7 * c, lean: -3 * c, head: { roll: -5 * c, yaw: 0.3 * s } }; },
+    whole: (t) => ({ aside: -9 * cos(t) }),
+  },
+  /** Wide and low, elbows swinging over the knees. */
+  lowBounce: {
+    frames: 8, secs: 1.1,
+    at: (t) => { const s = sin(t); const b = 0.55 + 0.3 * wave(t * 2); return { right: both(limb([44, 24 + 26 * s], [80, -36 + 44 * s], "fist"), limb([50 * b, 27], [-34 * b, 6])), left: both(limb([44, 24 - 26 * s], [80, -36 - 44 * s], "fist"), limb([50 * b, 27], [-34 * b, 6])), hips: -3 * s, shoulders: 7 * s, lean: 5 * s, head: { roll: 6 * s, pitch: 0.4 * wave(t * 2) } }; },
+  },
+  /** Shoulders quick, everything else slow. */
+  shimmy: {
+    frames: 8, secs: 1,
+    at: (t) => { const s = sin(t * 2); const k = 0.2 + 0.4 * wave(t); const arm = (u: number) => limb([14 + 10 * u, 46], [54 + 16 * u, 30], "open"); return { right: both(arm(s), knee(k, 9)), left: both(arm(-s), knee(k, 9)), shoulders: 8 * s, hips: -2 * s, lean: 3 * sin(t), head: { roll: 4 * sin(t), pitch: -0.2 } }; },
+  },
+  /** Strumming nothing at all, very hard. */
+  airGuitar: {
+    frames: 8, secs: 0.9,
+    at: (t) => { const s = sin(t * 2); const b = 0.4 + 0.16 * wave(t); return { right: both(limb([14, 30], [66 + 22 * s, -46 - 6 * s], "fist"), limb([44 * b, 20], [-36 * b, 9])), left: both(limb([46, 52], [118 + 5 * sin(t), 12], "fist"), limb([44 * b, 20], [-36 * b, 9])), shoulders: -7, hips: 4, lean: -3 + 2 * sin(t), head: { pitch: 0.75 * wave(t * 2) - 0.1, roll: -6 + 8 * sin(t) } }; },
+  },
+  /** Out into a star and back in, off the ground between. */
+  starJump: {
+    frames: 8, secs: 0.8,
+    at: (t) => { const k = wave(t); const arm = limb([180 * +(k > 0.5), 10 + 78 * (1 - Math.abs(2 * k - 1)) + 22 * Math.max(0, 2 * k - 1)], [180 * +(k > 0.42), 10 + 70 * (1 - Math.abs(2 * k - 1)) + 14 * Math.max(0, 2 * k - 1)], "open"); const leg = limb([14 * wave(t * 2 + 0.5), 3 + 24 * k], [-12 * wave(t * 2 + 0.5), 2 + 22 * k]); return { right: both(arm, leg), left: both(arm, leg), up: 0.1 * wave(t * 2) }; },
+  },
+  /** Over on the hands to one side, and back again. */
+  cartwheel: {
+    frames: 24, secs: 2.8, faces: 0,
+    at: (t) => {
+      const u = (t * 2) % 1;
+      const k = Math.min(from(u, 0.02, 0.14), 1 - from(u, 0.86, 0.98));
+      const at3 = Math.round(k * 2) / 2;
+      const leg = limb([0, 3 + 31 * at3], [0, 2 + 31 * at3]);
+      const arm = at3 === 0 ? HANG : at3 < 1 ? limb(aside(4), aside(10), "open") : limb([180, 24], [180, 16], "open");
+      return { right: both(arm, leg), left: both(arm, leg) };
+    },
+    whole: (t) => {
+      const u = (t * 2) % 1;
+      const way = t < 0.5 ? 1 : -1;
+      const k = Math.min(1, Math.max(0, (u - 0.12) / 0.74));
+      // (upside down they stand on their hands, which reach further than their feet)
+      return { tilt: way * 360 * k, lift: 35 * Math.sin(k * Math.PI) ** 0.35, aside: way * (-95 + 190 * k) };
+    },
+  },
+  /** Down, up, over backwards, and landed. */
+  backflip: {
+    frames: 14, secs: 1.7, faces: 2,
+    at: (t) => {
+      if (t < 0.13 || t > 0.93) return standing(limb([6, 9], [14, 4]), limb([6, 9], [14, 4]));
+      if (t < 0.27) return { right: both(limb([-38, 10], [-30, 6], "fist"), knee(1, 5)), left: both(limb([-38, 10], [-30, 6], "fist"), knee(1, 5)), head: { pitch: 0.2 } };
+      if (t < 0.38) return { right: both(limb([170, 8], [174, 2], "open"), STAND), left: both(limb([170, 8], [174, 2], "open"), STAND), head: { pitch: -0.4 } };
+      if (t < 0.74) return { right: both(limb([44, 8], [70, -6], "fist"), limb([112, 6], [-24, 3])), left: both(limb([44, 8], [70, -6], "fist"), limb([112, 6], [-24, 3])), head: { pitch: 0.3 } };
+      return { right: both(limb([72, 12], [84, 4], "open"), knee(0.85, 6)), left: both(limb([72, 12], [84, 4], "open"), knee(0.85, 6)) };
+    },
+    whole: (t) => { const k = Math.min(1, Math.max(0, (t - 0.33) / 0.42)); return { tilt: -360 * (k * k * (3 - 2 * k)), lift: 150 * Math.sin(k * Math.PI) ** 0.9 }; },
+  },
+
+  // How they feel
+  cheer: { frames: 6, secs: 0.8, at: (t) => { const k = wave(t); const arm = limb([176, 34 - 10 * k], [178, 6 + 14 * k], "fist"); const leg = k > 0.3 ? limb([10, 7], [-26 * k, 4]) : knee(0.4 - k, 7); return { right: both(arm, leg), left: both(arm, leg), up: 0.12 * k, head: { pitch: -0.4 } }; } },
+  clap: { frames: 4, secs: 0.45, at: (t) => { const k = wave(t); const arm = limb([50, 8 + 22 * k], [128, -44 + 62 * k], "open"); return standing(arm, arm, { head: { roll: 3 * sin(t) }, hips: 1.4 * sin(t) }); } },
+  laugh: { frames: 6, secs: 0.6, at: (t) => { const k = wave(t); const arm = limb([10, 32], [78, -58], "open"); return { right: both(arm, knee(0.14 + 0.12 * k, 5)), left: both(arm, knee(0.14 + 0.12 * k, 5)), shoulders: 2 * sin(t), lean: 3 * sin(t), up: 0.025 * k, head: { pitch: -0.6 + 0.3 * k, roll: 7 * sin(t) }, shut: true }; } },
+  shrug: { frames: 6, secs: 1.8, at: (t) => { const k = wave(t) ** 0.6; const arm = blend(HANG, limb([8, 26], [76, 52], "open"), k); return standing(arm, arm, { head: { roll: 9 * k, pitch: -0.1 * k }, hips: 1.6 }); } },
+  flex: {
+    frames: 6, secs: 1.8,
+    at: (t) => { const k = 0.5 + 0.5 * Math.sign(sin(t)) * Math.abs(sin(t)) ** 0.4; const big = limb(aside(6), [178, -30], "fist"); const low = limb([20, 44], [84, -70], "fist"); return { right: both(blend(low, big, k), limb([2, 10], [0, 8])), left: both(blend(big, low, k), limb([2, 10], [0, 8])), shoulders: 5 - 10 * k, hips: 4 * k - 2, head: { yaw: 0.9 * (1 - 2 * k), roll: 4 - 8 * k } }; },
+  },
+  stretch: { frames: 6, secs: 3, at: (t) => { const k = wave(t); const arm = blend(limb([20, 20], [120, -50]), limb([180, 14], [180, -10], "open"), k); return { right: both(arm, limb([1, 4], [-10 * k, 3])), left: both(arm, limb([1, 4], [-10 * k, 3])), up: 0.03 * k, lean: 3 * sin(t), head: { pitch: -0.5 * k, roll: 4 * sin(t) }, shut: k > 0.4 }; } },
+  think: { frames: 2, secs: 2.6, faces: 0, at: (t) => standing(limb([78, 4], [170, -40], "fist"), limb([24, 6], [92, -62]), { head: { pitch: 0.1 - 0.4 * wave(t), roll: 5, yaw: 0.3 }, hips: 3, shoulders: -2 }) },
+  kiss: { frames: 6, secs: 1.6, faces: 0, at: (t) => { const k = t < 0.4 ? 0 : from(t, 0.4, 0.75); return standing(blend(limb([78, 4], [170, -41], "open"), limb([82, 40], [104, 30], "open"), k), ON_HIP, { head: { pitch: -0.1 - 0.15 * k, roll: 6 - 3 * k }, hips: 5, shoulders: -3, shut: t < 0.4 }); } },
+  oops: { frames: 4, secs: 2.2, faces: 0, at: (t) => { const k = wave(t); return standing(limb([108, 20], [178, -50], "open"), HANG, { head: { pitch: 0.7, roll: 4 * sin(t), yaw: 0.25 * sin(t) }, shoulders: 1 + k, shut: true }); } },
+
   /** On their back, lifting a bar over the chest. */
   press2: { frames: 6, secs: 1.8, meet: 34, at: (t) => { const k = wave(t); return standing(limb([30 + 50 * k, 50 - 34 * k], [130 - 36 * k, 10], "fist"), limb([30 + 50 * k, 50 - 34 * k], [130 - 36 * k, 10], "fist"), {}); } },
   /** Lying down asleep (turned on its side by the scene). */
@@ -196,6 +371,74 @@ export const MOTIONS = M({
 export type MotionId = keyof typeof MOTIONS;
 export const MOTION: Record<MotionId, Motion> = MOTIONS;
 export const MOTION_IDS = Object.keys(MOTIONS) as MotionId[];
+
+/** What anyone can do wherever they are, with nothing but themselves. */
+export interface Move {
+  id: MotionId;
+  name: string;
+  /** "dancing the twist" (while they do it). */
+  doing: string;
+  emoji: string;
+  kind: "dance" | "feeling";
+}
+const dance = (id: MotionId, name: string, emoji: string, doing = "dancing"): Move => ({ id, name, doing, emoji, kind: "dance" });
+const feeling = (id: MotionId, name: string, emoji: string, doing: string): Move => ({ id, name, doing, emoji, kind: "feeling" });
+export const MOVES: readonly Move[] = [
+  dance("dance", "Groove", "🎶"),
+  dance("stepClap", "Step & clap", "👏"),
+  dance("skyPoint", "Point to the sky", "🕺"),
+  dance("twist", "Twist", "🌀"),
+  dance("robot", "Robot", "🤖"),
+  dance("armWave", "Arm wave", "🌊"),
+  dance("hipStep", "Hip steps", "💃"),
+  dance("shimmy", "Shimmy", "✨"),
+  dance("lowBounce", "Low bounce", "🔊"),
+  dance("spinTurn", "Spin", "💫", "spinning"),
+  dance("pirouette", "Pirouette", "🩰"),
+  dance("highKick", "High kicks", "🦵"),
+  dance("airGuitar", "Air guitar", "🎸", "rocking out"),
+  dance("starJump", "Star jumps", "⭐", "jumping about"),
+  dance("cartwheel", "Cartwheel", "🤸", "doing cartwheels"),
+  dance("backflip", "Backflip", "🙃", "doing backflips"),
+  feeling("wave", "Wave", "👋", "waving"),
+  feeling("cheer", "Cheer", "🎉", "cheering"),
+  feeling("clap", "Clap", "👏", "clapping"),
+  feeling("laugh", "Laugh", "😂", "laughing"),
+  feeling("kiss", "Blow a kiss", "😘", "blowing kisses"),
+  feeling("shrug", "Shrug", "🤷", "shrugging"),
+  feeling("flex", "Flex", "💪", "showing off"),
+  feeling("think", "Think", "🤔", "thinking"),
+  feeling("oops", "Facepalm", "🤦", "hiding their face"),
+  feeling("stretch", "Stretch", "🙆", "having a stretch"),
+];
+export const MOVE = Object.fromEntries(MOVES.map((m) => [m.id, m])) as Partial<Record<MotionId, Move>>;
+/** How long a move goes on: a dance until they're told to stop, a gesture a few times over. */
+export const longOf = (id: MotionId): number => (MOVE[id]?.kind === "dance" ? Infinity : Math.max(2.4, MOTION[id].secs * 2));
+
+/** The first frame of a motion that has the body just as this one does, so it's only drawn once. */
+const ALIKE = new Map<MotionId, number[]>();
+export function pictureOf(id: MotionId, frame: number): number {
+  let list = ALIKE.get(id);
+  if (!list) {
+    const { frames, at } = MOTION[id];
+    const first = new Map<string, number>();
+    list = Array.from({ length: frames }, (_, i) => {
+      const key = JSON.stringify(at(i / frames));
+      if (!first.has(key)) first.set(key, i);
+      return first.get(key)!;
+    });
+    ALIKE.set(id, list);
+  }
+  return list[frame];
+}
+/** A moment of a motion seen facing a way: which picture of it is shown (its frame, from which side, in a mirror or not), and how that's put on the page. */
+export function seen(id: MotionId, frame: number, facing: Facing): { frame: number; facing: 0 | 1 | 2 | 3 | 4; mirror: boolean; whole: Whole | null } {
+  const m = MOTION[id];
+  const whole = m.whole?.(frame / m.frames) ?? null;
+  const drawn = drawnFacing((((m.faces ?? facing) + (whole?.spin ?? 0)) % 8) as Facing);
+  // (a step to the side is seen less of from the side, and goes the other way from behind)
+  return { frame: pictureOf(id, frame), ...drawn, whole: whole?.aside ? { ...whole, aside: whole.aside * Math.cos((drawn.facing * Math.PI) / 4) } : whole };
+}
 
 // --- Turned to face a way, and flattened ------------------------------------------------------
 

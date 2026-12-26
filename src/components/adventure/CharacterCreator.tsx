@@ -1,28 +1,22 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
-import { PixelIcon } from "@/components/ui/PixelIcon";
 import {
   CLOTH_COLOURS,
   EXAMPLES,
   EYE_COLOURS,
   FOCUS_NAMES,
-  FOCUS_PARTS,
   HAIR_COLOURS,
   HAIR_TIPS,
   LOOK_PARTS,
   SHAPE_PARTS,
   SKINS,
-  allLocked,
   choicesFor,
   firstPicks,
   focusOf,
   isPlainBuild,
-  keepLocked,
-  lockedWith,
   lookKey,
-  mixShapes,
   nextSurprise,
   randomLook,
   randomName,
@@ -36,8 +30,13 @@ import {
   type SavedCharacter,
   type Sex,
 } from "@/lib/adventure/looks";
+import type { Facing, MotionId } from "@/lib/adventure/motions";
 import { figureCrop } from "./hero-art";
+import { MovesMenu } from "./MovesMenu";
+import { MovingPerson } from "./MovingPerson";
 import { PersonPicture } from "./PersonPicture";
+import { askStill } from "./person-sprites";
+import { useTouch } from "./WalkControls";
 
 const COLOURS: Partial<Record<LookPart, ColourChoice[]>> = {
   eyeColour: EYE_COLOURS,
@@ -113,6 +112,14 @@ interface Shown {
   key: string;
 }
 const shownExample = (i: number): Shown => ({ look: EXAMPLES[i].look, name: EXAMPLES[i].name, editing: null, at: i, from: EXAMPLES[i].name, key: lookKey(EXAMPLES[i].look) });
+/** Every choice of a part for a body, in order. */
+const listOf = (part: LookPart, body: Sex): readonly { id: string; name: string }[] => COLOURS[part] ?? choicesFor(part, body);
+/** Someone with one part changed (a build brings its own five shapes, each of which can then be changed). */
+const withPart = (look: Look, part: LookPart, id: string): Look => (part === "build" ? withBuild(look, id) : { ...look, [part]: id });
+/** Whether someone has a part to change: women have no beard, and a colour through the middle of the hair has a place only when there is one. */
+const has = (look: Look, part: LookPart) => !(part === "facialHair" && look.body === "f") && !(part === "hairBand" && look.hairMid === "none");
+const nameOf = (part: LookPart) => LABEL[part] ?? LOOK_PARTS[part].label;
+
 /** How many people back the arrow remembers. */
 const TRAIL = 200;
 
@@ -122,9 +129,10 @@ const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slic
  * Make a character: a woman or a man, started from one of fifty people (step
  * on through them, or be surprised with one of them or of your own), or from
  * someone made up at random, then anything changed with the sliders and
- * colours. The arrow back returns to whoever was there before. `onSave` makes it your own look; "My characters" keeps
- * others, with names, to come back to. Any part can be locked: it stays while
- * Random person, Mix shapes and Pick from 5 change the rest.
+ * colours (the left and right arrow keys step whatever was changed last). The
+ * arrow back returns to whoever was there before. They can be watched dancing
+ * too. `onSave` makes it your own look; "My characters" keeps others, with
+ * names, to come back to.
  */
 export function CharacterCreator({
   start,
@@ -159,7 +167,14 @@ export function CharacterCreator({
   /** Who "Surprise me" has shown this time round. */
   const surprised = useRef(new Set<string>());
   /** Which picture the preview shows. */
-  const [picture, setPicture] = useState<"full" | "portrait">("full");
+  const [picture, setPicture] = useState<"full" | "portrait" | "moves">("full");
+  const view = picture === "portrait" ? "portrait" : "full";
+  /** With "Moves": what they're doing, the way they face, and whether it's on yet (their still picture shows until it is). */
+  const [motion, setMotion] = useState<MotionId>("dance");
+  const [facing, setFacing] = useState<Facing>(0);
+  const [moving, setMoving] = useState(false);
+  /** The part changed last: the arrow keys step it. */
+  const [lastPart, setLastPart] = useState<LookPart>("build");
   /** The preview in close-fitting clothes instead of the character's own. */
   const [fitted, setFitted] = useState(false);
   /** Making the character with sliders, or by picking from five, round after round. */
@@ -173,26 +188,11 @@ export function CharacterCreator({
   const [pickedFrom, setPickedFrom] = useState("");
   /** Earlier rounds, to go back to: the look then, its round and turn, and the five shown. */
   const [history, setHistory] = useState<{ look: Look; round: number; turn: number; picks: Look[] }[]>([]);
-  /** The parts that stay while the rest is made up. */
-  const [locked, setLocked] = useState<ReadonlySet<LookPart>>(() => new Set());
   const example = EXAMPLE_BY_KEY.get(lookKey(look));
   const body = look.body as Sex;
 
-  /** Five to pick from: like someone in one area, or (before the first pick) new people. What's locked stays as it is in them. */
-  const five = (l: Look, r: number, t: number, f: Focus = focus, keep = locked) =>
-    r === 0 ? firstPicks(l.body as Sex, 5, Math.random, { look: l, locked: keep }) : variations(l, r, focusOf(f, t, keep), 5, Math.random, keep);
-  /** Locks parts or lets them go. Five already waiting to be picked from follow. */
-  const lock = (parts: readonly LookPart[], on: boolean) => {
-    const next = new Set(locked);
-    for (const part of parts) {
-      if (on) next.add(part);
-      else next.delete(part);
-    }
-    setLocked(next);
-    const f = focus !== "any" && allLocked(focus, next) ? "any" : focus;
-    setFocus(f);
-    if (picks.length || mode === "pick") setPicks(five(look, round, turn, f, next));
-  };
+  /** Five to pick from: like someone in one area, or (before the first pick) new people. */
+  const five = (l: Look, r: number, t: number, f: Focus = focus) => (r === 0 ? firstPicks(l.body as Sex) : variations(l, r, focusOf(f, t)));
   /** Round one of picking, from the person in the main picture. */
   const pickFrom = (l: Look) => {
     setRound(1);
@@ -236,24 +236,39 @@ export function CharacterCreator({
     setAhead(ahead.slice(0, -1));
     put(next);
   };
-  /** Someone made up, every part at random but the locked ones. */
+  /** Someone made up, every part at random. */
   const randomPerson = () => {
-    const made = keepLocked(randomLook(body), look, locked);
+    const made = coming.current?.random.body === body ? coming.current.random : randomLook(body);
+    coming.current = null;
     show({ look: made, name: randomName(body), editing: null, at, from: null, key: lookKey(made) });
   };
   const shownKept = (c: SavedCharacter): Shown => ({ look: c.look, name: c.name, editing: c.id, at, from: c.name, key: lookKey(c.look) });
   /** Someone there is already: the examples and the player's own characters (and look), each once before anyone comes round again. */
-  const surprise = () => {
+  const nextOne = (seen: Set<string>) => {
     const mine = cast.map(shownKept);
     if (start) mine.push({ look: start, name: "", editing: null, at, from: "", key: lookKey(start) });
-    show(nextSurprise(mine, EXAMPLES.map((_e, i) => shownExample(i)), surprised.current, look));
+    return nextSurprise(mine, EXAMPLES.map((_e, i) => shownExample(i)), seen, look);
+  };
+  const surprise = () => {
+    const next = coming.current?.surprise;
+    coming.current = null;
+    // (the one drawn ahead, unless they're here already, or have been let go)
+    if (!next || next.key === lookKey(look) || (next.editing && !cast.some((c) => c.id === next.editing))) return show(nextOne(surprised.current));
+    surprised.current.add(lookKey(look)).add(next.key);
+    show(next);
   };
   const set = (part: LookPart, id: string) => {
-    // (a build brings its own five shapes, each of which can then be changed; one locked on its own stays)
-    const own = locked.has("build") ? [] : SHAPE_PARTS.filter((shape) => locked.has(shape));
-    setLook((l) => (part === "build" ? keepLocked(withBuild(l, id), l, new Set(own)) : { ...l, [part]: id }));
+    setLook((l) => withPart(l, part, id));
+    setLastPart(part);
     if (WORN.has(part)) setFitted(false);
   };
+  /** The choice next to the one someone has, round and round. */
+  const beside = (part: LookPart, by: number) => {
+    const list = listOf(part, body);
+    return list[(Math.max(0, list.findIndex((c) => c.id === look[part])) + by + list.length) % list.length];
+  };
+  const arrows = has(look, lastPart) ? lastPart : "build";
+  const stepLast = (by: number, part: LookPart = arrows) => set(part, beside(part, by).id);
   /** Five people unlike the one in the main picture, to start from someone new. */
   const newPeople = () => {
     setHistory((h) => (round === 0 ? h : [...h, { look, round, turn, picks }]));
@@ -299,21 +314,12 @@ export function CharacterCreator({
     show({ ...now(), look: withBody(look, b), name: randomName(b), editing: null });
   };
   /** The picture the five are shown as, and the part of it with people in it. */
-  const area = focusOf(focus, turn, locked);
-  /** Nothing left for a round of picking to change. */
-  const nothing = round > 0 && AREAS.every((f) => allLocked(f, locked));
-  const pickView = round === 0 ? picture : CLOSE_UP.has(area) ? "portrait" : "full";
+  const area = focusOf(focus, turn);
+  const pickView = round === 0 ? view : CLOSE_UP.has(area) ? "portrait" : "full";
   const pickCrop = useMemo(() => (mode === "pick" && pickView === "full" ? figureCrop(picks) : undefined), [mode, pickView, picks]);
   /** The preview, and the part of it with the person in it. */
   const shown = fitted && mode === "sliders" ? ({ ...look, ...FITTED[body] } as Look) : look;
   const editingChar = cast.find((c) => c.id === editing);
-  /** What's locked, in words: whole groups by name, then single parts. */
-  const keeping = GROUPS.flatMap((g) => {
-    const parts = g.parts.filter((part) => locked.has(part));
-    if (parts.length === g.parts.length) return [g.title.toLowerCase()];
-    const build = parts.includes("build") && SHAPE_PARTS.every((shape) => locked.has(shape));
-    return parts.filter((part) => !(build && (SHAPE_PARTS as readonly LookPart[]).includes(part))).map((part) => (LABEL[part] ?? LOOK_PARTS[part].label).toLowerCase());
-  }).join(", ");
   /** Who the main picture shows, in two lines. */
   const same = lookKey(look) === from.key;
   const [title, note] =
@@ -329,6 +335,47 @@ export function CharacterCreator({
             ? ["Your own look", same ? "How you look now" : "Started from how you look now"]
             : ["Your own look", `Started from ${from.from}`];
 
+  // --- the arrow keys ---
+  const touch = useTouch();
+  const latest = useRef(stepLast);
+  useEffect(() => {
+    latest.current = stepLast;
+  });
+  useEffect(() => {
+    if (mode !== "sliders") return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key !== "ArrowLeft" && e.key !== "ArrowRight") || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      const slider = el instanceof HTMLInputElement && el.type === "range" ? (el.dataset.part as LookPart | undefined) : undefined;
+      // (they still move about in a name being typed)
+      if (el && !slider && (["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || el.isContentEditable)) return;
+      e.preventDefault();
+      latest.current(e.key === "ArrowLeft" ? -1 : 1, slider);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mode]);
+
+  // --- who comes next, drawn while there's time, so they're there (and sharp) at once ---
+  const coming = useRef<{ random: Look; surprise: Shown } | null>(null);
+  const lookNow = lookKey(look);
+  useEffect(() => {
+    if (mode !== "sliders" || picture === "moves") return;
+    const off: (() => void)[] = [];
+    const wait = setTimeout(() => {
+      if (!coming.current || coming.current.random.body !== body) coming.current = { random: randomLook(body), surprise: nextOne(new Set(surprised.current)) };
+      const { random, surprise: next } = coming.current;
+      const wearing = (l: Look) => (fitted ? ({ ...l, ...FITTED[l.body as Sex] } as Look) : l);
+      for (const l of [withPart(look, arrows, beside(arrows, 1).id), random, next.look, EXAMPLES[(at + 1) % EXAMPLES.length].look, withPart(look, arrows, beside(arrows, -1).id)]) off.push(askStill(wearing(l), view, "high", false, () => {}));
+    }, 250);
+    return () => {
+      clearTimeout(wait);
+      for (const f of off) f();
+    };
+    // (the look is known by its key)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lookNow, mode, picture, fitted, arrows]);
+
   // --- full screen: the person big on one side (above, on a phone), everything that changes them on the other ---
   const top = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
@@ -339,7 +386,7 @@ export function CharacterCreator({
   /** Full screen closes in on the person: the same amount for everyone (so tall looks tall), unless a hat or a hand needs more. */
   const shownKey = lookKey(shown);
   const fullCrop = useMemo(() => {
-    if (!full || picture !== "full") return undefined;
+    if (!full || picture === "portrait") return undefined;
     const { y } = figureCrop([shown]);
     const from = Math.min(y, 72);
     return { x: 0, y: from, w: 400, h: 748 - from };
@@ -377,6 +424,16 @@ export function CharacterCreator({
     };
   }, [full]);
 
+  /** What they can be watched doing, and turning them round. */
+  const movesMenu = picture === "moves" && (
+    <div className={full ? "slot space-y-1.5 p-2" : "w-full space-y-1.5"}>
+      <Button size="sm" className="w-full" onClick={() => setFacing((f) => ((f + 1) % 8) as Facing)} title="See them from another side">
+        ↻ Turn round
+      </Button>
+      <MovesMenu about now={motion} onPick={setMotion} className={full ? "max-h-36" : "max-h-40"} />
+    </div>
+  );
+
   return (
     <div ref={top} className={full ? "fixed inset-0 z-[100] flex flex-col overflow-hidden bg-panel" : "space-y-4"} style={full ? FULL_STYLE : undefined}>
       <div className={full ? "flex items-center gap-2 border-b-2 border-black px-3 py-2" : "flex flex-wrap items-center gap-2"}>
@@ -408,26 +465,44 @@ export function CharacterCreator({
         }
       >
         <div className={full ? "relative flex min-h-0 min-w-0 flex-col gap-2 border-b-2 border-black p-2 sm:border-r-2 sm:border-b-0 sm:p-3" : "flex flex-col items-center gap-2 self-start sm:sticky"} style={full ? undefined : UNDER_HEADER}>
-          <div className={`slot flex w-full justify-center overflow-hidden pt-1 ${full ? "min-h-0 flex-1" : ""} ${backdrop(look)}`}>
-            <PersonPicture look={shown} view={picture} fit={full} crop={fullCrop} size={mode === "pick" ? 190 : picture === "full" ? 200 : 273} title={name || "Your character"} />
+          <div className={`slot relative flex w-full justify-center overflow-hidden pt-1 ${full ? "min-h-0 flex-1" : ""} ${backdrop(look)}`}>
+            <PersonPicture look={shown} view={view} fit={full} crop={fullCrop} size={mode === "pick" ? 190 : view === "full" ? 200 : 273} title={name || "Your character"} className={picture === "moves" && moving ? "invisible" : ""} />
+            {picture === "moves" && <MovingPerson look={shown} motion={motion} facing={facing} scale={full ? undefined : 1} title={`${name || "Your character"}, moving`} onReady={() => setMoving(true)} />}
+            {picture === "moves" && !moving && <span className="absolute inset-x-0 top-2 text-center text-[15px] text-ink">Learning the steps…</span>}
           </div>
           {/* on a phone's full screen these sit on the picture, either side of the person */}
           <div className={full ? "absolute inset-x-3.5 bottom-3.5 flex items-end justify-between sm:static sm:flex-wrap sm:items-center sm:justify-center sm:gap-2" : "contents"}>
           <div className={`flex gap-1 ${full ? "flex-col sm:flex-row" : "w-full"}`} role="radiogroup" aria-label="Picture">
-            {(["full", "portrait"] as const).map((v) => (
-              <button key={v} type="button" role="radio" aria-checked={picture === v} onClick={() => setPicture(v)} className={`btn btn-sm tile flex-1 whitespace-nowrap ${picture === v ? "tile-join" : ""}`}>
-                {v === "full" ? "Full body" : "Portrait"}
+            {(["full", "portrait", "moves"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                role="radio"
+                aria-checked={picture === v}
+                onClick={() => {
+                  setPicture(v);
+                  if (v !== "moves") setMoving(false);
+                }}
+                className={`btn btn-sm tile flex-1 whitespace-nowrap ${picture === v ? "tile-join" : ""}`}
+              >
+                {v === "full" ? "Body" : v === "portrait" ? "Portrait" : "💃 Dance"}
               </button>
             ))}
           </div>
+          {!full && movesMenu}
           <div className={full ? "hidden text-center sm:block" : "text-center"} aria-live="polite">
             <div className="font-display text-[11px] text-ink">{title}</div>
             <div className="text-[15px] text-ink-faint">{note}</div>
+            {mode === "sliders" && !touch && (
+              <div className="text-[15px] text-ink-dim">
+                <kbd className="border border-ink-faint px-1 text-[13px]">←</kbd> <kbd className="border border-ink-faint px-1 text-[13px]">→</kbd> {nameOf(arrows)}: {beside(arrows, 0).name}
+              </div>
+            )}
           </div>
           <div className={full ? "flex flex-col items-end gap-1 sm:contents" : "contents"}>
           <div className={`flex items-center ${full ? "gap-1" : "w-full gap-2"}`}>
             <Button size="sm" icon="left" aria-label="Back to the person before" title="Back to the person before" disabled={last < 0} onClick={goBack} />
-            <Button size="sm" className="flex-1" aria-label="Random person" title={locked.size ? "Someone made up, with the locked parts kept" : "Someone made up, every part at random"} onClick={randomPerson}>
+            <Button size="sm" className="flex-1" aria-label="Random person" title="Someone made up, every part at random" onClick={randomPerson}>
               🎲<span className={full ? "hidden sm:inline" : ""}> Random person</span>
             </Button>
             <Button size="sm" icon="right" aria-label="Next person" title="Next person" onClick={goOn} />
@@ -440,6 +515,7 @@ export function CharacterCreator({
         </div>
 
         <div className={full ? "min-h-0 min-w-0 space-y-4 overflow-y-auto overscroll-contain p-3" : "space-y-4"}>
+          {full && movesMenu}
           <div className="flex flex-wrap gap-1" role="radiogroup" aria-label="How to make it">
             {(["sliders", "pick"] as const).map((m) => (
               <button
@@ -461,15 +537,13 @@ export function CharacterCreator({
           {mode === "pick" && (
             <section aria-label="Pick from five" className="space-y-3">
               <p className="text-ink-dim" aria-live="polite">
-                {nothing
-                  ? "Everything is locked, so there's nothing to change. Unlock a part to see five more."
-                  : round === 0
+                {round === 0
                   ? "Five new people. Tap your favourite, and the next five will be like them."
                   : round === 1
                     ? `The person in the main picture, with changes to their ${FOCUS_NAMES[area].toLowerCase()}. Tap your favourite.`
                     : `Round ${round}: changes to their ${FOCUS_NAMES[area].toLowerCase()}. Tap your favourite.`}
               </p>
-              {!nothing && <ul className="grid grid-cols-2 gap-2.5 md:grid-cols-3" aria-label="Five to pick from, or five more">
+              <ul className="grid grid-cols-2 gap-2.5 md:grid-cols-3" aria-label="Five to pick from, or five more">
                 {picks.map((pick, i) => (
                   <li key={lookKey(pick)}>
                     <button
@@ -493,10 +567,10 @@ export function CharacterCreator({
                       🔄
                     </span>
                     Five more
-                    {round > 0 && focus === "any" && <span className="text-[14px] text-ink-faint">Next: {FOCUS_NAMES[focusOf(focus, turn + 1, locked)].toLowerCase()}</span>}
+                    {round > 0 && focus === "any" && <span className="text-[14px] text-ink-faint">Next: {FOCUS_NAMES[focusOf(focus, turn + 1)].toLowerCase()}</span>}
                   </button>
                 </li>
-              </ul>}
+              </ul>
               {round > 0 && (
                 <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="What to change next">
                   <span className="mr-1 text-[15px] text-ink-faint">Change:</span>
@@ -506,37 +580,17 @@ export function CharacterCreator({
                       type="button"
                       role="radio"
                       aria-checked={focus === f}
-                      disabled={f !== "any" && allLocked(f, locked)}
                       onClick={() => {
                         setFocus(f);
                         setPicks(five(look, round, turn, f));
                       }}
-                      className={`btn btn-sm tile disabled:opacity-50 ${focus === f ? "tile-join" : ""}`}
+                      className={`btn btn-sm tile ${focus === f ? "tile-join" : ""}`}
                     >
                       {f === "any" ? "Each in turn" : areaName(f)}
                     </button>
                   ))}
                 </div>
               )}
-              <div className="flex flex-wrap items-center gap-1" role="group" aria-label="What to keep">
-                <span className="mr-1 text-[15px] text-ink-faint">Lock:</span>
-                {AREAS.map((f) => {
-                  const all = allLocked(f, locked);
-                  return (
-                    <button
-                      key={f}
-                      type="button"
-                      aria-pressed={all}
-                      onClick={() => lock(FOCUS_PARTS[f], !all)}
-                      title={all ? "Let it change again" : "Keep it as it is in the main picture"}
-                      className={`btn btn-sm tile inline-flex items-center gap-1.5 ${all ? "tile-join" : ""}`}
-                    >
-                      <PixelIcon name={all ? "lock" : "unlock"} size={12} />
-                      {areaName(f)}
-                    </button>
-                  );
-                })}
-              </div>
               <div className="flex flex-wrap gap-2">
                 {history.length > 0 && (
                   <Button size="sm" icon="left" onClick={back}>
@@ -555,38 +609,15 @@ export function CharacterCreator({
             </section>
           )}
 
-          {locked.size > 0 ? (
-            <div className="slot flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2" aria-label="Locked" role="group">
-              <span className="min-w-0 flex-1 text-[15px] text-ink" aria-live="polite">
-                🔒 Staying the same: {keeping}
-              </span>
-              <Button size="sm" onClick={() => lock([...locked], false)}>
-                Unlock all
-              </Button>
-            </div>
-          ) : (
-            mode === "sliders" && (
-              <p className="text-[15px] text-ink-dim">
-                Tap a <PixelIcon name="unlock" size={13} className="inline-block align-[-1px]" /> to lock that part. Random person, Mix shapes and Pick from 5 then change only the rest.
-              </p>
-            )
-          )}
-
           {mode === "sliders" && GROUPS.map((g) => (
             <section key={g.title} aria-label={g.title} className={BESIDE.has(g.title) && !full ? "grid grid-cols-[1fr_7.25rem] gap-x-3 sm:block" : ""}>
               <div className="min-w-0 space-y-2.5">
-              <div className="flex items-center gap-1.5">
-                <Lock name={g.title} on={g.parts.every((part) => locked.has(part))} onChange={(on) => lock(g.parts, on)} />
-                <h3 className="font-display text-[10px] text-ink">{g.title}</h3>
-              </div>
+              <h3 className="font-display text-[10px] text-ink">{g.title}</h3>
               {g.title === "Body shape" && (
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button type="button" aria-pressed={fitted} onClick={() => setFitted((f) => !f)} className={`btn btn-sm tile ${fitted ? "tile-join" : ""}`}>
                     🎽 Fitted clothes
                   </button>
-                  <Button size="sm" onClick={() => setLook((l) => mixShapes(l, locked))}>
-                    🎲 Mix shapes
-                  </Button>
                   {!isPlainBuild(look) && (
                     <Button size="sm" onClick={() => setLook((l) => withBuild(l, l.build))}>
                       Reset to build
@@ -595,12 +626,12 @@ export function CharacterCreator({
                 </div>
               )}
               {g.parts
-                .filter((part) => !(part === "facialHair" && body === "f") && !(part === "hairBand" && look.hairMid === "none"))
+                .filter((part) => has(look, part))
                 .map((part) =>
                   COLOURS[part] ? (
-                    <Swatches key={part} part={part} colours={COLOURS[part]!} value={look[part]} onChange={(id) => set(part, id)} locked={locked.has(part)} onLock={(on) => lock([part], on)} />
+                    <Swatches key={part} part={part} colours={COLOURS[part]!} value={look[part]} onChange={(id) => set(part, id)} arrows={!touch && part === arrows} />
                   ) : (
-                    <Slider key={`${part}-${body}`} part={part} body={body} value={look[part]} onChange={(id) => set(part, id)} locked={locked.has(part)} onLock={(on) => lock(lockedWith(part), on)} />
+                    <Slider key={`${part}-${body}`} part={part} body={body} value={look[part]} onChange={(id) => set(part, id)} arrows={!touch && part === arrows} />
                   ),
                 )}
               </div>
@@ -714,23 +745,28 @@ export function CharacterCreator({
 interface RowProps {
   value: string;
   onChange: (id: string) => void;
-  locked: boolean;
-  onLock: (on: boolean) => void;
+  /** The arrow keys change this one now. */
+  arrows: boolean;
 }
 
-/** Keeps a part (or a group of them) as it is while the rest is made up. */
-function Lock({ name, on, onChange }: { name: string; on: boolean; onChange: (on: boolean) => void }) {
+/** A part's name, and the mark of the one the arrow keys change. */
+function PartName({ children, arrows }: { children: ReactNode; arrows: boolean }) {
   return (
-    <button type="button" className="look-lock" aria-pressed={on} aria-label={`Lock ${name.toLowerCase()}`} title={on ? `Unlock ${name.toLowerCase()}` : `Lock ${name.toLowerCase()}`} onClick={() => onChange(!on)}>
-      <PixelIcon name={on ? "lock" : "unlock"} size={14} />
-    </button>
+    <span className="text-[15px] text-ink-dim">
+      {children}
+      {arrows && (
+        <span className="ml-1.5 border border-ink-faint px-1 text-[13px] text-ink" title="The left and right arrow keys change this">
+          ← →
+        </span>
+      )}
+    </span>
   );
 }
 
 /** One kind of thing (for the body): its name and the choice, a slider, and arrows to step. */
-function Slider({ part, body, value, onChange, locked, onLock }: { part: LookPart; body: Sex } & RowProps) {
+function Slider({ part, body, value, onChange, arrows }: { part: LookPart; body: Sex } & RowProps) {
   const list = useMemo(() => choicesFor(part, body), [part, body]);
-  const label = LABEL[part] ?? LOOK_PARTS[part].label;
+  const label = nameOf(part);
   const n = list.length;
   const i = Math.max(0, list.findIndex((c) => c.id === value));
   // the skin slider shows the tones along its track
@@ -738,10 +774,9 @@ function Slider({ part, body, value, onChange, locked, onLock }: { part: LookPar
   return (
     <div>
       <div className="flex items-center gap-1.5">
-        <Lock name={label} on={locked} onChange={onLock} />
-        <span className="text-[15px] text-ink-dim">
+        <PartName arrows={arrows}>
           {label} <span className="text-ink-faint">({n})</span>
-        </span>
+        </PartName>
         <span className="ml-auto text-right text-[15px] text-ink">{list[i]?.name}</span>
       </div>
       <div className="flex items-center gap-2">
@@ -750,6 +785,7 @@ function Slider({ part, body, value, onChange, locked, onLock }: { part: LookPar
         </button>
         <input
           type="range"
+          data-part={part}
           className="look-range"
           style={track}
           min={0}
@@ -769,13 +805,12 @@ function Slider({ part, body, value, onChange, locked, onLock }: { part: LookPar
 }
 
 /** A row of colours to tap. */
-function Swatches({ part, colours, value, onChange, locked, onLock }: { part: LookPart; colours: ColourChoice[] } & RowProps) {
-  const label = LABEL[part] ?? LOOK_PARTS[part].label;
+function Swatches({ part, colours, value, onChange, arrows }: { part: LookPart; colours: ColourChoice[] } & RowProps) {
+  const label = nameOf(part);
   return (
     <div>
       <div className="flex items-center gap-1.5">
-        <Lock name={label} on={locked} onChange={onLock} />
-        <span className="text-[15px] text-ink-dim">{label}</span>
+        <PartName arrows={arrows}>{label}</PartName>
         <span className="ml-auto text-right text-[15px] text-ink">{colours.find((c) => c.id === value)?.name}</span>
       </div>
       <div className="mt-1 flex flex-wrap gap-1.5" role="radiogroup" aria-label={label}>

@@ -7,6 +7,7 @@ import { project, unproject } from "./lot/iso";
 import { drawModel, modelTop as modelTopOf, ownStylesKey, shade } from "./lot/render";
 import { PEOPLE_ZOOM, type StreetGame, type StreetHud as Hud } from "./street-game";
 import { useFullWindow } from "./useFullWindow";
+import { MovesPanel } from "./MovesMenu";
 import { PictureButtons, WalkStick, useTouch, useWalkKeys } from "./WalkControls";
 import { CELL_TOP, GAP, PITCH_X, PITCH_Y, built, cellPicture, type CellArt, type CellPicture } from "./village-scene";
 import { buildingsNear, groundSettled, loadGround, lotAt, lotById, onCityData } from "./city/data";
@@ -776,6 +777,8 @@ export function VillageMap({
     onSelect(null);
     street.walk(true);
   };
+  /** The dances and gestures are out to choose from. */
+  const [moves, setMoves] = useState(false);
   useWalkKeys(true, wrap, {
     move: (code, down) => {
       // WASD sets off by itself; the arrows still scroll the page until you're walking
@@ -783,7 +786,8 @@ export function VillageMap({
       street.keys.press(code, down);
     },
     run: (down) => street.keys.run(down),
-    use: () => street.use(),
+    use: () => (hud.doing ? street.stop() : street.use()),
+    moves: () => street.isWalking && setMoves((m) => !m),
     clear: () => street.keys.clear(),
     leave: () => street.walk(false),
     ready: (code) => street.isWalking || code.startsWith("Key"),
@@ -953,7 +957,7 @@ export function VillageMap({
       >
         {roofs ? "🏠 Roofs on" : "🪟 Roofs off"}
       </button>
-      <StreetHud street={street} hud={hud} touch={touch} onWalk={startWalk} />
+      <StreetHud street={street} hud={hud} touch={touch} moves={moves} onMoves={() => setMoves(!moves)} onWalk={startWalk} />
       <ul className="sr-only" aria-label="Fields and village">
         {tappable.map((cell) => (
           <li key={`${cell.r}-${cell.c}`}>
@@ -975,7 +979,7 @@ export function VillageMap({
 }
 
 /** Over the map: the button to walk about, and while you do, what's here to do (and a stick on a touch screen). */
-function StreetHud({ street, hud, touch, onWalk }: { street: StreetGame; hud: Hud; touch: boolean; onWalk: () => void }) {
+function StreetHud({ street, hud, touch, moves, onMoves, onWalk }: { street: StreetGame; hud: Hud; touch: boolean; moves: boolean; onMoves: () => void; onWalk: () => void }) {
   const chip = "pointer-events-auto border-2 border-black px-2 py-1 text-[15px] leading-tight text-ink";
   const key = (k: string) => !touch && <kbd className="mr-1 border border-black/50 px-1 text-[12px]">{k}</kbd>;
   if (!hud.walking) {
@@ -988,24 +992,37 @@ function StreetHud({ street, hud, touch, onWalk }: { street: StreetGame; hud: Hu
       </div>
     );
   }
+  const panel = moves && <MovesPanel under touch={touch} now={hud.doing?.id} onPick={(id) => street.perform(id)} />;
   return (
     <>
+      {panel}
       <div className={`pointer-events-none absolute inset-x-0 bottom-1 flex flex-wrap items-center justify-center gap-1 px-1 ${touch ? "pl-[124px]" : ""}`} role="group" aria-label="What you can do here">
+        {hud.doing && (
+          <span className="flex items-center gap-1 border-2 border-black bg-panel px-2 py-1 text-[15px] leading-tight text-ink" aria-live="polite">
+            {hud.doing.emote} You&apos;re {hud.doing.text}
+            <button type="button" className="pointer-events-auto border-2 border-black bg-panel-2 px-1.5 text-[14px]" onClick={() => street.stop()}>
+              {touch ? "Stop" : "Stop (E)"}
+            </button>
+          </span>
+        )}
         {hud.going && <span className={`${chip} bg-panel`}>On the way…</span>}
         {hud.door && (
           <button type="button" className={`${chip} tile-locked`} onClick={() => street.enter(hud.door!.plot)}>
-            {key("E")}
+            {!hud.doing && key("E")}
             {hud.door.emoji} Go in: {hud.door.name}
           </button>
         )}
         {hud.friend && (
           <button type="button" className={`${chip} bg-panel hover:bg-panel-2`} onClick={() => street.hello()}>
-            {!hud.door && key("E")}👋 Say hello to {hud.friend}
+            {!hud.door && !hud.doing && key("E")}👋 Say hello to {hud.friend}
           </button>
         )}
-        {!hud.door && !hud.friend && !hud.going && (
+        {!hud.door && !hud.friend && !hud.going && !hud.doing && !moves && (
           <span className="bg-panel/85 px-2 py-0.5 text-[14px] text-ink-dim">{touch ? "Push the stick to walk, or tap a building to go in" : "Arrow keys or WASD walk, Shift runs; click a building to go in"}</span>
         )}
+        <button type="button" aria-expanded={moves} className={`${chip} ${moves ? "tile-join" : "bg-panel hover:bg-panel-2"}`} onClick={onMoves}>
+          {key("M")}💃 Dance
+        </button>
         <button type="button" className={`${chip} bg-panel hover:bg-panel-2`} onClick={() => street.walk(false)}>
           {key("Esc")}Stop walking
         </button>

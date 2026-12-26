@@ -6,9 +6,9 @@
  */
 import { actsOf, type Act } from "@/lib/adventure/acts";
 import { GROUND, ITEM, LOT_H, type Grid, type PlacedItem, type Spot } from "@/lib/adventure/home";
-import { around, begin, choicesFor, drift, floorOf, getOff, inUse, makeWorld, motionOf, newActor, settle, stairsBy, takeStairs, tick, walkTo, whereIs, type Actor, type Choice, type Push, type Use, type World } from "@/lib/adventure/live";
+import { around, begin, choicesFor, drift, floorOf, getOff, inUse, makeWorld, motionOf, newActor, perform, settle, stairsBy, takeStairs, tick, walkTo, whereIs, type Actor, type Choice, type Push, type Use, type World } from "@/lib/adventure/live";
 import type { Look } from "@/lib/adventure/looks";
-import { MOTION, facingOf } from "@/lib/adventure/motions";
+import { MOTION, MOVE, facingOf, type MotionId } from "@/lib/adventure/motions";
 import { personSprite } from "../person-sprites";
 import { turnVector, type Rot } from "./iso";
 import { PERSON, type Walker } from "./render";
@@ -91,6 +91,7 @@ export class LiveGame {
   private shown = "";
   private wait = 0;
   private seconds = 0;
+  private rot: Rot = 0;
   private listeners = new Set<() => void>();
   private onStart: (use: Use) => void = () => {};
   private onFloor: (lv: number) => void = () => {};
@@ -141,6 +142,7 @@ export class LiveGame {
 
   /** Time going by: `rot` turns the keys to the way the building is seen. */
   step(dt: number, rot: Rot) {
+    this.rot = rot;
     this.seconds += dt;
     if (!this.playing) return;
     const p = this.keys.read();
@@ -178,7 +180,9 @@ export class LiveGame {
     this.wait = 0.12;
     const a = this.me;
     const w = this.world;
-    const free = this.playing && !a.path && !a.use && !a.climb;
+    // (a dance goes on until it's stopped; a gesture is over in a moment)
+    const move = a.move?.secs === Infinity ? MOVE[a.move.motion] : undefined;
+    const free = this.playing && !a.path && !a.use && !a.climb && !move;
     const near = free ? around(w, a) : [];
     const used = a.use && w.things.get(a.use.uid);
     const thing = used ?? near[0];
@@ -189,7 +193,7 @@ export class LiveGame {
       thing: thing ? named(thing) : null,
       others: used ? [] : near.slice(1, 4).map((p) => ({ name: ITEM[p.item].name, choice: choicesFor(w, p)[0] })),
       friend: friend ? (this.people.find((p) => p.key === friend.key)?.name ?? null) : null,
-      doing: a.use ? { text: a.use.act.doing, emote: a.use.act.emote, uid: a.use.uid, act: a.use.act.id } : null,
+      doing: a.use ? { text: a.use.act.doing, emote: a.use.act.emote, uid: a.use.uid, act: a.use.act.id } : move ? { text: move.doing, emote: move.emoji, uid: "", act: move.id } : null,
       walking: a.path !== null || a.climb !== null,
       stairs: steps ? { uid: steps.p.uid, up: steps.up, ways: steps.ways, first: steps.ways && (steps.facing || (!thing && !friend)) } : null,
       street: free && a.lv === GROUND && a.y > LOT_H - 2.5,
@@ -225,7 +229,7 @@ export class LiveGame {
   }
   /** The use key: the nearest thing's usual act, or stop. */
   useNearest(): boolean {
-    if (this.me.use) {
+    if (this.me.use || this.me.move?.secs === Infinity) {
       this.stop();
       return true;
     }
@@ -256,6 +260,13 @@ export class LiveGame {
     };
     say(a, o, 0);
     say(o, a, 0.3);
+    this.refresh();
+  }
+  /** Dance, or show how they feel, on the spot, facing us; whoever is near may join in. */
+  perform(id: MotionId) {
+    this.follow = true;
+    const [x, y] = turnVector(Math.SQRT1_2, Math.SQRT1_2, -this.rot as Rot);
+    perform(this.me, this.actors, id, [x, y]);
     this.refresh();
   }
   stop() {

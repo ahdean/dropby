@@ -6,7 +6,7 @@
  */
 import { actsOf, frontOf, placesFor, pointOn, type Act, type Place } from "./acts";
 import { FLOOR_UP, ITEM, LOT_H, LOT_W, SPIRAL, blockedTiles, canStep, edgeBetween, findPath, footprint, inLot, spotsBeside, stairLinks, standable, tileId, tilesOf, type Grid, type ItemId, type PlacedItem, type Spot, type StairLink } from "./home";
-import type { MotionId } from "./motions";
+import { MOVE, MOVES, longOf, type MotionId } from "./motions";
 
 export const WALK = 2.7; // tiles a second
 export const RUN = 4.8;
@@ -106,6 +106,8 @@ export interface Actor {
   /** What they'll do when they get there. */
   next: Use | null;
   use: Use | null;
+  /** Dancing or showing how they feel, on the spot (for so many seconds). */
+  move: { motion: MotionId; t: number; secs: number } | null;
   /** Getting on or off something: from where, and how far along (0–1). */
   hop: { x: number; y: number; z: number; t: number; /** A step, not a hop. */ step?: boolean } | null;
   /** A word or a picture over their head (seconds left). */
@@ -116,7 +118,7 @@ export interface Actor {
   last: string;
 }
 
-export const newActor = (key: string, at: Spot, mine: boolean): Actor => ({ key, mine, lv: at.lv, x: at.x + 0.5, y: at.y + 0.5, z: 0, dir: [0, 1], pace: 0, gone: 0, path: null, climb: null, off: null, next: null, use: null, hop: null, says: null, rest: 1.5, last: "" });
+export const newActor = (key: string, at: Spot, mine: boolean): Actor => ({ key, mine, lv: at.lv, x: at.x + 0.5, y: at.y + 0.5, z: 0, dir: [0, 1], pace: 0, gone: 0, path: null, climb: null, off: null, next: null, use: null, move: null, hop: null, says: null, rest: 1.5, last: "" });
 
 /** The floor someone is to be seen on: on the stairs, whichever they're nearer to. */
 export const floorOf = (a: Pick<Actor, "lv" | "z" | "climb">): number => (a.climb && a.z > FLOOR_UP / 2 ? a.lv + 1 : a.lv);
@@ -546,6 +548,7 @@ export function walkTo(w: World, a: Actor, to: Spot): boolean {
 export function getOff(a: Actor) {
   a.next = null;
   a.path = null;
+  a.move = null;
   if (!a.use) return;
   if (a.use.spot) {
     a.hop = { x: a.x, y: a.y, z: a.z, t: 0 };
@@ -555,6 +558,27 @@ export function getOff(a: Actor) {
   }
   a.use = null;
   a.rest = 1 + Math.random() * 2;
+}
+
+/** How near people are who join in a dance. */
+const JOIN = 6;
+
+/** Dance, or show how they feel, where they stand (`dir` is the way to face); people near who aren't busy join in a dance. */
+export function perform(a: Actor, actors: readonly Actor[], id: MotionId, dir: readonly [number, number], random: () => number = Math.random) {
+  if (a.climb) return;
+  getOff(a);
+  const secs = longOf(id);
+  a.pace = 0;
+  a.dir = [...dir];
+  a.move = { motion: id, t: 0, secs };
+  a.says = { text: MOVE[id]?.emoji ?? "🎶", left: 2 };
+  if (secs !== Infinity) return;
+  for (const o of actors) {
+    if (o === a || o.mine || o.lv !== a.lv || o.use || o.climb || o.move || Math.hypot(o.x - a.x, o.y - a.y) > JOIN || random() > 0.7) continue;
+    [o.path, o.next, o.pace, o.dir] = [null, null, 0, [...dir]];
+    // (a moment behind, and not for ever)
+    o.move = { motion: id, t: -0.3 - random() * 0.6, secs: 6 + random() * 8 };
+  }
 }
 
 /** How far from a thing (its edge, in tiles) people stand for what they do there, when it isn't the usual 0.3. */
@@ -623,7 +647,7 @@ export function tick(w: World, actors: Actor[], dt: number, keys: Push | null, r
     const pushed = a.mine && keys && (keys.x || keys.y) ? keys : null;
     if (pushed) {
       if (a.use) getOff(a);
-      [a.next, a.path] = [null, null];
+      [a.next, a.path, a.move] = [null, null, null];
     }
     if (a.off && (!pushed || pushed.x * a.off.x + pushed.y * a.off.y < 0.3 * Math.hypot(pushed.x, pushed.y) * Math.hypot(a.off.x, a.off.y))) a.off = null;
     if (a.climb) {
@@ -655,6 +679,7 @@ export function tick(w: World, actors: Actor[], dt: number, keys: Push | null, r
         if (!same(from, spotOf(a))) a.off = null;
       }
     } else a.pace = 0;
+    if (a.move && (a.path || a.climb || a.use || (a.move.t += dt) >= a.move.secs)) a.move = null;
     if (a.use) a.use.t += dt;
     else if (!a.climb) a.z -= Math.sign(a.z) * Math.min(Math.abs(a.z), 30 * dt);
     if (floorOf(a) !== lv) out.push({ type: "floor", key: a.key, lv: floorOf(a) });
@@ -669,10 +694,15 @@ function think(w: World, a: Actor, actors: readonly Actor[], dt: number, random:
     if (a.use.t > a.use.act.secs) getOff(a);
     return;
   }
-  if (a.path || a.climb) return;
+  if (a.path || a.climb || a.move) return;
   a.rest -= dt;
   if (a.rest > 0) return;
   a.rest = 1.5 + random() * 2.5;
+  if (random() < 0.07) {
+    const m = MOVES[Math.floor(random() * MOVES.length)];
+    a.move = { motion: m.id, t: 0, secs: 4 + random() * 5 };
+    return;
+  }
   const others = actors.filter((o) => o !== a);
   const things = w.grid.items.filter((p) => actsOf(p.item).some((x) => !x.rare) && `${p.uid}` !== a.last);
   if (things.length && random() < 0.86) {
@@ -776,6 +806,7 @@ export function motionOf(a: Actor, seconds: number, cycle: (id: MotionId) => num
   const steps = gait(a.pace, a.gone);
   if (steps) return steps;
   if (a.use && !(a.hop && a.hop.t < 0.6)) return { id: a.use.motion, t: (a.use.t / cycle(a.use.motion)) % 1 };
+  if (a.move) return { id: a.move.motion, t: Math.max(0, a.move.t / cycle(a.move.motion)) % 1 };
   return { id: "stand", t: (seconds / cycle("stand")) % 1 };
 }
 

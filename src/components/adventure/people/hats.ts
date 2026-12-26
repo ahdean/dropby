@@ -99,7 +99,7 @@ export function drawHat(g: Art, R: Rig, F: Face, kind: string, tieAt: readonly P
   const { C, round, crown, belt, brim, peak, k, yaw, lift } = frame(R);
   const H = M.hat;
   const away = -Math.sign(R.yaw || 1); // the side of the head nearest us, when it's turned
-  const ON = [M.skin, M.hair, M.tips, M.mid, M.brow, M.shorn, M.blush, M.mark] as const;
+  const ON = [M.skin, M.hair, M.tips, M.mid, M.brow, M.shorn, M.blush] as const;
   const put = (m: Mask, mat: number, o: { cast?: number; shade?: number; tone?: number; lineTone?: number } = {}) => {
     if (o.cast) g.cast(m, 0.8 * k, o.cast * k * 2, ON);
     g.paint(m, mat, { tone: o.tone, lineTone: o.lineTone });
@@ -119,7 +119,7 @@ export function drawHat(g: Art, R: Rig, F: Face, kind: string, tieAt: readonly P
   const furry = (m: Mask, c: P, mat: number, o: { tuft?: number; seed?: number; cast?: number } = {}) => fur(g, m, c, mat, (o.tuft ?? 2.6) * k * 2, { ...o, on: ON });
   const line = (pts: readonly P[], w: number, m: Mask, mat: number = H, tone = DEEP) => g.shade(g.stroke(pts, w * k * 2).and(m), mat, tone);
   // --- how far the hair stands off the skull, all the way round over the top, so that bands, bows and flowers lie on it
-  const HAIRY = new Set<number>([M.hair, M.tips, M.mid, M.shorn, M.skin, M.brow, M.blush, M.mark]);
+  const HAIRY = new Set<number>([M.hair, M.tips, M.mid, M.shorn, M.skin, M.brow, M.blush]);
   const there = (q: P) => HAIRY.has(g.mat[Math.round((q[1] - g.dy(0)) / (g.dy(1) - g.dy(0))) * g.w + Math.round((q[0] - g.dx(0)) / (g.dx(1) - g.dx(0)))]);
   /** The skull's outline: 0 at the top, ±90 at the sides. `out` is how far off it. */
   const skull = (a: number, out: number): P => {

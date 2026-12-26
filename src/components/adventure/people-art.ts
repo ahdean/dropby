@@ -53,9 +53,9 @@ export const VIEWS: Record<ViewName, View> = {
   portrait: { x: 49, y: 24, w: 102, h: 102, scale: 2.676 },
 };
 /** Someone moving: the same as the full body, with room for arms and legs that reach out. */
-export const MOVING: View = { x: -44, y: -14, w: 288, h: 424, scale: 2 };
+export const MOVING: View = { x: -80, y: -34, w: 360, h: 444, scale: 2 };
 
-/** How finely a picture is drawn: every pixel, about half (while the fine one's on its way), or small, for small places. */
+/** How finely a picture is drawn: every pixel, about half, or small, for small places. */
 export type Quality = "high" | "mid" | "low";
 export const FINENESS: Record<ViewName, Record<Quality, number>> = {
   full: { high: 1, mid: 0.5, low: 0.25 },
@@ -117,10 +117,6 @@ export function personRamps(look: Look): Record<number, Ramp> {
     [M.blush]: ((): Ramp => {
       const t = mixC(skinTones[3], rgb("#ec5a60"), 0.24);
       return [t, mixC(t, skinTones[1], 0.4), mixC(t, rgb("#d8484f"), 0.24), t, mixC(t, skinTones[3], 0.5), t];
-    })(),
-    [M.mark]: ((): Ramp => {
-      const f = mixC(skinTones[3], rgb("#9a4a26"), 0.42);
-      return [mixC(f, rgb("#3a1c1c"), 0.6), mixC(f, rgb("#3a1c1c"), 0.5), mixC(f, rgb("#3a1c1c"), 0.25), f, f, f];
     })(),
     [M.shorn]: ((): Ramp => {
       const c = rgb(hair);
@@ -541,6 +537,14 @@ export function personRaster(look: Look, view: ViewName = "full", quality: Quali
   const kept = RASTERS.get(key);
   if (kept) return kept;
   const r = colourIn(draw(look, view, quality).g, look, grey);
+  keepAs(key, r);
+  return r;
+}
+/** Keep a picture that was drawn elsewhere (by a worker). */
+export const keepRaster = (look: Look, view: ViewName, quality: Quality, grey: boolean, r: Raster) => keepAs(rasterKey(look, view, quality, grey), r);
+
+function keepAs(key: string, r: Raster) {
+  if (RASTERS.has(key)) return;
   for (const [old, o] of RASTERS) {
     if (keptBytes + r.data.length <= KEEP_BYTES) break;
     RASTERS.delete(old);
@@ -548,7 +552,6 @@ export function personRaster(look: Look, view: ViewName = "full", quality: Quali
   }
   RASTERS.set(key, r);
   keptBytes += r.data.length;
-  return r;
 }
 
 /** A moment of a motion: its picture, and where the ground, the seat and the head are in it (pixels). */

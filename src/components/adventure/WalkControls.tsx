@@ -16,7 +16,7 @@ const MOVE = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyW",
  * space bar) for a picture on the page, while it's on screen: they don't
  * scroll the page, and they're left alone while something's being typed.
  */
-export function useWalkKeys(on: boolean, picture: RefObject<HTMLElement | null>, keys: { move: (code: string, down: boolean) => void; run: (down: boolean) => void; use: () => void; pick?: (n: number) => void; clear: () => void; /** Esc. */ leave?: () => void; /** Whether a movement key is for walking just now. */ ready?: (code: string) => boolean }) {
+export function useWalkKeys(on: boolean, picture: RefObject<HTMLElement | null>, keys: { move: (code: string, down: boolean) => void; run: (down: boolean) => void; use: () => void; pick?: (n: number) => void; /** M: the dances and gestures. */ moves?: () => void; clear: () => void; /** Esc. */ leave?: () => void; /** Whether a movement key is for walking just now. */ ready?: (code: string) => boolean }) {
   const latest = useRef(keys);
   useEffect(() => {
     latest.current = keys;
@@ -44,6 +44,10 @@ export function useWalkKeys(on: boolean, picture: RefObject<HTMLElement | null>,
         if (ready && !ready("ArrowUp")) return;
         e.preventDefault();
         if (!e.repeat) latest.current.use();
+        return;
+      }
+      if (e.code === "KeyM" && latest.current.moves) {
+        if (!e.repeat) latest.current.moves();
         return;
       }
       const n = /^Digit([1-9])$/.exec(e.code);

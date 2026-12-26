@@ -2342,29 +2342,3 @@ dialog::backdrop {
 .look-step:active {
   transform: translateY(1px);
 }
-/* a small lock beside a part's name; the tap area reaches a little past the picture */
-.look-lock {
-  position: relative;
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 24px;
-  margin-bottom: 3px;
-  border: 2px solid transparent;
-  color: var(--color-ink-faint);
-}
-.look-lock::after {
-  content: "";
-  position: absolute;
-  inset: -5px -6px -2px;
-}
-.look-lock:hover {
-  border-color: #000;
-}
-.look-lock[aria-pressed="true"] {
-  border-color: #000;
-  background: var(--color-join);
-  color: #fff;
-}

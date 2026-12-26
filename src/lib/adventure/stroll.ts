@@ -5,7 +5,7 @@
  * are in tiles (metres) from the village's corner, as the map has them.
  */
 import { LOT_H, LOT_W } from "./home";
-import type { MotionId } from "./motions";
+import { MOVE, longOf, type MotionId } from "./motions";
 
 /** How wide the roads between lots are, in tiles… */
 export const GAP = 4;
@@ -247,7 +247,7 @@ function meet(a: Stroller, people: readonly Stroller[]) {
   o.says = { text: "👋", left: 1.8 };
 }
 
-const PAUSES: MotionId[] = ["look", "wave", "talk", "look", "dance"];
+const PAUSES: MotionId[] = ["look", "wave", "talk", "look", "think", "laugh", "stretch", "dance", "stepClap", "hipStep"];
 /** Where someone strolling goes next: a corner or two on, now and then stopping for a look round. */
 function wander(s: Streets, a: Stroller, random: () => number) {
   a.rest = 1;
@@ -310,6 +310,24 @@ export function greet(a: Stroller, o: Stroller) {
     p.says = { text: "👋", left: 2.4 };
     p.shy = 25;
     p.pace = 0;
+  }
+}
+
+/** How near people are who join in. */
+const JOIN = 7;
+
+/** Your hero dances, or shows how they feel, facing us; people near who aren't busy with something of their own join in a dance. */
+export function perform(a: Stroller, people: readonly Stroller[], id: MotionId, random: () => number = Math.random) {
+  const secs = longOf(id);
+  [a.way, a.goal, a.pace, a.dir] = [[], null, 0, [Math.SQRT1_2, Math.SQRT1_2]];
+  a.act = { motion: id, t: 0, secs };
+  a.says = { text: MOVE[id]?.emoji ?? "🎶", left: 2 };
+  if (secs !== Infinity) return;
+  for (const o of people) {
+    if (o === a || o.mine || o.act || Math.hypot(o.x - a.x, o.y - a.y) > JOIN || random() > 0.6) continue;
+    [o.way, o.goal, o.pace, o.dir] = [[], null, 0, [...a.dir]];
+    // (a moment behind, and not for ever)
+    o.act = { motion: id, t: -0.3 - random() * 0.6, secs: 6 + random() * 6 };
   }
 }
 
