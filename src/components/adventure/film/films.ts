@@ -226,7 +226,8 @@ function alone({ h1, rook }: People): Film {
     ],
     captions: [
       { from: 0, to: 5.6, text: "Early next morning..." },
-      { from: 5.9, to: 12.8, text: "Rook packs up in a rush." },
+      { from: 5.9, to: 8.7, text: "Rook packs up in a rush." },
+      { from: 9, to: 12.8, text: "...and sails off." },
       { from: 13.2, to: 16.3, text: "Splash! The phone sinks." },
       { from: 16.5, to: 19.4, text: "Rook doesn't notice." },
       { from: 20.4, to: 28, text: "Left behind." },
@@ -603,7 +604,8 @@ function breakfast({ h1, h2, gran }: People): Film {
     captions: [
       { from: 0, to: 5.2, text: "Someone's cooking..." },
       { from: 5.5, to: 14, text: "A fish from a new friend." },
-      { from: 15.3, to: 23.8, text: "Down to Gran's boat..." },
+      { from: 15.3, to: 19.4, text: "Down to Gran's boat..." },
+      { from: 19.8, to: 23.8, text: "Off we sail!" },
       { from: 24.2, to: 32, text: "...and home, together." },
     ],
   };
