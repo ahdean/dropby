@@ -36,6 +36,7 @@ def plain(text: str) -> str:
     """The text without tags or spaces, with every dash and decimal point written one way."""
     text = html.unescape(html.unescape(re.sub(r"<[^>]+>", "", text))).replace("·", ".")
     text = re.sub("[‐‑‒–−⁻]", "-", text)
+    text = re.sub(r"(?<![\d.])0 (\d\d)(?!\d)", r"0.\1", text)  # PubMed drops a decimal point here and there ("0 92")
     return re.sub(r"\s+", "", re.sub(r"I\s*\(?2\)?", "I2", text)).lower()
 
 

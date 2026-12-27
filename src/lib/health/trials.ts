@@ -106,6 +106,8 @@ export interface TrialsIndex {
   trials: number;
   randomised: number;
   withEffects: number;
+  /** Trials run only in China, left out (scripts/trials.py from_china). */
+  leftOutChina: number;
   effects: number;
   inAreas: number;
   areas: ConditionArea[];

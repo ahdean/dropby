@@ -238,7 +238,7 @@ const S = {
   ndsr2020: { label: "CDC National Diabetes Statistics Report 2020 (new cases of diabetes by age, 2017–2018)", url: "https://stacks.cdc.gov/view/cdc/85309" },
   guh: { label: "Guh et al., BMC Public Health 2009 (weight and type 2 diabetes, 89 studies)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC2667420/" },
   smith16: { label: "Smith et al., Diabetologia 2016 (exercise and type 2 diabetes, 28 cohorts)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC6207340/" },
-  pan15: { label: "Pan et al., Lancet Diabetes Endocrinol 2015 (smoking and type 2 diabetes, 88 studies)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC4656094/" },
+  willi: { label: "Willi et al., JAMA 2007 (smoking and type 2 diabetes, 25 cohorts, 1.2 million people)", url: "https://pubmed.ncbi.nlm.nih.gov/18073361/" },
   schwingshackl: { label: "Schwingshackl et al., Eur J Epidemiol 2017 (whole grains, fruit, vegetables and type 2 diabetes)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC5506108/" },
   li24: { label: "Li et al., Lancet Diabetes Endocrinol 2024 (meat and type 2 diabetes, 31 cohorts, 1.97 million adults)", url: "https://pubmed.ncbi.nlm.nih.gov/39174161/" },
   he13: { label: "He, Li and MacGregor, BMJ 2013 (Cochrane review of 34 randomised trials of less salt)", url: "https://pubmed.ncbi.nlm.nih.gov/23558162/" },
@@ -446,8 +446,8 @@ const SMITH: [number, number][] = [
 ];
 /** Smith's MET-hours count a minute of moderate exercise as 4.5 METs where Arem counts 3: ×1.5 between them. */
 const SMITH_PER_AREM = 4.5 / 3;
-/** Pan 2015: current and former smokers against never. */
-const PAN: [number, number] = [1.37, 1.14];
+/** Willi 2007: current and former smokers against people who don't smoke. */
+const WILLI: [number, number] = [1.44, 1.23];
 /** Schwingshackl 2017, non-linear: type 2 diabetes at 0, 1, 2, 3 … servings a day (whole grains 30 g; fruit and vegetables
  * 80 g); held at the last beyond. Fruit and vegetables are taken half and half. Nuts showed none (1.01). */
 const SCHW = {
@@ -893,7 +893,7 @@ function onsetEffects(h: HeroHealth, age: number, add: (factor: string, value: s
   const bands = exerciseSpread(sex, age);
   add("Exercise", `${Math.round(h.exercise)} min a week`, logLinear(SMITH, (h.exercise / 60) * 4.5) / metShares(sex, age, pop).reduce((s, share, i) => s + share * logLinear(SMITH, bands[i][0] * SMITH_PER_AREM), 0), S.smith16);
   const sm = smokers(age, sex, pop);
-  add("Smoking", h.smoking === "current" ? "Smokes" : h.smoking === "former" ? "Used to smoke" : "Never smoked", (h.smoking === "current" ? PAN[0] : h.smoking === "former" ? PAN[1] : 1) / (1 + sm.current * (PAN[0] - 1) + sm.former * (PAN[1] - 1)), S.pan15);
+  add("Smoking", h.smoking === "current" ? "Smokes" : h.smoking === "former" ? "Used to smoke" : "Never smoked", (h.smoking === "current" ? WILLI[0] : h.smoking === "former" ? WILLI[1] : 1) / (1 + sm.current * (WILLI[0] - 1) + sm.former * (WILLI[1] - 1)), S.willi);
   const k = SUGARY_BY_AGE[sex][age < 40 ? 0 : age < 60 ? 1 : 2];
   add("Sugary drinks", `${h.sugaryDrinks} a day`, SUGARY_DRINK ** Math.min(h.sugaryDrinks, 10) / US_SUGARY[sex].reduce((s, [n, p]) => s + p * SUGARY_DRINK ** (n * k), 0), S.imamura);
   const fv = (x: number) => curve(SCHW.fruit, x / 2) * curve(SCHW.veg, x / 2);

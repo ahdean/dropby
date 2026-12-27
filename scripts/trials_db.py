@@ -117,6 +117,11 @@ NOTES = [
     ("in the tab", "pooling", "Worked out in the browser: deaths and serious side effects pooled by Mantel-Haenszel (no zero correction; Robins-Breslow-Greenland interval), with a random-effects check; measurements by random effects (REML for the between-trial spread, Hartung-Knapp-Sidik-Jonkman intervals, and a prediction interval); placebo and no-treatment comparisons pooled separately."),
 ]
 
+LEFT_OUT = (
+    "Trials run only in China (Hong Kong and Macau included): every site is there, or no sites are listed and the sponsor or investigator works there, or the title "
+    "says its people are Chinese (scripts/trials.py from_china). Trials with sites elsewhere too are kept: their results aren't posted by country."
+)
+
 QUERIES = """-- Some queries to start with
 -- Trials of a drug against placebo, with deaths in each group:
 SELECT e.nct_id, s.brief_title, e.t_events, e.t_total, e.c_events, e.c_total
@@ -141,7 +146,7 @@ def build():
         if f.startswith("extra_"):
             for s in json.load(open(f"{CACHE}/{f}"))["studies"]:
                 extra_raw[s["protocolSection"]["identificationModule"]["nctId"]] = s
-    extra = T.load_extra()
+    extra, china = T.load_extra(), T.from_china()
     retrieved = open(f"{CACHE}/retrieved.txt").read().strip() if os.path.exists(f"{CACHE}/retrieved.txt") else ""
     counts = {"studies": 0, "outcomes": 0, "measurements": 0, "analyses": 0, "effects": 0}
     for f in sorted(os.listdir(CACHE)):
@@ -149,6 +154,8 @@ def build():
             continue
         rows = {k: [] for k in ["studies", "conditions", "condition_mesh", "arms", "interventions", "intervention_mesh", "outcomes", "outcome_groups", "outcome_denoms", "measurements", "analyses", "event_groups", "study_areas", "effects"]}
         for s in json.load(open(f"{CACHE}/{f}"))["studies"]:
+            if T.left_out(s, china):
+                continue
             ps, rs, ds = s["protocolSection"], s.get("resultsSection", {}), s.get("derivedSection", {})
             ident, st, design = ps["identificationModule"], ps.get("statusModule", {}), ps.get("designModule", {})
             nct = ident["nctId"]
@@ -225,6 +232,7 @@ def build():
         ("fields", T.FIELDS),
         ("extra fields", T.EXTRA),
         ("retrieved", retrieved),
+        ("left out", LEFT_OUT),
         ("built by", "scripts/trials_db.py, from the cache of scripts/trials.py"),
         ("credit", "Data from ClinicalTrials.gov, a service of the U.S. National Library of Medicine; retrieved " + retrieved),
         ("queries", QUERIES),

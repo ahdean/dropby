@@ -606,8 +606,8 @@ export function WhyHard() {
             <B>Diet drinks.</B> 54% of Americans who had one on either of two days are obese, against 40% of those who didn&apos;t (from the survey above). People gaining weight switch to diet drinks, so the drink can follow the risk. In trials, people given them in place of sugary drinks lose a little weight.
           </li>
           <li>
-            <B>Alcohol.</B> Some non-drinkers stopped because they were ill. Compared with them, light drinkers look healthy: risk of dying 0.86 (0.83 to 0.90). Correct for that and it&apos;s 0.97 (0.88 to 1.07). <Cite id={26997174}>Stockwell 2016</Cite> Genes that make people
-            drink less show no protection for heart attacks at all, and more strokes with more drinking. <Cite id={30955975}>Millwood 2019</Cite>
+            <B>Alcohol.</B> Some non-drinkers stopped because they were ill. Compared with them, light drinkers look healthy: risk of dying 0.86 (0.83 to 0.90). Correct for that and it&apos;s 0.97 (0.88 to 1.07). <Cite id={26997174}>Stockwell 2016</Cite> Genes point the same
+            way: people of European descent with a gene that makes them drink less (17.2% less) had less heart disease, not more (odds ratio 0.90, 0.84 to 0.96), however much they drank. <Cite id={25011450}>Holmes 2014</Cite>
           </li>
           <li>
             <B>Illness changes appetite years before it&apos;s found.</B> Studies often leave out the first few years, which helps only if the illness is quick to show itself.

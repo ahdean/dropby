@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Axis, Choice, EvidenceRows, SIDE_COLOUR, Waiting, link, pos, useData } from "./bits";
+import { Axis, Choice, EvidenceRows, MarkKey, SIDE_COLOUR, Waiting, link, pos, triangle, useData } from "./bits";
 import { CurveChart, CurveNotes } from "./DoseCurves";
 import { TraitGaps } from "./WhyHard";
 import {
@@ -25,6 +25,7 @@ import {
   type Food,
   type FoodFile,
   type Row,
+  type TrialResult,
 } from "@/lib/health/nutrition";
 
 /** B and the deep dive: one food, its checked results as a label, then every study PubMed has on it. */
@@ -93,6 +94,7 @@ function Label({ food }: { food: Food }) {
             </div>
           ))}
         {ratios.length > 0 && <Axis />}
+        {ratios.length > 0 && <MarkKey designs={ratios.map((r) => r.design)} />}
         {measures.length > 0 && (
           <div className="border-t-2 border-black py-1">
             <h5 className="px-1 text-[14px] text-ink-dim">🧪 Trials that measured weight, cholesterol, blood pressure or the like</h5>
@@ -169,6 +171,7 @@ interface Item {
   title: string;
   journal: string;
   effects: Effect[];
+  results: TrialResult[];
   about: string;
   kinds: string[];
 }
@@ -179,10 +182,10 @@ const KIND_NAMES: Record<Kind, string> = { reviews: "Reviews", cohorts: "Cohort 
 const PAGE = 15;
 
 function items(f: FoodFile, kind: Kind): Item[] {
-  if (kind === "reviews") return f.reviews.map(([id, who, year, title, journal, effects, about]) => ({ id, who, year, title, journal, effects, about, kinds: [] }));
-  if (kind === "cohorts") return f.cohorts.map(([id, who, year, title, journal, n, years, effects, about]) => ({ id, who, year, title, journal, effects, about: join(about, people(n), years ? `${years} years` : ""), kinds: [] }));
-  if (kind === "trials") return f.trials.map(([id, who, year, title, journal, n, weeks, kinds, about]) => ({ id, who, year, title, journal, effects: [], about: join(about, people(n), long(weeks), kinds.length ? `measured ${kinds.map((k) => TRIAL_KINDS[k]).join(", ")}` : ""), kinds }));
-  return f.genes.map(([id, who, year, title, journal]) => ({ id, who, year, title, journal, effects: [], about: "", kinds: [] }));
+  if (kind === "reviews") return f.reviews.map(([id, who, year, title, journal, effects, about]) => ({ id, who, year, title, journal, effects, results: [], about, kinds: [] }));
+  if (kind === "cohorts") return f.cohorts.map(([id, who, year, title, journal, n, years, effects, about]) => ({ id, who, year, title, journal, effects, about: join(about, people(n), years ? `${years} years` : ""), results: [], kinds: [] }));
+  if (kind === "trials") return f.trials.map(([id, who, year, title, journal, n, weeks, kinds, about, results = []]) => ({ id, who, year, title, journal, effects: [], results, about: join(about, people(n), long(weeks), kinds.length ? `measured ${kinds.map((k) => TRIAL_KINDS[k]).join(", ")}` : ""), kinds }));
+  return f.genes.map(([id, who, year, title, journal]) => ({ id, who, year, title, journal, effects: [], results: [], about: "", kinds: [] }));
 }
 
 function Paper({ p }: { p: Item }) {
@@ -201,7 +204,22 @@ function Paper({ p }: { p: Item }) {
           {OUTCOMES[e[0]] ?? e[0]}: {e[2]} {e[3]} ({e[4]} to {e[5]}), {CONTRASTS[e[1]]}
         </div>
       ))}
+      {p.results.map((r, i) => (
+        <div key={i} className="text-[13px] tabular-nums text-ink-dim">
+          <TrialMark result={r} /> {OUTCOMES[r[0]] ?? r[0]}: {r[2]} {r[3]} ({r[4]} to {r[5]}), {r[6]}
+        </div>
+      ))}
     </li>
+  );
+}
+
+/** A trial's triangle: up if its diet had more of the food, down if less, hollow if its people were already ill. */
+function TrialMark({ result: r }: { result: Pick<TrialResult, 1 | 4 | 5 | 7> }) {
+  const colour = SIDE_COLOUR[side({ lo: r[4], hi: r[5] })];
+  return (
+    <svg viewBox="0 0 14 14" className="inline-block h-3.5 w-3.5 align-[-2px]" aria-hidden="true">
+      <path d={triangle(7, 7, 5, r[1] === "less")} fill={r[7] ? "var(--color-panel)" : colour} stroke={colour} strokeWidth={r[7] ? 2 : 0} />
+    </svg>
   );
 }
 
@@ -241,8 +259,8 @@ function DeepDive({ food }: { food: Food }) {
       <div>
         <h4 className="text-[17px] text-ink">Every study we found: {total.toLocaleString("en-US")}</h4>
         <p className="text-[14px] text-ink-dim">
-          All the papers in PubMed whose titles name this food and which are a review of cohorts or trials, a cohort study, a randomised trial of four weeks or more, or a genetic study (searched December 26, 2026). Left out: {f.left.short.toLocaleString("en-US")} trials
-          that were shorter or don&apos;t give a length, {f.left.other.toLocaleString("en-US")} papers on animals, pregnancy, infants, workers or drugs, or that are only plans, and {f.left.retracted} retracted.
+          All the papers in PubMed whose titles name this food and which are a review of cohorts or trials, a cohort study, a randomised trial of four weeks or more, or a genetic study (searched December 27, 2026). Left out: {f.left.china.toLocaleString("en-US")} from China (the first author works there, or everyone studied lives there), {f.left.short.toLocaleString("en-US")} trials
+          that were shorter or don&apos;t give a length, {f.left.other.toLocaleString("en-US")} papers on animals, pregnancy, infants, workers or drugs, or that are only plans, and {f.left.retracted} retracted.{f.added > 0 && ` Added by hand: ${f.added} major ${f.added === 1 ? "trial" : "trials"} the search missed.`}
         </p>
         <p className="text-[14px] text-ink-dim">
           ⚠️ The results and descriptions below were read from the abstracts by a program, not checked one by one. In a hand check of 100 results picked at random, all 100 numbers matched the paper and 88 were fully right (food, disease and direction too). The label above
@@ -299,70 +317,99 @@ function DeepDive({ food }: { food: Food }) {
   );
 }
 
-interface Dot {
-  x: number;
-  row: number;
-  side: "lower" | "higher" | "unclear";
-  e: Effect;
-  p: Item;
-}
-const [LEFT, RIGHT] = [0.25, 4];
+type Mark = { x: number; row: number; side: "lower" | "higher" | "unclear"; p: Item } & ({ e: Effect; r?: undefined } | { r: TrialResult; e?: undefined });
+const TICKS: [number[], number[]] = [
+  [0.25, 0.5, 1, 2, 4],
+  [0.1, 0.25, 0.5, 1, 2, 4, 10],
+];
 
-/** Every single cohort's published estimate for one disease, a dot each: how much they agree, before anyone pools them. */
+/** Stacked where they'd overlap: the first level with room. */
+function stack<T extends { x: number }>(list: T[], gap: number): (T & { row: number })[] {
+  const ends: number[] = [];
+  return [...list]
+    .sort((a, b) => a.x - b.x)
+    .map((d) => {
+      let row = ends.findIndex((end) => d.x - end >= gap);
+      if (row < 0) row = ends.length;
+      ends[row] = d.x;
+      return { ...d, row };
+    });
+}
+
+/** Every single study's published estimate for one disease, before anyone pools them: how much they agree. Cohorts are circles,
+ * and the randomised trials that counted the disease are triangles in a band of their own underneath. */
 function Spread({ f }: { f: FoodFile }) {
-  const all = useMemo(() => items(f, "cohorts").flatMap((p) => p.effects.filter((e) => e[1] !== "rev" && ["RR", "HR", "OR", "IRR"].includes(e[2])).map((e) => ({ e, p }))), [f]);
+  const cohorts = useMemo(() => items(f, "cohorts").flatMap((p) => p.effects.filter((e) => e[1] !== "rev" && ["RR", "HR", "OR", "IRR"].includes(e[2])).map((e) => ({ e, p }))), [f]);
+  const trials = useMemo(() => items(f, "trials").flatMap((p) => p.results.map((r) => ({ r, p }))), [f]);
+  /** [disease, cohort results, trial results], for each with something worth drawing. */
   const outs = useMemo(() => {
-    const n = new Map<string, number>();
-    for (const { e } of all) n.set(e[0], (n.get(e[0]) ?? 0) + 1);
-    return [...n].filter(([, k]) => k >= 5).sort((a, b) => b[1] - a[1]);
-  }, [all]);
+    const n = new Map<string, [number, number]>();
+    const count = (o: string, i: 0 | 1) => {
+      const c = n.get(o) ?? [0, 0];
+      c[i]++;
+      n.set(o, c);
+    };
+    for (const { e } of cohorts) count(e[0], 0);
+    for (const { r } of trials) count(r[0], 1);
+    return [...n]
+      .filter(([, [c, t]]) => c >= 5 || t > 0)
+      .map(([o, [c, t]]) => [o, c, t] as const)
+      .sort((a, b) => b[1] - a[1] || b[2] - a[2]);
+  }, [cohorts, trials]);
   const [picked, setPicked] = useState("");
   const [at, setAt] = useState<number | null>(null);
   const out = outs.some(([o]) => o === picked) ? picked : outs[0]?.[0];
-  const dots = useMemo(() => {
-    const mine = all.filter(({ e }) => e[0] === out).sort((a, b) => num(a.e[3]) - num(b.e[3]));
-    // Stacked where they'd overlap: the first level with room.
-    const ends: number[] = [];
-    return mine.map(({ e, p }): Dot => {
-      const x = pos(num(e[3]), LEFT, RIGHT);
-      let row = ends.findIndex((end) => x - end >= 2.6);
-      if (row < 0) row = ends.length;
-      ends[row] = x;
-      return { x, row, side: side({ lo: e[4], hi: e[5] }), e, p };
-    });
-  }, [all, out]);
+  const { dots, tris, ticks } = useMemo(() => {
+    const c = cohorts.filter(({ e }) => e[0] === out);
+    const t = trials.filter(({ r }) => r[0] === out);
+    const wide = [...c.map(({ e }) => num(e[3])), ...t.map(({ r }) => num(r[3]))].some((v) => v < 0.25 || v > 4);
+    const ticks = TICKS[wide ? 1 : 0];
+    const x = (v: string) => pos(num(v), ticks[0], ticks[ticks.length - 1]);
+    return {
+      ticks,
+      dots: stack(c.map(({ e, p }) => ({ x: x(e[3]), side: side({ lo: e[4], hi: e[5] }), e, p })), 2.6),
+      tris: stack(t.map(({ r, p }) => ({ x: x(r[3]), side: side({ lo: r[4], hi: r[5] }), r, p })), 3.6),
+    };
+  }, [cohorts, trials, out]);
   if (!out) return null;
-  const rows = Math.max(...dots.map((d) => d.row)) + 1;
   const W = 400;
   const step = 11;
-  const H = rows * step + 36;
-  const n = (s: Dot["side"]) => dots.filter((d) => d.side === s).length;
-  const chosen = at === null ? null : dots[at];
+  const triStep = 14;
+  const [dotRows, triRows] = [dots, tris].map((l) => l.reduce((m, d) => Math.max(m, d.row + 1), 0));
+  const top = 16 + dotRows * step;
+  const bottom = top + (triRows ? 24 + triRows * triStep : 4);
+  const H = bottom + 34;
+  const px = (x: number) => 8 + (x * (W - 16)) / 100;
+  const tick = (t: number) => px(pos(t, ticks[0], ticks[ticks.length - 1]));
+  const marks: Mark[] = [...dots, ...tris];
+  const n = (list: readonly { side: Mark["side"] }[], s: Mark["side"]) => list.filter((d) => d.side === s).length;
+  const says = (list: readonly { side: Mark["side"] }[]) => `${n(list, "lower")} lower risk, ${n(list, "higher")} higher risk, ${n(list, "unclear")} with intervals that include no difference`;
+  const chosen = at === null ? null : marks[at];
+  const less = tris.some((d) => d.r[1] === "less");
+  const more = tris.some((d) => d.r[1] === "more");
+  const ill = tris.some((d) => d.r[7]);
+  const elsewhere = tris.length ? [] : outs.filter(([, , k]) => k > 0);
+  const pick = (o: string) => {
+    setPicked(o);
+    setAt(null);
+  };
   return (
     <div className="space-y-2 border-2 border-black bg-panel p-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h5 className="text-[16px] text-ink">🔭 Single cohort studies, a dot each</h5>
-        <select
-          value={out}
-          onChange={(e) => {
-            setPicked(e.target.value);
-            setAt(null);
-          }}
-          aria-label="Disease"
-          className="border-2 border-black bg-panel px-1 py-0.5 text-[15px] text-ink"
-        >
-          {outs.map(([o, k]) => (
+        <h5 className="text-[16px] text-ink">Study by study: cohorts ● and randomised trials ▲</h5>
+        <select value={out} onChange={(e) => pick(e.target.value)} aria-label="Disease" className="border-2 border-black bg-panel px-1 py-0.5 text-[15px] text-ink">
+          {outs.map(([o, c, t]) => (
             <option key={o} value={o}>
-              {OUTCOMES[o] ?? o} ({k})
+              {OUTCOMES[o] ?? o} ({[c > 0 && `${c} ●`, t > 0 && `${t} ▲`].filter(Boolean).join(", ")})
             </option>
           ))}
         </select>
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="block w-full max-w-[34rem]" role="img" aria-label={`${dots.length} published estimates: ${n("lower")} lower risk, ${n("higher")} higher risk, ${n("unclear")} with intervals that include no difference`}>
-        {[0.25, 0.5, 1, 2, 4].map((t) => (
+      <svg viewBox={`0 0 ${W} ${H}`} className="block w-full max-w-[34rem]" role="img" aria-label={`${dots.length} cohort estimates: ${says(dots)}. ${tris.length} trial estimates${tris.length ? `: ${says(tris)}` : ""}.`}>
+        {ticks.map((t) => (
           <g key={t}>
-            <line x1={8 + (pos(t, LEFT, RIGHT) * (W - 16)) / 100} x2={8 + (pos(t, LEFT, RIGHT) * (W - 16)) / 100} y1={0} y2={H - 32} stroke={t === 1 ? "var(--color-ink-faint)" : "var(--color-line)"} />
-            <text x={8 + (pos(t, LEFT, RIGHT) * (W - 16)) / 100} y={H - 18} textAnchor="middle" className="fill-[var(--color-ink-faint)] text-[13px]">
+            <line x1={tick(t)} x2={tick(t)} y1={0} y2={bottom} stroke={t === 1 ? "var(--color-ink-faint)" : "var(--color-line)"} />
+            <text x={tick(t)} y={bottom + 14} textAnchor="middle" className="fill-[var(--color-ink-faint)] text-[13px]">
               {t}
             </text>
           </g>
@@ -373,40 +420,93 @@ function Spread({ f }: { f: FoodFile }) {
         <text x={W - 8} y={H - 2} textAnchor="end" className="fill-[var(--color-ink-faint)] text-[13px]">
           higher risk →
         </text>
-        {dots.map((d, i) => (
-          <circle
-            key={i}
-            cx={8 + (d.x * (W - 16)) / 100}
-            cy={H - 38 - d.row * step}
-            r={at === i ? 6 : 4.5}
-            fill={SIDE_COLOUR[d.side]}
-            stroke={at === i ? "var(--color-ink)" : "var(--color-panel)"}
-            strokeWidth={1.5}
-            className="cursor-pointer"
-            onPointerEnter={() => setAt(i)}
-            onClick={() => setAt(i)}
-          />
-        ))}
+        {triRows > 0 && (
+          <>
+            {dotRows > 0 && <line x1={0} x2={W} y1={top + 4} y2={top + 4} stroke="var(--color-ink-faint)" strokeDasharray="3 3" />}
+            <text x={2} y={top + 17} className="fill-[var(--color-ink-dim)] text-[12px]">
+              Trials
+            </text>
+            {dotRows > 0 && (
+              <text x={2} y={11} className="fill-[var(--color-ink-dim)] text-[12px]">
+                Cohorts
+              </text>
+            )}
+          </>
+        )}
+        {marks.map((d, i) => {
+          const on = at === i;
+          const colour = SIDE_COLOUR[d.side];
+          const cy = d.r ? top + 22 + triStep / 2 + d.row * triStep : top - 5 - d.row * step;
+          return (
+            <g key={i} className="cursor-pointer" onPointerEnter={() => setAt(i)} onClick={() => setAt(i)}>
+              {d.r ? (
+                <>
+                  <circle cx={px(d.x)} cy={cy} r={8} fill="transparent" />
+                  <path d={triangle(px(d.x), cy, on ? 7 : 5.5, d.r[1] === "less")} fill={d.r[7] ? "var(--color-panel)" : colour} stroke={d.r[7] ? colour : on ? "var(--color-ink)" : "var(--color-panel)"} strokeWidth={d.r[7] ? 2 : 1.5} />
+                </>
+              ) : (
+                <circle cx={px(d.x)} cy={cy} r={on ? 6 : 4.5} fill={colour} stroke={on ? "var(--color-ink)" : "var(--color-panel)"} strokeWidth={1.5} />
+              )}
+            </g>
+          );
+        })}
       </svg>
-      <p className="flex flex-wrap gap-x-3 text-[13px] text-ink-dim">
-        {(["lower", "higher", "unclear"] as const).map((s) => (
-          <span key={s}>
-            <span className="mr-1 inline-block h-2.5 w-2.5 rounded-full" style={{ background: SIDE_COLOUR[s] }} />
-            {n(s)} {s === "unclear" ? "include no difference" : `${s} risk`}
-          </span>
-        ))}
-      </p>
+      <div className="space-y-0.5 text-[13px] text-ink-dim">
+        {([["●", "cohort results", dots], ["▲", "trial results", tris]] as const).map(
+          ([mark, name, list]) =>
+            list.length > 0 && (
+              <p key={name} className="flex flex-wrap gap-x-3">
+                <span className="text-ink">
+                  {mark} {list.length} {list.length === 1 ? name.slice(0, -1) : name}:
+                </span>
+                {(["lower", "higher", "unclear"] as const).map((s) => (
+                  <span key={s}>
+                    <span className="mr-1 inline-block h-2.5 w-2.5" style={{ background: SIDE_COLOUR[s] }} />
+                    {n(list, s)} {s === "unclear" ? "include no difference" : `${s} risk`}
+                  </span>
+                ))}
+              </p>
+            ),
+        )}
+        {tris.length > 0 && (
+          <ul className="space-y-0.5">
+            {more && less && <li>▲ given more of it, ▼ given less of it.</li>}
+            {less && !more && (
+              <li>
+                ▼ These trials had people eat <span className="text-ink">less</span> of it, so a mark on the left means less of it is better: the opposite way round from the cohorts.
+              </li>
+            )}
+            {less && more && <li>For ▼, a mark on the left means less of it is better: the opposite way round from the cohorts.</li>}
+            {ill && (
+              <li>
+                {less && !more ? "▽" : "△"} Hollow: people who already had the disease (or, for deaths, were already ill with heart disease or cancer).
+              </li>
+            )}
+          </ul>
+        )}
+      </div>
+      {elsewhere.length > 0 && (
+        <p className="flex flex-wrap items-center gap-1 text-[13px] text-ink-dim">
+          No trial here counted this. ▲ Trials counted:
+          {elsewhere.map(([o]) => (
+            <button key={o} type="button" onClick={() => pick(o)} className={`text-ink ${link}`}>
+              {lower(OUTCOMES[o] ?? o)}
+            </button>
+          ))}
+        </p>
+      )}
+      {!trials.length && <p className="text-[13px] text-ink-dim">No trial of this food that we found gave a number for a disease, so there are no triangles.</p>}
       {chosen ? (
         <ul aria-live="polite">
-          <Paper p={{ ...chosen.p, effects: [chosen.e] }} />
-          <li className="text-[13px] text-ink-faint">{chosen.e[6]}</li>
+          <Paper p={{ ...chosen.p, effects: chosen.e ? [chosen.e] : [], results: chosen.r ? [chosen.r] : [] }} />
+          {chosen.e && <li className="text-[13px] text-ink-faint">{chosen.e[6]}</li>}
         </ul>
       ) : (
-        <p className="text-[13px] text-ink-faint">Point at a dot, or tap it, for the study.</p>
+        <p className="text-[13px] text-ink-faint">Point at a mark, or tap it, for the study.</p>
       )}
       <p className="text-[13px] text-ink-faint">
-        Only studies whose abstract gives a number, and abstracts leave out dull results more often, so the true picture is probably nearer to 1. Dots mix amounts (per serving, highest against lowest), and studies of the same cohort can appear twice. Don&apos;t average
-        them by eye.
+        ● Cohorts were read from abstracts by a program; {tris.length ? "▲ trials were picked and checked by hand, one main result each. " : ""}Only studies whose abstract gives a number are here, and abstracts leave out dull results more often, so the true picture is
+        probably nearer to 1. Marks mix amounts (per serving, highest against lowest), and studies of the same people can appear twice. Don&apos;t average them by eye.
       </p>
     </div>
   );

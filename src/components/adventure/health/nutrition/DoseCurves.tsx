@@ -9,7 +9,7 @@ const H = 200;
 const M = { l: 34, r: 12, t: 12, b: 34 };
 /** Every chart's scale, so they can be compared: the widest interval in any of them fits. */
 const LOW = 0.55;
-const HIGH = 1.75;
+const HIGH = 2.45;
 const y = (v: number) => M.t + (H - M.t - M.b) * (1 - Math.log(v / LOW) / Math.log(HIGH / LOW));
 
 const amount = (c: Curve, x: number) => `${x.toLocaleString("en-US")} ${x === 1 ? c.unit.replace(/s$/, "") : c.unit} ${c.time}`;
@@ -29,7 +29,7 @@ export function CurveChart({ curve: c, title }: { curve: Curve; title: string })
     <figure className="min-w-0 border-2 border-black bg-panel p-2">
       <figcaption className="text-[15px] text-ink">{title}</figcaption>
       <svg viewBox={`0 0 ${W} ${H}`} className="block w-full" role="img" aria-label={`${title}: ${c.p.map((p) => `${amount(c, p[0])} ${p[1]}`).join(", ")}`}>
-        {[0.6, 0.8, 1, 1.25, 1.6].map((v) => (
+        {[0.6, 0.8, 1, 1.25, 1.6, 2].map((v) => (
           <g key={v}>
             <line x1={M.l} x2={W - M.r} y1={y(v)} y2={y(v)} stroke={v === 1 ? "var(--color-ink-faint)" : "var(--color-line)"} strokeWidth={1} />
             <text x={M.l - 5} y={y(v) + 4} textAnchor="end" className="fill-[var(--color-ink-faint)] text-[12px]">

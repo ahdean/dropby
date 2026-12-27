@@ -481,7 +481,7 @@ export function TrialsExplorer() {
         {index && (
           <p className="text-[14px] text-ink-dim">
             {index.trials.toLocaleString()} trials with posted results on ClinicalTrials.gov ({index.randomised.toLocaleString()} randomised), {index.inAreas.toLocaleString()} of them on one of these {index.areas.length} conditions.
-            Retrieved {monthDay(index.retrieved)}.
+            Retrieved {monthDay(index.retrieved)}. Another {index.leftOutChina.toLocaleString()} run only in China are left out.
           </p>
         )}
       </div>

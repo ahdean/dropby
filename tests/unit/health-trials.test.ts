@@ -117,6 +117,9 @@ describe("the trials' data", () => {
     expect(index.retrieved).toMatch(/^20\d\d-\d\d-\d\d$/);
     expect(index.trials).toBeGreaterThan(70_000);
     expect(index.randomised).toBeGreaterThan(40_000);
+    // Trials run only in China are left out, and counted on screen.
+    expect(index.leftOutChina).toBeGreaterThan(1_000);
+    expect(index.trials + index.leftOutChina).toBe(76_772);
     expect(index.effects).toBeGreaterThan(150_000);
     expect(index.areas.length).toBeGreaterThanOrEqual(100);
     expect(readdirSync(dir)).toHaveLength(index.areas.length + 1);

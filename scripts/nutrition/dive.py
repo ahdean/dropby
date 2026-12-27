@@ -9,12 +9,12 @@ each food's counts (reviews, cohorts, trials, genetic studies, effect sizes). A 
 
     reviews: [id, first author, year, title, journal, effects, design]
     cohorts: [id, first author, year, title, journal, people, years followed, effects, design]
-    trials:  [id, first author, year, title, journal, people, weeks, what was measured, design]
+    trials:  [id, first author, year, title, journal, people, weeks, what was measured, design, results (trial_results.py; only if it has any)]
     genes:   [id, first author, year, title, journal]
     effect:  [outcome, contrast (per amount, hl highest against lowest, cat category, rev reversed), measure, value, low, high, words]
 
-Left out and counted (`left`): retracted papers; animals, pregnancy, infants, workers, drugs that share a food's name and plans for studies; and trials shorter than four weeks
-that don't count a disease.
+Left out and counted (`left`): papers from China (china.py); retracted papers; animals, pregnancy, infants, workers, drugs and studies that only share a
+word with the food, and plans for studies; and trials shorter than four weeks that don't count a disease.
 """
 
 import collections
@@ -25,6 +25,8 @@ from multiprocessing import Pool
 from pathlib import Path
 
 import describe
+import trial_results
+from china import from_china
 from pubmed import abstracts, search
 from read import IN, NOTP, best, size, weeks, years
 from terms import FOODS, REVIEWS, query, review_query
@@ -54,6 +56,28 @@ PLAN = re.compile(r"\bprotocol\b(?! (adherence|deviation))", re.I)
 DRUGS = re.compile(r"\bnitrite|oxybate|peritoneal|\bCAPD\b", re.I)
 
 
+# Studies that share a word with a food: the Occluded Artery Trial (OAT), the APPLE and GRAPE studies, NUT carcinoma, pulses of steroids.
+ALIKE = re.compile(
+    r"\bAPPLE\b(?!S)|Apple Watch|\bGRAPE\b|\bAVOCADO\b|\bPISTACHIO\b|FRUIT-RCT|\bCITRUS, cervical|\bNUT (midline )?carcinoma|[Oo]ccluded [Aa]rter|\bOAT\b|\boat cell|opioid agonist"
+    r"|infarct[- ]related|persistent total occlusion|persistent infarct|total occlusion"
+)
+PULSES = re.compile(
+    r"peripheral pulses|vincristine|steroid|prednis|hydrocortisone|glucocorticoid|magnetic|laser|radiosurg|cardiac|perfusion|growth hormone|nephr|arter(y|ial|itis)|polyangiitis|leuk[a]?emia", re.I
+)
+BIRDS = re.compile(r"embryo|\bclots?\b|chicken skin|an[a]?esthesia|pinealectom", re.I)
+
+
+def alike(food, title):
+    if title.isupper():
+        return False
+    return bool(
+        ALIKE.search(title)
+        or (food == "legumes" and re.search(r"\bpulses?\b", title, re.I) and PULSES.search(title))
+        or (food == "poultry" and BIRDS.search(title))
+        or (food == "wholegrain" and "OATS" in title)
+    )
+
+
 def cached(path, make):
     if not path.exists():
         path.write_text(json.dumps(make()))
@@ -62,6 +86,11 @@ def cached(path, make):
 
 def clean(title):
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", title)).strip().rstrip(".")
+
+
+def others(title, abstract):
+    """The countries a paper names, apart from China."""
+    return [p for p in describe.where(title, abstract)[1] if p != "China"]
 
 
 def head(p, r):
@@ -84,7 +113,10 @@ def one(job):
         r = papers.get(p)
         if not r:
             return False
-        if PLAN.search(r["t"]):
+        if from_china(r, others):
+            left["china"] += 1
+            return False
+        if PLAN.search(r["t"]) or alike(food, r["t"]):
             left["other"] += 1
             return False
         if r["ret"]:
@@ -98,6 +130,9 @@ def one(job):
     order = lambda x: (-x[2], -x[0])
     rev = [p for p in reviews if (r := papers.get(p)) and not r["ret"] and not NOTP.search(r["t"]) and not PLAN.search(r["t"]) and IN[food](r["t"])]
     # A genetic study that the review searches found too is listed with the genetic ones.
+    here = [p for p in rev if from_china(papers[p], others, review=True)]
+    left["china"] += len(here)
+    rev = [p for p in rev if p not in here and not alike(food, papers[p]["t"])]
     single = {p for p in rev if re.search(r"mendelian", papers[p]["t"], re.I) and not re.search(r"review|meta-?analy", papers[p]["t"], re.I)}
     rev = [p for p in rev if p not in single]
     out = {"id": food}
@@ -106,24 +141,28 @@ def one(job):
     )
     cohorts = []
     for p in found["cohort"]:
-        if keep(p) and p not in rev:
+        if p not in rev and p not in here and p not in trial_results.TRIALS_TOO and keep(p):
             r = papers[p]
             cohorts.append(head(p, r) + [size(r["a"] or ""), years(r["a"] or ""), [shown(e) for e in best(r, food)[1]], describe.cohort(r["t"], r["a"] or "")])
     out["cohorts"] = sorted(cohorts, key=order)
     trials = []
-    for p in found["trial"]:
+    added = trial_results.ADDED.get(food, [])
+    for p in dict.fromkeys([*found["trial"], *(p for p in found["cohort"] if p in trial_results.TRIALS_TOO), *added]):
         if not keep(p):
             continue
         r = papers[p]
         lasted = weeks(r["a"] or "")
         kinds = [k for k, rx in KINDS if rx.search(r["t"])]
-        if not (lasted and lasted >= 4) and "disease" not in kinds:
+        results = trial_results.shown(p, food, r["a"])
+        if not (lasted and lasted >= 4) and "disease" not in kinds and not results:
             left["short"] += 1
             continue
-        trials.append(head(p, r) + [size(r["a"] or ""), lasted, kinds, describe.trial(r["t"], r["a"] or "")])
+        n, lasted, about = trial_results.WHO[int(p)] if results else (size(r["a"] or ""), lasted, describe.trial(r["t"], r["a"] or ""))
+        trials.append(head(p, r) + [n, lasted, kinds, about] + ([results] if results else []))
     out["trials"] = sorted(trials, key=order)
     out["genes"] = sorted((head(p, papers[p]) for p in sorted({*found["gene"], *single}) if keep(p)), key=order)
-    out["left"] = {k: left[k] for k in ("retracted", "other", "short")}
+    out["left"] = {k: left[k] for k in ("china", "retracted", "other", "short")}
+    out["added"] = len(added)
     return out
 
 
@@ -133,12 +172,13 @@ def main():
     found = cached(folder / "foods.json", lambda: {f: {k: search(query(f, k)) for k in ("cohort", "trial", "gene")} for f in FOODS})
     reviews = cached(folder / "reviews.json", lambda: {k: search(review_query(k)) for k in REVIEWS})
     review_ids = sorted({p for v in reviews.values() for p in v})
-    want = {p for v in found.values() for k in v.values() for p in k} | set(review_ids)
+    more = {p for v in trial_results.ADDED.values() for p in v}
+    want = {p for v in found.values() for k in v.values() for p in k} | set(review_ids) | more
     papers = cached(folder / "abstracts.json", lambda: abstracts(want))
     OUT.mkdir(parents=True, exist_ok=True)
     jobs = []
     for f in FOODS:
-        ids = {p for k in found[f].values() for p in k} | set(review_ids)
+        ids = {p for k in found[f].values() for p in k} | set(review_ids) | more
         jobs.append((f, found[f], review_ids, {p: papers[p] for p in ids if p in papers}))
     index = {}
     with Pool() as pool:

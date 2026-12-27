@@ -616,7 +616,7 @@ f: left = {the state's rate // the country's} ÷ explained | kept between 1 and 
 | Drugs | Larney 2020; Peacock 2021; Stockings 2019
 | Air | Chen and Hoek 2020; Alexeeff 2021
 | Genes, family | Kuchenbaecker 2017; CGHFBC 2001; Butterworth 2006; Kiciński 2011; Lloyd-Jones 2004
-| Getting diabetes | CDC NDSR 2020; Guh 2009; Smith 2016; Pan 2015
+| Getting diabetes | CDC NDSR 2020; Guh 2009; Smith 2016; Willi 2007
 ## What it can't know
 - Real risks hang on much more: other genes and illnesses, medicines, income, care
 - Habits are taken to stay as entered; 2019's death rates to hold

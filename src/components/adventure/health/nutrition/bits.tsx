@@ -8,6 +8,7 @@ import {
   certaintyDots,
   intervalName,
   isHighLow,
+  isVersus,
   lower,
   num,
   pubmed,
@@ -81,7 +82,24 @@ export function Dots({ cert }: { cert?: string }) {
 
 export const certaintyText = (r: Row) => (r.cert ? `${r.cert}${r.certby ? ` (${r.certby})` : ""}` : "not given in what we read");
 
-/** An interval as a bar, its estimate as a mark (circle: cohorts, square: trials, diamond: genes), and the line of no difference. */
+/** A triangle centred on (x, y), its point up or down: how trials are drawn, so they never look like a cohort's circle. */
+export const triangle = (x: number, y: number, r: number, down = false) => {
+  const s = down ? -1 : 1;
+  return `M${x} ${y - r * s}L${x + r} ${y + 0.8 * r * s}L${x - r} ${y + 0.8 * r * s}Z`;
+};
+
+/** The marks by kind of study, for a legend. */
+export function MarkKey({ designs }: { designs: readonly Row["design"][] }) {
+  return (
+    <p className="flex flex-wrap items-center gap-x-3 px-1 text-[13px] text-ink-dim">
+      {designs.includes("cohorts") && <span>● cohorts</span>}
+      {designs.some((d) => d === "trial" || d === "trials") && <span>▲ trials</span>}
+      {designs.includes("genetic") && <span>◆ genes</span>}
+    </p>
+  );
+}
+
+/** An interval as a bar, its estimate as a mark (circle: cohorts, triangle: trials, diamond: genes), and the line of no difference. */
 export function Interval({ lo, hi, est, a = 0.5, b = 2, design = "cohorts", pi, coloured = true }: { lo: number; hi: number; est: number; a?: number; b?: number; design?: Row["design"]; pi?: [number, number]; coloured?: boolean }) {
   const s = coloured ? side({ lo: String(lo), hi: String(hi) }) : "unclear";
   const colour = s === "unclear" ? "var(--color-ink-dim)" : SIDE_COLOUR[s];
@@ -92,10 +110,13 @@ export function Interval({ lo, hi, est, a = 0.5, b = 2, design = "cohorts", pi, 
       <span className="absolute top-1/2 h-0.5 -translate-y-1/2" style={{ left: `${pos(lo, a, b)}%`, width: `${Math.max(1, pos(hi, a, b) - pos(lo, a, b))}%`, background: colour }} />
       {lo < a && <span className="absolute left-0 top-1/2 -translate-y-1/2 text-[10px] leading-none text-ink-dim">◀</span>}
       {hi > b && <span className="absolute right-0 top-1/2 -translate-y-1/2 text-[10px] leading-none text-ink-dim">▶</span>}
-      <span
-        className={`absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 ring-2 ring-[var(--color-panel)] ${design === "cohorts" ? "rounded-full" : design === "genetic" ? "rotate-45" : ""}`}
-        style={{ left: `${pos(est, a, b)}%`, background: colour }}
-      />
+      {design === "trial" || design === "trials" ? (
+        <svg viewBox="0 0 16 16" className="absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2" style={{ left: `${pos(est, a, b)}%` }}>
+          <path d={triangle(8, 8, 6)} fill={colour} stroke="var(--color-panel)" strokeWidth={2} paintOrder="stroke" />
+        </svg>
+      ) : (
+        <span className={`absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 ring-2 ring-[var(--color-panel)] ${design === "cohorts" ? "rounded-full" : "rotate-45"}`} style={{ left: `${pos(est, a, b)}%`, background: colour }} />
+      )}
     </span>
   );
 }
@@ -322,6 +343,7 @@ export function EvidenceTable({
                               <span className="text-[15px] text-ink">{r.v}</span>
                               <span className="flex items-center gap-1 text-[10px] text-ink-dim">
                                 {isHighLow(r) && <span title="Highest against lowest intake">H/L</span>}
+                                {isVersus(r) && <span title="One amount against none or little">vs 0</span>}
                                 <Dots cert={r.cert} />
                               </span>
                             </span>
@@ -383,7 +405,7 @@ export function TableKey() {
         <span className={chip} style={{ background: tint("unclear") }} />
         interval includes or touches 1
       </span>
-      <span>H/L: highest against lowest intake; the rest are per amount</span>
+      <span>H/L: highest against lowest intake. vs 0: one amount against none or little. The rest are per amount</span>
       <span>
         <Dots cert="high" /> the authors&apos; own certainty rating: four is high, one very low
       </span>

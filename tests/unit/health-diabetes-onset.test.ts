@@ -35,7 +35,7 @@ describe("the yearly chance of getting diabetes", () => {
     expect(rrOf("Weight", atBmi(woman(), 35)) / rrOf("Weight", atBmi(woman(), 22.5))).toBeCloseTo(12.41, 2);
     expect(rrOf("Weight", atBmi(woman(), 45))).toBeCloseTo(rrOf("Weight", atBmi(woman(), 35)), 10);
     expect(rrOf("Exercise", woman({ exercise: 150 })) / rrOf("Exercise", woman({ exercise: 0 }))).toBeCloseTo(0.74, 3);
-    expect(rrOf("Smoking", woman({ smoking: "current" })) / rrOf("Smoking", woman({ smoking: "never" }))).toBeCloseTo(1.37, 3);
+    expect(rrOf("Smoking", woman({ smoking: "current" })) / rrOf("Smoking", woman({ smoking: "never" }))).toBeCloseTo(1.44, 3);
     expect(rrOf("Whole grains", woman({ wholeGrains: 1 })) / rrOf("Whole grains", woman({ wholeGrains: 0 }))).toBeCloseTo(0.78, 3);
     // Li 2024: 1.15 per 50 g a day of processed meat (seven servings a week), 1.10 per 100 g a day of red meat; no more past 100 g and 200 g.
     const against = (f: string, h: Partial<HeroHealth>, none: Partial<HeroHealth>) => rrOf(f, woman(h)) / rrOf(f, woman(none));

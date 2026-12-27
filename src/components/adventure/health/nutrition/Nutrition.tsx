@@ -44,7 +44,7 @@ export function Nutrition({ storageKey }: { storageKey: string }) {
       <div>
         <h3 className="text-[17px] text-ink">🥦 Food and disease</h3>
         <p className="text-[14px] text-ink-dim">
-          259 results from 112 papers, each checked word for word against its paper, with who was studied, how, and what could bias it. Behind them, about 14,000 PubMed papers on 33 foods and diets.{" "}
+          262 results from 115 papers, each checked word for word against its paper, with who was studied, how, and what could bias it. Behind them, about 11,900 PubMed papers on 33 foods and diets.{" "}
           <a href="/study/foodevidence" target="_blank" rel="noopener noreferrer" className="text-ink underline decoration-dotted">
             Why food evidence is hard
           </a>{" "}
@@ -64,7 +64,7 @@ export function Nutrition({ storageKey }: { storageKey: string }) {
       {view === "pills" && <Supplements />}
       {view === "split" && <Disagreements />}
       <p className="text-[12px] text-ink-faint">
-        PubMed, searched December 26, 2026. One reader and mostly abstracts: a quick review of reviews, not a full systematic review. Studies share people, so rows aren&apos;t independent.
+        PubMed, searched December 27, 2026. Studies from China are left out: those whose first author works there, or whose people all live there (Hong Kong and Macau included). Reviews and international trials that include some Chinese studies or people stay, because their numbers can&apos;t be split. One reader and mostly abstracts: a quick review of reviews, not a full systematic review. Studies share people, so rows aren&apos;t independent.
       </p>
     </div>
   );

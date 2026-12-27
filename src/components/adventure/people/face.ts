@@ -394,14 +394,23 @@ export function drawMouth(g: Art, R: Rig, F: Face, p: MouthP) {
     case "calm": return shut(0.92, 0.1);
     case "content": return shut(1.14, 2.4, 0.9, 0.9);
     case "tongue": {
-      shut(1.06, 2.4, 0.9, woman ? 0.5 : 0);
-      const tg = poly([[-3.4, 0.7, 1], [0, 1], [3.4, 0.7, 1], [3.5, 4], [2, 6.4], [0, 6.9], [-2, 6.4], [-3.5, 4]]);
-      g.paint(tg, M.tongue, { line: true });
+      // an open smile, and the tongue lying over the lower lip: widest where it leaves the mouth, round at the tip
+      const gape = 4.6;
+      lips({ hw: W * 1.12, rise: 3, up: UP * 0.66, low: LOW * 0.66, gape, teeth: 0.42 });
+      const [w, end] = woman ? [4.9, 9.4] : [5.4, 10.4];
+      const side = (s: number): Pt[] => [[s * w * 0.86, gape * 0.62], [s * w, gape + 0.7], [s * w * 0.97, gape + (end - gape) * 0.42], [s * w * 0.74, gape + (end - gape) * 0.8], [s * w * 0.34, end - 0.25]];
+      const tip = [...side(-1), [0, end], ...side(1).reverse()] as Pt[];
+      // its shadow on the chin
+      if (F.px > 0.35) g.shade(poly(tip.map(([x, yy]) => [x * 1.06 + 0.7, yy + 1.3] as Pt)), M.skin, SHADE);
+      g.paint(poly(tip), M.tongue, { line: false });
       if (F.fine) {
-        g.shade(c([[0, 1.8], [0, 4.6]], [0.9, 0.5]), M.tongue, SHADE);
-        g.shade(c([[-1.8, 4.6], [-1, 5.5]], [0.8, 0.6]), M.tongue, LIGHT);
+        // darker where it comes out from under the teeth and at the far side, a crease down the middle, and wet
+        g.shade(c([[-w * 0.8, gape * 0.62], [0, gape * 0.7], [w * 0.8, gape * 0.62]], [1, 1.6, 1]), M.tongue, SHADE);
+        g.shade(c([[w * 0.86, gape + 0.6], [w * 0.8, gape + (end - gape) * 0.5], [w * 0.44, end - 0.9]], [1.2, 1.6, 0.8]), M.tongue, SHADE);
+        g.shade(c([[0, gape * 0.8], [0.1, gape + (end - gape) * 0.62]], [1.1, 0.5]), M.tongue, SHADE);
+        g.shade(c([[-w * 0.56, gape + 1.2], [-w * 0.5, gape + (end - gape) * 0.6]], [1, 0.6]), M.tongue, LIGHT);
       }
-      return g.paint(c([[-W * 1.06, -2.4], [-W * 0.5, -0.2], [0, 0.5], [W * 0.5, -0.2], [W * 1.06, -2.4]], [1.1, 1, 1.3, 1, 1.1]), M.lip, { line: false, tone: LINE });
+      return g.paint(c(tip, F.fine ? [0.8, 1, 1, 1.1, 1.1, 1.1, 1.1, 1.1, 1, 1, 0.8] : 1), M.tongue, { line: false, tone: F.fine ? DEEP : LINE });
     }
     case "soft": return shut(0.96, 1.1);
     default: return shut(1.06, 2);

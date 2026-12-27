@@ -14,6 +14,8 @@ What it writes (into <public>/health/trials/):
 
   python3 scripts/trials.py <cache dir for downloads> public
 
+Trials run only in China are left out (from_china).
+
 Every effect says where it came from: "reported" (the trial's own statistical
 analysis, as posted) or "counted" (worked out here from how many people in
 each group had the outcome). Every trial says whether it was randomised. All
@@ -118,6 +120,71 @@ def download_extra():
         token = page.get("nextPageToken")
         if not token:
             return n
+
+
+PLACES = "NCTId,LocationCountry,LeadSponsorName,ResponsiblePartyInvestigatorAffiliation"
+
+
+def download_places():
+    """Where each of the same trials was run, and who ran it (places_0000.json, ...)."""
+    token, n = None, 0
+    while True:
+        path = f"{CACHE}/places_{n:04d}.json"
+        if os.path.exists(path):
+            page = json.load(open(path))
+        else:
+            q = {"filter.advanced": QUERY, "fields": PLACES, "pageSize": 1000, "format": "json"}
+            if token:
+                q["pageToken"] = token
+            body = get("https://clinicaltrials.gov/api/v2/studies?" + urllib.parse.urlencode(q))
+            page = json.loads(body)
+            open(path, "wb").write(body)
+        n += 1
+        token = page.get("nextPageToken")
+        if not token:
+            return n
+
+
+CHINA = {"China", "Hong Kong", "Macau", "Macao"}
+# Sponsors and investigators' workplaces in China, for the few thousand trials that list no sites. Taiwan's are kept.
+CHINESE_TEAM = re.compile(
+    r"\bAnhui|Beijing|Capital Medical University|Chinese Pulmonary Vascular|Chongqing|EVIVE Bio|Fudan|Guang'?an|Guangzhou|Guangdong|Hong Kong|Hutchison Medi|"
+    r"Jiangsu|Kwong Wah|Mundipharma \(China\)|Nanjing|Peking|Shanghai|Sichuan|Sun Yat-?sen|Tianjin|Technology of China|Hospital of China Medical University|"
+    r"Wuhan|Xi'?an-Janssen|Xijing|Zhejiang|Hangzhou|Shenzhen|Shandong|Hunan|Hubei|Henan",
+    re.I,
+)
+# Trials that list no sites but whose titles say everyone in them is in China.
+IN_CHINA = re.compile(r"\b(?:in|of) (?:healthy |adult |adolescent |elderly |older |young |hospitali[sz]ed )*Chinese\b(?! and )|\bin (?:mainland )?China\b|\bin Hong Kong\b", re.I)
+
+
+def from_china():
+    """The trials to leave out: every site is in China (Hong Kong and Macau included), or it lists no sites and either its sponsor or
+    investigator works there, or its title says its people are Chinese. Trials with sites elsewhere too are kept: their
+    results aren't posted by country, so China's part can't be taken out."""
+    out = set()
+    for f in sorted(os.listdir(CACHE)):
+        if not f.startswith("places_"):
+            continue
+        for s in json.load(open(f"{CACHE}/{f}")).get("studies", []):
+            ps = s["protocolSection"]
+            where = {x.get("country") for x in ps.get("contactsLocationsModule", {}).get("locations", [])} - {None}
+            sp = ps.get("sponsorCollaboratorsModule", {})
+            who = f'{sp.get("leadSponsor", {}).get("name", "")} | {sp.get("responsibleParty", {}).get("investigatorAffiliation", "")}'
+            if (where and where <= CHINA) or (not where and CHINESE_TEAM.search(who)):
+                out.add(ps["identificationModule"]["nctId"])
+            elif not where:
+                NO_SITES.add(ps["identificationModule"]["nctId"])
+    return out
+
+
+NO_SITES = set()
+# The same, found by reading the rest of their titles ("... in 20 to 45 Year Old Chinese Women", "China III", "SMART China").
+READ = {"NCT00834106", "NCT02485925", "NCT03020082", "NCT03020004", "NCT03850444"}
+
+
+def left_out(s, china):
+    ident = s["protocolSection"]["identificationModule"]
+    return ident["nctId"] in china or (ident["nctId"] in NO_SITES and (ident["nctId"] in READ or bool(IN_CHINA.search(ident.get("briefTitle", "")))))
 
 
 # --- The conditions ------------------------------------------------------------------------------------
@@ -694,13 +761,19 @@ def load_extra():
 
 
 def build():
-    extra = load_extra()
+    extra, china = load_extra(), from_china()
+    if not NO_SITES and not china:
+        raise SystemExit("no places_*.json in the cache: can't tell which trials to leave out")
+    left = 0
     by_area = collections.defaultdict(list)
     total = randomised = with_effects = n_effects = unmatched = 0
     for f in sorted(os.listdir(CACHE)):
         if not f.startswith("page_"):
             continue
         for s in json.load(open(f"{CACHE}/{f}"))["studies"]:
+            if left_out(s, china):
+                left += 1
+                continue
             t, areas = trial(s, extra)
             total += 1
             randomised += t["r"] == 1
@@ -722,13 +795,14 @@ def build():
         areas.append({"id": cid, "name": name, "group": group, "trials": len(ts), "randomised": sum(t["r"] == 1 for t in ts), "effects": sum(len(t["e"]) for t in ts)})
     packed.write(
         f"{out}/index.json",
-        {"source": "ClinicalTrials.gov", "retrieved": retrieved, "trials": total, "randomised": randomised, "withEffects": with_effects, "effects": n_effects, "inAreas": total - unmatched, "areas": areas},
+        {"source": "ClinicalTrials.gov", "retrieved": retrieved, "trials": total, "randomised": randomised, "withEffects": with_effects, "effects": n_effects, "inAreas": total - unmatched, "leftOutChina": left, "areas": areas},
     )
-    print("trials", total, "randomised", randomised, "with effects", with_effects, "effects", n_effects, "in no area", unmatched, flush=True)
+    print("trials", total, "randomised", randomised, "with effects", with_effects, "effects", n_effects, "in no area", unmatched, "left out (China)", left, flush=True)
 
 
 if __name__ == "__main__":
     pages = download()
     print("downloaded pages", pages, flush=True)
     print("extra pages", download_extra(), flush=True)
+    print("place pages", download_places(), flush=True)
     build()

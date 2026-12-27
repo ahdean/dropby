@@ -21,6 +21,7 @@ import {
   eValue,
   eValueLimit,
   foodOf,
+  isVersus,
   lead,
   leftOver,
   lower,
@@ -79,7 +80,7 @@ describe("the checked evidence", () => {
   });
 
   it("has dose curves that start at no difference and rise in dose", () => {
-    expect(ev.curves).toHaveLength(17);
+    expect(ev.curves).toHaveLength(13);
     for (const c of ev.curves) {
       const at = `${c.exp} ${c.out} ${c.pmid}`;
       const x = c.p.map((p) => p[0]);
@@ -140,6 +141,46 @@ describe("the deep dive", () => {
         for (const r of list) expect(r[3], `${f.id} ${r[0]}`).not.toMatch(/study protocol|retracted/i);
       }
     }
+  });
+
+  it("gives hand-checked trial results their own place, and never lists a trial among the cohorts too", () => {
+    let n = 0;
+    for (const f of FOODS) {
+      const d = files[f.id];
+      const cohorts = new Set(d.cohorts.map((r) => r[0]));
+      for (const t of d.trials) {
+        expect(cohorts.has(t[0]), `${f.id} ${t[0]}`).toBe(false);
+        for (const [out, way, m, v, lo, hi, what, had] of t[9] ?? []) {
+          const at = `${f.id} ${t[0]} ${out}`;
+          n += 1;
+          expect(OUTCOMES[out], at).toBeTruthy();
+          expect(["more", "less"], at).toContain(way);
+          expect(["HR", "RR", "OR", "IRR"], at).toContain(m);
+          expect(Number(lo) <= Number(v) && Number(v) <= Number(hi) && Number(lo) > 0, at).toBe(true);
+          expect(what, at).toBeTruthy();
+          expect([undefined, 1], at).toContain(had);
+        }
+      }
+    }
+    expect(n).toBeGreaterThan(100);
+    const predimed = files.med.trials.find((t) => t[0] === 29897866)!;
+    expect(predimed.slice(5, 7)).toEqual([7447, 250]);
+    expect(predimed[9]![0].slice(0, 6)).toEqual(["cvd", "more", "HR", "0.69", "0.53", "0.91"]);
+  });
+
+  it("leaves out studies from China, and says how many", () => {
+    // Before they were left out, titles said so of 600 or so; the few left are of people elsewhere, or reviews of several countries.
+    const titles = FOODS.flatMap((f) => [...files[f.id].cohorts, ...files[f.id].trials].map((r) => `${r[0]} ${r[3]}`));
+    expect(titles.filter((t) => /\bin China\b|\bShanghai\b|\bGuangzhou\b|\bBeijing\b|China Kadoorie|\bHong Kong\b/i.test(t))).toEqual([]);
+    for (const f of FOODS) expect(files[f.id].left.china, f.id).toBeGreaterThanOrEqual(0);
+    expect(FOODS.reduce((n, f) => n + files[f.id].left.china, 0)).toBeGreaterThan(1500);
+    expect(ev.rows.filter((r) => /china|chinese/i.test(ev.studies[r.pmid].pop)).map((r) => ev.studies[r.pmid].pop).filter((p) => /^(chinese|(adults|women|men|people) in china(?!, | and ))/i.test(p))).toEqual([]);
+  });
+
+  it("marks results that compare set amounts with none, apart from per serving and highest against lowest", () => {
+    const at = (exp: string, out: string) => lead(ev.rows, exp, out)!;
+    expect(isVersus(at("alcohol", "breast"))).toBe(true);
+    expect(isVersus(at("nuts", "chd"))).toBe(false);
   });
 });
 

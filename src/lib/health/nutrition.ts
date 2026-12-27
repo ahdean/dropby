@@ -2,12 +2,15 @@
  * Food and disease: the evidence behind the Health tab's nutrition section.
  *
  * Three data files, each fetched when it's needed:
- * - evidence.json: 259 results from 112 papers, read by hand and checked word for word against the papers
- *   (scripts/nutrition/check.py), with who was studied, how, and what could bias it; 17 dose curves; trials against cohorts;
+ * - evidence.json: 262 results from 115 papers, read by hand and checked word for word against the papers
+ *   (scripts/nutrition/check.py), with who was studied, how, and what could bias it; 13 dose curves; trials against cohorts;
  *   and trials of whole diets.
  * - foods/<id>.json: every review, cohort study, trial and genetic study PubMed finds for a food, its results read by a
  *   program (scripts/nutrition/dive.py), so shown apart from the checked ones and labelled.
  * - nhanes.json: what US adults who eat a food are like, and how well a day's recall measures it (scripts/nutrition/surveys.py).
+ *
+ * Studies from China are left out (scripts/nutrition/china.py): those whose first author works there, or whose people all live
+ * there. Reviews and trials that only include some Chinese studies or people stay, since their numbers can't be split.
  *
  * Reported numbers are strings, shown exactly as printed. Anything worked out here (E-values, bias, how error weakens a
  * result) is marked as worked out where it's shown. docs/health-methods-log.md has the assumptions.
@@ -100,7 +103,10 @@ export interface Evidence {
 export type Effect = [string, "per" | "hl" | "cat" | "rev", string, string, string, string, string];
 export type Review = [number, string, number, string, string, Effect[], string];
 export type Cohort = [number, string, number, string, string, number | null, number | null, Effect[], string];
-export type Trial = [number, string, number, string, string, number | null, number | null, string[], string];
+/** [outcome, whether the trial's diet had more or less of the food, measure, estimate, low, high, what was compared, 1 if the
+ * people already had the disease]: picked and checked by hand (scripts/nutrition/trial_results.py). */
+export type TrialResult = [string, "more" | "less", string, string, string, string, string, 1?];
+export type Trial = [number, string, number, string, string, number | null, number | null, string[], string, TrialResult[]?];
 export type Gene = [number, string, number, string, string];
 export interface FoodFile {
   id: string;
@@ -108,7 +114,9 @@ export interface FoodFile {
   cohorts: Cohort[];
   trials: Trial[];
   genes: Gene[];
-  left: { retracted: number; other: number; short: number };
+  left: { china: number; retracted: number; other: number; short: number };
+  /** Major trials the searches missed, added by hand. */
+  added: number;
 }
 
 export type Band = [number, number, number];
@@ -288,31 +296,31 @@ export interface Food {
   reading: string;
 }
 export const FOODS: Food[] = [
-  { id: "wholegrain", label: "Whole grains", emoji: "🌾", group: "Plants", exps: ["wholegrain"], eaters: "wholegrain", reading: "Lower risk of nearly everything looked at, by 2 to 13% a serving. Trials show a little less LDL cholesterol; none was long enough to count heart attacks. People who eat them smoke less and more often have a degree, so some of this may be the people and not the grain." },
-  { id: "refined", label: "Refined grains and white rice", emoji: "🍚", group: "Plants", exps: ["refined", "whiterice"], reading: "Refined grains as a group show next to nothing. White rice, which is eaten in far larger amounts in Asia, goes with more diabetes." },
+  { id: "wholegrain", label: "Whole grains", emoji: "🌾", group: "Plants", exps: ["wholegrain"], eaters: "wholegrain", reading: "Lower risk of nearly everything looked at, by 5 to 13% a serving; stroke isn't clear. Trials show a little less LDL cholesterol; none was long enough to count heart attacks. People who eat them smoke less and more often have a degree, so some of this may be the people and not the grain." },
+  { id: "refined", label: "Refined grains and white rice", emoji: "🍚", group: "Plants", exps: ["refined", "whiterice"], reading: "Refined grains as a group show next to nothing. White rice shows no clear link with diabetes in Western countries, where people eat little of it. The same review found one in Asia, where people eat far more, but that number rests partly on studies from China, so it's left out." },
   { id: "veg", label: "Vegetables", emoji: "🥦", group: "Plants", exps: ["veg"], eaters: "veg", reading: "Small and steady: up to 8% lower risk a serving, and nothing for high blood pressure. In one very large British study most of the link with heart disease went once people's habits were allowed for." },
   { id: "fruit", label: "Fruit", emoji: "🍎", group: "Plants", exps: ["fruit"], eaters: "fruit", reading: "Lower risk by 2 to 10% a serving. For diabetes the curve stops falling after about three servings a day. Fruit eaters smoke less than half as often as other people, which any study has to undo." },
   { id: "potato", label: "Potatoes", emoji: "🥔", group: "Plants", exps: ["potato", "potatofried"], eaters: "fries", reading: "It depends on the cooking. Fries go with more diabetes and high blood pressure; potatoes as a whole show little for heart disease, stroke or death. A study that only asks about “potatoes” mixes the two up." },
   { id: "nuts", label: "Nuts", emoji: "🥜", group: "Plants", exps: ["nuts"], eaters: "nuts", reading: "The largest links of any food here, which is a reason for care: nut eaters smoke half as often and far more of them have a degree. Trials do show lower LDL cholesterol, and a trial of a Mediterranean diet with nuts had fewer heart attacks and strokes." },
-  { id: "legumes", label: "Beans and lentils", emoji: "🫘", group: "Plants", exps: ["legumes"], reading: "A little less heart disease and bowel cancer, and nothing clear for stroke or diabetes. In trials they lower LDL cholesterol." },
+  { id: "legumes", label: "Beans and lentils", emoji: "🫘", group: "Plants", exps: ["legumes"], reading: "A little less heart disease and slightly fewer deaths, and nothing clear for stroke or diabetes. In trials they lower LDL cholesterol." },
   { id: "soy", label: "Soy", emoji: "🫛", group: "Plants", exps: ["soy"], reading: "Reviews disagree: one finds fewer deaths from heart disease, another finds nothing clear. Soy protein lowers LDL cholesterol a little in trials lasting weeks." },
-  { id: "chocolate", label: "Chocolate and cocoa", emoji: "🍫", group: "Plants", exps: ["chocolate", "cocoa"], reading: "Slightly less heart disease. For heart failure the curve falls, then turns back up past a few servings a week. A large trial of cocoa extract found a lower number that could still be chance." },
-  { id: "eggs", label: "Eggs", emoji: "🥚", group: "Animal foods", exps: ["eggs"], reading: "No clear link with heart disease, stroke or death at about one a day. Trials show more eggs raise LDL cholesterol. Results differ by region: a little lower risk in Asian studies, none in American ones." },
-  { id: "dairy", label: "Milk, yoghurt and cheese", emoji: "🥛", group: "Animal foods", exps: ["dairy", "cheese", "dairyfood"], reading: "Slightly less bowel cancer, diabetes and stroke, and no link with death. “Dairy” adds up milk, cheese and yoghurt, which may not act alike. In a trial in care homes, more dairy food meant fewer fractures." },
+  { id: "chocolate", label: "Chocolate and cocoa", emoji: "🍫", group: "Plants", exps: ["chocolate", "cocoa"], reading: "Slightly less heart disease in cohorts. A large trial of cocoa extract found a lower number that could still be chance." },
+  { id: "eggs", label: "Eggs", emoji: "🥚", group: "Animal foods", exps: ["eggs"], reading: "No clear link with heart disease, stroke or death at about one a day. For diabetes, American studies find more and European ones find nothing, perhaps because Americans eat eggs with bacon and sausages. Trials show more eggs raise LDL cholesterol." },
+  { id: "dairy", label: "Milk, yoghurt and cheese", emoji: "🥛", group: "Animal foods", exps: ["dairy", "cheese", "dairyfood"], reading: "Slightly less bowel cancer, high blood pressure and stroke, and no link with death. The small link with less diabetes comes from Asian and Australian studies only. “Dairy” adds up milk, cheese and yoghurt, which may not act alike. In a trial in care homes, more dairy food meant fewer fractures." },
   { id: "fish", label: "Fish", emoji: "🐟", group: "Animal foods", exps: ["fish"], eaters: "fish", reading: "Less heart disease and stroke in cohorts. Trials of fish oil show perhaps a little less heart disease and nothing clear for the rest, so it may not be the oil, or fish eaters may differ in other ways. Few people eat fish on any one day, so a day's recall says little about who eats it." },
-  { id: "poultry", label: "Chicken and other poultry", emoji: "🍗", group: "Animal foods", exps: ["poultry"], reading: "Close to nothing either way: a little less death and bowel cancer, a little more diabetes. It mostly matters for what it replaces." },
+  { id: "poultry", label: "Chicken and other poultry", emoji: "🍗", group: "Animal foods", exps: ["poultry"], reading: "Close to nothing either way: slightly fewer deaths, a little more diabetes. For bowel cancer, British cohorts found less and a larger review found no link. It mostly matters for what it replaces." },
   { id: "redmeat", label: "Red meat", emoji: "🥩", group: "Animal foods", exps: ["redmeat"], eaters: "redmeat", reading: "Higher risk of everything looked at, by 10 to 23%, but how sure this is remains disputed: one system rates the diabetes link “high” and another gives it two stars of five. Trials show it raises LDL cholesterol against beans and nuts, not against fish." },
-  { id: "procmeat", label: "Processed meat", emoji: "🥓", group: "Animal foods", exps: ["procmeat"], eaters: "procmeat", reading: "The most consistent food for harm: 12 to 37% higher risk a serving. A newer, larger look at diabetes found less than half the earlier excess (15% against 37%). None of the trials we found counted disease." },
+  { id: "procmeat", label: "Processed meat", emoji: "🥓", group: "Animal foods", exps: ["procmeat"], eaters: "procmeat", reading: "The most consistent food for harm: 12 to 27% higher risk a serving. For diabetes we use the newest and largest analysis, which found less than half the earlier excess (15% against 37%). None of the trials we found counted disease." },
   { id: "butter", label: "Butter and seed oils", emoji: "🧈", group: "Fats, salt and fibre", exps: ["butter", "linoleic"], reading: "Butter on its own shows almost nothing in pooled cohorts, yet it raises LDL cholesterol against olive oil in a trial, and swapping it for olive oil goes with slightly less heart disease. A good example of “compared with what?”." },
   { id: "oliveoil", label: "Olive oil", emoji: "🫒", group: "Fats, salt and fibre", exps: ["oliveoil"], reading: "Lower risk of dying, heart disease and diabetes in cohorts, and it was one arm of the best-known diet trial. That trial tested a whole diet with olive oil given free, not the oil alone." },
   { id: "satfat", label: "Saturated and other fats", emoji: "🍔", group: "Fats, salt and fibre", exps: ["satfat", "transfat", "linoleic", "lowfat"], reading: "Trans fat is the clear one. For saturated fat, cohorts show no clear link with heart disease, while pooled trials of cutting it found fewer cardiovascular events but no clear fall in deaths. Cutting all fat didn't prevent heart disease in the largest trial." },
-  { id: "salt", label: "Salt and potassium", emoji: "🧂", group: "Fats, salt and fibre", exps: ["sodium", "potassium", "salt"], reading: "The best proven of all. Trials show blood pressure falls in step with salt, and a large trial of a salt substitute cut strokes and deaths. Salt can be measured in urine, so there's less guessing." },
+  { id: "salt", label: "Salt and potassium", emoji: "🧂", group: "Fats, salt and fibre", exps: ["sodium", "potassium", "salt"], reading: "The best proven of all. Trials show blood pressure falls in step with salt, and in one long follow-up people taught to eat less of it had less cardiovascular disease. Salt can be measured in urine, so there's less guessing." },
   { id: "fibre", label: "Fibre", emoji: "🥣", group: "Fats, salt and fibre", exps: ["fibre"], reading: "About a tenth lower risk of death, bowel cancer and diabetes per 10 g. But a four-year trial of a high-fibre, low-fat diet didn't stop bowel polyps coming back. A fibre supplement does lower LDL cholesterol." },
   { id: "omega3", label: "Fish oil and omega-3", emoji: "💊", group: "Fats, salt and fibre", exps: ["omega3"], reading: "Tested in many large trials, unlike most foods: little or no effect on cardiovascular events, and perhaps slightly less heart disease." },
   { id: "ssb", label: "Sugary drinks", emoji: "🥤", group: "Drinks", exps: ["ssb"], eaters: "ssb", reading: "More diabetes and heart disease in cohorts, and trials show weight falls when diet drinks replace them. People drink much the same from one day to the next, so it's measured better than most foods." },
   { id: "asb", label: "Diet drinks and sweeteners", emoji: "🥫", group: "Drinks", exps: ["asb"], eaters: "asb", reading: "Cohorts and trials point opposite ways. In cohorts, people who drink them get more diabetes; in trials, they lose a little weight. People often switch to diet drinks because of their weight, so the drink may follow the risk." },
   { id: "coffee", label: "Coffee", emoji: "☕", group: "Drinks", exps: ["coffee", "decaf"], eaters: "coffee", reading: "Lower risk of death and diabetes, and decaf looks much the same, so it isn't the caffeine. People born to drink more coffee don't get less diabetes, which suggests part of the link is something else about coffee drinkers." },
-  { id: "tea", label: "Tea", emoji: "🍵", group: "Drinks", exps: ["tea"], reading: "About a tenth fewer deaths in the heaviest tea drinkers, with no more gained past about two cups a day. In small, short trials black tea lowers blood pressure a little; that review was paid for by a tea company." },
+  { id: "tea", label: "Tea", emoji: "🍵", group: "Drinks", exps: ["tea"], reading: "About a tenth fewer deaths in the heaviest tea drinkers, with no more gained past about two cups a day. It's clearest in Asian studies and not seen in European ones. In small, short trials black tea lowers blood pressure a little; that review was paid for by a tea company." },
   { id: "alcohol", label: "Alcohol", emoji: "🍷", group: "Drinks", exps: ["alcohol"], reading: "Drinkers have more strokes and breast cancer. They seem to have fewer heart attacks, but people whose genes make them drink less don't have more. Counting people who quit because they were ill as “non-drinkers” flatters drinking." },
   { id: "upf", label: "Ultra-processed food", emoji: "🍟", group: "Whole diets", exps: ["upf"], reading: "More of nearly everything in cohorts, rated low or very low certainty because the group holds very different foods. In a two-week trial people ate about 500 kcal more a day on it, and in an eight-week trial they lost less weight." },
   { id: "med", label: "Mediterranean diet", emoji: "🥗", group: "Whole diets", exps: ["med"], reading: "The best tested diet: cohorts and trials agree on less cardiovascular disease, though the main trial found no clear difference in deaths. (A pooling of trials, some with exercise or drugs added, did.) The main trial had faults in how people were assigned and was published again in 2018 with much the same result." },
@@ -375,7 +383,9 @@ export const side = (r: { lo: string; hi: string; m?: string }): "lower" | "high
 export const intervalName = (r: Row) => r.level ?? (r.certby === "Burden of Proof" ? "95% UI" : "95% CI");
 /** A result as it's printed: "RR 0.92 (95% CI 0.89 to 0.95)". */
 export const resultText = (r: Row) => (r.m === "MD" ? `${r.v} ${r.unit ?? ""} (${intervalName(r)} ${r.lo} to ${r.hi})` : `${r.m} ${r.v} (${intervalName(r)} ${r.lo} to ${r.hi})`);
-export const isHighLow = (r: Row) => /highest|closest|vs non|drinkers vs/.test(r.per);
+export const isHighLow = (r: Row) => /highest|closest|vs non-|drinkers vs/.test(r.per);
+/** One amount against none or little ("three cups a day vs none"), so neither per amount nor highest against lowest. */
+export const isVersus = (r: Row) => !isHighLow(r) && /\bvs\b/.test(r.per);
 export const pubmed = (pmid: string | number) => `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`;
 /** How many of four dots a rating fills (0 for none given). Stars are another scale, shown in words. */
 export const certaintyDots = (cert?: string): number => (!cert || /star|not rated/.test(cert) ? 0 : /^high/.test(cert) ? 4 : /^moderate/.test(cert) ? 3 : /^(low|mostly low)/.test(cert) ? 2 : 1);

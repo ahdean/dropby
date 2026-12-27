@@ -34,6 +34,10 @@ export function FoodMap({ onFood }: { onFood: (id: string) => void }) {
           Most links are small: {small.near} of these {small.all} lie between 0.85 and 1.18 (counted here). People&apos;s other habits and mistakes in reporting food can make links of that size.
         </li>
         <li>Compare along a row, not down a column: a serving is 30 g of grain, 50 g of processed meat and 200 g of dairy.</li>
+        <li>
+          Six cells use another amount than the rest of their row, because that&apos;s how their paper printed it: whole grains and stroke (90 g a day), fibre and heart disease (7 g), poultry and stroke (a serving a week), potatoes and diabetes (3 servings a
+          week), poultry and colorectal cancer (50 g), and alcohol and breast cancer (10 g a day; its others are 100 g a week).
+        </li>
         <li>A dash means we found no number we could check, not that there&apos;s no effect. A colour shows which side of 1 the interval is on, not how good the evidence is.</li>
       </ul>
     </div>
