@@ -90,12 +90,12 @@ export function sidePoints(R: Rig, ease: (y: number) => number, from: number, to
 /** An arm's hand, if it shows (see hand.ts). */
 export const makeHand = (g: Art, R: Rig, arm: Arm): Hand | null => handOf(g, R, arm, M.skin);
 
-/** The arm's side of a limb and its shoulder, cut at the seam: `limb` is the limb from just below the shoulder. */
-export function armRegion(g: Art, R: Rig, arm: Arm, limb: Mask, lift: number, ease: number): Mask {
+/** The arm's side of a limb and its shoulder, cut at the seam: `limb` is the limb from just below the shoulder (`full`: a sleeve that stands out from the shoulder itself). */
+export function armRegion(g: Art, R: Rig, arm: Arm, limb: Mask, lift: number, ease: number, full = false): Mask {
   if (R.aside) return g.solid(g.neat(limb.or(g.mask(shoulderCap(arm, lift, ease)))));
   const past = onArm(R, arm);
   // (above the seam's end, only the shared shoulder line counts, so nothing sticks out over it)
-  const low = limb.where((x, y) => limbT(arm, g.dx(x), g.dy(y)) > 0.34);
+  const low = limb.where((x, y) => limbT(arm, g.dx(x), g.dy(y)) > 0.34 || (full && past(g.dx(x), g.dy(y)) && limbT(arm, g.dx(x), g.dy(y)) > 0.03));
   // (tidied with the shoulder whole, then cut at the seam, so both sides of the cut still meet in one line)
   // (below the seam, only what lies along the limb: on a folded arm the forearm passes over the shoulder's side of the chest too)
   const r = Math.max(1, Math.round(g.S));
@@ -103,6 +103,47 @@ export function armRegion(g: Art, R: Rig, arm: Arm, limb: Mask, lift: number, ea
   const m = g.neat(low.or(g.mask(yoke(R, arm, lift, ease)))).where((x, y, i) => low.d[i] === 1 || (along.has(x, y) && limbT(arm, g.dx(x), g.dy(y)) > 0.4) || past(g.dx(x), g.dy(y)));
   // (the seam runs into the inside of the arm in a curve)
   return g.solid(g.neat(m).or(m.where((_x, y) => g.dy(y) < R.m.shoulder + 7)));
+}
+/** A trunk (or a top) that goes right up to an arm wherever only a thin slit would show between them at the armpit, so the gap below starts in one round. */
+export function snug(g: Art, R: Rig, body: Mask, armOf: (arm: Arm) => Mask): Mask {
+  if (R.aside) return body;
+  const most = Math.round(2.4 * g.S);
+  const lw = Math.max(1, Math.round(g.lw));
+  let all = body;
+  for (const arm of R.arms) {
+    const limb = armOf(arm);
+    const pit = R.T(arm.side * R.back(R.m.armpit), R.m.armpit);
+    const at = (q: number, by: number) => Math.round(q + by * g.S);
+    const [cx, cy] = [(pit[0] - g.dx(0)) * g.S, (pit[1] - g.dy(0)) * g.S];
+    const free = (x: number, y: number) => !limb.has(x, y) && !body.has(x, y);
+    const slit = g.area(() => false);
+    // the slit in this row that's under the one above it: from the trunk's side to the arm's
+    let above: [number, number] | null = null;
+    let end: [number, number, number] | null = null;
+    for (let y = at(cy, -14); y <= at(cy, 12); y++) {
+      let row: [number, number] | null = null;
+      const first: number = above ? above[0] - 1 : at(cx, -9);
+      const to: number = above ? above[1] + 1 : at(cx, 9);
+      for (let x: number = first; x <= to; x++) {
+        if (!free(x, y) || (!above && free(x, y - 1))) continue;
+        let a: number = x;
+        let b: number = x;
+        while (free(a - 1, y) && x - a <= most) a--;
+        while (free(b + 1, y) && b - x <= most) b++;
+        const [inner, outer] = arm.side > 0 ? [a - 1, b + 1] : [b + 1, a - 1];
+        if (!body.has(inner, y) || !limb.has(outer, y)) { x = b; continue; }
+        if (b - a + 1 > most) { if (above) end = [a, b, y]; } else row = [a, b];
+        break;
+      }
+      if (!row) { if (above) break; continue; }
+      // (over the arm's own line too, so there's one line between them)
+      for (let x = row[0] - (arm.side < 0 ? lw : 0); x <= row[1] + (arm.side > 0 ? lw : 0); x++) slit.set(x, y);
+      above = row;
+    }
+    if (end) for (let k = 0; k < lw; k++) { slit.set(end[0], end[2] + k); slit.set(end[1], end[2] + k); }
+    all = all.or(slit);
+  }
+  return all;
 }
 /** From the side, an arm has the whole round of the shoulder on it. */
 export function shoulderCap(arm: Arm, lift: number, ease: number): P[] {
@@ -162,10 +203,10 @@ function crookOf(arm: Arm): P[] | null {
 }
 
 /** Whether a forearm comes back up over its own upper arm, in front of it. */
-export function foldsBack(arm: Arm): boolean {
+export function foldsBack(arm: Arm, most = 0.12): boolean {
   const [a, b, c] = arm.joints;
   const [u, v] = [[b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]];
-  return arm.front && u[0] * v[0] + u[1] * v[1] < 0.12 * Math.hypot(u[0], u[1]) * Math.hypot(v[0], v[1]);
+  return arm.front && u[0] * v[0] + u[1] * v[1] < most * Math.hypot(u[0], u[1]) * Math.hypot(v[0], v[1]);
 }
 /** What of an arm folded back is in front of the rest of it: the hand, and the forearm from `from` on (in a sleeve, as wide as that is). */
 export function foreOf(g: Art, R: Rig, arm: Arm, from: number, prof: Profile = arm.skin, to = 2.03): Mask {
@@ -176,18 +217,24 @@ export function foreOf(g: Art, R: Rig, arm: Arm, from: number, prof: Profile = a
   const hand = makeHand(g, R, arm);
   return hand ? fore.or(hand.shape.where((x, y) => past(g.dx(x), g.dy(y)) > to - 1.06)) : fore;
 }
+/** Whether a pixel has one of these right beside it (or at its corner): that's as thick as every outline is. */
+export const touches = (m: Mask, x: number, y: number) => m.has(x + 1, y) || m.has(x - 1, y) || m.has(x, y + 1) || m.has(x, y - 1) || m.has(x + 1, y + 1) || m.has(x - 1, y + 1) || m.has(x + 1, y - 1) || m.has(x - 1, y - 1);
 /** The line round a forearm where it lies on its own upper arm, and a little of its shadow. */
 export function foreLine(g: Art, fore: Mask, upper: Mask, mats: readonly number[]) {
-  const n = Math.max(1, Math.round(g.lw));
-  const near = Array.from({ length: n }, (_, i) => [[i + 1, 0], [-i - 1, 0], [0, i + 1], [0, -i - 1]]).flat();
   const on = upper.minus(fore).where((_x, _y, i) => mats.includes(g.mat[i]) && g.tone[i] !== LINE);
   const under = fore.shift(0, Math.max(1, g.px(1.6))).and(on);
   under.each((_x, _y, i) => { if (g.tone[i] >= BASE) g.tone[i] = SHADE; });
-  fore.each((x, y, i) => {
-    if (g.tone[i] !== LINE && mats.includes(g.mat[i]) && near.some(([a, b]) => on.has(x + a, y + b))) g.tone[i] = LINE;
-  });
+  const line = fore.where((x, y, i) => g.tone[i] !== LINE && mats.includes(g.mat[i]) && touches(on, x, y));
+  // (a line that's only a dot is none)
+  if (Math.hypot(line.x1 - line.x0, line.y1 - line.y0) < 6 * g.S) return;
+  line.each((_x, _y, i) => { g.tone[i] = LINE; });
 }
 
+/** What's seen of an arm (or a sleeve) that's behind them. */
+export const seenOf = (g: Art, arm: Arm, m: Mask): Mask => {
+  const { gone } = arm;
+  return gone === undefined ? m : m.where((_x, y) => g.dy(y) < gone);
+};
 /** A bare arm, with its hand. */
 const skinArm = (g: Art, R: Rig, arm: Arm) =>
   g.once(`arm ${R.arms.indexOf(arm)}`, () => {
@@ -205,13 +252,13 @@ const skinArm = (g: Art, R: Rig, arm: Arm) =>
     return hand ? whole.or(hand.shape) : whole;
   });
 /** The bare trunk and its side of both shoulders. */
-const bareTrunk = (g: Art, R: Rig) => g.once("trunk", () => trunkCore(g, R).or(trunkShoulders(g, R, 0, 0)));
+const bareTrunk = (g: Art, R: Rig) => g.once("trunk", () => snug(g, R, trunkCore(g, R).or(trunkShoulders(g, R, 0, 0)), (arm) => skinArm(g, R, arm)));
 
 const CLOTH: readonly number[] = [M.top, M.accent, M.inner];
 
 /** The crumbs of cloth an arm would leave showing at its edge. */
 function crumbs(g: Art, m: Mask): Mask {
-  const most = 13 * g.S * g.S;
+  const most = 5 * g.S * g.S;
   // (each place looked at, and whether it's in a piece too big to be a crumb: a search that meets one of those is in the same piece)
   const seen = new Map<number, boolean>();
   const extra = new Mask(g.w, g.h);
@@ -261,7 +308,7 @@ export function drawArm(g: Art, R: Rig, arm: Arm) {
     g.tone[i] = SHADE;
     g.tex[i] = 0;
   });
-  if (foldsBack(arm)) foreLine(g, foreOf(g, R, arm, 1.16), g.mask(limbShape(arm, arm.skin, 0, 0.9)), [M.skin]);
+  if (foldsBack(arm, -0.2)) foreLine(g, foreOf(g, R, arm, 1.16), g.mask(limbShape(arm, arm.skin, 0, 0.9)), [M.skin]);
   hand?.detail();
 }
 
@@ -420,7 +467,7 @@ export function drawTrunk(g: Art, R: Rig) {
   const m = R.m;
   const mask = bareTrunk(g, R).or(neckMask(g, R));
   let whole = mask;
-  for (const arm of R.arms) whole = whole.or(skinArm(g, R, arm));
+  for (const arm of R.arms) whole = whole.or(seenOf(g, arm, skinArm(g, R, arm)));
   g.paint(mask, M.skin, { line: trunkLine(g, R, g.solid(whole)) });
   shadeTrunk(g, mask, M.skin, R, (y) => (y < m.neck ? R.neckW : R.back(y)), { chest: R.sex === "f" || R.rear ? 0 : 1 });
   if (R.rear) return backOf(g, R, mask);

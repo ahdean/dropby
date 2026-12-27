@@ -611,7 +611,7 @@ f: left = {the state's rate // the country's} ÷ explained | kept between 1 and 
 | Diabetes | ERFC 2010, 2011
 | Exercise | Arem 2015
 | Alcohol | Zhao 2023 (any cause); Wood 2018 (stroke); Hamajima 2002; Llamosas-Falcón 2023
-| Food | Aune 2016, 2017; Micha 2010; Chan 2011; Imamura 2015; Schwingshackl 2017
+| Food | Aune 2016, 2017; Micha 2010; Chan 2011; Imamura 2015; Schwingshackl 2017 (whole grains, fruit and vegetables, and diabetes); Li 2024 (meat and diabetes)
 | Salt → blood pressure | He 2013 (34 trials) 🧪
 | Drugs | Larney 2020; Peacock 2021; Stockings 2019
 | Air | Chen and Hoek 2020; Alexeeff 2021

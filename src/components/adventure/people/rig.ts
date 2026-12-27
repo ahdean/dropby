@@ -65,6 +65,8 @@ export interface Arm extends Limb {
   handTurn: number;
   /** Lifted above the shoulder or in front of the face or hair. */
   raised: boolean;
+  /** Behind them, with no more than a sliver of it to be seen: from this height down it isn't drawn. */
+  gone?: number;
 }
 export interface Leg extends Limb {
   /** 0 the foot points at you, 1 sideways. */
@@ -151,6 +153,10 @@ export interface Rig {
   /** Seen from behind, and looking back at us over a shoulder. */
   rear?: boolean;
   over?: boolean;
+  /** For cloth that hangs over legs that are in its way (`overLegs`): from a place on the page to where that bit of it is when it hangs straight down. */
+  un?: (x: number, y: number) => P;
+  /** How far such cloth has moved at most, how much width it has left, and where its hem ends on each side. */
+  pulled?: { far: number; slack: number; ends: [P, P] };
   /** Sitting: the legs go out from under the trunk, rather than hang in line with it. */
   seat?: boolean;
 }
@@ -693,7 +699,7 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP & { o
         return T(-s * (pit - 9), lerp(m.under, m.waist, 0.5));
       case "under":
         // under the other arm, out of sight
-        return T(-s * shoulderX * 0.74, lerp(m.under, m.waist, 0.32));
+        return T(-s * (woman ? shoulderX * 0.74 : Math.min(shoulderX * 0.74, bw(m.under) * 0.78)), lerp(m.under, m.waist, 0.32));
       case "tuck":
         return T(-s * (shoulderX * 0.66 - 6), lerp(m.chest, m.under, 0.85));
       case "guard":
@@ -1022,7 +1028,11 @@ export function yoke(R: Rig, arm: Arm, lift = 0, ease = 0): P[] {
     const curve = [0, 0.2, 0.4, 0.6, 0.8, 1].map((k): P => [(1 - k) ** 2 * from[0] + 2 * k * (1 - k) * pit[0] + k * k * to[0], (1 - k) ** 2 * from[1] + 2 * k * (1 - k) * pit[1] + k * k * to[1]]);
     return [...shoulderLine(R, arm, lift, ease), inside(0.42), ...curve, R.T(s * R.neckW * 0.2, m.armpit + 5), R.T(s * R.neckW * 0.2, m.neck - 2)];
   }
-  return [...shoulderLine(R, arm, lift, ease), on(arm, 0.4, -wide(arm.skin, 0.4, 2) - ease), R.T(s * (R.back(m.armpit) - 1), m.armpit + 1), R.T(s * R.neckW * 0.2, m.armpit), R.T(s * R.neckW * 0.2, m.neck - 2)];
+  // (an arm that lies on his side goes on down from its seam along its own inside, with no notch there)
+  const lies = [0.4, 0.46, 0.52].map((t) => on(arm, t, -wide(arm.skin, t, 2) - ease));
+  const off = (q: P) => (q[0] - R.T(0, q[1])[0]) * s;
+  if (arm.front && !folded && off(lies[1]) < R.back(m.armpit) - 1) return [...shoulderLine(R, arm, lift, ease), ...lies, R.T(s * R.neckW * 0.2, lies[2][1]), R.T(s * R.neckW * 0.2, m.neck - 2)];
+  return [...shoulderLine(R, arm, lift, ease), lies[0], R.T(s * (R.back(m.armpit) - 1), m.armpit + 1), R.T(s * R.neckW * 0.2, m.armpit), R.T(s * R.neckW * 0.2, m.neck - 2)];
 }
 
 /** The seam of the shoulder, [y, how far from the middle]: down to where the inside of the arm leaves the trunk. */
@@ -1030,8 +1040,13 @@ function seamOf(R: Rig, arm: Arm): [number, number][] {
   const m = R.m;
   const sx = R.shoulderX;
   const q = on(arm, 0.37, -wide(arm.skin, 0.37, 2));
-  const pit = Math.max(sx * 0.62, Math.min(R.back(m.armpit) - 0.6, (q[0] - R.T(0, q[1])[0]) * arm.side + 0.4));
-  const low = R.sex === "f" ? pitY(R, arm) : m.armpit;
+  // (a woman's comes down to where the side of her chest starts, so the two are one line)
+  const body = R.sex === "f" && !R.rear ? lerp(R.back(m.armpit), R.bw(m.armpit, arm.side), 0.72) : R.back(m.armpit);
+  const near = arm.side * R.turn < 0 ? R.turned : 0;
+  // (with the arm behind, it's the side of the trunk that goes on from it)
+  const pit = !arm.front && (R.sex === "m" || R.rear) ? Math.max(sx * 0.62, R.sex === "m" ? body + 0.9 : lerp(body, R.bw(m.armpit, arm.side), 0.72)) : Math.max(sx * 0.62, Math.min(body - 0.6, (q[0] - R.T(0, q[1])[0]) * arm.side + 0.4 - 0.6 * near));
+  // (from behind, it ends where the line of her side begins)
+  const low = R.sex === "f" ? (R.rear && !arm.front ? Math.min(pitY(R, arm), Math.max(m.shoulder + 7, R.bustY - 1.2 * R.bustR + 1.5)) : pitY(R, arm)) : m.armpit;
   return [[m.neck, sx * 0.93], [m.shoulder, sx * 0.9], [m.shoulder + 9 * ((low - m.shoulder) / (m.armpit - m.shoulder)), lerp(sx * 0.86, pit, 0.3)], [low, pit], [m.armpit + 6, pit]];
 }
 /** How far from the middle the shoulder's seam is at a height. */
@@ -1050,7 +1065,7 @@ export function armSeam(R: Rig, arm: Arm): P[] {
   const seam = seamOf(R, arm);
   const m = R.m;
   const low = seam[3][0];
-  return smooth([m.shoulder - 3, m.shoulder + 4, lerp(m.shoulder, low, 0.61), low].map((y) => R.T(arm.side * table(seam, y), y)), false);
+  return smooth([m.shoulder - 3, m.shoulder + 4, lerp(m.shoulder, low, 0.61), low, low + 1.6].map((y) => R.T(arm.side * table(seam, y), y)), false);
 }
 
 /** The line from the waist over the hip and down the outside of the thigh. */

@@ -15,8 +15,6 @@ import { limbT, on, sidesOf, wide, type Arm, type Profile, type Rig } from "./ri
 type On = (a: number, y: number) => P;
 const line = (...pts: readonly P[]) => smooth(pts as unknown as Pt[], false);
 
-/** Which side of the page the second colour of a top in two halves is on. */
-const half = (R: Rig) => (R.rear ? -1 : 1);
 /** How far down the body the bands of a striped chest are: from, high, and in which colour. */
 const BANDS = [[0, 5, M.accent], [6.6, 2.4, M.jewel], [10.6, 5, M.accent]] as const;
 
@@ -31,12 +29,6 @@ export function blocks(g: Art, R: Rig, o: Outfit, body: Mask, F: On, place: (x: 
     g.shade(g.stroke(edge, 0.9).and(body), [mat, M.accent], DEEP);
   }
   if (has(o, "bands")) for (const [from, high, to] of BANDS) g.recolour(body.where((x, y) => { const d = place(g.dx(x), g.dy(y)).v - m.chest - 1; return d > from && d < from + high; }), mat, to);
-  if (has(o, "split")) {
-    const s = half(R);
-    // (from the side it's all the nearer half)
-    g.recolour(R.aside ? body.where(() => sidesOf(R)[0] === s) : body.where((x, y) => (g.dx(x) - R.C(0, g.dy(y))[0]) * s > 0), mat, M.accent);
-    if (!R.aside) g.shade(g.stroke(line(R.C(0, m.neck), R.C(0, m.waist), R.C(0, o.hem + 4)), 0.9).and(body), [mat, M.accent], DEEP);
-  }
   if (has(o, "racing")) for (const s of sidesOf(R)) for (const [a, w, to] of [[0.95, 2.6, M.accent], [0.82, 1.1, M.jewel]] as const) {
     // (on the side turned away it's round the corner)
     if (!R.aside && s * R.turn > 0 && R.turned > 0.4) continue;
@@ -64,7 +56,6 @@ export function sleeveBlocks(g: Art, R: Rig, o: Outfit, arm: Arm, m: Mask, at: (
     g.shade(g.stroke([at(t, 1.1), at(t + 0.02, 0), at(t, -1.1)], 0.9).and(m), [mat, M.accent], DEEP);
   }
   if (has(o, "bands")) for (const [from, high, to] of BANDS) between(down(marks.chest + 1 + from), down(marks.chest + 1 + from + high), to);
-  if (has(o, "split") && arm.side === half(R)) between(-9, 9, M.accent);
   if (has(o, "racing")) for (const [q, w, to] of [[0.74, 2.6, M.accent], [0.26, 1.1, M.jewel]] as const) g.recolour(g.stroke(Array.from({ length: 9 }, (_, i) => at(lerp(0, end, i / 8), q)), w).and(m), mat, to);
   if (has(o, "cricket")) for (const [a, b] of [[end - 0.16, end - 0.12], [end - 0.24, end - 0.215]]) between(a, b, M.accent);
 }

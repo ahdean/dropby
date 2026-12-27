@@ -307,7 +307,8 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
     g,
     m,
     mats,
-    (x, y) => {
+    (px, py) => {
+      const [x, y] = R.un ? R.un(px, py) : [px, py];
       const { c, left, right, d, up, arm } = row(y);
       const side = x >= c ? 1 : -1;
       const half = side < 0 ? left : right;
@@ -320,7 +321,7 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
       nz /= n0;
       const lit = rounds ? onChest(rounds, stand, show, x, y) : null;
       if (lit) lit.v = Math.max(lit.v, veil);
-      const fold = cloth ? cloth(x, y) : 0;
+      const fold = cloth ? cloth(px, py) : 0;
       // (folds stop at a woman's chest, and start again under it)
       if (lit && lit.f > 0.98) return { v: lit.v };
       if (high) {
@@ -344,7 +345,7 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
       v += arm * Math.abs(s);
       // (and under the chest the ribs stay light for a little, so its two sides look the same)
       if (rounds) v += 0.5 * show * (1 - smoothstep((y - (R.bustY + R.bustR - 2)) / 24));
-      if (o.into) v = lerp(v, o.into.v(x, y), smoothstep((y - o.into.from) / (o.into.to - o.into.from)));
+      if (o.into) v = lerp(v, o.into.v(px, py), smoothstep((y - o.into.from) / (o.into.to - o.into.from)));
       v += fold;
       return { v: lit ? lerp(v, lit.v, lit.f) : v };
     },

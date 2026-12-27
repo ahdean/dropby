@@ -40,8 +40,8 @@ describe("people: looks and the character creator", () => {
 
   it("has about five times the choices it had, kept apart for women and men", () => {
     expect(HAIRS).toHaveLength(136);
-    expect(TOPS).toHaveLength(233);
-    expect(BOTTOMS).toHaveLength(97);
+    expect(TOPS).toHaveLength(227);
+    expect(BOTTOMS).toHaveLength(94);
     expect(EYES).toHaveLength(25);
     expect(GLASSES.length).toBeGreaterThanOrEqual(19);
     for (const part of LOOK_PART_IDS) {
@@ -62,7 +62,13 @@ describe("people: looks and the character creator", () => {
     const was = { ...lookOfIds("f", { build: "athletic" }), legs: "f.verythick", mouth: "f.berry", top: "f.crewneck" };
     expect(normalizeLook(was)).toMatchObject({ build: "f.athletic", legs: "f.thick", mouth: "f.soft", top: "f.sweater" });
     expect(normalizeLook({ ...lookOfIds("m", {}), legs: "m.stilts", top: "m.crewneck" })).toMatchObject({ legs: "m.natural", top: "m.sweater" });
-    for (const [part, name] of [["legs", /^(very )?(long|slender)$|^very thick$/i], ["mouth", /(red|berry|pink) lips/i], ["top", /oversized sweatshirt/i]] as const)
+    const gone = { f: { top: { "f.twotone": "f.shirt", "f.layered": "f.sweater", "f.muscle": "f.tank", "f.funnelcoat": "f.trench" }, bottom: { "f.wrapped": "f.dropcrotch", "f.bubble": "f.skirt" } }, m: { top: { "m.twotone": "m.shirt", "m.denimshirt": "m.shirt" }, bottom: { "m.wrapped": "m.linen" } } } as const;
+    for (const body of ["f", "m"] as const) for (const part of ["top", "bottom"] as const) for (const [old, now] of Object.entries(gone[body][part])) {
+      expect(normalizeLook({ ...lookOfIds(body, {}), [part]: old })[part], old).toBe(now);
+      expect(lookChoices(part, body).some((c) => c.id === old), old).toBe(false);
+      expect(lookChoices(part, body).some((c) => c.id === now), now).toBe(true);
+    }
+    for (const [part, name] of [["legs", /^(very )?(long|slender)$|^very thick$/i], ["mouth", /(red|berry|pink) lips/i], ["top", /oversized sweatshirt|two-?tone shirt|denim shirt|sleeveless sweatshirt|funnel|over a long shirt/i], ["bottom", /wrapped|bubble/i]] as const)
       for (const body of ["f", "m"] as const) expect(lookChoices(part, body).filter((c) => name.test(c.name))).toEqual([]);
   });
 

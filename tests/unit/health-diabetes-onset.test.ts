@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { readPacked } from "../packed";
 import { burdenByFactor, healthyLife, type Burden } from "@/lib/health/burden";
-import { OUTCOMES, diabetesState, effects, lifeExpectancy, onsetRate, risks, typicalHero, type Baseline, type HeroHealth } from "@/lib/health/risk";
+import { OUTCOMES, SOURCES, diabetesState, effects, lifeExpectancy, onsetRate, risks, typicalHero, type Baseline, type HeroHealth } from "@/lib/health/risk";
 
 const base = readPacked<Baseline>("public/health/baseline.json");
 const b = readPacked<Burden>("public/health/burden.json");
@@ -37,8 +37,13 @@ describe("the yearly chance of getting diabetes", () => {
     expect(rrOf("Exercise", woman({ exercise: 150 })) / rrOf("Exercise", woman({ exercise: 0 }))).toBeCloseTo(0.74, 3);
     expect(rrOf("Smoking", woman({ smoking: "current" })) / rrOf("Smoking", woman({ smoking: "never" }))).toBeCloseTo(1.37, 3);
     expect(rrOf("Whole grains", woman({ wholeGrains: 1 })) / rrOf("Whole grains", woman({ wholeGrains: 0 }))).toBeCloseTo(0.78, 3);
-    // 35 g a day of processed meat (Schwingshackl's serving): 1.29.
-    expect(rrOf("Processed meat", woman({ processedMeat: 4.9 })) / rrOf("Processed meat", woman({ processedMeat: 0 }))).toBeCloseTo(1.29, 2);
+    // Li 2024: 1.15 per 50 g a day of processed meat (seven servings a week), 1.10 per 100 g a day of red meat; no more past 100 g and 200 g.
+    const against = (f: string, h: Partial<HeroHealth>, none: Partial<HeroHealth>) => rrOf(f, woman(h)) / rrOf(f, woman(none));
+    expect(against("Processed meat", { processedMeat: 7 }, { processedMeat: 0 })).toBeCloseTo(1.15, 6);
+    expect(against("Red meat", { redMeat: 7 }, { redMeat: 0 })).toBeCloseTo(1.1, 6);
+    expect(against("Processed meat", { processedMeat: 30 }, { processedMeat: 14 })).toBeCloseTo(1, 10);
+    expect(against("Red meat", { redMeat: 40 }, { redMeat: 14 })).toBeCloseTo(1, 10);
+    expect(SOURCES.li24.url).toContain("39174161");
   });
 
   it("isn't shown for a hero who already has diabetes", () => {

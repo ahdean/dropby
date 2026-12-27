@@ -885,25 +885,18 @@ export interface Still {
 }
 const caught = (side: number, ahead: number, out = 0): Loose => ({ side: [side * 0.6, side], ahead: [ahead * 0.6, ahead], out });
 const POCKET = limb([-4, 24], [20, -14], "fist");
-const EASY = limb([-4, 11], [10, 3]);
 
 export const STILLS = {
   /** Mid-stride towards us at an angle, one shoulder leading, the hips swung over. */
   strut: { turn: 38, hair: caught(-0.3, -0.35), at: { right: both(limb([-20, 14], [-6, 4]), limb([20, 2], [10, 0])), left: both(limb([16, 12], [30, 2]), limb([-10, 1], [-34, 2])), twist: -26, hips: 8, shoulders: -7, push: [-1, 2.4, 2], head: { roll: -4 } } },
-  /** Walking away, and looking back. */
-  lookback: { turn: 152, hair: caught(0.5, -0.1), at: { right: both(limb([12, 12], [26, 2]), limb([-8, 2], [-30, 2])), left: both(limb([-14, 13], [-4, 4]), limb([16, 2], [6, 0])), twist: -30, hips: -7, shoulders: 5, head: { roll: 6 } } },
   /** Side on, hands in their pockets, one foot in front. */
   sideon: { turn: 84, at: { right: both(POCKET, limb([-6, 3], [-8, 2])), left: both(POCKET, limb([12, 3], [2, 2])), twist: -14, push: [-2.4, 1.5, 1.5], head: { roll: 3 } } },
-  /** Back to us, hands on the hips. */
-  backhips: { turn: 172, at: { right: both(ON_HIP, limb([2, 7], [0, 3])), left: both(ON_HIP, limb([9, 10], [-10, 4])), hips: 7, shoulders: -5, head: { roll: -4 } } },
   /** One shoulder towards us, chin over it. */
   shoulder: { turn: 66, at: { right: both(limb([4, 14], [16, 2]), limb([-3, 4], [-5, 2])), left: both(ON_HIP, limb([15, 8], [-8, 3])), twist: 18, hips: 5, shoulders: 8, push: [-1.4, 2, 2], head: { roll: 8, pitch: 0.12 } } },
   /** Hair thrown back. */
   toss: { turn: 62, hair: caught(0.2, -1.3, 0.12), at: { right: both(limb([-24, 34], [-6, 20], "open"), limb([5, 6], [-2, 3])), left: both(limb([-20, 36], [-2, 22], "open"), limb([12, 6], [-12, 3])), twist: -10, push: [-7, 4.6, 3], head: { pitch: -0.75, roll: -5 } } },
   /** Side on, bent at the knees, hips back: caught in a dance. */
   groove: { turn: 58, hair: caught(0.5, 0.3), at: { right: both(limb([44, 26], [118, -22], "fist"), knee(0.5, 7)), left: both(limb([-26, 22], [28, 4], "fist"), limb([30, 12], [-14, 6])), twist: -28, hips: -6, shoulders: 7, push: [6, 0, -6], head: { roll: 7 } } },
-  /** Up on one foot, spinning, arms curled overhead. */
-  twirl: { turn: 134, hair: caught(0.8, 0, 0.75), at: { right: both(limb([152, 34], [178, -44], "open"), limb([1, 2], [0, 1])), left: both(limb([152, 34], [178, -44], "open"), limb([42, 26], [-58, -6])), twist: -10, push: [-2, 2.4, 0], up: 0.02 } },
   /** Running past. */
   dash: { turn: 78, hair: caught(0, -0.9), at: { right: both(limb([-46, 9], [44, 4], "fist"), limb([50, 2], [-26, 1])), left: both(limb([34, 9], [116, -6], "fist"), limb([-16, 2], [-70, 2])), twist: 12, push: [9, 0, 0], up: 0.05, head: { roll: 2 } } },
   /** A long, low lunge, side on. */
@@ -912,8 +905,6 @@ export const STILLS = {
   reach: { turn: 48, hair: caught(0, -0.45), at: { right: both(limb([164, 18], [182, -14], "open"), STAND), left: both(limb([168, 16], [180, -12], "open"), limb([4, 6], [-10, 3])), twist: -16, hips: 5, shoulders: -4, push: [-6, 4.4, 3], up: 0.02, head: { pitch: -0.4 } } },
   /** Side on, leaning back, one hand in a pocket. */
   lean: { turn: -62, at: { right: both(POCKET, limb([12, 4], [2, 2])), left: both(limb([-14, 12], [4, 3]), limb([-2, 4], [-6, -4])), twist: 14, push: [-5, 0, 3], shoulders: -3, head: { roll: -4 } } },
-  /** Strolling off, seen from behind at an angle. */
-  stroll: { turn: -142, hair: caught(-0.2, -0.2), at: { right: both(POCKET, limb([15, 2], [6, 1])), left: both(EASY, limb([-8, 2], [-26, 2])), twist: 14, hips: 4, shoulders: -3 } },
   /** A dancer's step: one arm up, one out, the hips and shoulders going opposite ways. */
   salsa: { turn: -36, hair: caught(-0.8, 0.1, 0.15), at: { right: both(limb([150, 30], [174, -22], "open"), limb([20, 4], [-4, 2])), left: both(limb([26, 40], [70, 18], "open"), limb([-14, 5], [-30, 3])), twist: 40, hips: -9, shoulders: 9, push: [-1, 2, 0], head: { roll: -7 } } },
 } satisfies Record<string, Still>;

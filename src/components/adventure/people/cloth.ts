@@ -4,7 +4,7 @@
  * prints and weaves are in prints.ts, the garments in clothes.ts.
  */
 import type { Fabric } from "@/lib/adventure/looks";
-import { BASE, DEEP, LIGHT, LINE, SHADE, SHINE, hash, lerp, oval, smooth, type Art, type Mask, type P } from "./canvas";
+import { BASE, DEEP, LIGHT, LINE, SHADE, SHINE, hash, lerp, oval, smooth, type Art, Mask, type P } from "./canvas";
 import { M } from "./body";
 
 /**
@@ -104,7 +104,8 @@ export function gloss(g: Art, m: Mask, mat: number, f: Fabric, streaks: readonly
     const bow = (b[1] - a[1]) * 0.07;
     const mid: P = [(a[0] + b[0]) / 2 - bow, (a[1] + b[1]) / 2];
     if (f === "nylon") {
-      g.shade(g.stroke(smooth([a, mid, b], false), [0.2, w, 0.2]).and(m), mat, LIGHT);
+      // (a soft light, not a stripe)
+      g.crease(m, mat, smooth([a, mid, b], false), [0.6, w * 2, 0.6], -46, { from: 0.35, to: 0.45 });
       continue;
     }
     g.shade(g.stroke(smooth([a, mid, b], false), [0.4, w * 2, 0.4]).and(m), mat, LIGHT);
@@ -129,7 +130,14 @@ export function seam(g: Art, clip: Mask, mat: number, pts: readonly P[], thread:
 export const button = (g: Art, c: P, r: number, mat: number) => {
   const m = g.mask(oval(c[0], c[1], r, r));
   if (m.empty) m.set(Math.floor((c[0] - g.dx(0)) * g.S + 0.5), Math.floor((c[1] - g.dy(0)) * g.S + 0.5));
-  g.paint(m, mat, { line: r * g.S > 2.2, tone: r * g.S > 2.2 ? BASE : LIGHT });
+  const small = r * g.S <= 2.2;
+  // (too small for an outline, it stands out by the shadow under it: white ones on a white shirt too)
+  if (small && g.S >= 1.5) {
+    const under = new Mask(m.w, m.h);
+    m.each((x, y) => { for (const [i, j] of [[0, 1], [1, 1], [1, 0]]) if (!m.has(x + i, y + j)) under.set(x + i, y + j); });
+    for (const k of [M.top, M.accent, M.inner]) g.shade(under.and(g.where(k)), k, SHADE);
+  }
+  g.paint(m, mat, { line: !small, tone: small ? LIGHT : BASE });
 };
 
 /** Ribbing: a band drawn in close vertical ticks. */

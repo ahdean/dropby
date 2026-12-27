@@ -239,7 +239,8 @@ const S = {
   guh: { label: "Guh et al., BMC Public Health 2009 (weight and type 2 diabetes, 89 studies)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC2667420/" },
   smith16: { label: "Smith et al., Diabetologia 2016 (exercise and type 2 diabetes, 28 cohorts)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC6207340/" },
   pan15: { label: "Pan et al., Lancet Diabetes Endocrinol 2015 (smoking and type 2 diabetes, 88 studies)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC4656094/" },
-  schwingshackl: { label: "Schwingshackl et al., Eur J Epidemiol 2017 (food groups and type 2 diabetes)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC5506108/" },
+  schwingshackl: { label: "Schwingshackl et al., Eur J Epidemiol 2017 (whole grains, fruit, vegetables and type 2 diabetes)", url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC5506108/" },
+  li24: { label: "Li et al., Lancet Diabetes Endocrinol 2024 (meat and type 2 diabetes, 31 cohorts, 1.97 million adults)", url: "https://pubmed.ncbi.nlm.nih.gov/39174161/" },
   he13: { label: "He, Li and MacGregor, BMJ 2013 (Cochrane review of 34 randomised trials of less salt)", url: "https://pubmed.ncbi.nlm.nih.gov/23558162/" },
   nchsSsb: { label: "NCHS Data Brief 270 (sugary drinks among US adults, 2011–2014)", url: "https://www.cdc.gov/nchs/products/databriefs/db270.htm" },
   nchsSodium: { label: "NCHS Health E-Stat 124 (sodium intake of US adults, 2017–March 2020)", url: "https://www.cdc.gov/nchs/data/hestat/hestat124.htm" },
@@ -448,15 +449,17 @@ const SMITH_PER_AREM = 4.5 / 3;
 /** Pan 2015: current and former smokers against never. */
 const PAN: [number, number] = [1.37, 1.14];
 /** Schwingshackl 2017, non-linear: type 2 diabetes at 0, 1, 2, 3 … servings a day (whole grains 30 g; fruit and vegetables
- * 80 g; red meat 85 g; processed meat 35 g); held at the last beyond. Fruit and vegetables are taken half and half. Nuts
- * showed none (1.01). */
+ * 80 g); held at the last beyond. Fruit and vegetables are taken half and half. Nuts showed none (1.01). */
 const SCHW = {
   wholeGrains: [1, 0.78, 0.75, 0.76],
   fruit: [1, 0.95, 0.92, 0.9, 0.9, 0.91, 0.92, 0.93],
   veg: [1, 0.96, 0.93, 0.92, 0.92, 0.92, 0.94, 0.95],
-  redMeat: [1, 1.18, 1.37],
-  processedMeat: [1, 1.29, 1.35, 1.39, 1.43],
 };
+/** Li 2024, getting type 2 diabetes (hazard ratios, allowing for weight): 1.15 (95% CI 1.11–1.20) for each 50 g a day of
+ * processed meat, 1.10 (1.06–1.15) for each 100 g a day of red meat that isn't processed. Each further amount is taken to
+ * multiply the risk by the same again, up to 100 g and 200 g a day, as for bowel cancer above. */
+const LI_PROCESSED_50 = 1.15;
+const LI_RED_100 = 1.1;
 function curve(points: number[], servings: number): number {
   const x = Math.min(Math.max(servings, 0), points.length - 1);
   const i = Math.min(Math.floor(x), points.length - 2);
@@ -897,10 +900,10 @@ function onsetEffects(h: HeroHealth, age: number, add: (factor: string, value: s
   add("Fruit and vegetables", `${fmtServings(h.fruitVeg)} a day`, fv(h.fruitVeg) / averageOverDiet("fruit", sex, age, 2, fv, "vegetables", pop.fruitVeg), S.schwingshackl);
   const wg = (x: number) => curve(SCHW.wholeGrains, x);
   add("Whole grains", `${fmtServings(h.wholeGrains)} a day`, wg(h.wholeGrains) / averageOverDiet("wholeGrains", sex, age, 1, wg), S.schwingshackl);
-  const pm = (g: number) => curve(SCHW.processedMeat, g / 35);
-  add("Processed meat", `${fmtServings(h.processedMeat)} a week`, pm((h.processedMeat * 50) / 7) / averageOverDiet("curedMeat", sex, age, 28.35, pm), S.schwingshackl);
-  const rm = (g: number) => curve(SCHW.redMeat, g / 85);
-  add("Red meat", `${fmtServings(h.redMeat)} a week`, rm((h.redMeat * 100) / 7) / averageOverDiet("meat", sex, age, 28.35, rm), S.schwingshackl);
+  const pm = (g: number) => LI_PROCESSED_50 ** (Math.min(g, 100) / 50);
+  add("Processed meat", `${fmtServings(h.processedMeat)} a week`, pm((h.processedMeat * 50) / 7) / averageOverDiet("curedMeat", sex, age, 28.35, pm), S.li24);
+  const rm = (g: number) => LI_RED_100 ** (Math.min(g, 200) / 100);
+  add("Red meat", `${fmtServings(h.redMeat)} a week`, rm((h.redMeat * 100) / 7) / averageOverDiet("meat", sex, age, 28.35, rm), S.li24);
 }
 
 export const ONSET_OUTCOME = () => OUTCOMES.find((o) => o.id === "getdiabetes")!;

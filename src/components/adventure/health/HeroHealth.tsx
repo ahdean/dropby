@@ -422,7 +422,9 @@ export function HeroHealth({ storageKey }: { storageKey: string }) {
               </li>
               <li>
                 <b>Food and drugs</b>: the food studies compare people who eat more and less of something, who differ in other ways too, so they may overstate it. Salt is the exception: its effect on blood pressure is from randomised
-                trials (🧪). Sugary drinks count through getting diabetes, and red meat through bowel cancer and getting diabetes; their harm through weight gain is in your hero&apos;s weight. The drug studies compare regular or problem users with everyone of
+                trials (🧪). Sugary drinks count through getting diabetes, and red meat through bowel cancer and getting diabetes; their harm through weight gain is in your hero&apos;s weight. Meat&apos;s hazard ratios for
+                getting diabetes are Li 2024&apos;s: 1.15 (95% CI 1.11–1.20) per 50 g a day of processed meat and 1.10 (1.06–1.15) per 100 g a day of red meat that isn&apos;t processed; each further amount is assumed to
+                multiply the risk by the same again, up to 100 g and 200 g a day. The drug studies compare regular or problem users with everyone of
                 the same age and sex; users smoke and drink more than most, so setting those too counts some of it twice, and most of the people studied were under 50.
               </li>
               <li>

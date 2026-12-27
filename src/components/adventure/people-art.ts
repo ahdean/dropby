@@ -38,7 +38,7 @@ import { M, drawArm, drawLeg, drawTrunk, neckShadow } from "./people/body";
 import { drawBeard, drawEyes, drawHead, drawHeadBack, drawMarks, drawMouth, drawNose, makeFace, type Face } from "./people/face";
 import { makeHair } from "./people/hair";
 import { folded, makeRig, type Leg, type Rig } from "./people/rig";
-import { drawBottom, drawCape, drawCloak, drawHoodDown, drawSeat, drawStraps, drawWaistband, chestInFront, drawTop, drawTopBack, intoPocket, makeOutfit, sideStrap, sleeve, type Outfit } from "./people/clothes";
+import { drawBottom, drawCape, drawCloak, drawHoodDown, drawSeat, drawStraps, drawWaistband, chestInFront, drawTop, drawTopBack, intoPocket, makeOutfit, outOfSight, sideStrap, sleeve, type Outfit } from "./people/clothes";
 import { drawShoe, shoeLift } from "./people/shoes";
 import { drawGlasses, drawEarrings, drawNeckwear, drawWrist } from "./people/extras";
 import { coversHair, drawHat, drawHatBack, hatFit, isTallHat } from "./people/hats";
@@ -84,7 +84,7 @@ export function personRamps(look: Look): Record<number, Ramp> {
   const woman = look.body === "f";
   const glasses = p<GlassesP | null>(look, "glasses");
   const topP = p<TopP>(look, "top");
-  const shiny = topP.fabric === "leather" ? 0.75 : topP.fabric === "nylon" ? 0.6 : 0.4;
+  const shiny = topP.fabric === "leather" ? 0.75 : topP.fabric === "nylon" || topP.fabric === "satin" ? 0.6 : 0.4;
   const r = (hex: string, o?: Parameters<typeof ramp>[2]) => ramp(hex, light, o);
   const skinTones = skinRamp(skin.hex, skin.shade, light);
   const lips = mix(skin.hex, woman ? "#d43a4e" : "#a8503f", woman ? 0.4 : 0.2);
@@ -155,7 +155,7 @@ function rigOf(look: Look, view: ViewName, stance?: Stance): Rig {
   const most = view === "full" ? 180 : 56;
   const own = whole.still ? stillStance(whole.still as StillId, {}).body : whole.body;
   const asked = turn.body ?? own;
-  const body = asked === undefined ? undefined : Math.abs(asked) > 160 && most < 180 ? 0 : Math.min(most, Math.max(-most, asked));
+  const body = asked === undefined ? undefined : Math.min(most, Math.max(-most, asked));
   // a raised arm would be cut off by a portrait's edge, so there it hangs
   const still: PoseP = {
     ...whole,
@@ -239,9 +239,15 @@ function draw(look: Look, view: ViewName, quality: Quality, moving?: Stance): Pe
   drawTopBack(g, R, fit);
   for (const arm of R.arms)
     if (!arm.front) {
+      const gone = R.turned > 0.4 && !arm.raised ? outOfSight(g, R, fit, arm) : null;
+      const before = gone === null ? null : g.copy();
       drawArm(g, R, arm);
       sleeve(g, R, fit, arm);
       drawWrist(g, R, arm, jewel, fit);
+      if (gone !== null && before) {
+        arm.gone = gone;
+        g.restore(g.area((_x, y) => y >= gone), before);
+      }
     }
   if (full) {
     for (const leg of [...R.legs].sort((a, b) => +a.front - +b.front)) legAndShoe(g, R, leg, p<ShoeP>(look, "shoes"));

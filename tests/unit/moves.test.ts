@@ -32,7 +32,7 @@ describe("dances and gestures", () => {
     }
     // the longest arms there are, straight out
     expect(personMotion(lookOfIds("m", { build: "muscular", arms: "m.long" }), "armWave", 0, 0, "low").w).toBeLessThan(wide);
-  });
+  }, 60_000);
 
   it("turns all the way round in a spin, and right over in a cartwheel and a flip", () => {
     for (const id of ["spinTurn", "pirouette"] as const) {

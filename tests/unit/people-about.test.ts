@@ -5,11 +5,12 @@
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import { busyLook } from "@/components/adventure/lot/busy";
-import { personMotion, personRaster } from "@/components/adventure/people-art";
+import { personMotion, personRamps, personRaster } from "@/components/adventure/people-art";
+import { M } from "@/components/adventure/people/body";
 import { ACTS, SEATS, actsOf, placesFor } from "@/lib/adventure/acts";
 import { ITEM, LOT_H, LOT_W, blockedTiles, defaultLot, openLot, tileId, type Grid, type ItemId, type PlacedItem } from "@/lib/adventure/home";
 import { around, begin, choicesFor, getOff, inUse, looksAt, makeWorld, motionOf, newActor, settle, spotOf, spotsFor, tick, walkTo, whereIs, type Actor, type World } from "@/lib/adventure/live";
-import { BODY_TURNS, EXAMPLES, choicesFor as lookChoices, randomLook, withBuild, type Look } from "@/lib/adventure/looks";
+import { BODY_TURNS, EXAMPLES, choicesFor as lookChoices, lookOfIds, normalizeLook, randomLook, withBuild, type Look } from "@/lib/adventure/looks";
 import { MOTION, MOTION_IDS, MOVES, STILLS, drawnFacing, facingOf, headFor, stanceOf, stillStance, type StillId } from "@/lib/adventure/motions";
 import { looseHair } from "@/lib/adventure/sway";
 import { GAP, PITCH_X, PITCH_Y, corners, doorAt, doorNear, friendNear, greet, newStroller, onStreet, sendTo, settleStreets, stroll, wayTo, type Streets } from "@/lib/adventure/stroll";
@@ -115,17 +116,91 @@ describe("turning", () => {
 
   it("has poses in the round, some seen from the side or looking back", () => {
     const stills = lookChoices("pose", "f").map((c) => (c as unknown as { p: { still?: StillId } }).p.still).filter(Boolean) as StillId[];
-    expect(stills.length).toBeGreaterThanOrEqual(14);
+    expect(stills).toHaveLength(10);
     for (const id of stills) {
       expect(STILLS[id], id).toBeTruthy();
       const s = stillStance(id, {});
       expect([...s.arms, ...s.legs].flatMap((l) => [...l.a, ...l.b]).concat(s.body, s.headYaw, s.drop).every(Number.isFinite), id).toBe(true);
     }
-    expect(stills.filter((id) => Math.abs(stillStance(id, {}).body) >= 30).length).toBeGreaterThanOrEqual(8);
+    expect(stills.filter((id) => Math.abs(stillStance(id, {}).body) >= 30).length).toBeGreaterThanOrEqual(6);
+  });
+
+  it("never turns someone's back to us while their face looks our way, and gives anyone who stood like that the nearest pose or turn", () => {
+    for (const body of ["f", "m"] as const) {
+      for (const c of lookChoices("pose", body)) {
+        const p = (c as unknown as { p: { still?: StillId; body?: number } }).p;
+        expect(Math.abs(p.still ? stillStance(p.still, {}).body : (p.body ?? 0)), c.id).toBeLessThanOrEqual(90);
+      }
+      for (const c of lookChoices("turn", body)) expect(Math.abs((c as unknown as { p: { body?: number } }).p.body ?? 0), c.id).toBeLessThanOrEqual(90);
+      const now = (over: Record<string, string>) => normalizeLook({ ...lookOfIds(body, {}), ...over });
+      for (const [was, is] of [["lookback", "shoulder"], ["backhips", "hips"], ["twirl", "reach"], ["stroll", "walk"]]) expect(now({ pose: was }).pose).toBe(is);
+      for (const [was, is] of [["right-away", "right-side"], ["left-away", "left-side"], ["away", "own"]]) expect(now({ turn: was }).turn).toBe(is);
+    }
+  });
+
+  it("forks trousers up where the legs part, with no cloth hanging down between them", () => {
+    /** How far up the gap between the legs goes, as a part of their height, from just above the ankles. */
+    const fork = (look: Look, id: keyof typeof MOTION, frame: number, facing: 0 | 2) => {
+      const r = personMotion(look, id, frame, facing, "low");
+      const tall = r.ground - r.crown;
+      const from = Math.round(r.ground - 0.12 * tall);
+      let above: [number, number][] = [];
+      for (let y = from; y > r.crown; y--) {
+        const gaps: [number, number][] = [];
+        let last = -1;
+        for (let x = 0; x < r.w; x++) {
+          if (!r.data[(y * r.w + x) * 4 + 3]) continue;
+          if (last >= 0 && x - last > 1) gaps.push([last + 1, x - 1]);
+          last = x;
+        }
+        const on = y === from ? gaps : gaps.filter((g) => above.some((q) => q[0] <= g[1] && g[0] <= q[1]));
+        if (!on.length) return (r.ground - y - 1) / tall;
+        above = on;
+      }
+      return 1;
+    };
+    const wear = (body: "f" | "m", bottom: string) => lookOfIds(body, { hair: body === "f" ? "f.pixie" : "m.buzz", top: `${body}.tee`, bottom });
+    const apart = [["starJump", 4, 0], ["cartwheel", 2, 0], ["lowBounce", 0, 0], ["pirouette", 0, 0], ["dance", 0, 0], ["skyPoint", 0, 0], ["tango", 0, 2], ["leap", 0, 2], ["hipStep", 0, 2], ["flamenco", 7, 0], ["strikePoses", 0, 0]] as const;
+    for (const [id, frame, facing] of apart) {
+      const bare = fork(wear("f", "f.leggings"), id, frame, facing);
+      // (as high as the legs themselves part)
+      expect(bare, id).toBeGreaterThan(0.36);
+      // (wide ones have thicker legs, so they meet a little lower)
+      for (const [bottom, most] of [["f.jeans", 0.06], ["f.joggers", 0.09], ["f.wide", 0.13]] as const) expect(bare - fork(wear("f", bottom), id, frame, facing), `${id} ${bottom}`).toBeLessThan(most);
+      expect(fork(wear("m", "m.joggers"), id, frame, facing), `${id} m.joggers`).toBeGreaterThan(0.33);
+    }
+  }, 60_000);
+
+  it("keeps skirts and dresses as long as they were cut, whatever the legs do", () => {
+    const pink = { hair: "f.pixie", bottomColour: "hotpink", topColour: "hotpink" };
+    for (const [look, mat] of [[lookOfIds("f", { ...pink, top: "f.tank", topColour: "white", bottom: "f.pleated" }), M.bottom], [lookOfIds("f", { ...pink, top: "f.slip" }), M.top]] as const) {
+      const cloth = new Set(personRamps(look)[mat].map((c) => c.slice(0, 3).join()));
+      const length = (id: keyof typeof MOTION, frame: number) => {
+        const r = personMotion(look, id, frame, 0, "low");
+        let [y0, y1] = [r.h, 0];
+        for (let i = 0; i < r.w * r.h; i++) if (r.data[i * 4 + 3] && cloth.has(`${r.data[i * 4]},${r.data[i * 4 + 1]},${r.data[i * 4 + 2]}`)) [y0, y1] = [Math.min(y0, Math.floor(i / r.w)), Math.max(y1, Math.floor(i / r.w))];
+        expect(y1, `${id} ${frame}`).toBeLessThanOrEqual(r.ground);
+        return y1 - y0;
+      };
+      const still = length("headBop", 0);
+      expect(still).toBeGreaterThan(15);
+      for (const { id } of MOVES.filter((m) => m.kind === "dance")) for (const part of [0.25, 0.6]) expect(length(id, Math.floor(MOTION[id].frames * part)), id).toBeLessThanOrEqual(still * 1.12 + 2);
+    }
+  }, 60_000);
+
+  it("keeps a full skirt's flare when someone's just standing there", () => {
+    const pink = lookOfIds("f", { hair: "f.pixie", top: "f.sundress", topColour: "hotpink", accentColour: "white", pose: "hips" });
+    const cloth = new Set(personRamps(pink)[M.top].map((c) => c.slice(0, 3).join()));
+    const hem = (turn: string) => {
+      const r = personRaster({ ...pink, turn } as Look, "full", "low");
+      const rows = Array.from({ length: r.h }, (_, y) => { const on = Array.from({ length: r.w }, (_, x) => x).filter((x) => cloth.has([0, 1, 2].map((k) => r.data[(y * r.w + x) * 4 + k]).join())); return on.length ? on[on.length - 1] - on[0] : 0; });
+      return Math.max(...rows.slice(Math.round(r.h * 0.5)));
+    };
+    expect(hem("front")).toBeGreaterThan(hem("right") * 0.9);
   });
 
   it("keeps arms up high and long steps inside the picture, however tall someone is", () => {
-    for (const body of ["f", "m"] as const) for (const pose of ["reach", "twirl", "salsa", "dash", "lunge", "toss"]) {
+    for (const body of ["f", "m"] as const) for (const pose of ["reach", "groove", "salsa", "dash", "lunge", "toss"]) {
       const r = personRaster({ ...withBuild({ ...randomLook(body, () => 0), hat: "none" }, `${body}.tall`), pose } as Look, "full", "low");
       const at = (x: number, y: number) => r.data[(y * r.w + x) * 4 + 3];
       expect([r.w, r.h]).toEqual([100, 187]);

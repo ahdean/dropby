@@ -21,6 +21,8 @@ export interface Outfit {
   mat: number;
   sleeveMat: number;
   waistband: number;
+  /** The rig as cloth sees it that hangs over the legs (a dress, a long coat), if they're in its way. */
+  over?: Rig;
   /** All of it as chosen (`p` leaves out what isn't seen from behind). */
   worn: TopP;
 }
