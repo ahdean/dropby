@@ -9,7 +9,7 @@
  * Its own space, in hand lengths: the wrist at (0, 0, 0), y along the hand
  * to the tip of the middle finger (1), x towards the thumb, z out of the back.
  */
-import { BASE, DEEP, LIGHT, LINE, Mask, SHADE, clamp, lerp, smooth, smoothstep, type Art, type P, type Pt } from "./canvas";
+import { BASE, DEEP, LINE, Mask, SHADE, SHINE, clamp, lerp, smooth, smoothstep, type Art, type P, type Pt } from "./canvas";
 import { wide, type Arm, type Rig } from "./rig";
 
 type V = readonly [number, number, number];
@@ -128,6 +128,37 @@ export const HAND_POSES = {
     lean: [10, -9, -2, -3],
     thumb: [[0.3, 0.74, -0.62], [-0.36, 0.56, -0.74], [-0.95, 0.28, -0.08]],
   },
+  // --- and the shapes of a hand whose place in the round is known ---
+  // shut, however it's turned
+  shut: { roll: 180, bend: SHUT, lean: [0, 0, 0, 0], thumb: OVER },
+  // the fingers together and all but straight, the thumb beside them
+  flat: {
+    roll: 0,
+    bend: [curl(7, 9, 6), curl(6, 8, 6), curl(7, 9, 6), curl(9, 11, 7)],
+    lean: [1, 0, -1, -3],
+    thumb: [[0.5, 0.84, -0.2], [0.34, 0.92, -0.16], [0.14, 0.98, -0.1]],
+  },
+  // at the chin: the first finger along one side of the jaw and the thumb along the other, the rest curled in under it
+  chin: {
+    roll: 0,
+    bend: [curl(16, 14, 8), curl(62, 74, 40), curl(70, 82, 44), curl(76, 84, 46)],
+    lean: [6, 0, 0, 0],
+    thumb: [[0.46, 0.8, -0.38], [0.3, 0.92, -0.24], [0.1, 0.99, -0.1]],
+  },
+  // the first finger out
+  point: {
+    roll: 0,
+    bend: [curl(4, 7, 5), curl(70, 92, 52), curl(76, 96, 54), curl(80, 94, 54)],
+    lean: [2, 0, 0, 0],
+    thumb: [[0.42, 0.74, -0.54], [0.06, 0.68, -0.73], [-0.8, 0.5, -0.32]],
+  },
+  // a little round something, or under it
+  cup: {
+    roll: 0,
+    bend: [curl(16, 26, 14), curl(18, 28, 16), curl(20, 30, 16), curl(24, 32, 18)],
+    lean: [3, 0, -1, -4],
+    thumb: [[0.56, 0.74, -0.36], [0.36, 0.86, -0.36], [0.16, 0.94, -0.3]],
+  },
 } satisfies Record<string, HandPose>;
 export type HandPoseId = keyof typeof HAND_POSES;
 
@@ -179,6 +210,7 @@ export function handJoints(pose: HandPose): { fingers: V[][]; nails: V[] } {
 
 /** A fist that hangs is turned out a little, and an open hand that isn't held up from the back. */
 function poseOf(arm: Arm): HandPoseId {
+  if (arm.hold) return arm.hand === "fist" ? "shut" : arm.hand as HandPoseId;
   const down = Math.cos(arm.handTurn);
   if (arm.hand === "fist" && down > 0.35) return "fistDown";
   if (arm.hand === "open" && down > -0.3) return "reach";
@@ -213,12 +245,23 @@ export function makeHand(g: Art, R: Rig, arm: Arm, skin: number): Hand | null {
   return h;
 }
 
+/** A hand in the round: the way its fingers point, and from its own space to the page. */
+function frameOf(hold: NonNullable<Arm["hold"]>, right: boolean): { y: V; turn: (v: V) => V } {
+  const { fingers: y, back: z } = hold;
+  const s = right ? 1 : -1;
+  const x: V = [(y[1] * z[2] - y[2] * z[1]) * s, (y[2] * z[0] - y[0] * z[2]) * s, (y[0] * z[1] - y[1] * z[0]) * s];
+  return { y, turn: (v) => [x[0] * v[0] + y[0] * v[1] + z[0] * v[2], x[1] * v[0] + y[1] * v[1] + z[1] * v[2], x[2] * v[0] + y[2] * v[1] + z[2] * v[2]] };
+}
+
 function build(g: Art, R: Rig, arm: Arm, pose: HandPose, skin: number): Hand {
   const L = HAND_LENGTH[R.sex] * R.handK;
   // small pictures need sturdier fingers, or they'd be all line
   const slim = (R.sex === "f" ? 0.93 : 1) * (g.S < 0.8 ? 1.16 : 1);
   const w = arm.joints[2];
-  const dir: P = [Math.sin(arm.handTurn) * arm.side, Math.cos(arm.handTurn)];
+  const held = arm.hold ? frameOf(arm.hold, R.rear ? arm.side === 1 : arm.side === -1) : null;
+  // (which way it runs on the page: a hand that points at us, the way its arm does)
+  const lies: P = [Math.sin(arm.handTurn) * arm.side, Math.cos(arm.handTurn)];
+  const dir: P = held ? ((q) => { const l = Math.hypot(q[0], q[1]) || 1; return [q[0] / l, q[1] / l] as P; })([held.y[0] + lies[0] * 0.3, held.y[1] + lies[1] * 0.3]) : lies;
   // where the thumb's side is when the back of the hand is to us (the other way round from behind someone)
   const flip = (R.rear ? 1 : -1) * arm.side;
   const ex: P = [dir[1] * flip, -dir[0] * flip];
@@ -231,11 +274,13 @@ function build(g: Art, R: Rig, arm: Arm, pose: HandPose, skin: number): Hand {
   };
   /** From the hand's own space to the page, and how near it is there. */
   const page = (v: V): V => {
+    if (held) { const q = held.turn(v); return [w[0] + q[0] * L, w[1] + q[1] * L, q[2] * L]; }
     const [x, y, z] = spin(v);
     return [w[0] + (dir[0] * y + ex[0] * x) * L, w[1] + (dir[1] * y + ex[1] * x) * L, z * L];
   };
   /** The way something faces, on the page. */
   const face = (v: V): V => {
+    if (held) return held.turn(v);
     const [x, y, z] = spin(v);
     return [dir[0] * y + ex[0] * x, dir[1] * y + ex[1] * x, z];
   };
@@ -418,7 +463,7 @@ function build(g: Art, R: Rig, arm: Arm, pose: HandPose, skin: number): Hand {
         else { g.tone[i] = SHADE; g.tex[i] = -Math.round(60 * strong); }
       });
 
-      if (pose.creases && fine) {
+      if ((held ? back[2] < -0.45 && pose !== HAND_POSES.shut : pose.creases) && fine) {
         const crease = (pts: V[]) => g.stroke(smooth(pts.map((v): Pt => { const q = page(v); return [q[0], q[1]]; }), false), [0.2, 0.7, 0.5, 0.2]).and(past);
         for (const c of [[[0.17, 0.38, 0], [0.07, 0.34, 0], [0.035, 0.24, 0], [0.04, 0.14, 0]], [[-0.17, 0.35, 0], [-0.07, 0.36, 0], [0.02, 0.4, 0], [0.08, 0.45, 0]]] as V[][])
           crease(c).each((_x, _y, i) => { if (g.tone[i] >= BASE) { g.tone[i] = BASE; g.tex[i] = -44; } });
@@ -438,6 +483,17 @@ function build(g: Art, R: Rig, arm: Arm, pose: HandPose, skin: number): Hand {
         }
       }
       gaps.each((_x, _y, i) => { if (g.mat[i] === skin && g.tone[i] !== LINE) { g.tone[i] = DEEP; g.tex[i] = 0; } });
+      // the joints of each finger: a small crease across it, on its back or inside its bend
+      if (g.S > 1.6) for (const b of bones) {
+        if (!b.part || b.to >= 1 || (b.part === 5 && b.to < 0.5)) continue;
+        const [ax, ay] = [b.b[0] - b.a[0], b.b[1] - b.a[1]];
+        const l = Math.hypot(ax, ay);
+        // (seen end on, it has none)
+        if (l < 0.05 * L) continue;
+        const [ux, uy, r] = [-ay / l, ax / l, b.rb * 0.92];
+        const joint = g.stroke([[b.b[0] - ux * r, b.b[1] - uy * r], [b.b[0] + ux * r, b.b[1] + uy * r]], 0.5).and(past);
+        joint.each((x, y, i) => { const q = local(x, y); if (q >= 0 && part[q] === b.part && g.tone[i] >= BASE) g.tex[i] = -46; });
+      }
       // nails, on the fingers whose backs we see
       if (g.S > 1.6) for (const b of bones) {
         if (!b.nail || b.nail[2] < 0.42) continue;
@@ -448,7 +504,7 @@ function build(g: Art, R: Rig, arm: Arm, pose: HandPose, skin: number): Hand {
         const mid: P = [c[0] + b.nail[0] * r * 0.55, c[1] + b.nail[1] * r * 0.55];
         const half = Math.min(0.03 * L, l * 0.34);
         const nail = g.stroke([[mid[0] - (ax / l) * half, mid[1] - (ay / l) * half], [mid[0] + (ax / l) * half, mid[1] + (ay / l) * half]], r * 1.06);
-        nail.each((x, y, i) => { const q = local(x, y); if (q >= 0 && part[q] === b.part && past.has(x, y) && g.tone[i] > DEEP) { g.tone[i] = g.tone[i] === SHADE ? BASE : LIGHT; g.tex[i] = 0; } });
+        nail.each((x, y, i) => { const q = local(x, y); if (q >= 0 && part[q] === b.part && past.has(x, y) && g.tone[i] > DEEP) { g.tex[i] = 0; g.tone[i] = g.tone[i] === SHADE ? BASE : SHINE; } });
       }
     },
   };

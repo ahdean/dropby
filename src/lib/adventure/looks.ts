@@ -10,6 +10,7 @@
  * There are 50 example people (EXAMPLES): the ten townsfolk first (the animal
  * heroes of old adventures became them), then forty more.
  */
+import { AT_CHIN, UNDER_ELBOW, type Limb3 } from "./motions";
 import { personId, type HeroId } from "./heroes";
 import { ARMS, BUILDS, CHESTS, LEGS, SHAPE_PARTS, SHOULDERS, WAISTS, type ShapePart } from "./shapes";
 
@@ -219,6 +220,8 @@ export interface ArmPose {
   handTurn?: number;
   /** Where the hand goes on the body, whatever its shape (then `up` and `fore` don't matter). */
   to?: "pocket" | "hip" | "behind" | "crown" | "chin" | "clasp" | "back" | "across" | "under" | "tuck" | "guard" | "strap";
+  /** An arm as someone moving has it, with its hand in the round (then nothing else here matters). */
+  as?: Limb3;
 }
 export interface LegPose {
   up: number;
@@ -277,7 +280,7 @@ export const POSES: With<PoseP>[] = [
   c("back", "Hands behind back", undefined, { ...right, arms: [{ up: 20, fore: -30, kUp: 0.96, kFore: 0.86, hand: "behind", front: false, to: "back" }, { up: 20, fore: -30, kUp: 0.96, kFore: 0.86, hand: "behind", front: false, to: "back" }], legs: weightRight }),
   c("hold", "Holding one arm", undefined, { ...left, headRoll: -2, arms: [{ up: 8, fore: 1, hand: "relaxed" }, { up: 13, fore: -97, kUp: 0.9, kFore: 1, hand: "tucked", front: true, to: "across" }], legs: weightLeft }),
   c("crossed", "Arms crossed", undefined, { ...left, hips: 2.6, hipX: -2.8, arms: [{ up: 13, fore: -101, kUp: 0.84, kFore: 1, hand: "behind", front: true, to: "under" }, { up: 13, fore: -97, kUp: 0.8, kFore: 1, hand: "tucked", front: true, to: "tuck" }], legs: weightLeft }),
-  c("chin", "Thinking", undefined, { ...left, headRoll: 3, arms: [{ up: 13, fore: -101, kUp: 0.86, kFore: 0.96, hand: "tucked", front: true, to: "guard" }, { up: 20, fore: -160, kUp: 0.86, kFore: 0.94, hand: "fist", front: true, raised: true, to: "chin" }], legs: weightLeft }),
+  c("chin", "Thinking", undefined, { ...left, headRoll: 3, arms: [{ up: 13, fore: -101, hand: "tucked", as: UNDER_ELBOW }, { up: 20, fore: -160, hand: "fist", as: AT_CHIN }], legs: weightLeft }),
   c("strap", "Hand on lapel", undefined, { ...right, arms: [loose, { up: 24, fore: -150, kUp: 0.8, kFore: 0.8, hand: "grip", front: true, to: "strap" }], legs: weightRight }),
   c("wave", "Waving", undefined, { ...left, shoulders: -3.4, headRoll: 2, arms: [hang, { up: 32, fore: 160, kFore: 0.96, hand: "open", handTurn: 170, front: true, raised: true }], legs: weightLeft }),
   c("peace", "Peace sign", undefined, { ...left, shoulders: -3, headRoll: 3, arms: [onHip, { up: 24, fore: 164, kFore: 0.9, hand: "peace", handTurn: 176, front: true, raised: true }], legs: weightLeft }),

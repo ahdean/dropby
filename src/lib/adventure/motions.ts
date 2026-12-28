@@ -14,13 +14,24 @@ export type Facing = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 /** A bone's way: degrees forwards from straight down (90 straight ahead, 180 straight up, below 0 backwards), and outwards from the body (below 0 across it). */
 export type Way = readonly [ahead: number, out?: number];
-export type HandShape = "relaxed" | "fist" | "open";
+/** How the fingers are: `flat` together, as for a clap; `chin` the first finger and the thumb out, as they lie along a jaw; `point` the first finger out; `cup` a little round something. */
+export type HandShape = "relaxed" | "fist" | "open" | "flat" | "chin" | "point" | "cup";
+/** A direction from the body: outwards from its middle (below 0 across it), up, and ahead. */
+export type Dir = readonly [out: number, up: number, ahead: number];
+/** Somewhere a hand goes, however long the arm is: up to the face, or in front of the chest. */
+export type Spot = "chin" | "mouth" | "brow" | "chest" | "belly" | "elbow";
 
 export interface Limb3 {
   /** The upper bone and the lower one. */
   a: Way;
   b: Way;
   hand?: HandShape;
+  /** Which way the fingers point (along the forearm, if it's not said) and the palm faces (as it falls by itself). */
+  fingers?: Dir;
+  palm?: Dir;
+  /** Where the hand goes (the bones follow it), and how far off from there: outwards, up and ahead (units of the picture). */
+  to?: Spot;
+  off?: Dir;
 }
 
 /** Something held (drawn over the hands). */
@@ -130,7 +141,35 @@ const ON_HIP = limb([-14, 48], [26, -46], "fist");
 const from = (t: number, a: number, b: number) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
 const mixW = (p: Way, q: Way, k: number): Way => [p[0] + (q[0] - p[0]) * k, (p[1] ?? 0) + ((q[1] ?? 0) - (p[1] ?? 0)) * k];
 /** Part of the way from one place of an arm or a leg to another. */
-const blend = (p: Limb3, q: Limb3, k: number): Limb3 => limb(mixW(p.a, q.a, k), mixW(p.b, q.b, k), k < 0.5 ? p.hand : q.hand);
+const blend = (p: Limb3, q: Limb3, k: number): Limb3 => {
+  // (the hand turns with it: from how it's held in one to how it's held in the other)
+  const [x, y] = [handDirs(p), handDirs(q)];
+  return { ...limb(mixW(p.a, q.a, k), mixW(p.b, q.b, k), k < 0.5 ? p.hand : q.hand), ...(p.palm || q.palm ? { fingers: mixD(x.fingers, y.fingers, k), palm: mixD(x.palm, y.palm, k) } : {}) };
+};
+/** A hand held in a certain way: which way its fingers point and its palm faces. */
+const held = (l: Limb3, hand: HandShape, palm: Dir, fingers?: Dir): Limb3 => ({ ...l, hand, palm, ...(fingers ? { fingers } : {}) });
+/** A hand that goes to a place of the body's own. */
+const touch = (to: Spot, hand: HandShape, fingers: Dir, palm: Dir, off?: Dir): Limb3 => ({ ...limb([40, 10], [120, -30], hand), to, fingers, palm, ...(off ? { off } : {}) });
+/** Thinking: the first finger along the cheek and the chin on the others, and the other hand under that elbow. */
+export const AT_CHIN = touch("chin", "chin", [-0.16, 0.98, -0.1], [-0.34, 0, -0.94]);
+export const UNDER_ELBOW = touch("elbow", "cup", [-0.98, 0.1, 0.16], [0, 0.55, -0.83]);
+/** A hand on the belly (laughing), over the eyes (crying), and beside the mouth (calling out). */
+const HOLDS_BELLY = touch("belly", "cup", [-0.98, -0.1, 0.16], [0, 0.05, -1], [7, -3, 0]);
+const COVERS_FACE = touch("brow", "flat", [-0.2, 0.97, -0.05], [-0.25, 0, -0.96], [-2, -13, 16]);
+const CALLS = touch("mouth", "cup", [-0.16, 0.86, 0.46], [-0.86, 0.1, -0.5], [13, 0, 3]);
+/**
+ * Hands that clap, `k` apart (0 together, 1 as far as `wide`): one hand's
+ * fingers across the other's, palm to palm, as the elbows stay down.
+ */
+const clapping = (k: number, wide = 15): [Limb3, Limb3] => {
+  const [far, high] = [Math.max(0, wide - 15), 4 * k];
+  const away: Dir = far ? [0.35, 0.72, 0.6] : [-0.2, 0.72, 0.66];
+  const facing: Dir = far ? [-0.7, 0.1, 0.7] : [-0.98, 0.1, 0.2];
+  return [
+    touch("chest", "flat", mixD([-0.5, 0.82, 0.28], away, k), mixD([-0.62, -0.1, -0.78], facing, k), [8 + wide * k, 2 - high, 4 - far * 0.2 * k]),
+    touch("chest", "flat", mixD([-0.5, 0.82, 0.28], away, k), mixD([-0.62, 0.1, 0.78], facing, k), [8 + wide * k, -1 - high, -1 - far * 0.2 * k]),
+  ];
+};
 
 const M = <T extends Record<string, Motion>>(all: T) => all;
 
@@ -158,7 +197,7 @@ export const MOTIONS = M({
   sitPlay: { frames: 4, secs: 0.6, sits: true, prop: "pad", meet: 17, at: (t) => sitting(HOLD(3 * sin(t)), HOLD(3 * cos(t)), { head: { roll: 2 * sin(t), pitch: 0.1 }, lean: 1.4 * sin(t) }) },
   sitType: { frames: 4, secs: 0.6, sits: true, at: (t) => sitting(limb([26, 6], [86 + 8 * sin(t), -4], "open"), limb([26, 6], [86 - 8 * sin(t), -4], "open"), { head: { pitch: 0.4 } }) },
   sitPiano: { frames: 6, secs: 1.2, sits: true, at: (t) => sitting(limb([32, 10 + 8 * sin(t)], [88 + 8 * sin(t * 2), 4], "open"), limb([32, 10 - 8 * sin(t)], [88 - 8 * sin(t * 2), 4], "open"), { head: { roll: 4 * sin(t), pitch: 0.4 }, lean: 2 * sin(t) }) },
-  sitThink: { frames: 2, secs: 2.4, sits: true, at: (t) => sitting(limb([40, 8], [150, -26], "fist"), limb([26 + 6 * wave(t), 4], [84 + 10 * wave(t), -10]), { head: { pitch: 0.6, roll: 3 } }) },
+  sitThink: { frames: 2, secs: 2.4, sits: true, at: (t) => sitting(AT_CHIN, limb([26 + 6 * wave(t), 4], [84 + 10 * wave(t), -10]), { head: { pitch: 0.6, roll: 3 } }) },
   sitPhone: { frames: 2, secs: 2, sits: true, prop: "phone", at: (t) => sitting(limb([26, 6], [100 + 4 * wave(t), -16]), LAP, { head: { pitch: 0.9 } }) },
   /** Down on the floor, knees out to the sides. */
   floorSit: { frames: 2, secs: 2.4, sits: true, at: (t) => ({ right: both(limb([30, 6], [76 + 12 * wave(t), -10], "open"), limb([78, 52], [70, -62])), left: both(limb([30, 6], [76 + 12 * wave(1 - t), -10], "open"), limb([78, 52], [70, -62])), head: { pitch: 0.7 } }) },
@@ -178,7 +217,7 @@ export const MOTIONS = M({
   scrub: { frames: 4, secs: 0.6, prop: "sponge", at: (t) => standing(limb([26 + 8 * sin(t), 8], [78 + 6 * sin(t), -14]), limb([26 - 8 * sin(t), 8], [78 - 6 * sin(t), -14]), { head: { pitch: 0.8 } }) },
   /** Pressing buttons, knobs and keys. */
   press: { frames: 4, secs: 0.6, at: (t) => standing(limb([28, 8], [90 + 10 * sin(t), -6], "open"), limb([28, 8], [90 - 10 * sin(t), -6], "open"), { head: { pitch: 0.4 }, hips: 1.4 * sin(t), shoulders: -sin(t) }) },
-  look: { frames: 2, secs: 2.6, at: (t) => standing(limb([22, 8], [124, -30], "fist"), limb([20, 4], [84, -34]), { head: { roll: 3, pitch: 0.2 * wave(t) } }) },
+  look: { frames: 2, secs: 2.6, at: (t) => standing(AT_CHIN, UNDER_ELBOW, { head: { roll: 3, pitch: 0.2 * wave(t) } }) },
   reach: { frames: 4, secs: 1.4, at: (t) => { const k = wave(t); return standing(limb([20 + 60 * k, 8], [60 + 40 * k, -4], "open"), HANG, { head: { pitch: 0.2 } }); } },
   eat: { frames: 6, secs: 1.8, prop: "spoon", at: (t) => { const k = wave(t) ** 0.8; return standing(TO_MOUTH(k), limb([24, 8], [96, -28]), { head: { pitch: 0.6 - 0.4 * k } }); } },
   drink: { frames: 4, secs: 2.6, prop: "mug", at: (t) => { const k = wave(t) ** 0.6; return standing(TO_MOUTH(k), HANG, { head: { pitch: 0.2 - 0.5 * k } }); } },
@@ -232,8 +271,8 @@ export const MOTIONS = M({
     at: (t) => {
       const s = sin(t);
       const out = Math.abs(s);
-      const arm = blend(limb([56, 2], [108, -48], "open"), limb([40, 58], [116, 34], "open"), out);
-      return { right: both(arm, limb([12 * (1 - out), 4 + 24 * Math.max(0, -s)], [-10 * (1 - out), 2 + 22 * Math.max(0, -s)])), left: both(arm, limb([12 * (1 - out), 4 + 24 * Math.max(0, s)], [-10 * (1 - out), 2 + 22 * Math.max(0, s)])), turn: 38 * s, twist: -14 * s, hips: -4 * s, shoulders: 4 * s, head: { roll: -5 * s, yaw: -0.4 * s, pitch: 0.12 * (1 - out) } };
+      const [arm, other] = clapping(out, 74);
+      return { right: both(arm, limb([12 * (1 - out), 4 + 24 * Math.max(0, -s)], [-10 * (1 - out), 2 + 22 * Math.max(0, -s)])), left: both(other, limb([12 * (1 - out), 4 + 24 * Math.max(0, s)], [-10 * (1 - out), 2 + 22 * Math.max(0, s)])), turn: 38 * s, twist: -14 * s, hips: -4 * s, shoulders: 4 * s, head: { roll: -5 * s, yaw: -0.4 * s, pitch: 0.12 * (1 - out) } };
     },
     whole: (t) => ({ aside: 22 * sin(t) }),
   },
@@ -548,17 +587,17 @@ export const MOTIONS = M({
 
   // How they feel
   cheer: { frames: 6, secs: 0.8, at: (t) => { const k = wave(t); const arm = limb([176, 34 - 10 * k], [178, 6 + 14 * k], "fist"); const leg = k > 0.3 ? limb([10, 7], [-26 * k, 4]) : knee(0.4 - k, 7); return { right: both(arm, leg), left: both(arm, leg), up: 0.12 * k, head: { pitch: -0.4 } }; } },
-  clap: { frames: 4, secs: 0.45, at: (t) => { const k = wave(t); const arm = limb([50, 8 + 22 * k], [128, -44 + 62 * k], "open"); return standing(arm, arm, { head: { roll: 3 * sin(t) }, hips: 1.4 * sin(t) }); } },
-  laugh: { frames: 6, secs: 0.6, at: (t) => { const k = wave(t); const arm = limb([10, 32], [78, -58], "open"); return { right: both(arm, knee(0.14 + 0.12 * k, 5)), left: both(arm, knee(0.14 + 0.12 * k, 5)), shoulders: 2 * sin(t), lean: 3 * sin(t), up: 0.025 * k, head: { pitch: -0.6 + 0.3 * k, roll: 7 * sin(t) }, shut: true }; } },
-  shrug: { frames: 6, secs: 1.8, at: (t) => { const k = wave(t) ** 0.6; const arm = blend(HANG, limb([8, 26], [76, 52], "open"), k); return standing(arm, arm, { head: { roll: 9 * k, pitch: -0.1 * k }, hips: 1.6 }); } },
+  clap: { frames: 4, secs: 0.45, at: (t) => { const k = wave(t); return standing(...clapping(k), { head: { roll: 3 * sin(t) }, hips: 1.4 * sin(t) }); } },
+  laugh: { frames: 6, secs: 0.6, at: (t) => { const k = wave(t); return { right: both(HOLDS_BELLY, knee(0.14 + 0.12 * k, 5)), left: both({ ...HOLDS_BELLY, off: [2, 7, 2] }, knee(0.14 + 0.12 * k, 5)), shoulders: 2 * sin(t), lean: 3 * sin(t), up: 0.025 * k, head: { pitch: -0.6 + 0.3 * k, roll: 7 * sin(t) }, shut: true }; } },
+  shrug: { frames: 6, secs: 1.8, at: (t) => { const k = wave(t) ** 0.6; const arm = blend(HANG, held(limb([6, 22], [108, 56]), "open", [-0.1, 0.92, -0.2], [0.8, 0.1, 0.5]), k); return standing(arm, arm, { head: { roll: 9 * k, pitch: -0.1 * k }, hips: 1.6 }); } },
   flex: {
     frames: 6, secs: 1.8,
     at: (t) => { const k = 0.5 + 0.5 * Math.sign(sin(t)) * Math.abs(sin(t)) ** 0.4; const big = limb(aside(6), [178, -30], "fist"); const low = limb([20, 44], [84, -70], "fist"); return { right: both(blend(low, big, k), limb([2, 10], [0, 8])), left: both(blend(big, low, k), limb([2, 10], [0, 8])), shoulders: 5 - 10 * k, hips: 4 * k - 2, head: { yaw: 0.9 * (1 - 2 * k), roll: 4 - 8 * k } }; },
   },
   stretch: { frames: 6, secs: 3, at: (t) => { const k = wave(t); const arm = blend(limb([20, 20], [120, -50]), limb([180, 14], [180, -10], "open"), k); return { right: both(arm, limb([1, 4], [-10 * k, 3])), left: both(arm, limb([1, 4], [-10 * k, 3])), up: 0.03 * k, lean: 3 * sin(t), head: { pitch: -0.5 * k, roll: 4 * sin(t) }, shut: k > 0.4 }; } },
-  think: { frames: 2, secs: 2.6, faces: 0, at: (t) => standing(limb([78, 4], [170, -40], "fist"), limb([24, 6], [92, -62]), { head: { pitch: 0.1 - 0.4 * wave(t), roll: 5, yaw: 0.3 }, hips: 3, shoulders: -2 }) },
-  kiss: { frames: 6, secs: 1.6, faces: 0, at: (t) => { const k = t < 0.4 ? 0 : from(t, 0.4, 0.75); return standing(blend(limb([78, 4], [170, -41], "open"), limb([82, 40], [104, 30], "open"), k), ON_HIP, { head: { pitch: -0.1 - 0.15 * k, roll: 6 - 3 * k }, hips: 5, shoulders: -3, shut: t < 0.4 }); } },
-  oops: { frames: 4, secs: 2.2, faces: 0, at: (t) => { const k = wave(t); return standing(limb([108, 20], [178, -50], "open"), HANG, { head: { pitch: 0.7, roll: 4 * sin(t), yaw: 0.25 * sin(t) }, shoulders: 1 + k, shut: true }); } },
+  think: { frames: 2, secs: 2.6, faces: 0, at: (t) => standing(AT_CHIN, UNDER_ELBOW, { head: { pitch: 0.1 - 0.4 * wave(t), roll: 5, yaw: 0.3 }, hips: 3, shoulders: -2 }) },
+  kiss: { frames: 6, secs: 1.6, faces: 0, at: (t) => { const k = t < 0.4 ? 0 : from(t, 0.4, 0.75); return standing(touch("mouth", "flat", mixD([-0.5, 0.84, -0.2], [0.72, 0.3, 0.62], k), mixD([-0.1, -0.2, -0.97], [-0.36, 0.86, -0.1], k), [42 * k, -24 * k, 16 * k]), ON_HIP, { head: { pitch: -0.1 - 0.15 * k, roll: 6 - 3 * k }, hips: 5, shoulders: -3, shut: t < 0.4 }); } },
+  oops: { frames: 4, secs: 2.2, faces: 0, at: (t) => { const k = wave(t); return standing(touch("brow", "flat", [-0.86, 0.5, 0], [0, 0, -1], [0, -2, 6]), HANG, { head: { pitch: 0.7, roll: 4 * sin(t), yaw: 0.25 * sin(t) }, shoulders: 1 + k, shut: true }); } },
 
   // For the story (components/adventure/film): fishing, getting hurt, being sad, saying sorry…
   /** Both hands on a fishing rod, watching the water. */
@@ -572,12 +611,12 @@ export const MOTIONS = M({
   /** Sitting with one ankle on the other knee, seeing to the foot. */
   sitFoot: { frames: 4, secs: 1.1, sits: true, at: (t) => ({ right: both(limb([34 + 6 * sin(t), 8], [70, -20 + 10 * sin(t)], "fist"), SEAT), left: both(limb([34 - 6 * sin(t), 8], [70, -20 + 10 * cos(t)], "fist"), limb([84, 34], [66, -72])), push: [6, 0, 0], head: { pitch: 0.95, roll: 2 * sin(t) } }) },
   /** Crying into their hands. */
-  sob: { frames: 4, secs: 0.9, at: (t) => { const k = Math.abs(sin(t)); return standing(limb([94 + 3 * k, 30], [178, -46], "fist"), limb([94 - 3 * k, 30], [178, -46], "fist"), { shoulders: 1.4 * sin(t), push: [3 + 1.6 * k, 0, 0], head: { pitch: 0.75 + 0.15 * k, roll: 3 * sin(t) }, shut: true }); } },
-  sitSob: { frames: 4, secs: 0.9, sits: true, at: (t) => { const k = Math.abs(sin(t)); return sitting(limb([92 + 3 * k, 26], [176, -44], "fist"), limb([92 - 3 * k, 26], [176, -44], "fist"), { push: [7 + 1.6 * k, 0, 0], head: { pitch: 0.85, roll: 3 * sin(t) }, shut: true }); } },
+  sob: { frames: 4, secs: 0.9, at: (t) => { const k = Math.abs(sin(t)); return standing(COVERS_FACE, COVERS_FACE, { shoulders: 1.4 * sin(t), push: [3 + 1.6 * k, 0, 0], head: { pitch: 0.75 + 0.15 * k, roll: 3 * sin(t) }, shut: true }); } },
+  sitSob: { frames: 4, secs: 0.9, sits: true, at: (t) => { const k = Math.abs(sin(t)); return sitting(COVERS_FACE, COVERS_FACE, { push: [7 + 1.6 * k, 0, 0], head: { pitch: 0.85, roll: 3 * sin(t) }, shut: true }); } },
   /** Sitting with their arms round themselves, looking down. */
   sitSad: { frames: 4, secs: 3.6, sits: true, at: (t) => { const k = wave(t); return sitting(limb([26, 16], [98, -58]), limb([22, 16], [92, -58]), { push: [5 + 1.2 * k, 0, 0], head: { pitch: 0.75 + 0.1 * k, roll: 3 } }); } },
   /** Calling out, hands round their mouth. */
-  shout: { frames: 4, secs: 0.8, at: (t) => { const k = wave(t); return standing(limb([74, 44], [172, -52], "open"), limb([74, 44], [172, -52], "open"), { push: [2.5 + 1.8 * k, 1, 0], head: { pitch: -0.3 - 0.12 * k } }); } },
+  shout: { frames: 4, secs: 0.8, at: (t) => { const k = wave(t); return standing(CALLS, CALLS, { push: [2.5 + 1.8 * k, 1, 0], head: { pitch: -0.3 - 0.12 * k } }); } },
   /** Sitting with a stick held over a fire. */
   toast: { frames: 4, secs: 2.4, sits: true, at: (t) => sitting(limb([50 + 3 * sin(t), 6], [92 + 5 * sin(t), -2], "fist"), LAP, { head: { pitch: 0.3, roll: 1.6 * sin(t) }, push: [3, 0, 0] }) },
   /** Sitting in a boat with a hand on the tiller behind them. */
@@ -593,7 +632,7 @@ export const MOTIONS = M({
   /** Rubbing the back of their neck: sorry about that. */
   sorry: { frames: 4, secs: 1.5, at: (t) => standing(limb([98, 60], [172, -52 + 5 * sin(t)], "open"), HANG, { head: { pitch: 0.55, roll: -6, yaw: 0.12 * sin(t) }, shoulders: 3 }) },
   /** Holding something out with both hands. */
-  offer: { frames: 4, secs: 2.4, meet: 20, at: (t) => { const k = wave(t); return standing(limb([44 + 4 * k, 8], [92 + 3 * k, -8], "open"), limb([42 + 4 * k, 8], [90 + 3 * k, -8], "open"), { push: [2 + k, 0, 0], head: { pitch: 0.12, roll: 3 } }); } },
+  offer: { frames: 4, secs: 2.4, meet: 20, at: (t) => { const k = wave(t); return standing(held(limb([44 + 4 * k, 8], [96 + 3 * k, -8]), "cup", [-0.3, 0.92, -0.2], [-0.3, 0.1, 0.94]), held(limb([42 + 4 * k, 8], [94 + 3 * k, -8]), "cup", [-0.3, 0.92, -0.2], [-0.3, 0.1, 0.94]), { push: [2 + k, 0, 0], head: { pitch: 0.12, roll: 3 } }); } },
   /** Down on their knees beside someone. */
   kneel: { frames: 4, secs: 2.6, at: (t) => { const k = wave(t); const leg = limb([8, 7], [-84, 2]); return { right: both(limb([28 + 6 * k, 8], [58 + 8 * k, -6], "open"), leg), left: both(limb([20, 8], [62, -20]), leg), push: [6 + k, 0, 0], head: { pitch: 0.55, roll: 2 * sin(t) } }; } },
   /** Hands on their knees, out of breath. */
@@ -716,6 +755,11 @@ export interface LimbStance {
   /** Nearer to us than the body. */
   front: boolean;
   hand: HandShape;
+  /** An arm's hand in the round: which way its fingers point and its back faces (right, down, towards us). */
+  hold?: { fingers: Dir; back: Dir };
+  /** Where the hand goes, and how far off from there (outwards, up, ahead). */
+  to?: Spot;
+  by?: Dir;
   /** Which way the foot points: 0 at us or away, 1 sideways; and to which side. */
   foot: number;
   toe: -1 | 1;
@@ -772,14 +816,114 @@ const yawOf = (deg: number) => {
   return Math.sign(round360(deg)) * (1 - (1 - k) ** 2.84);
 };
 
+const cross = (a: Dir, b: Dir): Dir => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = (a: Dir): Dir => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const dirOf = (w: Way): Dir => { const d = way3(w); return [d.out, -d.down, d.fwd]; };
+/** How far a hand is turned in by itself, from its thumb lying in the bend of the elbow (degrees). */
+const TURNED_IN = 38;
+/**
+ * Which way someone's fingers point and their palm faces: as it's said, or as
+ * a hand is on an arm like that. The thumb lies on the side the elbow bends
+ * towards (ahead, when the arm hangs), and the hand's turned in a little from
+ * there: more when it's open and up, so the palm shows.
+ */
+export function handDirs(l: Limb3): { fingers: Dir; palm: Dir } {
+  const [u, d] = [dirOf(l.a), dirOf(l.b)];
+  const shape = l.hand ?? "relaxed";
+  // (a loose hand drops a little from a lifted wrist)
+  const y = unit(l.fingers ?? (shape === "relaxed" ? [d[0], d[1] - 0.3 * Math.max(0, d[1] + 0.8), d[2]] : d));
+  let p: Dir;
+  if (l.palm) p = l.palm;
+  else {
+    const along = u[0] * d[0] + u[1] * d[1] + u[2] * d[2];
+    const flat = d[0] * d[0];
+    const thumb: Dir = [(-u[0] + along * d[0]) * 1.6, (-u[1] + along * d[1]) * 1.6 + d[2], (-u[2] + along * d[2]) * 1.6 - d[1] + flat];
+    const x = unit(cross(cross(y, thumb), y));
+    const palm = cross(y, x);
+    const up = Math.max(0, d[1]);
+    const a = (shape === "open" ? 24 + 62 * up : TURNED_IN + 20 * up) * RAD;
+    p = [palm[0] * Math.cos(a) - x[0] * Math.sin(a), palm[1] * Math.cos(a) - x[1] * Math.sin(a), palm[2] * Math.cos(a) - x[2] * Math.sin(a)];
+  }
+  const k = p[0] * y[0] + p[1] * y[1] + p[2] * y[2];
+  return { fingers: y, palm: unit([p[0] - y[0] * k, p[1] - y[1] * k, p[2] - y[2] * k]) };
+}
+/**
+ * A hand that would point straight away from us (or at us) is bent at its
+ * wrist a little, on along the arm or up, so there's a hand to see rather
+ * than the end of one.
+ */
+export function shown(fingers: Dir, back: Dir, arm: readonly [number, number]): { fingers: Dir; back: Dir } {
+  const most = fingers[2] < 0 ? 0.62 : 0.84;
+  if (Math.abs(fingers[2]) <= most) return { fingers, back };
+  const [x, y] = [fingers[0] + arm[0] * 0.8, fingers[1] + arm[1] * 0.8 - 0.12];
+  const l = Math.hypot(x, y) || 1;
+  const r = Math.sqrt(1 - most * most);
+  const to: Dir = [(x / l) * r, (y / l) * r, Math.sign(fingers[2]) * most];
+  const k = back[0] * to[0] + back[1] * to[1] + back[2] * to[2];
+  return { fingers: to, back: unit([back[0] - to[0] * k, back[1] - to[1] * k, back[2] - to[2] * k]) };
+}
+const mixD = (a: Dir, b: Dir, k: number): Dir => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+/** We look down on people a little. */
+const FROM_ABOVE = 11 * RAD;
+
+/** How a hand is held, on the page: turned with the chest (`by`, radians) and seen from a little above. `arm`: the way the forearm goes there. */
+export function holdOf(l: Limb3, side: -1 | 1, by: number, arm: readonly [number, number]): { fingers: Dir; back: Dir } {
+  const seen = (v: Dir, sign: 1 | -1): Dir => {
+    const out = v[0] * side;
+    const [x, down, near] = [v[2] * Math.sin(by) + out * Math.cos(by), -v[1], v[2] * Math.cos(by) - out * Math.sin(by)];
+    return [sign * x, sign * (down * Math.cos(FROM_ABOVE) + near * Math.sin(FROM_ABOVE)), sign * (near * Math.cos(FROM_ABOVE) - down * Math.sin(FROM_ABOVE))];
+  };
+  const { fingers, palm } = handDirs(l);
+  return shown(seen(fingers, 1), seen(palm, -1), arm);
+}
+
 /** A frame of a motion, facing one of the ways 0 to 4 (5 to 7 are 3 to 1 in a mirror). */
 export function stanceOf(id: MotionId, frame: number, facing: 0 | 1 | 2 | 3 | 4): Stance {
   const m = MOTION[id];
   const F = m.at(frame / m.frames);
   // (a jump moves the whole of them, but their feet are off the ground all the same: about 170 to a leg)
   const lift = m.whole ? Math.max(0, m.whole(frame / m.frames).lift ?? 0) / 170 : 0;
-  return stanceFrom(F, facing * 45 + (F.turn ?? 0), { sits: m.sits, meet: m.meet, lift, hair: m.frames > 2 ? swayOf(looseOf(id)[frame], facing) : undefined });
+  return stanceFrom(F, facing * 45 + (F.turn ?? 0), { sits: m.sits, meet: m.meet, lift, face: faceShows(id, facing)[frame], hair: m.frames > 2 ? swayOf(looseOf(id)[frame], facing) : undefined });
 }
+
+/** Which way someone's head faces (degrees, 0 at us): a little further round than the shoulders. */
+const lookOf = (F: Frame3, body: number) => round360(body + (F.twist ?? 0) * 0.7 + (F.head?.yaw ?? 0) * 40);
+
+const SHOWS = new Map<string, readonly boolean[]>();
+/**
+ * Frame by frame, whether someone's face is seen in a motion from this side.
+ * Between facing us and facing away, a head stays as it was until it's
+ * clearly the other way round, so a dance that swings about the side doesn't
+ * flick between a face and the back of a head.
+ */
+function faceShows(id: MotionId, facing: 0 | 1 | 2 | 3 | 4): readonly boolean[] {
+  const key = `${id}/${facing}`;
+  const kept = SHOWS.get(key);
+  if (kept) return kept;
+  const m = MOTION[id];
+  const heads = Array.from({ length: m.frames }, (_, i) => {
+    const F = m.at(i / m.frames);
+    const body = round360(facing * 45 + (F.turn ?? 0));
+    return { body: Math.abs(body), look: Math.abs(lookOf(F, body)) };
+  });
+  let shows = heads.reduce((sum, h) => sum + h.look, 0) / heads.length < 104;
+  const out: boolean[] = [];
+  for (const round of [0, 1])
+    heads.forEach(({ body, look }, i) => {
+      // (a look back over a shoulder is a look at us sooner than a body coming round is)
+      if (body < 88 || look < (look < body - 30 ? 104 : 92)) shows = true;
+      else if (look > 134) shows = false;
+      if (round) out[i] = shows;
+    });
+  // (nor does a face turn up for only a moment while their back's to us)
+  const n = out.length;
+  if (n > 4) for (let i = 0; i < n; i++) for (const run of [1, 2]) if (!out[(i + n - 1) % n] && !out[(i + run) % n] && Array.from({ length: run }, (_, k) => (i + k) % n).every((k) => out[k] && heads[k].body > 130)) for (let k = 0; k < run; k++) out[(i + k) % n] = false;
+  SHOWS.set(key, out);
+  return out;
+}
+
+/** The least of an upper arm, a forearm, a straight leg and a lifted thigh that's seen, of its length. */
+const SEEN = { upper: 0.55, fore: 0.36, leg: 0.6, thigh: 0.62 };
 
 /** How far a head can turn past the way the body faces (degrees). */
 const NECK = 82;
@@ -794,8 +938,9 @@ export function headFor(body: number, yaw: number): { yaw: number; over: boolean
 }
 
 /** A moment of a body in the round, turned this far, on the page. */
-export function stanceFrom(F: Frame3, turned: number, m: { sits?: boolean; meet?: number; lift?: number; hair?: Sway } = {}): Stance {
-  const body = round360(turned);
+export function stanceFrom(F: Frame3, turned: number, m: { sits?: boolean; meet?: number; lift?: number; hair?: Sway; face?: boolean } = {}): Stance {
+  // (someone the back of whose head shows is a little past the side)
+  const body = m.face === false ? Math.sign(round360(turned)) * Math.max(101, Math.abs(round360(turned))) : round360(turned);
   const twist = F.twist ?? 0;
   const [turn, chest] = [body * RAD, (body + twist) * RAD];
   // (from behind once they're past the side)
@@ -807,11 +952,42 @@ export function stanceFrom(F: Frame3, turned: number, m: { sits?: boolean; meet?
     const near = d.fwd * Math.cos(by) - out * Math.sin(by);
     return { x: d.fwd * Math.sin(by) + out * Math.cos(by), down: d.down, y: d.down + near * (m.sits ? FLAT : FLAT_STEP), near };
   };
+  type Bone = ReturnType<typeof flat>;
+  /** A bone that points at us, or away, turned aside until this much of it is seen (rather than a stump). */
+  const aside3 = (v: Bone, least: number, dir: number): Bone => (Math.hypot(v.x, v.down) >= least ? v : { ...v, x: dir * Math.sqrt(least * least - v.down * v.down) });
+  const along = (a: Bone, b: Bone) => a.x * b.x + a.down * b.down + a.near * b.near;
+  const seenArm = (a: Bone, b: Bone, side: -1 | 1, by: number): [Bone, Bone] => {
+    const front = Math.sign(Math.sin(by)) || 1;
+    // from the side, arms held out go one ahead and one behind, as if the chest were turned a little; from the front, outwards
+    const beside = Math.abs(Math.sin(by)) > 0.5;
+    // (the nearer one, with its hand up, goes behind rather than across the chest and face)
+    const behind = a.x * front < 0.1 && (a.near < 0 || b.down < -0.6);
+    const dir = Math.abs(a.x) > (beside ? 0.36 : 0.06) ? Math.sign(a.x) : beside ? (behind ? -front : front) : side * (Math.cos(by) < 0 ? -1 : 1);
+    const up = aside3(a, SEEN.upper, dir);
+    const straight = along(a, b) > 0.8;
+    return [up, aside3(b, straight ? SEEN.upper : SEEN.fore, straight ? Math.sign(up.x) : Math.abs(b.x) > 0.06 ? Math.sign(b.x) : beside ? front : -dir)];
+  };
+  const astride = Math.min(F.right.leg.a[1] ?? 0, F.left.leg.a[1] ?? 0) > 6;
+  const seenLeg = (a: Bone, b: Bone, side: -1 | 1, by: number): [Bone, Bone] => {
+    if (along(a, b) < 0.8) {
+      // a knee lifted away from us: the thigh goes out to its side and a little down, or there'd be only the end of it under the hips
+      if (Math.cos(by) > -0.3 || a.near > 0 || Math.hypot(a.x, a.down) >= SEEN.thigh) return [a, b];
+      const up = aside3(a, SEEN.thigh, Math.abs(a.x) > 0.5 ? Math.sign(a.x) : side * (Math.cos(by) < 0 ? -1 : 1));
+      return [{ ...up, y: Math.max(up.y, 0.12) }, b];
+    }
+    const beside = Math.abs(Math.sin(by)) > 0.5;
+    // (from the front or behind each goes out to its own side, so they don't cross)
+    const dir = beside ? (Math.abs(a.x) > 0.4 ? Math.sign(a.x) : Math.sign(Math.sin(by))) : Math.abs(a.x) > 0.45 ? Math.sign(a.x) : side * (Math.cos(by) < 0 ? -1 : 1);
+    // (one swung out to the side, seen from the side, stays ahead of them all the way down; with both out, they stand astride)
+    if (beside && !astride && a.down < 0.92 && Math.abs(a.x) < 0.4 && Math.abs(a.near) > Math.abs(a.x)) [a, b] = [a, b].map((v) => ({ ...v, x: Math.abs(v.x) * dir }));
+    return [aside3(a, SEEN.leg, dir), aside3(b, SEEN.leg, dir)];
+  };
   // (how far down a foot is, of the leg's length)
   const tall = (l: Limb3) => way3(l.a).down * THIGH + way3(l.b).down * SHIN;
   const make = (l: Limb3, side: -1 | 1, arm: boolean): LimbStance => {
     const by = arm ? chest : turn;
-    const [a, b] = [flat(l.a, side, by), flat(l.b, side, by)];
+    let [a, b] = [flat(l.a, side, by), flat(l.b, side, by)];
+    if (!m.sits && !l.to) [a, b] = arm ? seenArm(a, b, side, by) : seenLeg(a, b, side, by);
     const root = -side * Math.sin(by) * 0.34;
     const near = arm ? root + a.near * 0.6 + b.near * 0.4 : root + a.near + b.near * 0.4;
     // (someone's right side is on the left of the picture when they face us)
@@ -824,6 +1000,8 @@ export function stanceFrom(F: Frame3, turned: number, m: { sits?: boolean; meet?
       off: arm || m.sits ? 0 : Math.max(tall(F.right.leg), tall(F.left.leg)) - tall(l) + Math.max(0, F.up ?? 0) + (m.lift ?? 0),
       front: near > (arm ? (back ? 0.02 : -0.04) : 0) || (arm && !back && straight),
       hand: l.hand ?? "relaxed",
+      ...(arm ? { hold: holdOf(l, side, by, [b.x, b.y]) } : {}),
+      ...(l.to ? { to: l.to, ...(l.off ? { by: l.off } : {}) } : {}),
       foot: Math.max(0.2, Math.abs(Math.sin(turn))),
       toe: straight ? page : Math.sin(turn) > 0 ? 1 : -1,
     };
@@ -843,8 +1021,8 @@ export function stanceFrom(F: Frame3, turned: number, m: { sits?: boolean; meet?
   const drop = m.sits ? 0 : 1 - Math.max(tall(F.right.leg), tall(F.left.leg)) - (F.up ?? 0);
   const tip = Math.cos(turn);
   // (a head can look a little further round than the shoulders, and is kept on the side of us that they are)
-  const look = body + twist * 0.7 + (F.head?.yaw ?? 0) * 40;
-  const over = back && Math.abs(round360(look)) < 104;
+  const look = lookOf(F, body);
+  const over = back && (m.face ?? Math.abs(look) < 104);
   const headYaw = over ? yawOf(Math.sign(round360(look)) * clampTo(Math.abs(round360(look)), 24, 90)) : back ? yawOf(look) : yawOf(Math.abs(round360(look)) > 88 ? (Math.sign(round360(look)) === Math.sign(body) || !body ? Math.sign(round360(look)) : Math.sign(body)) * 90 : look);
   return {
     arms: pair(true),

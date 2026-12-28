@@ -5,7 +5,7 @@
  * with a few narrow half-tones where light turns to shade.
  */
 import { BASE, LIGHT, LINE, SHADE, byRow, clamp, lerp, smooth, smoothstep, type Art, type Mask, type P } from "./canvas";
-import { along, limbT, outward, wide, type Arm, type Leg, type Limb, type Profile, type Rig } from "./rig";
+import { along, goesAcross, limbT, outward, wide, type Arm, type Leg, type Limb, type Profile, type Rig } from "./rig";
 
 /** Towards the light: from the top left, and the front. */
 const L = [-0.56, -0.4, 0.726] as const;
@@ -139,6 +139,9 @@ export function shadeArm(g: Art, m: Mask, mats: number | readonly number[], arm:
   const cloth = foldLight(o.folds ?? []);
   const at = onLimb(arm, prof, cut > 0 ? armMounds(cut) : []);
   const join = o.join ?? true;
+  // (the shoulder of an arm held forward is a ball, seen past the arm: its light goes round it)
+  const [cx, cy] = arm.joints[0];
+  const ball = goesAcross(arm) ? wide(prof, 0.15, 1) * 1.5 : 0;
   tones(
     g,
     m,
@@ -153,6 +156,11 @@ export function shadeArm(g: Art, m: Mask, mats: number | readonly number[], arm:
       // under the round of the shoulder, and past the forearm's muscle, it turns away a little sooner
       v -= 0.1 * bump(p.t, 0.4, 0.1) - 0.05 * bump(p.t, 0.64, 0.14);
       v -= 0.08 * bump(p.t, 0.98, 0.09) - 0.05 * bump(p.t, 1.2, 0.13) + 0.05 * bump(p.t, 1.5, 0.14);
+      if (ball) {
+        const [nx, ny] = [(x - cx) / ball, (y - cy) / ball];
+        const d = Math.min(1, nx * nx + ny * ny);
+        v = lerp(nx * L[0] + ny * L[1] + Math.sqrt(1 - d) * L[2] + 0.36, v, smoothstep((p.t - 0.2) / 0.3));
+      }
       if (cloth) v += cloth(x, y);
       const hot = Math.max(bump(p.t, 0.17, 0.14), 0.8 * bump(p.t, 1.2, 0.2), cut * bump(p.t, 0.6, 0.14)) * (o.light ?? 0);
       return { v, hot: hot * 0.42 > p.off + 0.06 };
@@ -275,7 +283,7 @@ function onChest(rounds: readonly [Round, Round], full: number, show: number, x:
 }
 
 /** The trunk, bare or in a top `w` wide (half): a flattened bar, with the chest standing out of it. */
-export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R: Rig, w: (y: number, side: number) => number, o: { chest?: number; at?: number; from?: number; round?: number; folds?: readonly Fold[]; into?: { from: number; to: number; v: (x: number, y: number) => number } } = {}) {
+export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R: Rig, w: (y: number, side: number) => number, o: { chest?: number; at?: number; from?: number; round?: number; folds?: readonly Fold[]; into?: { from: number; to: number; v: (x: number, y: number) => number; sooner?: (x: number, y: number) => number } } = {}) {
   const k = R.m;
   const woman = R.sex === "f";
   const face = R.turn * 0.42;
@@ -345,7 +353,7 @@ export function shadeTrunk(g: Art, m: Mask, mats: number | readonly number[], R:
       v += arm * Math.abs(s);
       // (and under the chest the ribs stay light for a little, so its two sides look the same)
       if (rounds) v += 0.5 * show * (1 - smoothstep((y - (R.bustY + R.bustR - 2)) / 24));
-      if (o.into) v = lerp(v, o.into.v(px, py), smoothstep((y - o.into.from) / (o.into.to - o.into.from)));
+      if (o.into) v = lerp(v, o.into.v(px, py), smoothstep((y + (o.into.sooner?.(px, py) ?? 0) - o.into.from) / (o.into.to - o.into.from)));
       v += fold;
       return { v: lit ? lerp(v, lit.v, lit.f) : v };
     },

@@ -1116,6 +1116,64 @@ export function defaultLot(b: BuildingId): Lot {
   return closeLot({ b, floor, walls, items });
 }
 
+/**
+ * What a new house has in it (each room's things: item, x, y, quarter turns:
+ * 1 faces left, 2 away, 3 right). Enough for everything a home needs, plain,
+ * against the walls, with every door and the way between them left clear.
+ */
+const STARTER: readonly (readonly [ItemId, number, number, number?])[] = [
+  // Living room: a loveseat on a rug, books, a chair by the window
+  ["bookshelf", 8, 10],
+  ["loveseat", 12, 10],
+  ["lamp", 14, 10],
+  ["rug", 11, 11],
+  ["coffeeTable", 12, 12],
+  ["armchair", 8, 12, 3],
+  ["plant", 8, 14],
+  // Kitchen: everything along the back wall, a table for two
+  ["counter", 16, 10],
+  ["stove", 17, 10],
+  ["counter", 18, 10],
+  ["sink", 20, 10],
+  ["fridge", 21, 10],
+  ["table", 18, 12],
+  ["chair", 17, 12, 3],
+  ["chair", 20, 12, 1],
+  // Bedroom
+  ["nightstand", 9, 5],
+  ["bed", 10, 5],
+  ["tableLamp", 12, 5],
+  ["dresser", 8, 7, 3],
+  ["wardrobe", 13, 6, 1],
+  // Bathroom
+  ["toilet", 14, 5],
+  ["bath", 16, 5],
+  ["bathMat", 16, 6],
+  ["basin", 14, 7, 3],
+  // Study
+  ["bigPlant", 18, 5],
+  ["desk", 19, 5],
+  ["officeChair", 19, 6, 2],
+  // Outside, either side of the path
+  ["flowerBed", 9, 15],
+  ["flowerBed", 12, 15],
+  ["bush", 8, 15],
+  ["bush", 14, 15],
+];
+
+/**
+ * A building's lot when it's just been built: as defaultLot has it, and a
+ * house comes furnished. (Houses from before that keep what they have: one
+ * nobody has changed is still defaultLot, empty.)
+ */
+export function newLot(b: BuildingId): Lot {
+  const lot = defaultLot(b);
+  if (b !== "house") return lot;
+  const g = openLot(lot);
+  const things = STARTER.map(([item, x, y, r], i): PlacedItem => ({ uid: String(g.items.length + 1 + i), item, lv: GROUND, x, y, ...(r ? { r } : {}), free: true }));
+  return closeLot({ ...g, items: [...g.items, ...things] });
+}
+
 /** The area a building's things start in (inside it). */
 export const insideOf = (b: BuildingId) => (b === "house" ? HOUSE : SHED);
 

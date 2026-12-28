@@ -431,9 +431,17 @@ export function CharacterCreator({
   /** What they can be watched doing, and turning them round. */
   const movesMenu = picture === "moves" && (
     <div className={full ? "slot space-y-1.5 p-2" : "w-full space-y-1.5"}>
-      <Button size="sm" className="w-full" onClick={() => setFacing((f) => ((f + 1) % 8) as Facing)} title="See them from another side">
-        ↻ Turn round
-      </Button>
+      <div className="flex items-stretch gap-1.5" role="group" aria-label="Turn them round">
+        <Button size="sm" onClick={() => setFacing((f) => ((f + 7) % 8) as Facing)} aria-label="Spin them to the left" title="Spin them to the left">
+          ◀
+        </Button>
+        <Button size="sm" className="flex-1" onClick={() => setFacing(0)} title="Turn them to face you">
+          Face front
+        </Button>
+        <Button size="sm" onClick={() => setFacing((f) => ((f + 1) % 8) as Facing)} aria-label="Spin them to the right" title="Spin them to the right">
+          ▶
+        </Button>
+      </div>
       <MovesMenu about now={motion} onPick={setMotion} className={full ? "max-h-36" : "max-h-40"} />
     </div>
   );

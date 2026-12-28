@@ -14,6 +14,7 @@
 import type { ArmPose, PoseP, AngleP, Sex } from "@/lib/adventure/looks";
 import type { Stance } from "@/lib/adventure/motions";
 import type { Sway } from "@/lib/adventure/sway";
+import { holdOf, type Dir, type HandShape, type LimbStance, type Spot } from "@/lib/adventure/motions";
 import type { ArmsP, ChestP, LegsP, ShouldersP, WaistP } from "@/lib/adventure/shapes";
 import { HAND_LENGTH } from "./hand";
 import { byRow, add, clamp, lerp, mixP, smooth, smoothstep, table, type P, type Pt } from "./canvas";
@@ -60,7 +61,9 @@ export interface Limb {
   front: boolean;
 }
 export interface Arm extends Limb {
-  hand: PoseP["arms"][number]["hand"];
+  hand: PoseP["arms"][number]["hand"] | HandShape;
+  /** Which way the fingers point and the back of the hand faces, in the round (right, down, towards us), when that's known. */
+  hold?: LimbStance["hold"];
   /** Which way the hand points (radians from straight down, outwards). */
   handTurn: number;
   /** Lifted above the shoulder or in front of the face or hair. */
@@ -197,10 +200,10 @@ function armProfile(sex: Sex, p: ArmsP, cap: number, U: number, k: number): Prof
   if (sex === "f") {
     // the shoulder's muscle runs out halfway down in a long, shallow curve; the back of the arm is a little fuller than its front;
     // the elbow barely narrows it; and the forearm is fullest just below, higher on the outside
-    const e = lerp(E, Math.min(U, F), 0.25);
+    const e = lerp(L.elbow * (p.elbow ?? 1) * k, Math.min(U, F), 0.3);
     return profile(
-      [[0, D * 0.9], [0.13, D], [0.27, lerp(D, U, 0.42)], [0.42, U * (0.98 - 0.03 * b)], [0.62, U * (0.955 + 0.07 * b)], [0.82, lerp(U, e, 0.62)], [0.98, e * 0.99], [1.17, F * (1.03 + 0.04 * b)], [1.34, F * (0.96 + 0.02 * b)], [1.56, lerp(F, W, 0.46)], [1.8, lerp(F, W, 0.88)], [2.06, W]],
-      [[0, D * 0.86], [0.15, D * 0.86], [0.34, U * 0.99], [0.56, U * (1.045 + 0.1 * b)], [0.78, lerp(U, e, 0.42) * (1 + 0.03 * b)], [0.98, e * 1.01], [1.22, F * (1.0 + 0.03 * b)], [1.42, F * 0.88], [1.62, lerp(F, W, 0.62)], [1.82, lerp(F, W, 0.93)], [2.06, W * 0.98]],
+      [[0, D * 0.9], [0.13, D], [0.27, lerp(D, U, 0.42)], [0.4, U * (0.97 - 0.03 * b)], [0.6, U * (0.955 + 0.07 * b)], [0.8, lerp(U, e, 0.7)], [0.95, e * 0.99], [1.15, F * (1.05 + 0.04 * b)], [1.32, F * (0.98 + 0.02 * b)], [1.56, lerp(F, W, 0.46)], [1.8, lerp(F, W, 0.88)], [2.06, W]],
+      [[0, D * 0.86], [0.15, D * 0.86], [0.34, U * 0.99], [0.55, U * (1.055 + 0.1 * b)], [0.77, lerp(U, e, 0.46) * (1 + 0.03 * b)], [0.97, e * 1.0], [1.22, F * (1.015 + 0.03 * b)], [1.42, F * 0.9], [1.62, lerp(F, W, 0.62)], [1.82, lerp(F, W, 0.93)], [2.06, W * 0.98]],
       0.05,
     );
   }
@@ -209,6 +212,27 @@ function armProfile(sex: Sex, p: ArmsP, cap: number, U: number, k: number): Prof
     [[0, D * 0.86], [0.15, D * 0.86], [0.34, U * (0.97 - 0.02 * b)], [0.58, U * (1.01 + 0.17 * b)], [0.8, lerp(U, E, 0.55) * (1 + 0.05 * b)], [1, E * 0.97], [1.26, F * (0.98 + 0.03 * b)], [1.52, lerp(F, W, 0.44)], [1.78, lerp(F, W, 0.9)], [2.06, W * 0.98]],
     0.05,
   );
+}
+
+/**
+ * An arm's widths when it's bent: the elbow's bone stands out at the corner,
+ * with the arm running straight to it from both sides, and inside the bend
+ * the upper arm's muscle and the forearm's are a little fuller.
+ */
+function flexed(prof: Profile, joints: readonly [P, P, P], side: number, sex: Sex): Profile {
+  const [a, b, c] = joints;
+  const [ux, uy, vx, vy] = [b[0] - a[0], b[1] - a[1], c[0] - b[0], c[1] - b[1]];
+  const turn = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+  const k = smoothstep((Math.abs(turn) - 0.28) / 1.1);
+  if (k <= 0 || Math.hypot(ux, uy) < 6 || Math.hypot(vx, vy) < 6) return prof;
+  const f = sex === "f" ? 1 : 0.7;
+  const elbow = (read(prof, 1, 1) + read(prof, 1, 2)) / 2;
+  const hump = (t: number, at: number, r: number) => Math.exp(-(((t - at) / r) ** 2));
+  const outside = (t: number) => elbow * f * k * (0.27 * hump(t, 1.005, 0.05) - 0.07 * hump(t, 0.84, 0.07) - 0.05 * hump(t, 1.17, 0.07));
+  const inside = (t: number) => elbow * f * k * (0.09 * hump(t, 0.62, 0.17) + 0.08 * hump(t, 1.25, 0.13) - 0.06 * hump(t, 0.97, 0.08));
+  const [out, inn] = turn * side > 0 ? [outside, inside] : [inside, outside];
+  const ts = [...new Set([...prof.map((r) => r[0]), 0.9, 0.93, 0.955, 0.98, 1.005, 1.03, 1.055, 1.08, 1.11])].sort((p, q) => p - q);
+  return ts.map((t) => [t, read(prof, t, 1) + out(t), read(prof, t, 2) + inn(t)] as const);
 }
 
 /**
@@ -442,7 +466,9 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP & { o
   const yaw = angle.yaw ?? 0;
   // (a woman standing for her picture faces us and only her head turns, unless her body is turned too, so both sides of her chest, her neckline and her buttons are alike)
   const slight = stance || (woman && !pose.body) ? 0 : clamp(yaw * 0.8 + (pose.turn ?? 0), -1, 1) * 17;
-  const hipsAt = stance ? stance.body : (pose.body ?? 0) + slight;
+  const own = pose.body ?? 0;
+  // (a look to the side never turns someone who's side on right round)
+  const hipsAt = stance ? stance.body : Math.abs(own) <= 90 ? clamp(own + slight, -90, 90) : own + slight;
   const twist = stance ? stance.twist : pose.twist ?? 0;
   const rear = behindUs(hipsAt);
   const facing: Turn = byRow((y: number) => {
@@ -530,7 +556,10 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP & { o
     const p = pose.arms[solid && rear ? 1 - i : i];
     let root = at(s * shoulderX, sex === "m" ? 2 : 0, rootY);
     const far = 1;
+    if (p.as?.to && !stance) return inTheRound(p, s, root, { hand: p.as.hand ?? "relaxed", to: p.as.to, by: p.as.off, hold: holdOf(p.as, rear ? (-s as -1 | 1) : s, Math.atan2(sinS, cosS), [0, -1]) });
     if (solid) return inTheRound(p, s, root);
+    // (a hand of someone moving that goes to their face, or in front of them)
+    if (stance?.arms[i].to) return inTheRound({ up: 0, fore: 0, hand: "open", raised: false }, s, root, stance.arms[i]);
     let elbow: P;
     let wrist: P;
     if (stance) {
@@ -568,13 +597,28 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP & { o
         wrist = [root[0] + (wrist[0] - root[0]) * k, wrist[1]];
       }
     }
+    // A forearm folded back right behind its own upper arm would leave nothing to see but the elbow, like a stump: it's
+    // turned out from behind it, up or away from the body.
+    if (stance && !stance.arms[i].front) {
+      const back = Math.atan2(root[1] - elbow[1], root[0] - elbow[0]);
+      const fore = Math.atan2(wrist[1] - elbow[1], wrist[0] - elbow[0]);
+      const apart = Math.atan2(Math.sin(fore - back), Math.cos(fore - back));
+      const most = 40 * RAD;
+      const long = Math.hypot(wrist[0] - elbow[0], wrist[1] - elbow[1]);
+      if (Math.abs(apart) < most) {
+        const to = [1, -1].map((k): P => [elbow[0] + Math.cos(back + k * most) * long, elbow[1] + Math.sin(back + k * most) * long]);
+        const clear = (q: P) => (q[0] - root[0]) * s - q[1];
+        wrist = clear(to[0]) > clear(to[1]) ? to[0] : to[1];
+      }
+    }
+    if (stance && (!rear || stance.over)) [elbow, wrist] = pastFace(root, elbow, wrist, stance.arms[i].front);
     // (a raised arm takes the shoulder up with it)
     const rise = clamp((root[1] - elbow[1]) / U, 0, 1);
     if (rise > 0) root = [root[0] - s * rise * 2.4, root[1] - rise * 6.5];
     // (a hand that comes back up in front of its own arm has its fingers together)
     const [u, v] = [[elbow[0] - root[0], elbow[1] - root[1]], [wrist[0] - elbow[0], wrist[1] - elbow[1]]];
-    const folds = stance && stance.arms[i].front && stance.arms[i].hand === "open" && u[0] * v[0] + u[1] * v[1] < -0.2 * Math.hypot(u[0], u[1]) * Math.hypot(v[0], v[1]);
-    return { side: s, joints: [root, elbow, wrist], skin: armSkin(), front: stance ? stance.arms[i].front : p.front ?? (s * turn <= 0 || p.hand === "relaxed"), hand: folds ? "relaxed" : stance ? stance.arms[i].hand : p.hand, handTurn: stance ? Math.atan2((wrist[0] - elbow[0]) * s, wrist[1] - elbow[1]) : p.handTurn !== undefined ? p.handTurn * RAD : Math.atan2((wrist[0] - elbow[0]) * s, wrist[1] - elbow[1]), raised: stance ? stance.arms[i].front && wrist[1] < m.shoulder : p.raised ?? false };
+    const folds = stance && stance.arms[i].front && !stance.arms[i].hold && stance.arms[i].hand === "open" && u[0] * v[0] + u[1] * v[1] < -0.2 * Math.hypot(u[0], u[1]) * Math.hypot(v[0], v[1]);
+    return { side: s, joints: [root, elbow, wrist], skin: armSkin(), front: stance ? stance.arms[i].front : p.front ?? (s * turn <= 0 || p.hand === "relaxed"), hand: folds ? "relaxed" : stance ? stance.arms[i].hand : p.hand, handTurn: stance ? Math.atan2((wrist[0] - elbow[0]) * s, wrist[1] - elbow[1]) : p.handTurn !== undefined ? p.handTurn * RAD : Math.atan2((wrist[0] - elbow[0]) * s, wrist[1] - elbow[1]), raised: stance ? stance.arms[i].front && wrist[1] < m.shoulder : p.raised ?? false, ...(stance?.arms[i].hold ? { hold: stance.arms[i].hold } : {}) };
   }) as [Arm, Arm];
   if (stance?.meet !== undefined) {
     // both hands on one thing: they come together halfway, and the elbows follow
@@ -591,8 +635,45 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP & { o
       l.handTurn = Math.atan2((to[0] - l.joints[1][0]) * l.side, to[1] - l.joints[1][1]);
     }
   }
+  for (const l of arms) l.skin = flexed(l.skin, l.joints, l.side, sex);
+  /**
+   * From the side, an arm that's up keeps clear of the face: overhead, the
+   * nearer one goes up past the ear; a hand at the height of the face is in
+   * front of it, or behind it if it's further back than the ear.
+   */
+  function pastFace(root: P, elbow: P, wrist: P, near: boolean): [P, P] {
+    if (Math.abs(sinS) < 0.5) return [elbow, wrist];
+    const dir = Math.sign(sinS);
+    const eyes = H(0, 58);
+    const [crown, jaw] = [H(0, 0)[1], H(0, 100)[1]];
+    /** How far ahead of the middle of the face. */
+    const on = (x: number) => (x - eyes[0]) * dir;
+    if (wrist[1] < crown + 4) {
+      if (!near) return [elbow, wrist];
+      const [from, to] = elbow[1] > eyes[1] ? [elbow, wrist] : [root, elbow];
+      const x = lerp(from[0], to[0], clamp((eyes[1] - from[1]) / (to[1] - from[1] || 1), 0, 1));
+      const by = on(x) + 25 * headK;
+      if (by <= 0 || on(x) > 46 * headK) return [elbow, wrist];
+      const k = clamp((root[1] - elbow[1]) / (U * 0.5), 0.3, 1);
+      return [[elbow[0] - dir * by * k, elbow[1]], [wrist[0] - dir * by, wrist[1]]];
+    }
+    if (wrist[1] > jaw + 6) return [elbow, wrist];
+    const behind = on(wrist[0]) < -14 * headK ? -1 : 1;
+    const by = (50 * headK + 3 - on(wrist[0]) * behind) * behind;
+    if (by * behind <= 0) return [elbow, wrist];
+    const w: P = [wrist[0] + dir * by, wrist[1]];
+    // (the elbow follows, no further from the shoulder or the hand than the arm is long)
+    let e: P = [elbow[0] + dir * by * 0.7, elbow[1]];
+    for (let q = 0; q < 3; q++) {
+      const a = Math.hypot(e[0] - root[0], e[1] - root[1]);
+      if (a > U) e = [root[0] + ((e[0] - root[0]) * U) / a, root[1] + ((e[1] - root[1]) * U) / a];
+      const b = Math.hypot(e[0] - w[0], e[1] - w[1]);
+      if (b > FO) e = [w[0] + ((e[0] - w[0]) * FO) / b, w[1] + ((e[1] - w[1]) * FO) / b];
+    }
+    return [e, w];
+  }
   /** An arm of a pose that's turned: where it is in the round (across the page, down it, and towards us), and so how it looks from here. */
-  function inTheRound(p: ArmPose, s: -1 | 1, root: P): Arm {
+  function inTheRound(p: ArmPose, s: -1 | 1, root: P, moving?: Pick<LimbStance, "hand" | "hold" | "to" | "by">): Arm {
     type V = readonly [x: number, y: number, near: number];
     // (a place on the body, and a way from it: x outwards to this side, z to the front)
     const see = (x: number, z: number, y: number): V => {
@@ -604,13 +685,28 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP & { o
     let elbow: V;
     let wrist: V;
     const [u0, f0] = [U, FO];
+    /** Where a moving hand goes: by the face, or in front of the trunk, and so far off from there. */
+    const spot = (to: Spot, [out, up, ahead]: Dir): V => {
+      const face = (x: number, y: number, down: number): V => { const q = H(yaw * (y < 80 ? 22 : 14) + s * x * lerp(0.3, 1, Math.abs(cosS)), y); return [q[0], q[1] + down * hf, (rear ? -1 : 1) * 15 * cosS]; };
+      const before = (x: number, y: number, z: number): V => see(s * x, deepBy.front(y) + z * wk, y);
+      const from: V = {
+        chin: () => face(15, 100, 13),
+        mouth: () => face(9, 88, 20),
+        brow: () => face(24, 62, 0),
+        chest: () => before(0, lerp(m.chest, m.under, 0.8), 24),
+        belly: () => before(9, lerp(m.waist, m.hipTop, 0.3), 5),
+        elbow: () => before(0, lerp(m.under, m.waist, 0.72), 9),
+      }[to]();
+      // (a face is never seen quite from the side, so in front of it isn't as far across as it is for the trunk)
+      return to === "chin" || to === "mouth" || to === "brow" ? [from[0] + s * out * cosS + ahead * sinS * 0.3, from[1] - up, from[2] + (rear ? -1 : 1) * ahead] : go(from, out, -up, ahead);
+    };
     const folded = p.to === "across" || p.to === "under" || p.to === "tuck" || (p.to === "guard" && p.hand === "tucked");
-    if (p.to) {
+    if (p.to || moving) {
       const front = (y: number) => deepBy.front(y) + 5 * wk;
       const w = (y: number) => plain(y);
       const head = (x: number, y: number, near: number): V => [...H(x, y), near] as unknown as V;
       const y1 = lerp(m.under, m.waist, 0.4);
-      let goal: V = {
+      let goal: V = moving ? spot(moving.to!, moving.by ?? [0, 0, 0]) : {
         pocket: () => see(s * (w(m.hip) - 1), 5, lerp(m.hipTop, m.hip, sex === "m" ? 1 : 0.72)),
         hip: () => see(s * (w(lerp(m.waist, m.hipTop, 0.75)) + 3), 1, lerp(m.waist, m.hipTop, 0.5)),
         // (looking back at us, the back of the head is on the side their face isn't)
@@ -624,7 +720,7 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP & { o
         tuck: () => see(-s * (shoulderX * 0.6 - 6), front(m.chest), lerp(m.chest, m.under, 0.85)),
         guard: () => see(-s * w(m.under) * 0.2, front(y1), lerp(m.under, m.waist, 0.45)),
         strap: () => see(s * pit * 0.44, front(m.chest), m.chest - 1),
-      }[p.to]() as V;
+      }[p.to!]() as V;
       // arms folded across, from the side: the further one ends out of sight behind the nearer
       if (folded && Math.abs(sinS) > 0.8 && s * sinS > 0) goal = go(goal, 0, 0, -12);
       // the elbow goes where elbows do: down, a little out, and back
@@ -637,7 +733,8 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP & { o
       const n = d.map((v) => v / len) as unknown as V;
       const high = p.to === "behind" || p.to === "crown";
       // (from the side, the elbow of an arm bent back over the head is behind the ear, clear of the face)
-      const pole = go([0, 0, 0], high ? 1 : p.to === "hip" ? 0.9 : 0.55, high ? 0.1 : 0.45, high ? 0.35 - 1.1 * sinS * sinS : p.to === "hip" || p.to === "back" ? -0.75 : -0.2);
+      const lie = moving && ({ chin: [0.24, 1, 0.3], mouth: [0.4, 1, 0.1], brow: [0.24, 1, 0.1], chest: [0.42, 1, -0.35], belly: [1, 0.35, -0.5], elbow: [0.4, 1, -0.2] } as const)[moving.to!];
+      const pole = lie ? go([0, 0, 0], lie[0], lie[1], lie[2]) : go([0, 0, 0], high ? 1 : p.to === "hip" ? 0.9 : 0.55, high ? 0.1 : 0.45, high ? 0.35 - 1.1 * sinS * sinS : p.to === "hip" || p.to === "back" ? -0.75 : -0.2);
       const dot = pole[0] * n[0] + pole[1] * n[1] + pole[2] * n[2];
       const q = pole.map((v, j) => v - dot * n[j]);
       const ql = Math.hypot(...q) || 1;
@@ -672,6 +769,7 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP & { o
     const front = p.to === "behind" ? rear || R0[2] > 4 : p.to === "chin" && rear ? false : near > (rear ? 2 : -2.5) || (R0[2] > 6 && near > -8);
     // (a hand that holds the other arm goes round it, towards their back)
     const handTurn = folded ? Math.atan2(-0.6 * Math.abs(cosS) - 0.7 * sinS * s, -0.3) : p.handTurn !== undefined && Math.abs(cosS) > 0.6 ? p.handTurn * RAD : Math.atan2((w[0] - e[0]) * s, w[1] - e[1]);
+    if (moving) return { side: s, joints: [from, e, w], skin: armSkin(), front: rear ? false : front, hand: moving.hand, hold: moving.hold, handTurn: Math.atan2((w[0] - e[0]) * s, w[1] - e[1]), raised: front && !rear && w[1] < m.shoulder };
     const hand = p.hand === "pocket" && !front ? "relaxed" : folded && Math.abs(sinS) > 0.8 ? (s * sinS > 0 ? "behind" : "fist") : p.hand;
     return { side: s, joints: [from, e, w], skin: armSkin(), front, hand, handTurn, raised: (p.raised ?? false) && front && p.to !== "behind" };
   }
@@ -774,6 +872,26 @@ export function makeRig(sex: Sex, shape: Shape, pose: PoseP, angle: AngleP & { o
     return { side: s, joints: [root, knee, ankle], skin: legSkin(s), front: p.front ?? s * turn <= 0, foot: p.foot ?? 0.55 };
   }) as [Leg, Leg];
 
+  // a thigh lifted out to the side: its underside comes out of the seat in a curve
+  if (stance && !stance.sits)
+    for (const l of legs) {
+      const [hip0, knee0] = l.joints;
+      const lifted = smoothstep((0.62 - (knee0[1] - hip0[1]) / thighLong) / 0.4);
+      if (lifted <= 0) continue;
+      const under = outward(l, 0.3)[1] > 0 ? 1 : 2;
+      const seatY = at(0, 0, m.crotch)[1] + (rear || Math.abs(sinH) > 0.5 ? -5 : 1);
+      const skin = l.skin;
+      const w = (t: number): readonly [number, number, number] => {
+        const [a, b] = [wide(skin, t, 1), wide(skin, t, 2)];
+        const own = under === 1 ? a : b;
+        const down = Math.abs(outward(l, t)[1]);
+        const room = Math.max(4, (seatY - along(l.joints, t)[1]) / Math.max(0.3, down));
+        const to = lerp(own, lerp(Math.min(own, room), own, smoothstep(t / 0.5)), lifted);
+        return under === 1 ? [t, to, b] : [t, a, to];
+      };
+      l.skin = [...[0, 0.06, 0.12, 0.18, 0.24, 0.3, 0.36, 0.42].map(w), ...skin.filter((r) => r[0] >= 0.48)];
+    }
+
   // never wider than the jaw above it
   const neckW = Math.min(B.neckW * (sP.neck ?? 1) * wk, headK * (sex === "m" ? 29 : 23));
   const legLen = m.ankle - up(B.hipY);
@@ -845,7 +963,27 @@ export function limbShape(limb: Limb, prof: Profile, from: number, to: number, o
   const n = steps.length - 1;
   const left: P[] = [];
   const right: P[] = [];
+  let before: P | null = null;
   for (const t of steps) {
+    const o = outward(limb, t);
+    // a joint folded tight turns all at once: its outside goes round in a curve all the same, as an elbow or a knee does
+    if (before && t > 0.8 && t < 1.2) {
+      const turn = Math.atan2(before[0] * o[1] - before[1] * o[0], before[0] * o[0] + before[1] * o[1]);
+      if (Math.abs(turn) > 0.45) {
+        const c = along(limb.joints, t);
+        const [a, b] = limb.joints;
+        const at = (k: number): P => { const q = turn * k; return [before![0] * Math.cos(q) - before![1] * Math.sin(q), before![0] * Math.sin(q) + before![1] * Math.cos(q)]; };
+        const mid = at(0.5);
+        const outer = mid[0] * (b[0] - a[0]) + mid[1] * (b[1] - a[1]) >= 0 ? 1 : -1;
+        const n = Math.ceil(Math.abs(turn) / 0.28);
+        for (let i = 1; i < n; i++) {
+          const q = at(i / n);
+          const w = read(prof, t, outer > 0 ? 1 : 2) * outer;
+          (outer > 0 ? left : right).push([c[0] + q[0] * w, c[1] + q[1] * w]);
+        }
+      }
+    }
+    before = o;
     left.push(on(limb, t, read(prof, t, 1)));
     right.push(on(limb, t, -read(prof, t, 2)));
   }
@@ -914,12 +1052,39 @@ const unit = (q: P): P => {
   return [q[0] / d, q[1] / d];
 };
 
+/** An arm held forward so that it goes in front of (or behind) the trunk from its shoulder, or straight at us: nothing of it's beside the shoulder. */
+export function goesAcross(arm: Arm): boolean {
+  const [a, b] = arm.joints;
+  const [x, y] = [(b[0] - a[0]) * arm.side, b[1] - a[1]];
+  return x < 7 && Math.abs(y) < Math.max(15, -x * 1.1);
+}
+/** Such an arm's shoulder: from the neck over the round of its muscle, and under that into the side. */
+function ballOf(R: Rig, arm: Arm, lift: number, ease: number): P[] {
+  const s = arm.side;
+  const { m, neckW: n, shoulderX: sx, trap } = R;
+  const top = R.T(s * (n + 0.5), m.neck - 6 - trap * 3.4 - lift);
+  const end = R.T(s * lerp(n, sx, 0.7), m.shoulder - 2.4 - trap * 0.6 - lift);
+  const far = Math.hypot(end[0] - top[0], end[1] - top[1]);
+  const c1: P = [top[0] + s * far * 0.1, top[1] + far * 0.32];
+  const c2: P = [end[0] - s * far * 0.42, end[1] - far * 0.17];
+  const r = wide(arm.skin, 0.15, 1) + ease;
+  const out = R.T(s * (sx + r * 0.62), m.shoulder + r * 0.95);
+  const pit = R.T(s * (R.back(m.armpit) + ease - 0.4), m.armpit + 1);
+  const drop = pit[1] - out[1];
+  return [
+    top, ...bezier(top, c1, c2, end), end,
+    ...bezier(end, [end[0] + (out[0] - end[0]) * 0.6, end[1] + (out[1] - end[1]) * 0.1], [out[0], out[1] - (out[1] - end[1]) * 0.55], out, 9), out,
+    ...bezier(out, [out[0], out[1] + drop * 0.5], [pit[0] + s * 0.6, pit[1] - drop * 0.4], pit), pit,
+  ];
+}
+
 /**
  * The line from the side of the neck, over the shoulder and down the outside
  * of the arm. Skin, shirts and sleeves all follow it (`lift` above it and
  * `ease` out from it), so they always meet in one clean curve.
  */
 export function shoulderLine(R: Rig, arm: Arm, lift = 0, ease = 0): P[] {
+  if (goesAcross(arm)) return ballOf(R, arm, lift, ease);
   const s = arm.side;
   const { m, neckW: n, shoulderX: sx, trap } = R;
   const man = R.sex === "m";
@@ -973,34 +1138,39 @@ function underArm(R: Rig, arm: Arm, ease: number): P[] {
   // (her chest is part of that side, and a gap too thin to see through is no gap)
   const out = (q: P) => (q[0] - R.T(0, q[1])[0]) * s - R.bw(Math.min(q[1], R.bustY)) - 1.4;
   const U = Math.hypot(arm.joints[1][0] - arm.joints[0][0], arm.joints[1][1] - arm.joints[0][1]);
+  // (an arm that hangs goes into the side in a longer curve: an arch, rather than a notch with a flat top)
+  const down = smoothstep(((arm.joints[1][1] - arm.joints[0][1]) / (U || 1) - 0.87) / 0.1);
   let t = 0.4;
   while (t > 0.06 && out(inside(t)) > 0) t -= 0.02;
   const corner = inside(t);
-  const round = 3.8;
-  const from = Math.min(0.4, t + round / U);
+  const round = lerp(3.8, 8.5, down);
+  const from = Math.min(lerp(0.4, 0.46, down), t + round / U);
   const gap = Math.max(0, out(corner));
   // An arm held up comes down beside the trunk without meeting it: the line
   // goes on the way the arm does, a little less steeply, and into the side.
   const before = inside(t + 0.1);
   const steep = clamp((corner[1] - before[1]) / Math.max(0.5, Math.abs(corner[0] - before[0])), 0.35, 1.5);
   // (the side of her back, that is, straight up from the armpit: her chest only begins further down)
-  const side = (y: number) => R.T(s * (R.back(m.armpit) - 0.4), y);
+  // (under an arm that's down, the side as it's seen there, chest and all, so the top of the gap is a round between the two)
+  const chest = Math.max(R.back(m.armpit) - 0.4, R.bw(m.armpit + 3, s) + 0.5);
+  const side = (y: number) => R.T(s * lerp(R.back(m.armpit) - 0.4, chest, down), y);
   const reach = gap ? Math.max(0, (corner[0] - side(corner[1] + gap)[0]) * s) : 0;
   const meet = corner[1] + reach * steep * 0.7;
-  const low = Math.min(m.armpit + 1, meet + round);
+  const low = Math.min(m.armpit + lerp(1, 5, down), meet + round);
   const to = gap ? side(low) : R.T(s * (R.back(m.armpit) - 1), low);
-  const pull: P = gap ? side(Math.min(meet, low - 1.5)) : corner;
+  const pull: P = gap ? side(Math.min(meet, low - lerp(1.5, 5, down))) : corner;
   const curve = [0.25, 0.5, 0.75].map((k): P => {
     const a = inside(from);
     const j = 1 - k;
     return [j * j * a[0] + 2 * j * k * pull[0] + k * k * to[0], j * j * a[1] + 2 * j * k * pull[1] + k * k * to[1]];
   });
-  const line = [inside(0.4)];
+  const line = [inside(Math.max(0.4, from))];
   for (let q = 0.36; q > from + 0.02; q -= 0.04) line.push(inside(q));
   return [...line, inside(from), ...curve, to, ...(gap ? [R.T(s * (R.back(m.armpit) - 2), low)] : [])];
 }
 /** How low a woman's armpit is with her arm like this. */
 const pitY = (R: Rig, arm: Arm) => {
+  if (goesAcross(arm)) return R.m.armpit;
   const line = underArm(R, arm, 0);
   return clamp(line[line.length - 1][1], R.m.shoulder + 7, R.m.armpit);
 };
@@ -1009,6 +1179,7 @@ const pitY = (R: Rig, arm: Arm) => {
 export function yoke(R: Rig, arm: Arm, lift = 0, ease = 0): P[] {
   const s = arm.side;
   const m = R.m;
+  if (goesAcross(arm)) return [...shoulderLine(R, arm, lift, ease), R.T(s * R.neckW * 0.2, m.armpit + 1), R.T(s * R.neckW * 0.2, m.neck - 2)];
   if (R.sex === "f") {
     const under = underArm(R, arm, ease);
     const low = under[under.length - 1][1];
@@ -1149,7 +1320,7 @@ export function hipAt(R: Rig): (y: number, side: number) => number {
   };
 }
 /** How upright the straighter of someone's thighs is (1 standing, 0 in the splits): the seat ends higher as both go out. */
-export const standing = (R: Rig) => clamp(Math.max(...R.legs.map(({ joints: [a, b] }) => (b[1] - a[1]) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1))) * 1.4, 0, 1);
+export const standing = (R: Rig) => smoothstep((Math.max(...R.legs.map(({ joints: [a, b] }) => (b[1] - a[1]) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1))) - 0.4) / 0.42);
 /** The hips from the side, from `from` down to under the seat, `ease` out from the skin: both the front and the back of them. */
 export function hipsOf(R: Rig, from: number, ease: number, to = R.m.crotch - 5 + 18 * standing(R)): P[] {
   if (R.seat || crouched(R)) return seatedHips(R, from, ease);

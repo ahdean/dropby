@@ -7,10 +7,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { busyLook } from "@/components/adventure/lot/busy";
 import { personMotion, personRamps, personRaster } from "@/components/adventure/people-art";
 import { M } from "@/components/adventure/people/body";
+import { makeRig } from "@/components/adventure/people/rig";
 import { ACTS, SEATS, actsOf, placesFor } from "@/lib/adventure/acts";
 import { ITEM, LOT_H, LOT_W, blockedTiles, defaultLot, openLot, tileId, type Grid, type ItemId, type PlacedItem } from "@/lib/adventure/home";
 import { around, begin, choicesFor, getOff, inUse, looksAt, makeWorld, motionOf, newActor, settle, spotOf, spotsFor, tick, walkTo, whereIs, type Actor, type World } from "@/lib/adventure/live";
-import { BODY_TURNS, EXAMPLES, choicesFor as lookChoices, lookOfIds, normalizeLook, randomLook, withBuild, type Look } from "@/lib/adventure/looks";
+import { BODY_TURNS, EXAMPLES, choiceOf, choicesFor as lookChoices, lookOfIds, normalizeLook, randomLook, withBuild, type Look } from "@/lib/adventure/looks";
 import { MOTION, MOTION_IDS, MOVES, STILLS, drawnFacing, facingOf, headFor, stanceOf, stillStance, type StillId } from "@/lib/adventure/motions";
 import { looseHair } from "@/lib/adventure/sway";
 import { GAP, PITCH_X, PITCH_Y, corners, doorAt, doorNear, friendNear, greet, newStroller, onStreet, sendTo, settleStreets, stroll, wayTo, type Streets } from "@/lib/adventure/stroll";
@@ -74,6 +75,12 @@ describe("motions", () => {
 });
 
 describe("turning", () => {
+  const shapeOf = (look: Look) => Object.fromEntries((["shoulders", "chest", "waist", "arms", "legs"] as const).map((k) => [k, (choiceOf(look, k) as unknown as { p: never }).p])) as unknown as Omit<Parameters<typeof makeRig>[1], "height" | "head">;
+  const rigFor = (stance: ReturnType<typeof stanceOf>) => {
+    const look = lookOfIds("f", {});
+    const hang = { up: 9, fore: 0, hand: "relaxed" } as const;
+    return makeRig("f", { height: 1, head: 1, ...shapeOf(look) }, { shoulders: stance.shoulders, hips: stance.hips, leanX: stance.lean, arms: [hang, hang], legs: [{ up: 0, low: 0 }, { up: 0, low: 0 }] }, { yaw: stance.headYaw, pitch: stance.pitch, roll: stance.roll, over: stance.over } as Parameters<typeof makeRig>[3], stance);
+  };
   const widest = (look: Look) => {
     const r = personRaster(look, "full", "low");
     let [x0, x1] = [r.w, 0];
@@ -102,6 +109,55 @@ describe("turning", () => {
     expect(headFor(180, 0.5).over).toBe(true);
     expect(headFor(135, 0).over).toBe(true);
     for (let body = -180; body <= 180; body += 15) for (const yaw of [-1, -0.4, 0, 0.4, 1]) expect(Math.abs(headFor(body, yaw).yaw), `${body} ${yaw}`).toBeLessThanOrEqual(1);
+  });
+
+  it("shows the face of someone with their back to us only while they look round, not for a flick", () => {
+    for (const { id } of MOVES)
+      for (const facing of [0, 1, 2, 3, 4] as const) {
+        const n = MOTION[id].frames;
+        const at = Array.from({ length: n }, (_, i) => stanceOf(id, i, facing));
+        // (looking round over a shoulder is only for someone whose back's to us)
+        for (const s of at) if (s.over) expect(s.back, `${id} ${facing}`).toBe(true);
+        if (n > 4) at.forEach((s, i) => {
+          const hidden = (k: number) => { const q = at[(k + n) % n]; return q.back && !q.over; };
+          const flick = s.over && Math.abs(s.body) > 130 && hidden(i - 1) && hidden(i + 1);
+          expect(flick ?? false, `${id} ${facing} ${i}`).toBe(false);
+        });
+      }
+  });
+
+  it("never folds a moving arm away behind itself to a stump, and leaves as much of each limb to see as a real one would", () => {
+    const bent = (a: readonly number[], b: readonly number[], c: readonly number[]) => {
+      const [p, q] = [Math.atan2(a[1] - b[1], a[0] - b[0]), Math.atan2(c[1] - b[1], c[0] - b[0])];
+      return Math.abs(Math.atan2(Math.sin(q - p), Math.cos(q - p))) * (180 / Math.PI);
+    };
+    for (const { id, kind } of MOVES) {
+      if (kind !== "dance") continue;
+      for (const facing of [0, 1, 2, 3, 4] as const)
+        for (let i = 0; i < MOTION[id].frames; i++) {
+          const s = stanceOf(id, i, facing);
+          for (const [k, leg] of s.legs.entries()) expect(Math.hypot(...leg.a) + Math.hypot(...leg.b), `${id} ${facing} ${i} leg ${k}`).toBeGreaterThan(0.6);
+          const R = rigFor(s);
+          for (const arm of R.arms) if (!arm.front && !arm.hold) expect(bent(...arm.joints), `${id} ${facing} ${i} arm ${arm.side}`).toBeGreaterThan(34);
+        }
+    }
+  });
+
+  it("claps palm to palm, fingers up, and holds the chin between finger and thumb to think", () => {
+    const apart = (i: number) => { const [l, r] = rigFor(stanceOf("clap", i, 0)).arms; return Math.hypot(l.joints[2][0] - r.joints[2][0], l.joints[2][1] - r.joints[2][1]); };
+    const all = Array.from({ length: MOTION.clap.frames }, (_, i) => apart(i));
+    expect(Math.min(...all)).toBeLessThan(Math.max(...all) * 0.5);
+    for (const arm of stanceOf("clap", all.indexOf(Math.min(...all)), 0).arms) {
+      // (up the page is less than 0)
+      expect(arm.hold!.fingers[1]).toBeLessThan(-0.4);
+    }
+    const p = lookOfIds("f", { pose: "chin" });
+    const R = makeRig("f", { height: 1, head: 1, ...shapeOf(p) }, (choiceOf(p, "pose") as unknown as { p: Parameters<typeof makeRig>[2] }).p, (choiceOf(p, "angle") as unknown as { p: Parameters<typeof makeRig>[3] }).p);
+    const chin = R.H(0, 100);
+    const [up, low] = [...R.arms].sort((a, b) => a.joints[2][1] - b.joints[2][1]);
+    expect(Math.hypot(up.joints[2][0] - chin[0], up.joints[2][1] - chin[1])).toBeLessThan(34);
+    // (the other hand is under that elbow)
+    expect(Math.abs(low.joints[2][1] - up.joints[1][1])).toBeLessThan(24);
   });
 
   it("draws the body turned any way, each its own picture, narrower from the side", () => {
@@ -169,6 +225,46 @@ describe("turning", () => {
       for (const [bottom, most] of [["f.jeans", 0.06], ["f.joggers", 0.09], ["f.wide", 0.13]] as const) expect(bare - fork(wear("f", bottom), id, frame, facing), `${id} ${bottom}`).toBeLessThan(most);
       expect(fork(wear("m", "m.joggers"), id, frame, facing), `${id} m.joggers`).toBeGreaterThan(0.33);
     }
+  }, 60_000);
+
+  it("shows the leg right up to the hem of shorts, and never a chip of it between the thighs", () => {
+    const wear = (bottom: string) => lookOfIds("f", { hair: "f.pixie", top: "f.crop", bottom, shoes: "f.canvas" });
+    /** How many pieces someone is in: a strip of nothing between a hem and a leg makes two. */
+    const parted = (r: ReturnType<typeof personMotion>) => {
+      const seen = new Uint8Array(r.w * r.h);
+      const on = (i: number) => r.data[i * 4 + 3] > 0;
+      let n = 0;
+      for (let s = 0; s < seen.length; s++) {
+        if (seen[s] || !on(s)) continue;
+        n++;
+        const todo = [s];
+        seen[s] = 1;
+        for (let i = todo.pop(); i !== undefined; i = todo.pop())
+          for (const [u, v] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+            const x = (i % r.w) + u;
+            const y = Math.floor(i / r.w) + v;
+            const j = y * r.w + x;
+            if (x < 0 || y < 0 || x >= r.w || y >= r.h || seen[j] || !on(j)) continue;
+            seen[j] = 1;
+            todo.push(j);
+          }
+      }
+      return n;
+    };
+    for (const bottom of ["f.shorts", "f.biker", "f.tailoredshorts", "f.leggings"])
+      for (const [id, frame, facing] of [["strikePoses", 6, 4], ["lowBounce", 2, 4], ["lowBounce", 6, 4], ["shuffle", 2, 2], ["shuffle", 6, 3], ["highKick", 2, 3]] as const)
+        expect(parted(personMotion(wear(bottom), id, frame, facing, "mid")), `${bottom} ${id} ${frame}.${facing}`).toBe(1);
+    // (between the thighs, under a lifted leg and above the hem, there's cloth or nothing)
+    for (const bottom of ["f.leggings", "f.biker"])
+      for (const [id, frame, facing] of [["shuffle", 2, 2], ["shuffle", 2, 3], ["shuffle", 6, 2], ["shuffle", 6, 3]] as const) {
+        const r = personMotion(wear(bottom), id, frame, facing, "mid");
+        const skin = new Set(personRamps(wear(bottom))[M.skin].map((c) => c.slice(0, 3).join()));
+        const tall = r.ground - r.crown;
+        let chips = 0;
+        for (let y = Math.round(r.ground - 0.5 * tall); y < r.ground - 0.36 * tall; y++)
+          for (let x = Math.round(r.x - 0.05 * tall); x < r.x + 0.05 * tall; x++) if (r.data[(y * r.w + x) * 4 + 3] && skin.has(r.data.slice((y * r.w + x) * 4, (y * r.w + x) * 4 + 3).join())) chips++;
+        expect(chips, `${bottom} ${id} ${frame}.${facing}`).toBe(0);
+      }
   }, 60_000);
 
   it("keeps skirts and dresses as long as they were cut, whatever the legs do", () => {

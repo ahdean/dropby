@@ -65,6 +65,7 @@ import {
   closeLot,
   colorIndex,
   defaultLot,
+  newLot,
   eraseWalls,
   fits,
   groundOf,
@@ -781,9 +782,10 @@ export function applyAction(
       buy(s, b.cost, `a ${b.name}`);
       s.town[action.plot] = b.id;
       if (b.maxLevel) s.village.levels = { ...s.village.levels, [b.id]: 1 };
-      // A fresh lot (the building's starting layout), whatever stood here before.
+      // A fresh lot (the building's starting layout, and a house's starter furniture), whatever stood here before.
       const lots = { ...s.village.lots };
-      delete lots[String(action.plot)];
+      if (b.house) lots[String(action.plot)] = newLot(b.id);
+      else delete lots[String(action.plot)];
       s.village.lots = lots;
       if (b.onBuild) {
         s.players[me] = { ...self, attributes: changeAttributes(self.attributes, b.onBuild) };

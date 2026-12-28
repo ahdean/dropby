@@ -1,6 +1,6 @@
 /** Skin: the trunk, neck, arms, hands, legs and bare feet, drawn on the skeleton. */
 import { LINE, BASE, Mask, SHADE, SHINE, add, byRow, clamp, lerp, mixP, oval, smooth, type Art, type P, type Pt } from "./canvas";
-import { GROUND, along, folded, footSize, limbShape, limbT, on, onArm, hipLine, hipsOf, thighTop, wide, yoke, type Arm, type Leg, type Rig, type Profile } from "./rig";
+import { GROUND, along, folded, footSize, goesAcross, limbShape, limbT, on, onArm, hipLine, hipsOf, thighTop, wide, yoke, type Arm, type Leg, type Rig, type Profile } from "./rig";
 import { brightest, shadeArm, shadeLeg, shadeTrunk } from "./form";
 import { makeHand as handOf, type Hand } from "./hand";
 
@@ -151,7 +151,9 @@ export function shoulderCap(arm: Arm, lift: number, ease: number): P[] {
   const [a, b] = [0.02, 0.26];
   const top = on(arm, a, 0);
   const dir = unitTo(on(arm, b, 0), top);
-  const h = (at(0.1, 1) + at(0.1, 2)) / 2 + lift * 0.4;
+  // (it's rounder the nearer the arm hangs: one held out or back only just goes round into the trunk)
+  const hangs = Math.abs(dir[1]);
+  const h = ((at(0.1, 1) + at(0.1, 2)) / 2 + lift * 0.4) * lerp(0.6, 1, hangs);
   const arc = Array.from({ length: 11 }, (_, i): P => {
     const q = (i / 10) * Math.PI;
     const side = Math.cos(q);
@@ -220,14 +222,20 @@ export function foreOf(g: Art, R: Rig, arm: Arm, from: number, prof: Profile = a
 /** Whether a pixel has one of these right beside it (or at its corner): that's as thick as every outline is. */
 export const touches = (m: Mask, x: number, y: number) => m.has(x + 1, y) || m.has(x - 1, y) || m.has(x, y + 1) || m.has(x, y - 1) || m.has(x + 1, y + 1) || m.has(x - 1, y + 1) || m.has(x + 1, y - 1) || m.has(x - 1, y - 1);
 /** The line round a forearm where it lies on its own upper arm, and a little of its shadow. */
-export function foreLine(g: Art, fore: Mask, upper: Mask, mats: readonly number[]) {
+export function foreLine(g: Art, arm: Arm, from: number, fore: Mask, upper: Mask, mats: readonly number[]) {
   const on = upper.minus(fore).where((_x, _y, i) => mats.includes(g.mat[i]) && g.tone[i] !== LINE);
   const under = fore.shift(0, Math.max(1, g.px(1.6))).and(on);
   under.each((_x, _y, i) => { if (g.tone[i] >= BASE) g.tone[i] = SHADE; });
-  const line = fore.where((x, y, i) => g.tone[i] !== LINE && mats.includes(g.mat[i]) && touches(on, x, y));
+  // (it runs along the forearm's side and dies away towards the elbow, where the two are one)
+  const [, b, c] = arm.joints;
+  const long = (c[0] - b[0]) ** 2 + (c[1] - b[1]) ** 2 || 1;
+  const past = (x: number, y: number) => ((g.dx(x) - b[0]) * (c[0] - b[0]) + (g.dy(y) - b[1]) * (c[1] - b[1])) / long;
+  const start = from - 1 + Math.min(0.5, (1.4 * arm.skin[0][1]) / Math.sqrt(long)) * 0.4;
+  const line = fore.where((x, y, i) => g.tone[i] !== LINE && mats.includes(g.mat[i]) && past(x, y) > start && touches(on, x, y));
   // (a line that's only a dot is none)
   if (Math.hypot(line.x1 - line.x0, line.y1 - line.y0) < 6 * g.S) return;
-  line.each((_x, _y, i) => { g.tone[i] = LINE; });
+  const firm = Math.hypot(line.x1 - line.x0, line.y1 - line.y0) > 15 * g.S;
+  line.each((x, y, i) => { g.tone[i] = firm && past(x, y) > start + 0.16 ? LINE : SHADE; });
 }
 
 /** What's seen of an arm (or a sleeve) that's behind them. */
@@ -308,7 +316,7 @@ export function drawArm(g: Art, R: Rig, arm: Arm) {
     g.tone[i] = SHADE;
     g.tex[i] = 0;
   });
-  if (foldsBack(arm, -0.2)) foreLine(g, foreOf(g, R, arm, 1.16), g.mask(limbShape(arm, arm.skin, 0, 0.9)), [M.skin]);
+  if (foldsBack(arm, -0.2)) foreLine(g, arm, 1.16, foreOf(g, R, arm, 1.16), g.mask(limbShape(arm, arm.skin, 0, 0.9)), [M.skin]);
   hand?.detail();
 }
 
@@ -345,29 +353,52 @@ function gloss(g: Art, limb: Arm | Leg, m: Mask, from: number, to: number, w: nu
   run(from + d * 0.9, to, [0.5, w * 0.7, 0.4]);
 }
 
-/** The small things that make an arm: the fold at the armpit, the crease and the bone of the elbow, the wrist, and light on the shoulder and forearm. */
+/**
+ * The small things that make an arm: the fold in front of the armpit, the
+ * crease and the bone of the elbow, the wrist, the soft edges of the muscles,
+ * and light on the shoulder and forearm.
+ */
 function armDetails(g: Art, R: Rig, arm: Arm, m: Mask) {
   const { crescent, streak } = onSkin(g, arm, m);
   const [root, elbow, wrist] = arm.joints;
   const up = Math.atan2((elbow[0] - root[0]) * arm.side, elbow[1] - root[1]);
-  const bend = Math.abs(Math.atan2(elbow[0] - root[0], elbow[1] - root[1]) - Math.atan2(wrist[0] - elbow[0], wrist[1] - elbow[1]));
+  const [ux, uy, vx, vy] = [elbow[0] - root[0], elbow[1] - root[1], wrist[0] - elbow[0], wrist[1] - elbow[1]];
+  const turn = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+  const bend = Math.abs(turn);
+  // (which side the elbow's bone is on: 1 the arm's outside, −1 its inside)
+  const o = turn * arm.side > 0 ? 1 : -1;
+  const woman = R.sex === "f";
+  const cut = R.armCut * (woman ? 0.62 : 1);
+  const across = goesAcross(arm);
   // the armpit: a fold from it up the front of the shoulder, and shade under it on the inside of the arm
-  crescent([[0.36, -1], [0.46, -0.86], [0.6, -0.92]], 0.02);
+  if (!across) crescent([[0.36, -1], [0.46, -0.86], [0.6, -0.92]], 0.02);
   // (strong arms have the edge of the shoulder's muscle there instead)
-  if (up < 1.2 && R.armCut * (R.sex === "f" ? 0.62 : 1) > 0.3) streak([[0.44, -0.98], [0.38, -0.84], [0.3, -0.62]], 0.9);
-  else if (up < 1.2) streak([[0.44, -0.98], [0.34, -0.8], [0.22, -0.42]], 1.1, 96);
+  if (across) { /* (out of sight, behind the arm itself) */ }
+  else if (up < 1.2 && cut > 0.3) streak([[0.44, -0.98], [0.38, -0.84], [0.3, -0.62]], 0.9);
+  else if (up < 1.2) streak([[0.42, -0.99], [0.33, -0.84], [0.22, -0.5]], woman ? 1.3 : 1.1, woman ? 118 : 96);
   else {
     // (held up, its hollow shows)
     crescent([[0.08, -0.96], [0.24, -0.42], [0.46, -0.94]], 0.05);
   }
+  // a woman's muscles, softly: where the shoulder's ends on the outside of the arm, the front of the upper arm, and the forearm's below the elbow
+  if (woman && cut < 0.3 && g.S > 0.8) {
+    if (!across) streak([[0.45, 0.96], [0.41, 0.66], [0.33, 0.34]], 1.3, 60);
+    if (bend > 0.5) streak([[0.44, 0.24 * o], [0.62, 0.34 * o], [0.8, 0.26 * o]], 1.6, 44);
+    streak([[1.05, 0.5], [1.2, 0.3], [1.4, 0.24]], 1.4, 46);
+  }
   if (bend > 0.6) {
-    // the crease inside a bent elbow, and the bone on its outside
-    streak([[1, -1], [0.985, -0.4], [0.95, 0.12]], 1.2, 104);
-    streak([[0.93, 0.5], [0.99, 0.42], [1.06, 0.56]], 1);
-  } else streak([[0.96, -0.62], [1, -0.2], [0.985, 0.24]], 0.9);
+    // the crease inside a bent elbow, short and curved, and the bone at its corner with a little shade round it
+    const k = clamp((bend - 0.6) / 0.9, 0, 1);
+    streak([[1, -1.02 * o], [0.985, -0.62 * o], [0.955, lerp(-0.4, -0.12, k) * o]], 1.3, 112);
+    crescent([[0.9, 0.86 * o], [0.95, 0.5 * o], [1.02, 0.44 * o], [1.09, 0.8 * o]], 0.016 + 0.012 * k, 60);
+  } else {
+    // (straight, the fold in front of it, and a dimple beside it)
+    streak([[0.97, -0.62], [1, -0.2], [0.985, 0.24]], 0.9, 58);
+    if (woman) streak([[0.93, 0.62], [0.985, 0.52], [1.03, 0.62]], 1, 42);
+  }
   // the bone of the wrist
   streak([[1.86, 0.5], [1.91, 0.34], [1.96, 0.46]], 0.8);
-  const k = R.sex === "f" ? 1 : 1.25;
+  const k = woman ? 1 : 1.25;
   gloss(g, arm, m, 0.1, 0.34, 1 * k);
   gloss(g, arm, m, 1.1, 1.46, 0.9 * k);
 }

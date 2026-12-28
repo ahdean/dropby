@@ -16,15 +16,19 @@ import {
   LOT_H,
   LOT_TILES,
   LOT_W,
+  NEEDS,
   NEED_COMFORT,
   WORKOUT_HOURS,
+  blockedTiles,
   buildWalls,
   canHang,
   canPlace,
+  canStep,
   closeLot,
   defaultLot,
   eraseWalls,
   findPath,
+  fits,
   footprint,
   groundCode,
   groundOf,
@@ -35,12 +39,14 @@ import {
   justForLooks,
   layFloor,
   lotComfort,
+  newLot,
   normalizeLot,
   openLot,
   perimeter,
   rle,
   stairLinks,
   tileId,
+  tilesOf,
   unrle,
   vEdge,
   wallCode,
@@ -112,6 +118,35 @@ describe("lots", () => {
     expect(g.floor[G]).toHaveLength(LOT_TILES);
     expect(g.walls[G]).toHaveLength(EDGES);
     expect(openLot(closeLot(g))).toEqual(g);
+  });
+
+  it("come furnished when a house is built: everything a home needs, nothing in the way, and nothing to give back for it", () => {
+    const lot = newLot("house");
+    const g = openLot(lot);
+    const own = g.items.slice(openLot(defaultLot("house")).items.length);
+    expect(own.length).toBeGreaterThan(20);
+    expect(g.items.every((p) => p.free)).toBe(true);
+    expect(new Set(g.items.map((p) => p.uid)).size).toBe(g.items.length);
+    for (const p of own) expect(fits({ ...g, items: g.items.filter((q) => q !== p) }, p), p.item).toBe(true);
+    expect(lotComfort(lot).needs).toHaveLength(NEEDS.length);
+    // from the front door to beside every thing in the house
+    const blocked = blockedTiles(g);
+    const seen = new Set([tileId(11, 14)]);
+    const todo: [number, number][] = [[11, 14]];
+    for (let at = todo.pop(); at; at = todo.pop())
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const [x, y] = [at[0] + dx, at[1] + dy];
+        const id = tileId(x, y);
+        if (x < 0 || y < 0 || x >= LOT_W || y >= LOT_H || seen.has(id) || blocked.has(`${G}:${id}`) || !canStep(g, G, at[0], at[1], x, y)) continue;
+        seen.add(id);
+        todo.push([x, y]);
+      }
+    for (const p of own.filter((q) => ITEM[q.item].layer === "floor")) {
+      const near = tilesOf(p).flatMap((t) => [t - 1, t + 1, t - LOT_W, t + LOT_W]);
+      expect(near.some((t) => seen.has(t)), p.item).toBe(true);
+    }
+    expect(normalizeLot(JSON.parse(JSON.stringify(lot)), "house")!.lot).toEqual(lot);
+    expect(newLot("bakery")).toEqual(defaultLot("bakery"));
   });
 
   it("start as the building on a lawn, a path to the door, walls joined into rooms, and empty upstairs and basement", () => {
@@ -274,12 +309,14 @@ describe("what lots do", () => {
 
 describe("playing on a lot", () => {
   const play = (state: AdventureState, who: string, action: Parameters<typeof applyAction>[3], now?: number) => applyAction(state, who, who === A ? B : A, action, now);
+  /** With a house from before starter furniture on plot 5: empty, and not stored. */
   const start = () => {
     let s = initialState([A, B]);
     s = play(s, A, { type: "choose-hero", hero: "june" }).state;
     s = play(s, B, { type: "choose-hero", hero: "rosa" }).state;
     s = { ...s, coins: 500, village: { ...s.village, resources: { timber: 900, wool: 900, honey: 900, crystal: 900 } } };
-    return play(s, A, { type: "build", building: "house", plot: 5 }).state;
+    s = play(s, A, { type: "build", building: "house", plot: 5 }).state;
+    return { ...s, village: { ...s.village, lots: {} } } as AdventureState;
   };
   const grid = (s: AdventureState, plot = 5) => openLot(s.village.lots[String(plot)]);
 
@@ -380,10 +417,11 @@ describe("playing on a lot", () => {
     expect(s.players[A].training.strong).toBe(40);
   });
 
-  it("opens an unchanged lot as the building's starting layout", () => {
+  it("opens a house nobody has changed since before starter furniture as it was: empty, with its doors and windows", () => {
     const s = start();
     expect(s.village.lots["5"]).toBeUndefined();
     const lot: Lot = defaultLot("house");
     expect(openLot(lot).items.length).toBeGreaterThan(10);
+    expect(lotComfort(lot).total).toBe(0);
   });
 });

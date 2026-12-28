@@ -10,6 +10,7 @@ import { NBACK_LETTERS, NBACK_MATCHES, advance, createNBack, createSnake, nbackR
 import { gainXp, prestige, prestigeName, train, xpToNext, type Growing } from "@/lib/adventure/progression";
 import { ARENA_SLOTS, BRANCHES, SKILLS, TIER_LEVELS, TIER_RANKS, activeSkills, arenaSkills, armed, cleanLoadout, closedBy, cooldownOf, lasting, mastery, power, randomBuild, rank, reaching, skill, startOver, ultimateOf, whyNot, type SkillId } from "@/lib/adventure/skills";
 import { RuleError, applyAction, hasCharacter, initialState, normalizeState, ordinal, storyPages, storyStatus, type AdventureState } from "@/lib/adventure/state";
+import { newLot } from "@/lib/adventure/home";
 import { ORDER, SCENES, START, choiceOpen, choicesFor, fillIn, outcomeFor, playsIn, scene, type Role, type StoryChoice, type StoryScene } from "@/lib/adventure/story";
 import { BUILDINGS, PLOTS, coinBoost, trainingBoost, xpBoost } from "@/lib/adventure/town";
 import { FIELDS, FIELD_CELLS, FIELD_PLOTS, FILL_HOURS, PLOT_CELLS, STAGES, capacity, harvest, neighbourBoost, neighbours, newVillage, normalizeVillage, rates, ready as fieldReady, readyAll, wake } from "@/lib/adventure/village";
@@ -771,8 +772,11 @@ describe("playing: the rules for every move", () => {
     s = { ...s, coins: 500, village: { ...s.village, resources: { timber: 1000, wool: 1000, honey: 1000, crystal: 1000 } } };
     for (const plot of [5, 6, 7, 8]) s = play(s, A, { type: "build", building: "house", plot });
     expect(() => play(s, A, { type: "build", building: "house", plot: 9 })).toThrow(/room for 4 houses/);
-    // Lots are only stored once changed.
-    expect(s.village.lots).toEqual({});
+    // Each comes with its starter furniture; other buildings' lots are only stored once changed.
+    expect(Object.keys(s.village.lots)).toEqual(["5", "6", "7", "8"]);
+    for (const lot of Object.values(s.village.lots)) expect(lot).toEqual(newLot("house"));
+    s = play(s, A, { type: "build", building: "shrine", plot: 3 });
+    expect(s.village.lots["3"]).toBeUndefined();
   });
 
   it("grows the hamlet into a village and then a town, opening plots, fields and new buildings", () => {

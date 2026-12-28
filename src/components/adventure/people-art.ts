@@ -54,7 +54,7 @@ export const VIEWS: Record<ViewName, View> = {
   portrait: { x: 49, y: 24, w: 102, h: 102, scale: 2.676 },
 };
 /** Someone moving: the same as the full body, with room for arms and legs that reach out. */
-export const MOVING: View = { x: -80, y: -34, w: 360, h: 444, scale: 2 };
+export const MOVING: View = { x: -88, y: -34, w: 376, h: 444, scale: 2 };
 
 /** How finely a picture is drawn: every pixel, about half, or small, for small places. */
 export type Quality = "high" | "mid" | "low";
@@ -379,6 +379,7 @@ function finish(g: Art, look: Look, R: Rig) {
   closeSlits(g, R.m.waist, p<TopP>(look, "top").neck === "sailor" ? M.jewel : null);
   closePinholes(g);
   closeOutline(g);
+  openBlots(g, R.m.armpit - 40);
   // (a cable knit and tight coils are made of small marks, so they're left alone)
   const coils = p<HairP>(look, "hair").texture;
   smoothTones(g, [M.skin, M.bottom, M.inner, M.shoe, ...(p<TopP>(look, "top").pattern === "cable" ? [] : [M.top, M.accent]), ...(coils === "coily" || coils === "locs" ? [] : [M.hair, M.tips, M.mid])]);
@@ -543,6 +544,27 @@ function closePinholes(g: Art) {
       tone[j] = broad ? SHADE : LINE;
       tex[j] = 0;
     }
+  }
+}
+
+/** Where several outlines meet on skin (in the crook of an arm, between a hand and a sleeve) they run together into a blot: inside, it's skin in shade. Only below `from`, so faces keep theirs. */
+function openBlots(g: Art, from: number) {
+  const { w, h, mat, tone, tex } = g;
+  const line = (i: number) => mat[i] !== 0 && tone[i] === LINE;
+  // (as broad and high as two outlines side by side)
+  const wide = 2 * Math.max(1, Math.round(g.lw));
+  const inside = new Set<number>();
+  for (let y = 0; y + wide <= h; y++) {
+    if (g.dy(y) < from) continue;
+    for (let x = 0; x + wide <= w; x++) {
+      let all = true;
+      for (let v = 0; v < wide && all; v++) for (let u = 0; u < wide && all; u++) all = line((y + v) * w + x + u);
+      if (all) for (let v = 1; v < wide - 1; v++) for (let u = 1; u < wide - 1; u++) if (mat[(y + v) * w + x + u] === M.skin) inside.add((y + v) * w + x + u);
+    }
+  }
+  for (const i of inside) {
+    tone[i] = SHADE;
+    tex[i] = 0;
   }
 }
 
