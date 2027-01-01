@@ -85,6 +85,34 @@ const latLng = (lat: unknown, lng: unknown): LatLng | null => {
 };
 const titleCase = (text: string) => text.charAt(0).toUpperCase() + text.slice(1).replace(/_/g, " ");
 
+// ---------------------------------------------------------------------------
+// Shows never suggested
+// ---------------------------------------------------------------------------
+
+/**
+ * Shen Yun, however a listing spells it: "Shen Yun 2027", "ShenYun", "SHEN-YUN",
+ * "shen%20yun" in a link, or 神韵 / 神韻. Add to this to leave out another show.
+ */
+const LEFT_OUT = /(?<![a-z])shen(?:yun|(?:[\s._+-]|%20)+yun(?![a-z]))|神[韵韻]/i;
+
+/** The names in a list of performers, acts or organizers (or in just one of them). */
+function namesIn(value: unknown): string[] {
+  return (Array.isArray(value) ? value : [value]).flatMap((item) => {
+    if (typeof item === "string") return [item];
+    const one = (item ?? {}) as Json;
+    return [str(one.name), str(one.title), str(one.slug)].filter((name) => name !== null);
+  });
+}
+
+/**
+ * Is this a show wheet never suggests? Every service's reader asks, with the
+ * listing's title, links and performers, so a date sold under another title
+ * ("China Before Communism") is left out too.
+ */
+export function neverSuggested(...listing: unknown[]): boolean {
+  return listing.flatMap(namesIn).some((text) => LEFT_OUT.test(decodeEntities(text).normalize("NFD").replace(/\p{M}/gu, "")));
+}
+
 /** Events in a Ticketmaster Discovery answer: ones with a set start time that haven't been cancelled. */
 export function parseTicketmaster(json: unknown): FoundEvent[] {
   const list = ((json as Json | null)?._embedded as Json | undefined)?.events;
@@ -99,6 +127,7 @@ export function parseTicketmaster(json: unknown): FoundEvent[] {
     const title = str(raw?.name);
     const url = webUrl(raw?.url);
     if (!id || !title || !url || !startIso || start?.timeTBA === true || status === "cancelled") continue;
+    if (neverSuggested(title, url, (raw._embedded as Json | undefined)?.attractions)) continue;
     const venue = (((raw._embedded as Json | undefined)?.venues as Json[] | undefined) ?? [])[0];
     const classification = ((raw.classifications as Json[] | undefined) ?? [])[0];
     const segment = str((classification?.segment as Json | undefined)?.name);
@@ -154,6 +183,7 @@ export function parseSeatGeek(json: unknown): FoundEvent[] {
     const url = webUrl(raw?.url);
     const when = str(raw?.datetime_utc);
     if ((typeof id !== "number" && typeof id !== "string") || !title || !url || !when || raw.time_tbd === true || raw.datetime_tbd === true) continue;
+    if (neverSuggested(title, raw.short_title, url, raw.performers)) continue;
     const venue = raw.venue as Json | undefined;
     const location = venue?.location as Json | undefined;
     const type = str(raw.type);
@@ -341,6 +371,7 @@ export function parseFuncheapDay(html: string): FoundEvent[] {
     const start = str(raw.startDate);
     if (!url || !name || !start || Number.isNaN(Date.parse(start))) continue;
     if (/Cancelled|Postponed/i.test(String(raw.eventStatus ?? ""))) continue;
+    if (neverSuggested(name, url, raw.performer, raw.organizer)) continue;
     const place = raw.location as Json | undefined;
     const offers = (Array.isArray(raw.offers) ? raw.offers[0] : raw.offers) as Json | undefined;
     const venue = str(place?.name);
@@ -392,6 +423,7 @@ export function parseDoTheBayDay(json: unknown, dayKey: string): FoundEvent[] {
     const clock = /T(\d{2}):(\d{2})/.exec(str(raw?.begin_time) ?? str(raw?.tz_adjusted_begin_date) ?? "");
     if ((typeof id !== "number" && typeof id !== "string") || !title || !permalink || !clock || raw.is_ongoing === true) continue;
     if (str(raw.begin_date) !== dayKey) continue;
+    if (neverSuggested(title, permalink, raw.presented_by, raw.artists, raw.buy_url)) continue;
     const start = zonedToUtc(dayKey, Number(clock[1]) * 60 + Number(clock[2]), "America/Los_Angeles");
     const venue = raw.venue as Json | undefined;
     events.push({

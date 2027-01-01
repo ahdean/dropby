@@ -160,6 +160,8 @@ Free for an app like this (not run to make money; TMDB is credited in the app). 
 
 Then redeploy. Either one is enough; with both, a show listed by both appears once.
 
+**Left out:** Shen Yun is never suggested, from any of the four sources. Each listing's title, links and performers are checked (`neverSuggested` in `src/lib/events-search.ts`, where another show can be added).
+
 **Funcheap SF and DoTheBay (local events, no key)**
 
 wheet reads the same public day pages people see on [sf.funcheap.com](https://sf.funcheap.com) and [dothebay.com](https://dothebay.com) (both sites allow it in their robots.txt): for the Ideas browser, the next two weeks (the top ten events a day from each); for one stretch of free time (the bulb on your Free time, or a friend's free time), just that day, up to a month ahead, with every event that starts in it. Only places in or near San Francisco count (Oakland, Berkeley and other close cities included; the rest of the Bay Area left out). The day pages are asked for a few at a time, and each is fetched at most once an hour, however many people look. If either site changes how its pages are built, its events simply stop appearing (the rest keeps working) until the reader in `src/lib/events-search.ts` is updated.

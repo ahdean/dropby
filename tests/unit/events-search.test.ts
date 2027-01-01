@@ -11,6 +11,7 @@ import {
   eventIcon,
   mergeEvents,
   nearSanFrancisco,
+  neverSuggested,
   parseDoTheBayDay,
   parseFuncheapDay,
   parseSeatGeek,
@@ -297,5 +298,47 @@ describe("links from listings", () => {
     expect(webUrl("data:text/html,<b>hi</b>")).toBeNull();
     expect(webUrl("not a link")).toBeNull();
     expect(webUrl(42)).toBeNull();
+  });
+});
+
+describe("Shen Yun", () => {
+  const at = "2027-01-09T03:30:00Z";
+  const titles = (events: { title: string }[]) => events.map((e) => e.title);
+
+  it("is recognized however it's spelled, and nothing else is", () => {
+    for (const text of ["Shen Yun", "SHEN YUN 2027 World Tour", "ShenYun Performing Arts", "Shen-Yun (Matinee)", "Shen&nbsp;Yun", "Shén Yùn", "https://example.com/shen%20yun", "https://www.shenyunperformingarts.org/san-francisco", "神韵晚会", "神韻"]) {
+      expect(neverSuggested(text), text).toBe(true);
+    }
+    for (const text of ["Shenandoah", "Shen Wei Dance Arts", "Yun Shen Duo", "Shen Yunfei Trio", "Lunar New Year Parade", "China National Symphony", "", null, undefined, 7]) {
+      expect(neverSuggested(text), String(text)).toBe(false);
+    }
+  });
+
+  it("never comes from Ticketmaster, even under another title", () => {
+    const show = (id: string, name: string, attraction: string) => ({
+      id,
+      name,
+      url: `https://www.ticketmaster.com/event/${id}`,
+      dates: { start: { dateTime: at }, status: { code: "onsale" } },
+      _embedded: { attractions: [{ name: attraction }], venues: [{ name: "War Memorial Opera House" }] },
+    });
+    const list = [show("a", "Shen Yun 2027", "Shen Yun"), show("b", "China Before Communism", "Shen Yun Performing Arts"), show("c", "The Nutcracker", "San Francisco Ballet")];
+    expect(titles(parseTicketmaster({ _embedded: { events: list } }))).toEqual(["The Nutcracker"]);
+  });
+
+  it("never comes from SeatGeek", () => {
+    const show = (id: number, title: string, performer: string) => ({ id, title, url: `https://seatgeek.com/e/${id}`, datetime_utc: "2027-01-09T03:30:00", type: "theater", performers: [{ name: performer, slug: performer.toLowerCase().replaceAll(" ", "-") }] });
+    const list = [show(1, "Shen Yun Performing Arts - San Jose", "Shen Yun Performing Arts"), show(2, "5,000 Years of Dance", "Shen Yun Performing Arts"), show(3, "Hamilton", "Hamilton")];
+    expect(titles(parseSeatGeek({ events: list }))).toEqual(["Hamilton"]);
+  });
+
+  it("never comes from Funcheap SF or DoTheBay", () => {
+    const event = (name: string, slug: string) => ({ "@type": "Event", name, url: `https://sf.funcheap.com/${slug}/`, startDate: "2027-01-08T19:30:00-08:00" });
+    const page = `<script type="application/ld+json">${JSON.stringify([event("Discount Shen&nbsp;Yun Tickets (SF)", "discount"), event("Classical Dance (SF)", "shen-yun-sf"), event("Free Jazz (SF)", "free-jazz")])}</script>`;
+    expect(titles(parseFuncheapDay(page))).toEqual(["Free Jazz (SF)"]);
+
+    const listing = (id: number, title: string, artists: { title: string }[]) => ({ id, title, permalink: `/events/2027/1/8/${id}`, begin_date: "2027-01-08", begin_time: "2027-01-08T19:30:00-06:00", artists });
+    const list = [listing(1, "Shen Yun", []), listing(2, "An Evening of Dance", [{ title: "Shen Yun" }]), listing(3, "Marc Maron", [{ title: "Marc Maron" }])];
+    expect(titles(parseDoTheBayDay({ events: list }, "2027-01-08"))).toEqual(["Marc Maron"]);
   });
 });
